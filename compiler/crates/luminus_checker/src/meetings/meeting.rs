@@ -277,14 +277,14 @@ enum Reach {
 /// What an end gives once the meeting is decided: its value, walked
 /// where it stood.
 pub(crate) struct Given {
-    pub(crate) meeting: usize,
-    pub(crate) end: usize,
-    pub(crate) value: EndValue,
+    pub(super) meeting: usize,
+    pub(super) end: usize,
+    pub(super) value: EndValue,
 }
 
 /// The value of an end: the name of the statement it was bound as, or the
 /// part as walked, which the end gives as it is.
-pub(crate) enum EndValue {
+pub(super) enum EndValue {
     Named(luminus_rules::Local),
     Part(Typed),
 }

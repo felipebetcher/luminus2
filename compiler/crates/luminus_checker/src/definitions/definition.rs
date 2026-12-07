@@ -33,7 +33,7 @@ use luminus_rules::{AwaitedSignature, Expected, Nesting, Typed, Value, Wrong};
 
 /// The rule of a type a declaration writes, driven: `walk` walks it where
 /// nothing is counted, and the answer is the type typed.
-pub(crate) fn declared_driven<'s>(
+pub(super) fn declared_driven<'s>(
     check: &mut Walking<'s>,
     walk: impl FnOnce(&mut Walking<'s>) -> Stopping<Typed>,
 ) -> Stopping<Typed> {
@@ -443,7 +443,7 @@ pub(super) fn top_level_class(
 /// (`function` with no body, under its mark), walked as `infer` walks it,
 /// with its rule given the signature of the member in work
 /// (`luminus_rules`, `AwaitedSignature`).
-pub(crate) fn own_signature(
+fn own_signature(
     check: &mut Walking<'_>,
     (value, function): (Node, Node),
     awaited: AwaitedSignature,
@@ -470,7 +470,7 @@ pub(crate) fn own_signature(
     .map_err(|stop| blame(check, stop, at_node(value)))
 }
 
-pub(crate) fn own_body<'s>(
+fn own_body<'s>(
     check: &mut Walking<'s>,
     (value, function): (Node, Node),
     expected: Expected,

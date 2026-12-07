@@ -29,7 +29,7 @@ use luminus_rules::{Expected, Typed, Value};
 ///
 /// O(the dependents of the variable) to see that nothing else names it
 /// (`Dependents`), beside the walk of the branch.
-pub(crate) fn transport<'s>(
+pub(super) fn transport<'s>(
     check: &mut Walking<'s>,
     node: Node,
     rows: &[Branch],

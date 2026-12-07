@@ -63,7 +63,7 @@ use luminus_checker_tokens::in_front::{in_force, through};
 // tidy(as_it_stands): the sort the callee declares the type of a lambda's environment at (`Kept:
 // tracked Type = _`), as written: a sort not known is no such declaration, and the binder is walked
 // as any other
-pub(crate) fn binder(
+pub(super) fn binder(
     check: &mut Walking<'_>,
     telescope: &luminus_rules::Telescope,
 ) -> Stopping<Option<(usize, Unknown)>> {
@@ -84,7 +84,7 @@ pub(crate) fn binder(
 
 /// Walks the body of a lambda with its environment open, and closes it
 /// once the body ends, where its type is not solved yet, on every path.
-pub(crate) fn within<'s, T>(
+pub(super) fn within<'s, T>(
     check: &mut Walking<'s>,
     (node, binder, kept): (luminus_reduced::Node, Local, Unknown),
     walk: impl FnOnce(&mut Walking<'s>) -> Stopping<T>,
@@ -138,7 +138,7 @@ pub(crate) fn awaited(check: &mut Walking<'_>, type_: Value) -> Stopping<Option<
 /// lambda is done, its result whole: its type is solved to the tuple of
 /// the tokens reached, in the order of their first use, each field found
 /// where it is left out. Nothing where it is closed already.
-pub(crate) fn closes(check: &mut Walking<'_>) -> Stopping<()> {
+fn closes(check: &mut Walking<'_>) -> Stopping<()> {
     let Some(at) = in_force(check) else {
         return Ok(());
     };

@@ -95,7 +95,7 @@ pub(super) fn type_definition(
 /// A `type` whose first parameters stand for the locals of a body it
 /// mentions (`local.rs`), before those it writes. The answer is the
 /// former.
-pub(crate) fn type_in_block(
+pub(super) fn type_in_block(
     check: &mut Walking<'_>,
     (name, class, node): (At, Option<luminus_rules::terms::Class>, Node),
     closed: (&[luminus_checker_asking::function_drivers::Item], bool),

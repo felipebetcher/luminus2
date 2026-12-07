@@ -76,7 +76,7 @@ pub(crate) fn signals_of(
 
 /// The first argument of a type whose head is the former that plays
 /// `role`. O(the head of the type).
-pub(crate) fn argument_of_role(
+pub(super) fn argument_of_role(
     check: &mut Walking<'_>,
     type_: Value,
     role: Role,

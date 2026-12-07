@@ -48,7 +48,7 @@ use luminus_rules::{Typed, Value};
 /// The start of a constructor where the value written to the cell at
 /// `at` is a constructor with an entry `.Uninitialized`: true where it
 /// was written so, false where the write is any other.
-pub(crate) fn started(
+pub(super) fn started(
     check: &mut Walking<'_>,
     item: Node,
     at: &Typed,

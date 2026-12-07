@@ -7,11 +7,11 @@
 //!
 //! Cost: none here; each module states the cost of its part.
 
-pub(crate) mod casts;
+mod casts;
 pub(crate) mod matches;
-pub(crate) mod quotient;
+mod quotient;
 pub(crate) mod rows;
-pub(crate) mod shared_bodies;
-pub(crate) mod sides;
-pub(crate) mod tags;
+mod shared_bodies;
+mod sides;
+mod tags;
 pub(crate) mod tree;

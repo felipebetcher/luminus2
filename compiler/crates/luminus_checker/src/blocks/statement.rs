@@ -107,7 +107,7 @@ fn member_or_function(
 /// in work writes is marked so (`writes.rs`, `hiding`), and one that has a
 /// cell (`place.rs`, `has_cell`) has its name stand for the cell from
 /// here on.
-pub(crate) fn addressed<'s>(
+fn addressed<'s>(
     check: &mut Walking<'s>,
     item: Node,
     name: Name,
@@ -122,7 +122,7 @@ pub(crate) fn addressed<'s>(
 
 // tidy(forces_wait decided_for_the_block): how a binding by a pattern takes its value apart, read
 // where the statement of its value ends (`language/syntax.md`, Unification; `match`, The scrutinee)
-pub(crate) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()> {
+pub(super) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()> {
     let source = check.state.statement();
     if module_bound(check, item)? {
         return Ok(());

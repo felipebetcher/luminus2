@@ -68,7 +68,7 @@ use luminus_rules::{Expected, Fresh, Local, Typed, Value};
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Cell {
     /// The frame mark of the cell, which its end takes.
-    pub(crate) mark: Local,
+    mark: Local,
     /// The type it holds.
     pub(crate) held: Value,
     /// Whether it is the cell of a value in no place, which ends after
@@ -99,7 +99,7 @@ pub(crate) fn bind<'s>(
 /// Binds the local `name` to a cell in the frame of type `held`, made and
 /// left empty: the binding of a start (`starts.rs`, `binding`). The
 /// address.
-pub(crate) fn bind_empty<'s>(
+pub(super) fn bind_empty<'s>(
     check: &mut Walking<'s>,
     item: Node,
     name: Name,
@@ -111,7 +111,7 @@ pub(crate) fn bind_empty<'s>(
 
 /// A value in no place that an index is taken of, in a cell of its own
 /// for its statement (`language/memory.md`, Paths): the address.
-pub(crate) fn bind_for_statement(
+pub(super) fn bind_for_statement(
     check: &mut Walking<'_>,
     node: Node,
     value: luminus_rules::Typed,
@@ -152,7 +152,7 @@ pub(crate) fn frame_array<'s>(
 /// runs: its call is then the cell of a local with an address. Where
 /// nothing runs it is the call of an action, which the rules refuse
 /// there (rule 6 of `language/theory.md`, Rules).
-pub(crate) fn is_frame_array(
+pub(super) fn is_frame_array(
     check: &mut Walking<'_>,
     block: &std::sync::Arc<luminus_rules::terms::Block>,
     member: luminus_rules::terms::Member,
@@ -502,7 +502,7 @@ pub(crate) fn ended(check: &mut Walking<'_>, at: Local) {
 /// A write of a cell as a statement, `walk` its call, and the statement
 /// that opens what it gives back: the access is a local of its own, which
 /// a loop carries as it is.
-pub(crate) fn written_statement<'s>(
+pub(super) fn written_statement<'s>(
     check: &mut Walking<'s>,
     node: Node,
     mut walk: impl FnMut(&mut Walking<'s>) -> Stopping<luminus_rules::Typed>,
@@ -514,7 +514,7 @@ pub(crate) fn written_statement<'s>(
 
 /// The member that plays a role a local with an address reads; LUS1004,
 /// naming the form, where the run has none.
-pub(crate) fn role<'s>(check: &mut Walking<'s>, node: Node, name: Role) -> Stopping<Played<'s>> {
+pub(super) fn role<'s>(check: &mut Walking<'s>, node: Node, name: Role) -> Stopping<Played<'s>> {
     check
         .state
         .needed(name, at_node(node), "a local with an address")
@@ -536,7 +536,7 @@ pub(crate) fn walked(
 /// cell of the field, written by the rule (`Check::field_address`).
 /// The field is read off the record of the frame of the cell, so a path
 /// goes through a some-type to its value.
-pub(crate) fn field_address(
+pub(super) fn field_address(
     check: &mut Walking<'_>,
     node: Node,
     at: luminus_rules::Typed,
@@ -556,14 +556,14 @@ pub(crate) fn field_address(
 /// erased or `tracked`, a field of the content only, by its number, with
 /// the address of the record given back (`language/memory.md`, A record
 /// in a cell).
-pub(crate) enum Field {
+pub(super) enum Field {
     Cell(luminus_rules::Typed),
     Content(u32, luminus_rules::Typed),
 }
 
 /// The field `name` of the record in the cell at `at`: the address of its
 /// cell (`field_address`), or its number where it has none.
-pub(crate) fn field(
+pub(super) fn field(
     check: &mut Walking<'_>,
     node: Node,
     at: luminus_rules::Typed,
@@ -575,7 +575,7 @@ pub(crate) fn field(
 /// The field `name` of the record in the cell at `at`, of the constructor
 /// `known` where the caller knows it, else of the one a token at the cell
 /// states.
-pub(crate) fn field_of(
+pub(super) fn field_of(
     check: &mut Walking<'_>,
     node: Node,
     at: luminus_rules::Typed,
@@ -671,7 +671,7 @@ pub(crate) fn field_of(
 /// out of it (`tokens::token_of_field`), and where nothing runs it is read
 /// off the content too.
 // tidy(decides read_of_cell_not_full): a cell written `.Uninitialized`, a field read
-pub(crate) fn content_field(
+pub(super) fn content_field(
     check: &mut Walking<'_>,
     node: Node,
     address: luminus_rules::Typed,
@@ -725,7 +725,7 @@ pub(crate) fn content_field(
 /// by the class of what the cell holds, bound in front from `began` and
 /// opened, its equation taken apart so that the value read is the
 /// content.
-pub(crate) fn read_at(
+pub(super) fn read_at(
     check: &mut Walking<'_>,
     node: Node,
     began: luminus_rules::Began,

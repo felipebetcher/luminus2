@@ -302,7 +302,7 @@ pub(super) fn is_arithmetic(check: &Walking<'_>, node: Node) -> bool {
 
 /// An operand walked, where it has a type of its own. One that takes its
 /// type from where it stands is walked once the operation is known.
-pub(crate) fn typed(check: &mut Walking<'_>, operand: Operand) -> Stopping<Operand> {
+pub(super) fn typed(check: &mut Walking<'_>, operand: Operand) -> Stopping<Operand> {
     match operand {
         Operand::Node(node) if !takes_its_type(check, node) => walked(check, node),
         other @ (Operand::Node(_)

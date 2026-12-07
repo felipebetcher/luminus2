@@ -202,7 +202,7 @@ pub(crate) fn leave<'s>(
 #[derive(Clone, Copy)]
 pub(crate) struct End {
     pub(crate) node: Node,
-    pub(crate) depth: usize,
+    depth: usize,
     closing: Closing,
 }
 

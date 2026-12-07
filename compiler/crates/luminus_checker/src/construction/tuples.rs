@@ -160,24 +160,24 @@ pub(crate) fn tuple_of_its_fields<'s>(
 
 /// A field of a tuple that makes its own type: its name, the field, its
 /// type, and the local it holds bare.
-pub(crate) struct TupleField<'s> {
-    pub(crate) name: &'s str,
-    pub(crate) part: Option<FieldPart>,
-    pub(crate) type_: Value,
-    pub(crate) held: Option<luminus_rules::Local>,
+struct TupleField<'s> {
+    name: &'s str,
+    part: Option<FieldPart>,
+    type_: Value,
+    held: Option<luminus_rules::Local>,
 }
 
 /// What a field of a tuple that makes its own type holds: a part walked
 /// apart. A field with none is the place a pattern bound, used where the
 /// field stands.
-pub(crate) enum FieldPart {
+enum FieldPart {
     Walked(Typed),
 }
 
 /// The tuple of these fields, with the type it makes of them. `uses`
 /// says that no walk said yet that a field holds its local: the tuple
 /// says it where the field stands.
-pub(crate) fn tuple_of<'s>(
+fn tuple_of<'s>(
     check: &mut Walking<'s>,
     node: Node,
     mut fields: Vec<TupleField<'s>>,

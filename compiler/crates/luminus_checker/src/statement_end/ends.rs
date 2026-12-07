@@ -151,7 +151,7 @@ impl Unsettled {
 
     /// Ends the statement and hands on what it walked, which nothing could
     /// read as settled before.
-    pub(crate) fn settle<T>(self, check: &mut Walking<'_>, walked: T) -> Stopping<Settled<T>> {
+    fn settle<T>(self, check: &mut Walking<'_>, walked: T) -> Stopping<Settled<T>> {
         self.end(check)?;
         Ok(Settled(walked))
     }

@@ -18,7 +18,7 @@ use luminus_rules::terms::{Kind, Member, Target};
 /// monoid at the binder's type is refused where it is checked. What the
 /// values leave to find is found as the statement's own, after its type:
 /// `first` is the first unknown of the statement.
-pub(crate) fn declared(
+pub(super) fn declared(
     check: &mut Walking<'_>,
     (node, logs): (Node, &[(Name, Node)]),
     (former, type_): (Member, Value),
@@ -49,7 +49,7 @@ pub(crate) fn declared(
 
 /// The member a log's monoid is: `function (the binders up to the
 /// index) -> Monoid(the index's type)`, its body the value written.
-pub(crate) fn monoid_member(
+fn monoid_member(
     check: &mut Walking<'_>,
     value: Node,
     type_: Value,

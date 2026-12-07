@@ -9,7 +9,7 @@
 
 pub(crate) mod fuel;
 pub(crate) mod measure;
-pub(crate) mod order;
+mod order;
 pub(crate) mod servers;
 pub(crate) mod waits;
 pub(crate) mod walked_again;

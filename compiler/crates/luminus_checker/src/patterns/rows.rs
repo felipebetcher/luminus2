@@ -127,7 +127,7 @@ pub(super) enum Stands {
 
 /// What a row gives where it is taken.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum Gives {
+pub(super) enum Gives {
     /// The body of a branch.
     Body(Node),
     /// The rest of the block the pattern is a statement of.
@@ -184,7 +184,7 @@ impl Test {
 }
 
 /// The rows of one `match` or of one binding.
-pub(crate) struct Rows {
+pub(super) struct Rows {
     pub(super) places: Vec<Place>,
     /// The `match`, or the statement, for what is said of it whole.
     pub(super) node: Node,
@@ -310,7 +310,7 @@ pub(super) enum Toward {
 // tidy(as_it_stands): the value of a scrutinee as it was walked: whether it is a variable with no
 // value is a question of its form, and a part the ends leave different is read back over one
 // (`read_back.rs`, `read_back`)
-pub(crate) fn written<'s>(
+pub(super) fn written<'s>(
     check: &mut Walking<'s>,
     (node, scrutinee, section): (Node, Node, &'static str),
     branches: &[Branch],

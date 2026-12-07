@@ -101,7 +101,7 @@ pub(crate) struct Place {
 
 /// What a place is walked for.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Use {
+enum Use {
     Read,
     Write,
     Address,
@@ -139,11 +139,11 @@ enum Data {
 /// stops: it names a constructor of that type (`language/syntax.md`,
 /// Application, A constructor with its type), and the steps after it are
 /// of the value that constructor builds.
-pub(crate) struct Named {
+pub(super) struct Named {
     /// What stands before the dot.
-    pub(crate) type_: Typed,
-    pub(crate) name: Name,
-    pub(crate) rest: Vec<(Step, Subject)>,
+    pub(super) type_: Typed,
+    pub(super) name: Name,
+    pub(super) rest: Vec<(Step, Subject)>,
 }
 
 /// What the walk of a place reaches: where it stands, or a field step
@@ -155,14 +155,14 @@ enum Reached {
 
 /// What an operand reads of a place: its value or its address, or the
 /// first field step of it after what stands for a type.
-pub(crate) enum Read {
+pub(super) enum Read {
     Typed(Typed),
     Named(Named),
 }
 
 /// The value a place holds, where a value is expected, or the first field
 /// step of it after what stands for a type.
-pub(crate) fn read_or_named(check: &mut Walking<'_>, node: Node, place: Place) -> Stopping<Read> {
+pub(super) fn read_or_named(check: &mut Walking<'_>, node: Node, place: Place) -> Stopping<Read> {
     match reach(check, node, place, Use::Read, true)? {
         Reached::At(at) => read_at(check, node, at).map(Read::Typed),
         Reached::Named(named) => Ok(Read::Named(named)),
@@ -171,7 +171,7 @@ pub(crate) fn read_or_named(check: &mut Walking<'_>, node: Node, place: Place) -
 
 /// The address of a place, or the first field step of it after what
 /// stands for a type.
-pub(crate) fn address_or_named(
+pub(super) fn address_or_named(
     check: &mut Walking<'_>,
     node: Node,
     place: Place,
@@ -695,7 +695,7 @@ fn copied(check: &mut Walking<'_>, type_: Value) -> Stopping<bool> {
 /// what it holds, bound in front, its equation taken apart, so that the
 /// value read is the content (`cells.rs`, `read_at`). A cell of a
 /// some-type is read packed, and the path goes through to its value.
-pub(crate) fn read_cell(check: &mut Walking<'_>, node: Node, at: Typed) -> Stopping<Typed> {
+pub(super) fn read_cell(check: &mut Walking<'_>, node: Node, at: Typed) -> Stopping<Typed> {
     read_where_it_stands(check, node, &at)?;
     let some = match check.pointed(at.type_())? {
         Some(held) => luminus_checker_tokens::pieces::fields(check, held)?,
@@ -745,7 +745,7 @@ fn element_read(check: &mut Walking<'_>, node: Node, array: Typed, index: Node) 
 /// element.
 // tidy(forces_wait statement_ends): a read is bound in front, a statement of its own
 // (`language/syntax.md`, Blocks)
-pub(crate) fn known_read(
+pub(super) fn known_read(
     check: &mut Walking<'_>,
     node: Node,
     (began, depth, made): (luminus_rules::Began, usize, usize),
@@ -917,7 +917,7 @@ fn element_written(
 /// `write` of the cell at an address, its access found by the search, as
 /// a statement whose access comes back into scope; where `packed`, the
 /// value is walked at the field's type and written through `pack`.
-pub(crate) fn write_cell(
+pub(super) fn write_cell(
     check: &mut Walking<'_>,
     item: Node,
     at: Typed,

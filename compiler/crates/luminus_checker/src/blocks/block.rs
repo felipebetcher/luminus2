@@ -429,7 +429,7 @@ pub(crate) fn unit_typed(check: &mut Walking<'_>, node: Node) -> Stopping<Typed>
 
 /// The value of `Unit` and its type: what a block with no value is where
 /// nothing is expected of it.
-pub(crate) fn unit(check: &mut Walking<'_>, node: Node) -> Stopping<Typed> {
+fn unit(check: &mut Walking<'_>, node: Node) -> Stopping<Typed> {
     let type_ = unit_typed(check, node)?;
     let expected = check.as_expected(&type_)?;
     luminus_checker_tokens::called::constructed(check, node, expected)

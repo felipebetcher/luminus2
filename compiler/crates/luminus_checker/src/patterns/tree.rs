@@ -583,7 +583,7 @@ pub(super) struct Arms<'r> {
 /// still. Rows that only name it read nothing of it, as a binding by a
 /// name does not. `rest` is the pattern of a binding. O(the heads of the
 /// patterns).
-pub(crate) fn splits(statement: Statement<'_>, branches: &[Branch], rest: Option<Node>) -> bool {
+pub(super) fn splits(statement: Statement<'_>, branches: &[Branch], rest: Option<Node>) -> bool {
     if branches.is_empty() && rest.is_none() {
         return true;
     }
@@ -704,6 +704,6 @@ fn fits_wait(
 /// Whether a split of a value of this type opens it by its fields,
 /// reading nothing of the value: a record, or a tuple type, that is no
 /// equality, which a constructor may take apart (`Rows::kind`).
-pub(crate) fn opened_by_fields(check: &mut Walking<'_>, type_: Value) -> Stopping<bool> {
+fn opened_by_fields(check: &mut Walking<'_>, type_: Value) -> Stopping<bool> {
     Ok(field_signs(check, type_)?.is_some() && check.equal_sides(type_)?.is_none())
 }

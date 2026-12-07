@@ -29,7 +29,7 @@ use luminus_names::names::{At, Place};
 /// with `T` a `type`: the value in the cell read for its tag, and that
 /// value; none where `typed` is no such address.
 // tidy(decides read_of_cell_not_full): a cell written `.Uninitialized`, its tag read
-pub(crate) fn in_cell(
+pub(super) fn in_cell(
     check: &mut Walking<'_>,
     node: Node,
     typed: &Typed<luminus_rules::terms::Inferable>,

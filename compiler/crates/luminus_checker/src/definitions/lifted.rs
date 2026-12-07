@@ -51,7 +51,7 @@ fn lifted<'s>(
 /// The member `lifted` writes, which nothing mentions yet: a field's
 /// function, or a value the block states beside its terms, as the
 /// monoid of a log (`luminus_checker_asking`, `log_entries.rs`).
-pub(crate) fn lifted_member<'s>(
+pub(super) fn lifted_member<'s>(
     check: &mut Walking<'s>,
     node: Node,
     walk: impl FnOnce(

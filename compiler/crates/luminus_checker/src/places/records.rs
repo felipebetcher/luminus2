@@ -59,7 +59,7 @@ fn written_of(check: &Walking<'_>, local: Local) -> Vec<(u32, Local)> {
 
 /// The local that holds what was written to a field of a local; none
 /// where the field was not written.
-pub(crate) fn field_read(check: &Walking<'_>, local: Local, field: u32) -> Option<Local> {
+pub(super) fn field_read(check: &Walking<'_>, local: Local, field: u32) -> Option<Local> {
     written_of(check, local)
         .into_iter()
         .rev()
@@ -69,7 +69,7 @@ pub(crate) fn field_read(check: &Walking<'_>, local: Local, field: u32) -> Optio
 
 /// The number of a field of a local's record by its name; none where its
 /// type has no such field.
-pub(crate) fn field_number(
+pub(super) fn field_number(
     check: &mut Walking<'_>,
     local: Local,
     name: Name,
@@ -86,7 +86,7 @@ pub(crate) fn field_number(
 }
 
 /// Whether fields of a local were written since it was bound.
-pub(crate) fn any_written(check: &Walking<'_>, local: Local) -> bool {
+pub(super) fn any_written(check: &Walking<'_>, local: Local) -> bool {
     !written_of(check, local).is_empty()
 }
 
@@ -118,7 +118,7 @@ fn field_of(check: &mut Walking<'_>, local: Local, name: Name) -> Stopping<Optio
 }
 
 /// `mutable v.field = e;` of a local with no address.
-pub(crate) fn field_written(
+fn field_written(
     check: &mut Walking<'_>,
     item: Node,
     local: Local,
@@ -158,7 +158,7 @@ pub(crate) fn field_written(
 /// held in its fields: the first field is written with the record of the
 /// second, built of its fields as they are and the one written, and so
 /// on down. O(the fields of the records the path crosses).
-pub(crate) fn path_written(
+pub(super) fn path_written(
     check: &mut Walking<'_>,
     item: Node,
     local: Local,

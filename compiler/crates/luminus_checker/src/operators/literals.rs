@@ -302,7 +302,7 @@ pub(crate) fn number(
 
 /// A float literal, `1.5` or `6.02e23`, against the type expected of it;
 /// it waits on that type as a number does.
-pub(crate) fn float(
+fn float(
     check: &mut Walking<'_>,
     node: Node,
     literal: Literal,
@@ -635,7 +635,7 @@ fn no_lanes(check: &mut Walking<'_>, node: Node, count: &[u32]) -> Stop {
 /// bytes in read-only static data, where code runs, and of `text_of`, the
 /// `Text` itself, where nothing does. The search reads its `Frozen` by its
 /// address (`luminus_checker_tokens`).
-pub(crate) fn string<'s>(check: &mut Walking<'s>, node: Node, literal: Literal) -> Stopping<Typed> {
+fn string<'s>(check: &mut Walking<'s>, node: Node, literal: Literal) -> Stopping<Typed> {
     let bytes = check.state.statement().bytes(literal);
     let name = if check.position_here().erased() {
         Role::TextOf

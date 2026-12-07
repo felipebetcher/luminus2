@@ -48,7 +48,7 @@ use luminus_rules::{
 };
 
 /// What is told the type of a function before its body is read.
-pub(crate) type Declare<'a, 's> = &'a mut dyn FnMut(&mut Walking<'s>, &Typed) -> Stopping<()>;
+type Declare<'a, 's> = &'a mut dyn FnMut(&mut Walking<'s>, &Typed) -> Stopping<()>;
 
 /// What a function written with its signature meets before its body is
 /// read. The signature is the declared type of the function: compared

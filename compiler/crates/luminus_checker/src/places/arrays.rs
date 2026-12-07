@@ -168,7 +168,7 @@ pub(crate) fn repeated(
 /// `Content(T)`, seen as the array of `T` expected, which owes that its
 /// length is the array's: the value where nothing runs, and the content
 /// `[.Uninitialized; n]` gives a cell where code runs (`starts.rs`).
-pub(crate) fn repeated_cells(
+pub(super) fn repeated_cells(
     check: &mut Walking<'_>,
     node: Node,
     item: Node,

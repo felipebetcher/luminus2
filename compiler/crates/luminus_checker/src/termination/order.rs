@@ -259,7 +259,7 @@ fn measures(check: &mut Walking<'_>, part: &Fuel, column: &[Choice]) -> Stopping
 // tidy(keeps_wait): a column of the measure that waits is not ruled out: every column is weighed
 // before the measure waits, as every candidate is tried (`language/values.md`, How it ends);
 // `decide` presses it at its boundary
-pub(crate) enum Down {
+enum Down {
     Every,
     /// It went down at the first `decided` calls and not at the next,
     /// under the values `fails` shows.
@@ -429,7 +429,7 @@ fn made_at(check: &mut Walking<'_>, maker_type: Value, measure: Value) -> Stoppi
 /// What a measure does at a call: goes down, stays the same by
 /// computation, or neither.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Step {
+enum Step {
     Down,
     Stays,
     Other,

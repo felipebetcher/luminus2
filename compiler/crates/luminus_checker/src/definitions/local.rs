@@ -83,11 +83,11 @@ pub(crate) struct Closed<'s> {
     pub(crate) name: &'s str,
     pub(crate) local: Local,
     pub(crate) type_: Value,
-    pub(crate) constant: bool,
+    constant: bool,
     pub(crate) level: Option<luminus_rules::terms::BinderLevel>,
     /// Whether the member is a `type`, whose parameters are only that:
     /// a function makes a key a key and any other erased.
-    pub(crate) of_former: bool,
+    of_former: bool,
 }
 
 impl Closed<'_> {
@@ -108,7 +108,7 @@ impl Closed<'_> {
 /// A member a block bound by name: the depth of the scope where its name
 /// came in, the member, and the locals it closes over.
 pub(crate) struct LocalMember<'s> {
-    pub(crate) name: &'s str,
+    name: &'s str,
     depth: usize,
     member: Member,
     closed: Vec<Local>,
@@ -345,7 +345,7 @@ pub(crate) fn function(
 /// from here, for the rest of its declaration: it outlives the function
 /// that pushes it, and `label_left` pops it, which alone takes what this
 /// gives (`luminus_checker_state`, `context.rs`, `PushedFrame`).
-pub(crate) fn label_kept<'s>(
+pub(super) fn label_kept<'s>(
     check: &mut Walking<'s>,
     label: TypeLabel<'s>,
 ) -> PushedFrame<TypeLabel<'s>> {
@@ -353,7 +353,7 @@ pub(crate) fn label_kept<'s>(
 }
 
 /// The label `kept` stands for is left.
-pub(crate) fn label_left<'s>(
+pub(super) fn label_left<'s>(
     check: &mut Walking<'s>,
     kept: PushedFrame<TypeLabel<'s>>,
 ) -> Result<(), luminus_rules::Wrong> {
@@ -716,7 +716,7 @@ pub(crate) fn not_called(check: &mut Walking<'_>, name: Name) -> Stop {
 /// where it closes over locals.
 #[derive(Clone)]
 pub(crate) struct TypeLabel<'s> {
-    pub(crate) name: &'s str,
+    pub(super) name: &'s str,
     pub(crate) former: Member,
     pub(crate) closed: Option<Vec<luminus_checker_asking::function_drivers::Item>>,
 }

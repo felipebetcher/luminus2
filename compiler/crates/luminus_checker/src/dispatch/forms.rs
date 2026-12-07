@@ -516,7 +516,7 @@ fn written_with_its_body(statement: Statement<'_>, node: Node) -> bool {
 /// which is judged where the type of `e` is known
 /// (`Typing::computes_no_type`).
 // tidy(decides typing_computed): `constant e` where code runs, bound in front of its statement
-pub(crate) fn computed(
+fn computed(
     check: &mut Walking<'_>,
     node: Node,
     operand: Node,

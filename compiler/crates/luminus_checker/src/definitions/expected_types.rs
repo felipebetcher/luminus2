@@ -39,7 +39,7 @@ use luminus_rules::{Conversion, Environment, Typed, Value, Wrong};
 ///
 /// Time: the walk of the text and one conversion, O(the nodes of the two
 /// types), for each part.
-pub(crate) fn fits_expected(
+pub(super) fn fits_expected(
     check: &mut Walking<'_>,
     role: Role,
     member: Member,
@@ -52,7 +52,7 @@ pub(crate) fn fits_expected(
 
 /// What a role reads of the type of the declaration that plays it, which
 /// a forward declaration has: its type against the role's expected type.
-pub(crate) fn type_fits(
+pub(super) fn type_fits(
     check: &mut Walking<'_>,
     role: Role,
     member: Member,
@@ -72,7 +72,7 @@ pub(crate) fn type_fits(
 /// What a role reads of the constructors of the `type` that plays it,
 /// which only its definition gives: their names in their order, and the
 /// type of each the role's expected type lists.
-pub(crate) fn constructors_fit(
+pub(super) fn constructors_fit(
     check: &mut Walking<'_>,
     role: Role,
     member: Member,
@@ -123,7 +123,7 @@ fn part_checked(
 // and any other refusal is no fit
 // tidy(waits stop_waits): the probe of a role's expected type answers whether the two fit: a wait
 // passes up once the statement it set aside is back
-pub(crate) fn part_fits(
+fn part_fits(
     check: &mut Walking<'_>,
     (role, member, attribute): (Role, Member, Place),
     part: Option<luminus_rules::terms::ConstructorNumber>,
@@ -187,7 +187,7 @@ pub(crate) fn part_fits(
 }
 
 /// How the type a text writes compares with a declared type.
-pub(crate) enum Fit {
+enum Fit {
     Fits,
     Differs,
     /// The text itself is not checked.
@@ -202,7 +202,7 @@ pub(crate) enum Fit {
 // (`Fit::TextUnread`), and one that waits waits
 // tidy(decides stop_refusal): a text of a role's expected type: the bound is handed on first, and
 // any other refusal leaves it unread
-pub(crate) fn compared(
+fn compared(
     check: &mut Walking<'_>,
     node: Node,
     declared: Term,
@@ -248,11 +248,7 @@ pub(crate) fn compared(
 /// Two function types compared binder by binder, under one variable for
 /// each, and then by their results, their kinds aside: the type of a
 /// constructor has the kind its rule gives, which no `type` writes.
-pub(crate) fn by_binders(
-    check: &mut Walking<'_>,
-    expected: Value,
-    declared: Value,
-) -> Stopping<Conversion> {
+fn by_binders(check: &mut Walking<'_>, expected: Value, declared: Value) -> Stopping<Conversion> {
     let (Some(_), Some(_)) = (
         check.settled_head(expected)?.function_type(),
         check.settled_head(declared)?.function_type(),
@@ -288,10 +284,10 @@ pub(crate) fn by_binders(
 /// plays it, which its own name in the text stands for.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Reading {
-    pub(crate) role: Role,
-    pub(crate) member: Member,
+    role: Role,
+    member: Member,
     /// A role the text reads that the run does not play.
-    pub(crate) missing: Option<Role>,
+    missing: Option<Role>,
 }
 
 /// A name of the expected type of a role where no binder of the text

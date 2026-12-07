@@ -79,11 +79,11 @@
 //! Cost: none here; each module states the cost of its part.
 
 pub(crate) mod calls;
-pub(crate) mod entry;
+mod entry;
 pub(crate) mod handed;
 pub(crate) mod in_work;
 pub(crate) mod join_point;
 pub(crate) mod jumps;
 pub(crate) mod local_recursion;
-pub(crate) mod loop_heads;
-pub(crate) mod signature;
+mod loop_heads;
+mod signature;

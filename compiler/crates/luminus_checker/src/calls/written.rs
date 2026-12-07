@@ -28,7 +28,7 @@ pub(crate) fn call_written(
 /// An entry of the source given to a binder of a call the checker
 /// writes, walked as an entry of a call of the source is
 /// (`entries.rs`, `argument`).
-pub(crate) fn entry(
+fn entry(
     check: &mut Walking<'_>,
     call: Node,
     entry: Node,
@@ -80,7 +80,7 @@ pub(crate) fn call_with<'s>(
 /// checker gives, each filling the field of its name: a field none fills
 /// is left out, and found as a tuple of the source that leaves it out
 /// finds it, a token by the search. O(the fields).
-pub(crate) fn tuple_written(
+fn tuple_written(
     check: &mut Walking<'_>,
     node: Node,
     operands: Vec<(&str, Operand)>,

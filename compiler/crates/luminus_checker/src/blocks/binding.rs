@@ -87,9 +87,9 @@ pub(crate) fn bind_written(
 
 /// What gives the value of a statement the checker writes, in place of
 /// the walk of its node.
-pub(crate) type Walk<'a, 's> = &'a mut dyn FnMut(&mut Walking<'s>) -> Stopping<Typed>;
+type Walk<'a, 's> = &'a mut dyn FnMut(&mut Walking<'s>) -> Stopping<Typed>;
 
-pub(crate) fn bind<'s>(
+pub(super) fn bind<'s>(
     check: &mut Walking<'s>,
     name: Option<Name>,
     declared: Option<Declared>,

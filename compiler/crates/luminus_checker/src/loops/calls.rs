@@ -140,7 +140,7 @@ fn join_called<'s>(
 /// The argument at `argument` of the type of the binder of the value
 /// carried at `carried` of a head, where the walk stands in its body: at
 /// a log, the index at the head of the turn. None outside the body.
-pub(crate) fn at_the_turn(
+pub(super) fn at_the_turn(
     check: &mut Walking<'_>,
     head: usize,
     carried: usize,

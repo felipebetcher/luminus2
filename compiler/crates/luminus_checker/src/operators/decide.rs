@@ -89,11 +89,7 @@ fn decision_of(check: &mut Walking<'_>, node: Node, proposition: Value) -> Stopp
 /// checks it against what it asks. A `Not` nests once for each `Not`
 /// written, its decision a part of the call of `decide_not`, as `!=`
 /// writes it (`operation.rs`).
-pub(crate) fn decision(
-    check: &mut Walking<'_>,
-    node: Node,
-    proposition: Value,
-) -> Stopping<Option<Typed>> {
+fn decision(check: &mut Walking<'_>, node: Node, proposition: Value) -> Stopping<Option<Typed>> {
     if let Some((value, type_)) = decision_value(check, at_node(node), proposition)? {
         let type_ = check.written_typed(type_)?;
         let expected = check.as_expected(&type_)?;

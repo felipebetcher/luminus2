@@ -403,7 +403,7 @@ fn before_the_postfix<'s>(
 /// Whether what stands before a dot is a type, so that the dot names a
 /// constructor of it: its type is a sort, or it is the former of a `type`.
 /// Anything else is a value, and the dot reads a field of it.
-pub(crate) fn stands_for_a_type(check: &mut Walking<'_>, typed: &Typed) -> Stopping<bool> {
+pub(super) fn stands_for_a_type(check: &mut Walking<'_>, typed: &Typed) -> Stopping<bool> {
     if luminus_checker_asking::shapes::kind(
         check,
         luminus_checker_asking::shapes::Stands::AsItStands,

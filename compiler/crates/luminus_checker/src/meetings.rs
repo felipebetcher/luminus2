@@ -12,7 +12,7 @@
 //!
 //! Cost: none here; each module states the cost of its part.
 
-pub(crate) mod crossing;
+mod crossing;
 pub(crate) mod decided_early;
 pub(crate) mod decision;
 pub(crate) mod meeting;

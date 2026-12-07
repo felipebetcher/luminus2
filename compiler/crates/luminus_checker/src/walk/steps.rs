@@ -274,7 +274,7 @@ pub(crate) fn drained(check: &mut Walking<'_>) -> Stopping<bool> {
 /// level of the stack for each walk taken up. Where the run holds what is
 /// woken to the end of the statement, nothing is taken up here.
 /// O(the steps taken up) beside what each costs.
-pub(crate) fn drain_since(check: &mut Walking<'_>, mark: usize) -> Stopping<bool> {
+fn drain_since(check: &mut Walking<'_>, mark: usize) -> Stopping<bool> {
     let woken = check.limits().tuning.woken;
     if luminus_checker_state::checker::unknowns(check).holds_woken(woken) {
         return Ok(false);

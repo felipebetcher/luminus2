@@ -22,7 +22,7 @@ use luminus_rules::terms::{Read as _, Unknown};
 /// waits (`stands`).
 // tidy(decides meetings_pressed): a call of a loop, before the tokens that answer its parts are
 // read
-pub(crate) fn path(check: &mut Walking<'_>, node: Node, head: usize) -> Stopping<usize> {
+pub(super) fn path(check: &mut Walking<'_>, node: Node, head: usize) -> Stopping<usize> {
     // What the path leaves is read here, so a request on it that waits
     // is answered first (`meeting.rs`, `pressed`).
     crate::meetings::meeting::pressed(check)?;
@@ -120,7 +120,7 @@ pub(crate) fn path(check: &mut Walking<'_>, node: Node, head: usize) -> Stopping
 
 /// Decides the head once the body is walked, solves its parts, and wakes
 /// the calls that wait on it.
-pub(crate) fn decide(check: &mut Walking<'_>, head: usize) -> Stopping<()> {
+pub(super) fn decide(check: &mut Walking<'_>, head: usize) -> Stopping<()> {
     if !waits(check, head) {
         return Ok(());
     }
@@ -169,7 +169,7 @@ pub(crate) fn decide(check: &mut Walking<'_>, head: usize) -> Stopping<()> {
 /// wait keeps what it reads, and the head is decided over the paths
 /// walked so far. A call walked before that gives a part another value
 /// does not fit its join point, LUS2001 at that call.
-pub(crate) fn decided_where_read(check: &mut Walking<'_>, head: usize) -> Stopping<()> {
+pub(super) fn decided_where_read(check: &mut Walking<'_>, head: usize) -> Stopping<()> {
     if !waits(check, head) {
         return Ok(());
     }
@@ -186,11 +186,7 @@ pub(crate) fn decided_where_read(check: &mut Walking<'_>, head: usize) -> Stoppi
 
 /// The parts that fail at some call with every part solved to its
 /// candidate, in an attempt given up.
-pub(crate) fn failing(
-    check: &mut Walking<'_>,
-    head: usize,
-    choices: &[Choice],
-) -> Stopping<Vec<usize>> {
+fn failing(check: &mut Walking<'_>, head: usize, choices: &[Choice]) -> Stopping<Vec<usize>> {
     use luminus_checker_state::checker::Tried;
     let tried = luminus_checker_state::checker::attempt(check, |check| {
         let mut failing = applied(check, head, choices)?;
@@ -230,7 +226,7 @@ pub(crate) fn failing(
 /// Whether a part's value at a call is what its candidate is there.
 // tidy(decides converts_with_parts_open): a head's decision: whether a part's place at a call is of
 // its candidate's type
-pub(crate) fn holds(
+fn holds(
     check: &mut Walking<'_>,
     head: usize,
     (path, part): (usize, usize),

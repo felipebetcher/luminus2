@@ -418,7 +418,7 @@ fn no_rule(names: &Names, refused: &RuleRefused, place: Place) -> Diagnostic<Pla
 /// reached its bound, a defect of the compiler at the member refused
 /// otherwise, and nothing where the block mentions a block refused
 /// before it.
-pub(crate) fn admission_refused(
+pub(super) fn admission_refused(
     refused: Refused,
     blamed: Option<Site>,
     places: &[Place],

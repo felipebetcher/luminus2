@@ -396,19 +396,19 @@ impl<'s> Walking<'s> {
     }
 
     /// Keeps a walk that waits; its index. O(1).
-    pub(crate) fn keep_walk(&mut self, postponed: Postponed<Step<'s>>) -> u32 {
+    pub(super) fn keep_walk(&mut self, postponed: Postponed<Step<'s>>) -> u32 {
         self.kept.push(Some(postponed));
         (self.kept.len() - 1) as u32
     }
 
     /// The walk kept at an index, until it is taken up.
-    pub(crate) fn walk_kept(&self, index: u32) -> Option<&Postponed<Step<'s>>> {
+    pub(super) fn walk_kept(&self, index: u32) -> Option<&Postponed<Step<'s>>> {
         self.kept.get(index as usize).and_then(Option::as_ref)
     }
 
     /// Takes a walk kept, to take it up: a walk is taken up once, and an
     /// attempt given up does not give it back (`Unknowns::mark_answered`).
-    pub(crate) fn take_walk(&mut self, index: u32) -> Option<Postponed<Step<'s>>> {
+    pub(super) fn take_walk(&mut self, index: u32) -> Option<Postponed<Step<'s>>> {
         self.kept.get_mut(index as usize).and_then(Option::take)
     }
 

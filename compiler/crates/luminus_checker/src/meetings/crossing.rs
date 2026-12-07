@@ -228,7 +228,7 @@ pub(super) fn entries_left(
 /// whose address and part no opened part holds open, which its address
 /// chooses; then the rest in order. A token one answers answers no
 /// other, so the order of the tokens in scope changes nothing.
-pub(crate) fn answered(
+pub(super) fn answered(
     check: &mut Walking<'_>,
     node: Node,
     meeting: usize,
@@ -318,7 +318,7 @@ fn place_fixed(
 }
 
 /// The tokens an end leaves: those live there, but what its value holds.
-pub(crate) fn left(
+fn left(
     check: &mut Walking<'_>,
     given: Option<luminus_rules::Local>,
 ) -> Stopping<Vec<(usize, Held)>> {
