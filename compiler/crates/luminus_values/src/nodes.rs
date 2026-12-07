@@ -37,6 +37,12 @@
 //! `kernel/cClosure.ml`). So a type that mentions a binding holds the
 //! binding and not its value.
 //!
+//! **The tables.** The nodes are tables of the region (`Nodes`), whose
+//! fields only this module and the collection under it write: a node is
+//! made by its maker, and a field that changes once it is made, a cell,
+//! a slot of the values, a binding or a variable a refinement defines,
+//! by a method that names it.
+//!
 //! Time: O(1) for each read of a node.
 
 pub(crate) mod collect;
@@ -1084,11 +1090,11 @@ pub struct NeutralNode {
     /// projection: such a neutral over a proof is a proof (`luminus_conversion`, `one_value.rs`).
     pub(crate) plain: bool,
     /// Whether the cell holds a step that went past a variable with no
-    /// value (`Region::passed`), listed in `Region::passed_cells`.
+    /// value (`Readings::passed`), listed in `Readings::passed_cells`.
     pub(crate) passed: bool,
     /// Whether the cell holds what a rule computed under the refinements
     /// in force where it wrote it, reading one of them: the cell goes
-    /// where the innermost of them ends (`Region::lift`).
+    /// where the innermost of them ends (`Readings::lift`).
     pub(crate) while_refined: bool,
 }
 
@@ -1513,6 +1519,25 @@ impl Nodes {
         suspended.truncate(l_suspended);
     }
 
+    /// The bytes the nodes hold. O(1).
+    pub(crate) fn bytes(&self) -> usize {
+        self.closures.len() * size_of::<ClosureNode>()
+            + self.rigids.len() * size_of::<RigidNode>()
+            + self.tuples.len() * size_of::<TupleNode>()
+            + self.constructeds.len() * size_of::<ConstructedNode>()
+            + self.literals.len() * size_of::<LiteralNode>()
+            + self.words.len() * size_of::<u32>()
+            + self.locals.len() * size_of::<LocalNode>()
+            + self.neutrals.len() * size_of::<NeutralNode>()
+            + self.suspensions.len() * size_of::<SuspensionNode>()
+            + self.flexibles.len() * size_of::<FlexibleNode>()
+            + self.casts.len() * size_of::<CastNode>()
+            + self.aps.len() * size_of::<ApNode>()
+            + self.frames.len() * size_of::<FrameNode>()
+            + self.values.len() * size_of::<Option<Value>>()
+            + self.instances.len() * size_of::<InstanceNode>()
+    }
+
     /// How many times values were dropped. O(1).
     #[inline]
     pub(crate) fn dropped(&self) -> u64 {
@@ -1608,7 +1633,7 @@ impl Nodes {
 
     /// Writes the cell of a neutral: one step, or its weak head where
     /// `whole`. What the step rested on is said after (`note_step`,
-    /// `note_passed`); the trail notes the cell (`Region::write_cell`).
+    /// `note_passed`); the trail notes the cell (`Readings::write_cell`).
     #[inline]
     pub(crate) fn write_unfolded(&mut self, neutral: Neutral, value: Value, whole: bool) {
         let node = &mut self.neutrals[neutral.0];

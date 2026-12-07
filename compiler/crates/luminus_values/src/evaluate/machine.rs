@@ -6,7 +6,7 @@
 //! run. Any other argument is cheap and evaluated at once.
 //!
 //! **One value of a term.** A term in an environment has one value in a
-//! check: its suspension (`Region::suspended`), made once for the
+//! check: its suspension (`Nodes::suspended`), made once for the
 //! instance, the term and the environment, and forced once. An argument
 //! is that suspension. A term a rule asks outside a run of the machine is
 //! forced through it (`evaluate`), so the declared type of a mention, the
@@ -73,7 +73,7 @@ use crate::limits::{Shortcut, Wrong};
 use crate::nodes::collect::Visitor;
 use crate::value::{
     Arguments, ClosureNode, Elimination, Environment, Flexible, Frame, Head, Instance, ListItems,
-    LiteralNode, Neutral, ReadingStart, RigidNode, Since, Suspended, Value,
+    LiteralNode, Neutral, ReadingStart, Region, RigidNode, Since, Suspended, Value,
 };
 use luminus_terms::TermBuilder;
 use luminus_terms::Unknown;
@@ -323,7 +323,7 @@ impl<'s> State<'s> {
         };
         // A rule that asks a term outside a run reads its one value, as
         // an argument is read: forced once, and given back from its cell
-        // after (`Region::suspended`).
+        // after (`Nodes::suspended`).
         if self.running
             || !self.takes(Shortcut::Values)
             || !makes_a_node(self.form(work, instance, term))
@@ -387,7 +387,13 @@ impl<'s> State<'s> {
         let outermost = !self.running;
         if outermost {
             self.running = true;
-            self.region.run_begins();
+            let region = &mut self.region;
+            region.collection.run_begins(
+                &region.nodes,
+                &region.answers,
+                &region.cells,
+                &region.readings,
+            );
             self.alive = 0;
             self.dropped = 0;
         }
@@ -402,7 +408,8 @@ impl<'s> State<'s> {
             // what is left for the checks after it is then the same
             // however often it collected on the way.
             if let Ok(value) = &mut result
-                && self.region.young_nodes() + self.dropped > self.bounds.after
+                && self.region.collection.young_nodes(&self.region.nodes) + self.dropped
+                    > self.bounds.after
             {
                 let mut control = Control::Deliver(*value);
                 self.collect(&mut control);
@@ -410,7 +417,7 @@ impl<'s> State<'s> {
                     *value = moved;
                 }
             }
-            self.region.run_ends();
+            self.region.collection.run_ends();
         }
         result
     }
@@ -420,15 +427,23 @@ impl<'s> State<'s> {
     /// a run holds between two turns.
     fn collect(&mut self, control: &mut Control) {
         let mut pending = std::mem::take(&mut self.pending);
-        let made = self.region.young_nodes();
-        self.region.collect(&mut |visitor| {
+        let made = self.region.collection.young_nodes(&self.region.nodes);
+        let Region {
+            nodes,
+            answers,
+            cells,
+            readings,
+            collection,
+            ..
+        } = &mut self.region;
+        collection.collect(nodes, answers, cells, readings, &mut |visitor| {
             control.each(visitor);
             for waiting in &mut pending {
                 waiting.each(visitor);
             }
         });
         self.pending = pending;
-        self.alive = self.region.young_nodes();
+        self.alive = self.region.collection.young_nodes(&self.region.nodes);
         self.dropped += made - self.alive;
     }
 
@@ -451,7 +466,8 @@ impl<'s> State<'s> {
         let over = turn.is_multiple_of(EVERY) && self.held() > self.bounds.space();
         let due = self.bounds.during == 0
             || (turn.is_multiple_of(EVERY)
-                && self.region.young_nodes() >= self.bounds.during.max(4 * self.alive));
+                && self.region.collection.young_nodes(&self.region.nodes)
+                    >= self.bounds.during.max(4 * self.alive));
         if over || due {
             self.collect(control);
         }
@@ -971,7 +987,7 @@ impl<'s> State<'s> {
                 // what it comes to does not follow when it was solved.
                 let unknown = self.flexible(value);
                 if let Some(unknown) = unknown {
-                    self.region.met(unknown);
+                    self.region.readings.met(unknown);
                 }
                 let waits = self.region.piece_of(value).is_some() || unknown.is_some();
                 match (waits, value.blocking()) {
@@ -982,7 +998,7 @@ impl<'s> State<'s> {
                     // which is what it reads from where it begins.
                     (false, crate::value::Blocking::OnAVariable(_)) => {
                         let since = self.region.since();
-                        self.region.passed_a_variable();
+                        self.region.readings.passed_a_variable();
                         self.unfold(work, neutral, measure, false, since)?
                     }
                     (

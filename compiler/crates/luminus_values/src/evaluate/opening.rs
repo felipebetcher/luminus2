@@ -157,7 +157,7 @@ impl<'s> State<'s> {
                 Value::Unknown(flexible) => {
                     let node = self.region[flexible];
                     if node.solved.is_none() && work.solution(node.unknown).is_none() {
-                        self.region.met(node.unknown);
+                        self.region.readings.met(node.unknown);
                         return Ok(value);
                     }
                     node.solved
@@ -264,7 +264,7 @@ impl<'s> State<'s> {
             // in force.
             let rests = node.compared || self.region.nodes.rests(node.head);
             if rests {
-                self.region.read_refined(None);
+                self.region.readings.read_refined(None);
             }
             return Ok(Control::Return(unfolded));
         }
@@ -406,7 +406,7 @@ impl<'s> State<'s> {
             // calls is not whole: it is not known to end yet.
             (None, Head::Definition(mention))
                 if self.block_of(mention.global()).is_none() && {
-                    self.region.read_position();
+                    self.region.readings.read_position();
                     !self.whole(work, mention.global().member)
                 } =>
             {
@@ -428,7 +428,7 @@ impl<'s> State<'s> {
     }
 
     /// What a reading that began at `start` read that may change, the
-    /// unknowns asked of `run` (`Region::reads_since`).
+    /// unknowns asked of `run` (`Readings::reads_since`).
     #[inline]
     pub fn reads_since(
         &self,
@@ -436,6 +436,7 @@ impl<'s> State<'s> {
         start: ReadingStart,
     ) -> Option<crate::answers::Reads> {
         self.region
+            .readings
             .reads_since(start, |unknown| work.solution(unknown).is_none())
     }
 
@@ -478,7 +479,7 @@ impl<'s> State<'s> {
             .stuck(neutral, |unknown| work.solution(unknown).is_none());
         match kept {
             Some(kept) if kept.answer || !compared => {
-                self.region.answer(kept);
+                self.region.readings.answer(kept);
                 true
             }
             _ => false,
@@ -547,7 +548,7 @@ impl<'s> State<'s> {
                 .answers
                 .through(neutral, |unknown| work.solution(unknown).is_none())
         {
-            return Control::Return(self.region.answer(kept));
+            return Control::Return(self.region.readings.answer(kept));
         }
         // A spine found to wait is told so again while nothing it read
         // changed: without it, each level of a spine that waits is
@@ -556,7 +557,7 @@ impl<'s> State<'s> {
         if self.waits(work, neutral, false) {
             return Control::Kept(neutral);
         }
-        let start = self.region.reading_starts();
+        let start = self.region.readings.reading_starts();
         self.pending.push(Pending::Weak { neutral, start });
         self.pending.push(self.opening());
         Control::Return(Value::Neutral(of))
@@ -717,12 +718,12 @@ impl<'s> State<'s> {
 
     /// A value a rule reads the head of, given back: where that head is
     /// an unsolved unknown, the unknown is noted for whoever reads it
-    /// (`Region::met`). The one place a read notes one, but for `force`
+    /// (`Readings::met`). The one place a read notes one, but for `force`
     /// of an unknown itself. Evaluating a term to an unknown reads
     /// nothing of it, and notes nothing.
     fn read(&mut self, value: Value) -> Value {
         if let Some(unknown) = self.flexible(value) {
-            self.region.met(unknown);
+            self.region.readings.met(unknown);
         }
         value
     }

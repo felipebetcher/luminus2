@@ -16,7 +16,7 @@
 //!   (`Check::position_moved`).
 //!
 //! What an answer read is a `Reads`, which only the region makes, from
-//! where the reading of the answer began (`Region::reads_since`). An
+//! where the reading of the answer began (`Readings::reads_since`). An
 //! answer is kept only through `Answers::keep`, which takes one: a memo
 //! cannot keep an answer without saying what it read, as a cell of a
 //! neutral is written only through `Region::keep_step` with its `Since`.
@@ -65,12 +65,12 @@
 //! application of a variable (`language/syntax.md`, When a definition
 //! unfolds), so a call that unfolds at a variable with no value does not
 //! where a refinement makes that variable a piece. The region notes where
-//! an opening went past such a variable (`Region::passed_a_variable`), and
+//! an opening went past such a variable (`Readings::passed_a_variable`), and
 //! a stable answer that read one is not read under a refinement that came
 //! into force after it, as a waiting answer is not.
 //!
 //! An answer read again tells the reading in work what it rested on
-//! (`Region::answer`): the refinement it lives in, the position, and,
+//! (`Readings::answer`): the refinement it lives in, the position, and,
 //! for a waiting answer, the unknowns it hangs on. So an answer found
 //! from kept answers rests on what they rested on, and a reading nested
 //! in another needs no saving.
@@ -139,14 +139,14 @@ impl<L: Lasting> Lasting for Cyclic<L> {
 }
 
 /// What a reading read that may change, from where it began to where the
-/// answer is kept. Only the region makes one (`Region::reads_since`).
+/// answer is kept. Only the region makes one (`Readings::reads_since`).
 pub struct Reads {
     /// The innermost refinement in force it read, with its depth among
     /// those in force.
     pub(crate) under: Option<(usize, Refinement)>,
     /// It read a member of the block in work.
     pub(crate) positional: bool,
-    /// It went past a variable with no value (`Region::passed_a_variable`).
+    /// It went past a variable with no value (`Readings::passed_a_variable`).
     pub(crate) passed: bool,
     /// The unknowns it met that are not solved.
     pub(crate) unknowns: Vec<Unknown>,
@@ -156,7 +156,7 @@ pub struct Reads {
 
 impl Reads {
     /// Adds an unknown the answer waits on beside those it met: the head
-    /// of a value found to wait, which no read noted (`Region::met`).
+    /// of a value found to wait, which no read noted (`Readings::met`).
     #[inline]
     pub(crate) fn wait_on(&mut self, unknown: Unknown) {
         if !self.unknowns.contains(&unknown) {
@@ -166,7 +166,7 @@ impl Reads {
 }
 
 /// An answer found kept, and what it rested on, which the reading in
-/// work is told before it has the answer (`Region::answer`).
+/// work is told before it has the answer (`Readings::answer`).
 #[must_use]
 pub struct Kept<V> {
     pub(crate) answer: V,

@@ -108,7 +108,7 @@ pub enum Shortcut {
     Kept,
     /// A member mentioned under one reading is one value (`member`).
     Mentions,
-    /// A term in an environment is one value (`Region::suspended`).
+    /// A term in an environment is one value (`Nodes::suspended`).
     Values,
     /// What an elimination gives through a spine is kept.
     Through,

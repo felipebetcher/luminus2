@@ -30,12 +30,22 @@
 //! place in those notes (`ReadingStart`), and what it read is what was
 //! noted since: so readings nest with nothing saved, and an answer is
 //! kept with what its reading read (`reads_since`, `answers.rs`).
+//!
+//! **Cells.** Whether a cell keeps what an opening found is a question
+//! of what it read since it began (`keep_step`, `keep_weak_head`,
+//! `keep_forced`), so the cells are written here, through the nodes, the
+//! trail and the run that each write changes, which each function takes
+//! by name. Its fields are private to this module (`Readings`), and so
+//! are the refinements', which come into force and end here, through the
+//! nodes, the trail and the answers they change (`enforce`, `lift`).
 
-use crate::answers::{Kept, Reads};
-use crate::cells::Cell;
-use crate::nodes::{Local, Refinement};
+use crate::answers::{Kept, KeptAnswers, Reads};
+use crate::cells::{Cell, Cells};
+use crate::nodes::collect::Collection;
+use crate::nodes::{Flexible, Local, Neutral, Nodes, Refinement, Suspended};
 use crate::region::Region;
 use crate::value::Value;
+use luminus_structures::Table;
 use luminus_terms::Unknown;
 
 #[derive(Clone, Copy, Debug)]
@@ -73,7 +83,7 @@ pub(crate) struct InForce {
 }
 
 /// What a read that rests on a refinement rested on
-/// (`Region::refined_reads`).
+/// (`Readings::refined_reads`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum RestedOn {
     /// A refinement in force where it was read.
@@ -82,7 +92,7 @@ pub(crate) enum RestedOn {
     /// attempt's own work.
     GivenUp,
     /// A variable with no value that an opening went past
-    /// (`Region::passed_a_variable`).
+    /// (`Readings::passed_a_variable`).
     PassedVariable,
     /// What is no final answer: a fact of the block in work that is only
     /// the least so far (`Least`), or a premise taken to hold
@@ -138,13 +148,13 @@ pub enum ReadUnder {
 /// it read, and goes when it ends. The region tells each change, so no
 /// caller has to remember to.
 pub trait Follows {
-    /// A refinement came into force (`Region::refine`, `restore`).
+    /// A refinement came into force (`Readings::refine`, `restore`).
     fn entered(&mut self);
-    /// The innermost refinement in force ended (`Region::restore`,
+    /// The innermost refinement in force ended (`Readings::restore`,
     /// `rollback`).
     fn lifted(&mut self);
     /// The rules stand at another position of the block
-    /// (`Region::position_moved`).
+    /// (`Values::position_moved`).
     fn position_moved(&mut self);
 }
 
@@ -192,11 +202,297 @@ pub struct FinalityMark(u32);
 #[must_use]
 pub struct MetMark(usize);
 
+/// What the readings in work read that may change, and the refinements
+/// made and in force. Only this module writes them: a read is noted by
+/// the one place that reads it, a refinement comes into force and ends
+/// here, and a cell is kept only where what was read since its opening
+/// began says it may be (`keep_step`).
+pub(crate) struct Readings {
+    /// How many times a read rested on the position: a member of the
+    /// block in work was read, whose declaration and whether it unfolds
+    /// follow where the rules stand (`State::declaration`). Read only by
+    /// equality, through `reads_since`; an atomic count, since a read of
+    /// a declaration borrows the region to read, and no other thread
+    /// reads it.
+    positional: std::sync::atomic::AtomicU64,
+    /// How many times an opening read what may rest on a refinement: a
+    /// variable a refinement defined, a cell a rule that compares
+    /// filled, an answer kept under a refinement (`machine.rs`,
+    /// `Pending::Opening`). Read only through `since` and `keeps`, by
+    /// equality, so it is wide enough never to come back to a value.
+    dependent: u64,
+    /// How many times an opening went past a variable that has no value,
+    /// at a place of the list of a call (`machine.rs`, `Pending::Piece`):
+    /// the argument there was no piece, so the call unfolded, and a
+    /// refinement that gives the variable a value may make it one, where
+    /// the call does not unfold (`language/syntax.md`, When a definition
+    /// unfolds). So what went past one holds until a refinement gives a
+    /// variable a value: a step kept in a cell is listed
+    /// (`passed_cells`), a weak head and a forced value are not kept, and
+    /// an answer is not read under a refinement that came into force
+    /// after it (`answers.rs`). Read by equality, as `dependent` is.
+    passed: u64,
+    /// The neutrals whose cell holds a step that went past a variable
+    /// with no value, kept since a refinement last gave a variable a
+    /// value: the next one empties their cells (`enforce`), and a step
+    /// asked again under it is kept again. O(1) a cell, which is emptied
+    /// once.
+    passed_cells: Vec<Neutral>,
+    /// Each unknown a read found unsolved where a rule needed its value,
+    /// in the order met: one met again is noted again, since a reading
+    /// that began between the two reads it too. It
+    /// is written in one place, where evaluation gives back a value whose
+    /// head is such an unknown (`State::force`, `machine`), so no rule
+    /// notes one by hand; a reading reads it from where it began
+    /// (`Check::rests_on`). A rollback leaves it: what an attempt given up
+    /// read is what its answer, which leaves it, rests on; whoever drives
+    /// the rules drops the unknowns the attempt made (`keep_met`), and
+    /// empties it where no reading is open (`forget_met`). The rules'
+    /// own run has no unknown and never writes it.
+    met: Vec<Unknown>,
+    /// What each read that rests on a refinement rested on, in the order
+    /// read, and each step past a variable with no value (`passed`). A
+    /// reading reads it from where it began (`read_under`,
+    /// `reads_since`), and it is emptied where `met` is.
+    refined_reads: Vec<RestedOn>,
+    /// Where the latest reading began in `refined_reads`. A read of the
+    /// refinement noted last is noted again where that note stands
+    /// before it: every reading open began there or before, so none
+    /// misses a read, and one read again in a row inside them all is
+    /// noted once.
+    latest_reading: u32,
+    /// Every refinement made, each under the one it was made under.
+    refinements: Table<RefinementNode>,
+    /// Those in force, outermost first.
+    in_force: Vec<InForce>,
+}
+
+/// A refinement, read by its handle. O(1).
+impl std::ops::Index<Refinement> for Readings {
+    type Output = RefinementNode;
+
+    #[inline]
+    fn index(&self, refinement: Refinement) -> &RefinementNode {
+        &self.refinements[refinement.0]
+    }
+}
+
+/// Where the readings stood at a mark of the region.
+pub(crate) struct ReadingsMark {
+    /// The refinement in force, which the region restores first
+    /// (`Region::rollback`).
+    refined: Option<Refinement>,
+    refinements: usize,
+    dependent: u64,
+    passed: u64,
+    passed_cells: usize,
+    refined_reads: usize,
+}
+
+impl ReadingsMark {
+    /// The refinement in force at the mark.
+    #[inline]
+    pub(crate) fn refined(&self) -> Option<Refinement> {
+        self.refined
+    }
+}
+
+/// An attempt taken back leaves what it read read, as `met` is left, and
+/// takes back the refinements it made: a read of one is a step of its own
+/// work. The refinements in force are restored before (`restore`), since
+/// ending one reads the trail and the nodes.
+impl luminus_structures::Part for Readings {
+    type Mark = ReadingsMark;
+
+    fn mark(&mut self) -> ReadingsMark {
+        let Self {
+            positional: _,
+            dependent,
+            passed,
+            passed_cells,
+            met: _,
+            refined_reads,
+            latest_reading: _,
+            refinements,
+            in_force,
+        } = self;
+        ReadingsMark {
+            refined: in_force.last().map(|in_force| in_force.refinement),
+            refinements: refinements.len(),
+            dependent: *dependent,
+            passed: *passed,
+            passed_cells: passed_cells.len(),
+            refined_reads: refined_reads.len(),
+        }
+    }
+
+    fn keep(&mut self, _: ReadingsMark) {}
+
+    fn back(&mut self, mark: ReadingsMark) {
+        self.dependent = mark.dependent;
+        self.passed = mark.passed;
+        self.passed_cells.truncate(mark.passed_cells);
+        // What was read stays read, as `met` does; a refinement the
+        // attempt made is gone, and its number is made again.
+        let from = mark.refined_reads.min(self.refined_reads.len());
+        for read in &mut self.refined_reads[from..] {
+            if let RestedOn::Refinement(refinement) = *read
+                && refinement.0.index() >= mark.refinements
+            {
+                *read = RestedOn::GivenUp;
+            }
+        }
+        self.refinements.truncate(mark.refinements);
+    }
+}
+
+impl Readings {
+    pub(crate) fn new() -> Self {
+        Self {
+            positional: std::sync::atomic::AtomicU64::new(0),
+            dependent: 0,
+            passed: 0,
+            passed_cells: Vec::new(),
+            met: Vec::new(),
+            refined_reads: Vec::new(),
+            latest_reading: 0,
+            refinements: Table::new(),
+            in_force: Vec::new(),
+        }
+    }
+
+    /// Nothing read, no refinement made.
+    pub(crate) fn clear(&mut self) {
+        self.positional
+            .store(0, std::sync::atomic::Ordering::Relaxed);
+        self.dependent = 0;
+        self.passed = 0;
+        self.passed_cells.clear();
+        self.met.clear();
+        self.refined_reads.clear();
+        self.latest_reading = 0;
+        self.refinements.truncate(0);
+        self.in_force.clear();
+    }
+
+    /// Whether a refinement is in force, whose end may take back a cell
+    /// written now (`cells.rs`). O(1).
+    #[inline]
+    pub(crate) fn refining(&self) -> bool {
+        !self.in_force.is_empty()
+    }
+
+    /// How many cells that went past a variable are listed, where a run
+    /// of the machine begins (`collect.rs`). O(1).
+    pub(crate) fn passed_cells(&self) -> usize {
+        self.passed_cells.len()
+    }
+
+    /// Asks again about every neutral listed from `position` on, as a
+    /// collection renames or drops them. O(those neutrals).
+    pub(crate) fn keep_passed_since(
+        &mut self,
+        position: usize,
+        mut kept: impl FnMut(Neutral) -> Option<Neutral>,
+    ) {
+        let noted = position.min(self.passed_cells.len());
+        let mut to = noted;
+        for at in noted..self.passed_cells.len() {
+            if let Some(neutral) = kept(self.passed_cells[at]) {
+                self.passed_cells[to] = neutral;
+                to += 1;
+            }
+        }
+        self.passed_cells.truncate(to);
+    }
+}
+
+/// What the rules read of the readings through the region.
 impl Region {
+    /// Where an opening begins (`Readings::since`).
+    #[inline]
+    #[must_use]
+    pub fn since(&self) -> Since {
+        self.readings.since()
+    }
+
+    /// Whether a reading that began at `start` read what may rest on a
+    /// refinement. O(1).
+    #[inline]
+    #[must_use]
+    pub fn read_refined_since(&self, start: ReadingStart) -> bool {
+        self.readings.read_refined_since(start)
+    }
+
+    /// The deepest refinement in force a reading that began at `start`
+    /// read (`Readings::read_under`).
+    #[inline]
+    #[must_use]
+    pub fn read_under(&self, start: ReadingStart) -> ReadUnder {
+        self.readings.read_under(start)
+    }
+
+    /// Where the reads that make an answer not final stand. O(1).
+    #[inline]
+    pub fn finality_mark(&self) -> FinalityMark {
+        self.readings.finality_mark()
+    }
+
+    /// The unknowns met unsolved since a reading began. O(1).
+    #[inline]
+    #[must_use]
+    pub fn met_since(&self, start: ReadingStart) -> &[Unknown] {
+        self.readings.met_since(start)
+    }
+
+    /// Where the unknowns noted stand (`Readings::met_mark`). O(1).
+    #[inline]
+    pub fn met_mark(&self) -> MetMark {
+        self.readings.met_mark()
+    }
+
+    /// Whether an unknown was noted since a mark. O(1).
+    #[inline]
+    #[must_use]
+    pub fn met_past(&self, mark: &MetMark) -> bool {
+        self.readings.met_past(mark)
+    }
+
+    /// The refinement in force, the innermost.
+    #[inline]
+    #[must_use]
+    pub fn refined(&self) -> Option<Refinement> {
+        self.readings.refined()
+    }
+
+    /// Whether a refinement is in force: none is always.
+    #[inline]
+    #[must_use]
+    pub fn in_force(&self, refinement: Option<Refinement>) -> bool {
+        self.readings.in_force(refinement)
+    }
+
+    /// Whether `inner` is `outer` or was made under it.
+    #[inline]
+    #[must_use]
+    pub fn encloses(&self, outer: Option<Refinement>, inner: Option<Refinement>) -> bool {
+        self.readings.encloses(outer, inner)
+    }
+
+    /// The variables defined by the refinements in force made under
+    /// `since` and after it, the innermost first.
+    #[inline]
+    #[must_use]
+    pub fn refined_under(&self, since: Option<Refinement>) -> Vec<Local> {
+        self.readings.refined_under(since)
+    }
+}
+
+impl Readings {
     /// Where an opening begins: what it reads from here on says whether
     /// what it finds is kept in a cell (`keep_step`, `keep_weak_head`).
     #[inline]
-    pub fn since(&self) -> Since {
+    pub(crate) fn since(&self) -> Since {
         Since {
             dependent: self.dependent,
             positional: self.positional.load(std::sync::atomic::Ordering::Relaxed),
@@ -220,7 +516,7 @@ impl Region {
     /// Whether a reading that began at `start` read what may rest on a
     /// refinement. O(1).
     #[inline]
-    pub fn read_refined_since(&self, start: ReadingStart) -> bool {
+    pub(crate) fn read_refined_since(&self, start: ReadingStart) -> bool {
         self.dependent != start.dependent
     }
 
@@ -228,7 +524,7 @@ impl Region {
     /// read. O(the refinements it read, each noted once in a row, times
     /// those in force).
     #[inline]
-    pub fn read_under(&self, start: ReadingStart) -> ReadUnder {
+    pub(crate) fn read_under(&self, start: ReadingStart) -> ReadUnder {
         match self.deepest_read(start) {
             Some(Some(depth)) => ReadUnder::Refinement(self.in_force[depth].refinement),
             Some(None) => ReadUnder::Nothing,
@@ -318,7 +614,7 @@ impl Region {
     /// Where the reads that make an answer not final stand
     /// (`take_not_final`). O(1).
     #[inline]
-    pub fn finality_mark(&self) -> FinalityMark {
+    pub(crate) fn finality_mark(&self) -> FinalityMark {
         FinalityMark(self.refined_reads.len() as u32)
     }
 
@@ -371,7 +667,7 @@ impl Region {
     /// The unknowns met unsolved since a reading began, solved since or
     /// not. Empty where none was, which costs one comparison.
     #[inline]
-    pub fn met_since(&self, start: ReadingStart) -> &[Unknown] {
+    pub(crate) fn met_since(&self, start: ReadingStart) -> &[Unknown] {
         self.met.get(start.met as usize..).unwrap_or(&[])
     }
 
@@ -379,7 +675,7 @@ impl Region {
     /// back what it read (`unmet`), or to ask whether it met one
     /// (`met_past`). O(1).
     #[inline]
-    pub fn met_mark(&self) -> MetMark {
+    pub(crate) fn met_mark(&self) -> MetMark {
         MetMark(self.met.len())
     }
 
@@ -387,7 +683,7 @@ impl Region {
     /// was taken back. O(1).
     #[inline]
     #[must_use]
-    pub fn met_past(&self, mark: &MetMark) -> bool {
+    pub(crate) fn met_past(&self, mark: &MetMark) -> bool {
         self.met.len() != mark.0
     }
 
@@ -498,14 +794,14 @@ impl Region {
 
     /// The refinement in force, the innermost.
     #[inline]
-    pub fn refined(&self) -> Option<Refinement> {
+    pub(crate) fn refined(&self) -> Option<Refinement> {
         self.in_force.last().map(|in_force| in_force.refinement)
     }
 
     /// Whether a refinement is in force: none is always. O(the refinements
     /// in force).
     #[inline]
-    pub fn in_force(&self, refinement: Option<Refinement>) -> bool {
+    pub(crate) fn in_force(&self, refinement: Option<Refinement>) -> bool {
         refinement.is_none_or(|refinement| {
             self.in_force
                 .iter()
@@ -517,7 +813,7 @@ impl Region {
     /// `outer` holds under `inner`. None encloses every refinement.
     /// O(the refinements between the two).
     #[inline]
-    pub fn encloses(&self, outer: Option<Refinement>, inner: Option<Refinement>) -> bool {
+    pub(crate) fn encloses(&self, outer: Option<Refinement>, inner: Option<Refinement>) -> bool {
         let mut at = inner;
         loop {
             if at == outer {
@@ -533,7 +829,7 @@ impl Region {
     /// The variables defined by the refinements in force that were made
     /// under `since` and after it, the innermost first.
     #[inline]
-    pub fn refined_under(&self, since: Option<Refinement>) -> Vec<Local> {
+    pub(crate) fn refined_under(&self, since: Option<Refinement>) -> Vec<Local> {
         self.in_force
             .iter()
             .rev()
@@ -568,13 +864,16 @@ impl Region {
     pub(crate) fn put_in_force(
         &mut self,
         rule: RuleInForce,
+        nodes: &mut Nodes,
+        cells: &mut Cells,
+        answers: &mut KeptAnswers,
         beside: &mut dyn Follows,
     ) -> Refinement {
         let refinement = Refinement(self.refinements.push(RefinementNode {
             parent: self.refined(),
             gives: Gives::Rule(rule),
         }));
-        self.enforce(refinement, beside);
+        self.enforce(refinement, nodes, cells, answers, beside);
         refinement
     }
 
@@ -585,50 +884,66 @@ impl Region {
         &mut self,
         local: Local,
         value: Value,
+        nodes: &mut Nodes,
+        cells: &mut Cells,
+        answers: &mut KeptAnswers,
         beside: &mut dyn Follows,
     ) -> Refinement {
         let refinement = Refinement(self.refinements.push(RefinementNode {
             parent: self.refined(),
             gives: Gives::Local(local, value),
         }));
-        self.enforce(refinement, beside);
+        self.enforce(refinement, nodes, cells, answers, beside);
         refinement
     }
 
-    fn enforce(&mut self, refinement: Refinement, beside: &mut dyn Follows) {
+    fn enforce(
+        &mut self,
+        refinement: Refinement,
+        nodes: &mut Nodes,
+        cells: &mut Cells,
+        answers: &mut KeptAnswers,
+        beside: &mut dyn Follows,
+    ) {
         if let Gives::Local(local, value) = self.refinements[refinement.0].gives {
-            self.nodes.define(local, value);
+            nodes.define(local, value);
             // A step past a variable with no value may not be taken where
             // the variable has one: each is taken again if asked.
             for neutral in std::mem::take(&mut self.passed_cells) {
-                self.nodes.forget_passed(neutral);
+                nodes.forget_passed(neutral);
             }
         }
         self.in_force.push(InForce {
             refinement,
-            trail: self.cells.position(),
+            trail: cells.position(),
         });
-        self.answers.enter();
+        answers.enter();
         beside.entered();
     }
 
     /// Ends the innermost refinement in force: its variable has no value,
     /// and what read it is forgotten: the cells through the variable, and
     /// the answers that live in it (`answers.rs`).
-    fn lift(&mut self, beside: &mut dyn Follows) {
+    fn lift(
+        &mut self,
+        nodes: &mut Nodes,
+        cells: &mut Cells,
+        answers: &mut KeptAnswers,
+        beside: &mut dyn Follows,
+    ) {
         let Some(in_force) = self.in_force.pop() else {
             return;
         };
         if let Gives::Local(local, _) = self.refinements[in_force.refinement.0].gives {
-            self.nodes.undefine(local);
+            nodes.undefine(local);
         }
-        for cell in self.cells.since(in_force.trail) {
+        for cell in cells.since(in_force.trail) {
             if let Cell::Unfolded(neutral) = *cell {
-                self.nodes.forget_refined(neutral);
+                nodes.forget_refined(neutral);
             }
         }
-        self.cells.lifted(in_force.trail);
-        self.answers.lift();
+        cells.lifted(in_force.trail);
+        answers.lift();
         beside.lifted();
     }
 
@@ -636,7 +951,14 @@ impl Region {
     /// down to the first the two ways share are ended, and those of the
     /// other come into force again. O(the refinements between the two),
     /// beside what ending one forgets.
-    pub(crate) fn restore(&mut self, to: Option<Refinement>, beside: &mut dyn Follows) {
+    pub(crate) fn restore(
+        &mut self,
+        to: Option<Refinement>,
+        nodes: &mut Nodes,
+        cells: &mut Cells,
+        answers: &mut KeptAnswers,
+        beside: &mut dyn Follows,
+    ) {
         let mut entered = Vec::new();
         let mut at = to;
         // A refinement is made after the one it stands under, so the two
@@ -655,21 +977,201 @@ impl Region {
                     entered.push(target);
                     at = self.refinements[target.0].parent;
                 }
-                _ => self.lift(beside),
+                _ => self.lift(nodes, cells, answers, beside),
             }
         }
         for refinement in entered.into_iter().rev() {
-            self.enforce(refinement, beside);
+            self.enforce(refinement, nodes, cells, answers, beside);
         }
     }
 
-    /// Says that the rules stand at another position of the block: the
-    /// answers that read a member of the block in work go, since its
-    /// declaration and whether it unfolds may not be the same
-    /// (`termination.rs`). O(those answers).
+    /// Keeps a neutral opened one step, found since `since`, where
+    /// nothing read since rests on the position, which a cell outlives.
+    /// Where it read a refinement in force, a reader rests on the
+    /// refinements in force and the cell goes where the innermost ends
+    /// (`lift`), as a value a rule computed does (`keep_computed`); and
+    /// where it went past a variable with no value, the cell goes where
+    /// a refinement gives one (`passed`). Whether it was kept. The one way
+    /// evaluation writes the step of a cell.
     #[inline]
-    pub(crate) fn position_moved(&mut self, beside: &mut dyn Follows) {
-        self.answers.forget_positional();
-        beside.position_moved();
+    pub(crate) fn keep_step(
+        &mut self,
+        nodes: &mut Nodes,
+        cells: &mut Cells,
+        collection: &mut Collection,
+        neutral: Neutral,
+        value: Value,
+        since: Since,
+    ) -> bool {
+        if self.positional.load(std::sync::atomic::Ordering::Relaxed) != since.positional {
+            return false;
+        }
+        let rests = self.dependent != since.dependent;
+        let refined = rests && !self.in_force.is_empty();
+        self.write_cell(nodes, cells, collection, neutral, value, false);
+        if self.passed_since(since) {
+            nodes.note_passed(neutral);
+            self.passed_cells.push(neutral);
+        }
+        nodes.note_step(neutral, rests, refined);
+        true
+    }
+
+    /// `keep_weak_head` for an opening that is the reading that began at
+    /// `start`, which notes a step past a variable among its reads
+    /// (`passed_in`).
+    #[inline]
+    pub(crate) fn keep_read_weak_head(
+        &self,
+        nodes: &mut Nodes,
+        cells: &mut Cells,
+        collection: &mut Collection,
+        neutral: Neutral,
+        value: Value,
+        start: ReadingStart,
+    ) -> bool {
+        let since = Since {
+            dependent: start.dependent,
+            positional: start.positional,
+            passed: self.passed,
+        };
+        !self.passed_in(start)
+            && self.keep_weak_head(nodes, cells, collection, neutral, value, since)
+    }
+
+    /// Keeps the weak head of a neutral in place of its one step, found
+    /// since `since`: a value that is no neutral, with nothing read
+    /// since that rests on a refinement. Whether it was kept. The one
+    /// way evaluation writes a weak head into a cell.
+    #[inline]
+    pub(crate) fn keep_weak_head(
+        &self,
+        nodes: &mut Nodes,
+        cells: &mut Cells,
+        collection: &mut Collection,
+        neutral: Neutral,
+        value: Value,
+        since: Since,
+    ) -> bool {
+        let keeps = crate::nodes::is_whole(value) && self.keeps(since) && !self.passed_since(since);
+        if keeps && nodes[neutral].unfolded != Some(value) {
+            self.write_cell(nodes, cells, collection, neutral, value, true);
+        }
+        keeps
+    }
+
+    /// Keeps what a rule that compares computed a neutral to, found since
+    /// `since`, for as long as what it read holds, as a step is kept
+    /// (`keep_step`); nothing is kept where it went past a variable with
+    /// no value. O(1).
+    #[inline]
+    pub(crate) fn keep_computed(
+        &mut self,
+        nodes: &mut Nodes,
+        cells: &mut Cells,
+        collection: &mut Collection,
+        neutral: Neutral,
+        value: Value,
+        since: Since,
+    ) {
+        if !self.passed_since(since) {
+            self.keep_step(nodes, cells, collection, neutral, value, since);
+        }
+    }
+
+    /// Keeps what a rule that compares opened a neutral to, found since
+    /// `since`: a cell that rests on the refinements in force wherever it
+    /// is read, where nothing read since rests on the position, which a
+    /// cell outlives (`keeps`).
+    #[inline]
+    pub(crate) fn unfold_compared(
+        &self,
+        nodes: &mut Nodes,
+        cells: &mut Cells,
+        collection: &mut Collection,
+        neutral: Neutral,
+        value: Value,
+        since: Since,
+    ) {
+        if self.positional.load(std::sync::atomic::Ordering::Relaxed) == since.positional
+            && !self.passed_since(since)
+        {
+            self.write_cell(nodes, cells, collection, neutral, value, false);
+            nodes.note_step(neutral, true, false);
+        }
+    }
+
+    /// Gives a cell the weak head another cell on its way already holds,
+    /// or gives back the one it held: nothing is read, so nothing rests
+    /// on a refinement that the cell it came from did not.
+    #[inline]
+    pub(crate) fn give_weak_head(
+        &self,
+        nodes: &mut Nodes,
+        cells: &mut Cells,
+        collection: &mut Collection,
+        neutral: Neutral,
+        value: Value,
+    ) {
+        self.write_cell(nodes, cells, collection, neutral, value, true);
+    }
+
+    fn write_cell(
+        &self,
+        nodes: &mut Nodes,
+        cells: &mut Cells,
+        collection: &mut Collection,
+        neutral: Neutral,
+        value: Value,
+        whole: bool,
+    ) {
+        nodes.write_unfolded(neutral, value, whole);
+        self.wrote(cells, collection, Cell::Unfolded(neutral));
+    }
+
+    /// Keeps the value of a suspension, found since `since`, where
+    /// nothing read since rests on a refinement or the position: the
+    /// suspension is the one value of its term in its environment
+    /// wherever it is read (`suspended`), which may be under no
+    /// refinement and at another position. Whether it was kept. The one
+    /// way evaluation writes a forced cell.
+    #[inline]
+    pub(crate) fn keep_forced(
+        &self,
+        nodes: &mut Nodes,
+        cells: &mut Cells,
+        collection: &mut Collection,
+        suspended: Suspended,
+        value: Value,
+        since: Since,
+    ) -> bool {
+        let keeps = self.keeps(since) && !self.passed_since(since);
+        if keeps {
+            nodes.write_forced(suspended, value);
+            self.wrote(cells, collection, Cell::Forced(suspended));
+        }
+        keeps
+    }
+
+    /// Writes the solution of an unknown into its cell. O(1).
+    #[inline]
+    pub(crate) fn solve(
+        &self,
+        nodes: &mut Nodes,
+        cells: &mut Cells,
+        collection: &mut Collection,
+        flexible: Flexible,
+        value: Value,
+    ) {
+        nodes.write_solved(flexible, value);
+        self.wrote(cells, collection, Cell::Solved(flexible));
+    }
+
+    /// Notes a cell that was written: for a checkpoint or a refinement to take it back, and,
+    /// where the node is older than the run in work, for a collection
+    /// to find what it holds.
+    fn wrote(&self, cells: &mut Cells, collection: &mut Collection, cell: Cell) {
+        cells.wrote(cell, self);
+        collection.wrote_cell(cell);
     }
 }

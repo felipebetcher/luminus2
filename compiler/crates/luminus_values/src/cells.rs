@@ -12,6 +12,7 @@
 //! since its mark). Space: one entry for each cell noted.
 
 use crate::nodes::{Flexible, Neutral, Suspended};
+use crate::readings::Readings;
 
 /// A cell of the region that was written after a checkpoint.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -78,9 +79,9 @@ impl Cells {
 
     /// Ends a mark: where no other mark is open and no refinement is in
     /// force, nobody may take a cell back, and the trail is emptied.
-    pub(crate) fn end(&mut self, _: CellsMark, refined: bool) {
+    pub(crate) fn end(&mut self, _: CellsMark, readings: &Readings) {
         self.marks -= 1;
-        if self.marks == 0 && !refined {
+        if self.marks == 0 && !readings.refining() {
             self.trail.clear();
         }
     }
@@ -88,8 +89,8 @@ impl Cells {
     /// Notes a cell written, where a mark is open or a refinement in
     /// force. O(1).
     #[inline]
-    pub(crate) fn wrote(&mut self, cell: Cell, refined: bool) {
-        if self.marks > 0 || refined {
+    pub(crate) fn wrote(&mut self, cell: Cell, readings: &Readings) {
+        if self.marks > 0 || readings.refining() {
             self.trail.push(cell);
         }
     }

@@ -69,7 +69,7 @@ impl<'s> State<'s> {
     #[inline]
     pub fn opened_local(&mut self, local: crate::value::Local) -> Option<Value> {
         if self.region[local].refined {
-            self.region.read_refined(Some(local));
+            self.region.readings.read_refined(Some(local));
         }
         self.region[local].value
     }
@@ -79,7 +79,7 @@ impl<'s> State<'s> {
     pub(super) fn is_action(&self, work: &TermBuilder<'s>, global: Global) -> bool {
         match self.sources[global.source.0 as usize].block {
             None => {
-                self.region.read_position();
+                self.region.readings.read_position();
                 work.acts(global.member)
                     .is_some_and(luminus_terms::Acts::is_action)
             }
@@ -594,7 +594,7 @@ impl<'s> State<'s> {
     pub fn declaration(&self, work: &TermBuilder<'s>, global: Global) -> Option<Declaration> {
         match self.sources[global.source.0 as usize].block {
             None => {
-                self.region.read_position();
+                self.region.readings.read_position();
                 self.declared_here(work, global.member)
             }
             Some(block) => block.declaration(global.member),
