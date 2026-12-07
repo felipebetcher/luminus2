@@ -478,6 +478,23 @@ read.
    - Size: `forms.rs` and `steps.rs`, about 60 lines, a new `Step`
      variant.
    - It moves 2 R to K. No program known moves.
+   - Stopped (Order 4), on the branch `refactor/order-4`. `check_inferred`
+     kept the wait as `Step::Inferred`, and the end of the statement chose
+     the form's own type. The quick run: 471 of 876 fail, and 7 programs
+     fault with LUS9003, a wait nothing keeps. The shortest is
+     `tests/matching/refined_sum_occurrence.lus`, said at the whole of
+     `zeroed`, whose type holds a `match` compared with `0`:
+
+     ```
+     zeroed = function (b: Natural) -> match pick(b) { .Zero { Natural.Zero } .Successor(_) { Natural.Zero } } == 0 { … }
+     ```
+
+     The others: `loops/after_a_jump.lus` and `loops/measure.lus`, at a
+     `loop`; `memory/allocations_apart.lus`, `rep.lus`,
+     `repeated_cells.lus` and `strings.lus`, at `library/memory.lus`
+     2170, the `value` given to `Frozen`. A form kept with its type open
+     is read where it stands by a step that cannot wait, as the `_` of
+     row 3 is by a branch's block (Order 2).
 5. **After the text decides §3: rows 13, 62, r3 (one rule), 26, 61 and
    64, and the readers r1 and r2.**
    - Size: `decided_early.rs`, `motives.rs`, `questions.rs`,
