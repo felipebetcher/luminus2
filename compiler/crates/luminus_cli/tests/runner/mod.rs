@@ -203,7 +203,6 @@ pub(crate) fn base(limits: Limits) -> Arc<Base> {
         let base = Arc::new(Base::new(&sources, limits).0);
         let said = tunings(Tunings::All, "")
             .into_iter()
-            .chain(tunings(Tunings::Certified, ""))
             .find(|(tuned, _)| *tuned == limits)
             .map_or("as written", |(_, said)| said);
         COSTS.took(
@@ -835,17 +834,12 @@ pub(crate) enum Tunings {
     /// Every tuning on every program and on the library: the run that
     /// closes a phase.
     All,
-    /// The tuning alone where the replay checks the answers the search's
-    /// index left (`Certified`): where the two readings of the path part,
-    /// the program says LUS9003 there. No other run takes it while the
-    /// programs show partings.
-    Certified,
 }
 
 impl Tunings {
     /// The tunings a run asks for among its arguments, which it takes
-    /// out: `tunings=all`, `tunings=none`, `tunings=certified`, or none
-    /// of them for those of a commit.
+    /// out: `tunings=all`, `tunings=none`, or neither for those of a
+    /// commit.
     pub(crate) fn take(arguments: &mut Vec<String>) -> Self {
         let mut taken = Self::Commit;
         arguments.retain(|argument| match argument.as_str() {
@@ -855,10 +849,6 @@ impl Tunings {
             }
             "tunings=none" => {
                 taken = Self::None;
-                false
-            }
-            "tunings=certified" => {
-                taken = Self::Certified;
                 false
             }
             _ => true,
@@ -935,16 +925,6 @@ pub(crate) fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)
         replayed: Replayed::AtEachStatement,
         certified: Certified::Unchecked,
     };
-    if run == Tunings::Certified {
-        let certified = Tuning {
-            certified: Certified::Checked,
-            ..Tuning::default()
-        };
-        return vec![(
-            tuned(certified),
-            "where the replay checks the answers the search's index left",
-        )];
-    }
     let mut tunings = Vec::new();
     if run == Tunings::None || run == Tunings::Commit && beside(program) {
         return tunings;
@@ -986,6 +966,16 @@ pub(crate) fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)
                 ..Tuning::default()
             }),
             "where the count is replayed once each definition is whole",
+        ),
+        // The replay checks the answers the search's index left
+        // (`Certified`): where the two readings of the path part, the
+        // program says LUS9003 there.
+        (
+            tuned(Tuning {
+                certified: Certified::Checked,
+                ..Tuning::default()
+            }),
+            "where the replay checks the answers the search's index left",
         ),
         // No shortcut, no collection, and the walks on the smallest
         // stacks, crossing to another often.

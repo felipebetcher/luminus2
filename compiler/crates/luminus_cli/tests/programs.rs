@@ -14,14 +14,12 @@
 //! A filter is a part of a path under `tests/`, so it names one program or
 //! one folder; with none, every program runs but those `runner::OWED`
 //! keeps out, which a run takes where a filter names them.
-//! `tunings=none`, `tunings=all` and `tunings=certified` are of the net
-//! of programs (`runner::Tunings`): none is the quick run, each program
-//! as written and nothing else; all is every tuning on every program and
-//! on the library, as the run that closes a phase takes it; certified
-//! takes, in their place, the one where the replay checks the answers
-//! the search's index left. None of them is the whole run of a task,
-//! before its commits land (`tests/CLAUDE.md`, Running, says which run
-//! is made when).
+//! `tunings=none` and `tunings=all` are of the net of programs
+//! (`runner::Tunings`): none is the quick run, each program as written
+//! and nothing else; all is every tuning on every program and on the
+//! library, as the run that closes a phase takes it. Neither is the
+//! whole run of a task, before its commits land (`tests/CLAUDE.md`,
+//! Running, says which run is made when).
 //! `rewrite=`, `pairs`, `pairs=all`, `brief` and `write-table` are of
 //! meetings. The nets of a run are those it names with `net=`, or else
 //! those its options are of, or else both. Meetings makes one check of
