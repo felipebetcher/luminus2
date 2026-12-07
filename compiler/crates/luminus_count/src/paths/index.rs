@@ -489,6 +489,8 @@ impl Index {
     /// A record whose walk is in work is read as one whose path goes on,
     /// as the replay reads no such record yet, and is settled at a later
     /// question. O(the events of the records read again).
+    // tidy(ends): the records placed, read up the tree of placements: a record is placed
+    // once, in the record of the walk that holds its own (`stands`, `count_stood`)
     fn settle(&mut self, check: &mut Counting<'_>) {
         let mut open = Vec::new();
         while let Some(record) = self.unsettled.pop() {
@@ -905,6 +907,8 @@ impl Index {
     /// (`replay/uses.rs`, `spent_by`). `whole` says whether a use of the
     /// local itself counts, or only one that read a field of it on the
     /// way.
+    // tidy(ends): the fields a pattern bound out of a local, each bound after the local it
+    // is a field of, and those locals going out, each bound before
     fn spent(
         &self,
         check: &mut Counting<'_>,

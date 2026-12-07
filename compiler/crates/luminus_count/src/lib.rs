@@ -9,6 +9,7 @@
 //! statement.
 //!
 //! tidy(costless): the modules of the crate
+//! tidy(scope ends): the count, whose every walk ends
 
 pub mod action;
 mod constant;

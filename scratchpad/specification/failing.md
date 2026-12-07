@@ -1586,19 +1586,6 @@ in its cell until the refinement ends (`luminus_values`,
 reach it are checked in every run. `loops/server_read.lus` and
 `library/stream.lus` pass.
 
-## Walks whose end the tidy does not read yet
-
-The tidy rule `ends` (`compiler/tidy/src/ends.rs`) asks each function
-that pops a worklist and spends no step to say what ends it. Every crate
-of the rules, the solvers, the checker, the values and the levels opts in
-at its root, but `luminus_count`, which another piece of work changes
-(`entries.rs`, `leaned_decided`, a walk of members leaned on in a cycle).
-Its nine such loops (`action.rs`, `log.rs`, `paths/index.rs`,
-`entries.rs`, `constant.rs`, `replay/uses.rs` three times,
-`replay.rs`) take their marks, and the crate its `//! tidy(scope
-ends)`, once that work lands. A `loop` or a `while` over anything but a
-worklist is not read by the rule; a recursion is read by `bounded`.
-
 ## Refused where the text accepts, with no program yet
 
 Run as written here, each at `8053e4ee6`.

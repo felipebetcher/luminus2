@@ -82,6 +82,7 @@ impl<'s> Counting<'s> {
     /// a call that is no term at a depth where a chain of these ends in one
     /// (`language/syntax.md`, Blocks), so a statement met again adds
     /// nothing. O(the statements and members it reaches).
+    // tidy(ends): the statements a verdict leaned on, each read once (`met`)
     pub(crate) fn leaned_decided(
         &self,
         leaned: Leaned,

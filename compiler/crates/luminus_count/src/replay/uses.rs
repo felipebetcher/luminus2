@@ -196,6 +196,7 @@ impl Uses {
     /// was logged when an answer was asked: the replay's reading of what
     /// the search's index answered here (`paths/index.rs`, `Answer`).
     /// O(the nodes above and under it).
+    // tidy(ends): the slots of a local, a tree, as in `earliest_use`
     pub(super) fn spent_by(
         &self,
         paths: &Paths,
@@ -241,6 +242,7 @@ impl Uses {
     /// The first use found in the parts of a node, in the order of the
     /// parts and each before its own: a walk with a stack of its own, so
     /// a path of many fields nests nothing. O(the nodes under it).
+    // tidy(ends): the slots of a local, a tree, as in `earliest_use`
     fn used_below(&self, node: Slot) -> Option<Spot> {
         let mut pending = vec![self.nodes[node].first_child];
         while let Some(at) = pending.pop() {
@@ -314,6 +316,8 @@ impl Uses {
     /// The earliest use on the path of a node, of a whole it is a part of
     /// or of a part of it, with its time. O(the nodes above it and under
     /// it).
+    // tidy(ends): the slots of a local, a tree: each slot is made once, with its parent,
+    // and linked once among its parent's children (`part`)
     fn earliest_use(&self, node: Slot) -> Option<(Spot, u32)> {
         let mut earliest: Option<(Spot, u32)> = None;
         let mut keep = |entry: &Node| {

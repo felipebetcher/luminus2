@@ -2399,6 +2399,9 @@ impl<'s> Counting<'s> {
     // tidy(as_it_stands): a value the program has in hand, read by its form: one not written with a
     // constructor is no value in hand
     // tidy(decides type_of_waiting): the type of what a projection reads a field of
+    // tidy(ends): the parts of a value, each made before the value that holds it, and
+    // what a projection reads, made before it; what is forced on the way spends the machine's
+    // steps
     pub fn in_hand_value(&mut self, value: Value, type_: Value) -> Result<bool, Refusal> {
         let mut work: ValuesTyped = vec![(value, type_)];
         while let Some((value, type_)) = work.pop() {

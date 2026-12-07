@@ -350,6 +350,7 @@ impl<'s> Counting<'s> {
     /// or a field of a variable held so: a call through it is a term.
     /// O(the fields of the records from the variable to it).
     // tidy(decides spine_step): whether a field on the way is held ghost, at each node
+    // tidy(ends): the fields of a projection read down its chain, a list that only shrinks
     fn field_held_ghost(&mut self, neutral: Neutral) -> Rule<bool> {
         let mut fields = Vec::new();
         let mut at = neutral;

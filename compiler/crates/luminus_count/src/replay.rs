@@ -1541,6 +1541,8 @@ impl<'s> Counting<'s> {
     /// A field held `ghost` holds no value, and is no use. O(the fields
     /// at every depth).
     // tidy(as_it_stands): each field a branch bound, the variable it made for it
+    // tidy(ends): the fields a `match` refined a local to, each made by the pattern after
+    // the local it is a field of
     fn refined_fields(&mut self, paths: &Paths, local: Local) -> Rule<Option<Vec<(Local, u32)>>> {
         let mut fields = Vec::new();
         let mut work = vec![local];

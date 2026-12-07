@@ -220,6 +220,9 @@ impl<'s> Counting<'s> {
     /// What stops a part the checker computes, read as `reading` says.
     // tidy(as_it_stands): what the checker computes read to a value form: a value that waits on an
     // unknown is stuck there (`StuckAt`)
+    // tidy(ends): the parts of a value, each made before the value that holds it, and
+    // the value of a local, which never names the local (the occurs check of `unify.rs`); what
+    // is computed on the way spends the machine's steps
     fn stuck_in_checker(
         &mut self,
         value: Value,
