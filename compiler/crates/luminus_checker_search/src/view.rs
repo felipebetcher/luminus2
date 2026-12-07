@@ -23,7 +23,7 @@ use luminus_checker_state::holder::HoldsChecker;
 /// What the search for proofs keeps over one block.
 pub struct SearchKept {
     /// Whether the closure of decided equality is asking the arithmetic
-    /// of two numbers (`equality.rs`): that hole does not ask the
+    /// of two numbers (`equality/`): that hole does not ask the
     /// closure again. Set by `Closing` alone.
     closing: bool,
     /// What the outermost goal the driver asks may still spend, with

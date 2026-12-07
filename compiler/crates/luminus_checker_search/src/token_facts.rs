@@ -17,7 +17,7 @@
 //!   part of an access gives `bounded`, and `below_frozen` with each
 //!   `Frozen` at its address; one that is the number of an address gives
 //!   `placed` of each access at it.
-//! - The closure (`equality.rs`), at its nodes, in the rounds the rules
+//! - The closure (`equality/`), at its nodes, in the rounds the rules
 //!   with a condition run (`instances`, beside `conditional.rs`), each
 //!   fact tried once by its role and the places of its tokens and given
 //!   as an equation or a difference: a node that is the content of an
@@ -98,7 +98,7 @@ pub(crate) struct Facts {
 
 impl Facts {
     /// How many facts were tried: each counts as a merge of the closure
-    /// it is given to (`equality.rs`).
+    /// it is given to (`equality/`).
     pub(crate) fn tried(&self) -> usize {
         self.tried.len()
     }

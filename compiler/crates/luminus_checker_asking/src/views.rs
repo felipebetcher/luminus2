@@ -11,7 +11,7 @@
 //! meets, its range (`luminus_checker_search`, `decided.rs`); decided
 //! equality asks the arithmetic of the numbers of two values that would
 //! make two calls one, and an equation of the numbers it proves makes the
-//! values one (`luminus_checker_search`, `equality.rs`). Each is a call of
+//! values one (`luminus_checker_search`, `equality/`). Each is a call of
 //! a lemma of the prelude over the view (`Role::ViewEqual`, `ViewDiffer`,
 //! `ViewNotDiffer`, `ViewInRange`, `ViewInjective`), so nothing here names
 //! a type of the library. This is Lean's `ToInt` as `grind` reads it: the

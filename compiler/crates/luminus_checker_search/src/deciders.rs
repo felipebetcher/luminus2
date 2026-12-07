@@ -289,7 +289,7 @@ pub(crate) enum Said {
     /// A counterexample of arithmetic (`decided.rs`).
     Counterexample(Box<crate::decided::Counterexample>),
     /// Two terms the equations in scope do not prove equal
-    /// (`equality.rs`).
+    /// (`equality/`).
     NotEqual(crate::equality::NotEqual),
     /// A part of a type of which a judgment does not hold
     /// (`judgment.rs`).

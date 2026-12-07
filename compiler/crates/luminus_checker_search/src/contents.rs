@@ -15,7 +15,7 @@
 //!   of `Full` at `v`, with `Filled(v)` a part. A content that is no
 //!   constructor as it stands, as a cell read off a list of contents,
 //!   is first brought to one by the closure with the rules of Contents
-//!   (`equality.rs`, `constructed`; `language/proofs.md`, Contents), and
+//!   (`equality/rounds.rs`, `constructed`; `language/proofs.md`, Contents), and
 //!   the proof cast along the equation of the two goals, a part the
 //!   closure proves. Dafny reads a cell of a sequence the same way, by
 //!   the axioms of `Seq#Index` over each function that builds one.

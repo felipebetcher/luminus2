@@ -44,7 +44,7 @@
 //! twice: its numbers first, which stay, so their atoms are given what
 //! the checker states of them; then its statement, inside
 //! `HeldReading::aside`, which is searched and taken back (`ask`). A pair of numbers the closure
-//! asks of (`equality.rs`, `exchanged`) is read the same way, each
+//! asks of (`equality/exchange.rs`, `exchanged`) is read the same way, each
 //! number once, and first looked at in a solution of the problem with no
 //! goal (`pair`), kept while the problem does not change: two numbers of
 //! different values in it are not proved one, two of one value are not

@@ -1044,7 +1044,7 @@ builds a goal or a proof from is made by the rule of a call over values
 so a goal of the wrong type is refused where it is made, with both
 types, and no rule-less builder of values is the checker's. The
 deciders are each in the module of what they decide: the arithmetic
-(`decided.rs`), decided equality (`equality.rs`), the judgments
+(`decided.rs`), decided equality (`equality/`), the judgments
 (`judgment.rs`), `Full` and `Filled` (`contents.rs`), `Valid` and
 `Kept` (`valid.rs`), a disjunction (`disjunction.rs`).
 
@@ -1110,7 +1110,7 @@ run of constructors of its operands, or by the body of a fraction type
 
 A hole of `Equal` at any type, or one the arithmetic does not refute,
 is decided by the congruence closure of the equations in scope
-(`luminus_checker_search`, `equality.rs`). The checker reads the goal and
+(`luminus_checker_search`, `equality/`). The checker reads the goal and
 the hypotheses into nodes, `luminus_decide` closes them and explains
 what it found (`closure.rs`), and the explanation is written as a term
 of the lemmas of the prelude, one statement for each step, which the
@@ -1650,7 +1650,7 @@ changes with the number. The rules' are the fields of `Limits`
 conversion, the bytes of stack its walks may grow to, the bytes of
 values it holds, and the definitions a quote may open one inside
 another. A search has its own: the merges of one closure
-(`equality.rs`), and for one goal the driver of deciders asks and every
+(`equality/`), and for one goal the driver of deciders asks and every
 goal asked while it is, the questions of proof by cases (`cases.rs`)
 and the operations of every search of the arithmetic (`decided.rs`),
 each operation a term of a pivot weighed by the words of its numbers

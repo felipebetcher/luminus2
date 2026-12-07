@@ -474,7 +474,7 @@ fn the_pairs_the_closure_asks_are_asked_of_one_problem() {
     // `g(a_i)` and `g(a_j)` would be one where `a_i` and `a_j` are, so
     // the closure asks the arithmetic of each pair of the `a`s, and of
     // each again where they are not one (`luminus_checker_search`,
-    // `equality.rs`, `exchanged`). Each is asked of the one problem the
+    // `equality/exchange.rs`, `exchanged`). Each is asked of the one problem the
     // question holds, read once (`held.rs`): a solution of it tells the
     // pairs apart, and a pair it does not is searched over that problem.
     // So the steps grow as the pairs do, `n^2`: 14,000 at 8 calls and

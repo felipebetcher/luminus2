@@ -3,13 +3,13 @@
 //! `language/proofs.md`, Contents). Conversion never reads them.
 //!
 //! **The steps.** The values a procedure reads are interned as the
-//! nodes of a congruence closure (`equality.rs`, `Reader`): the sides of
+//! nodes of a congruence closure (`equality/`, `Reader`): the sides of
 //! the closure's equations, or the atoms of the arithmetic's reading. A
 //! node is read as the closure reads it, a call opened and stepped by the
-//! rules with no condition (`equality.rs`, `computed`), and two calls that
+//! rules with no condition (`equality/reading.rs`, `computed`), and two calls that
 //! differ only at a proposition are one class. A call the goal or a
 //! hypothesis writes whose head has such a rule is a node as it stands
-//! too, one class with what it computes to (`equality.rs`,
+//! too, one class with what it computes to (`equality/reading.rs`,
 //! `written_calls`): `fixed_integer_bytes(from_numbers(s, w, values))`
 //! opens to its bytes, and the rule on it is met all the same. At each call whose head
 //! has rules with a condition, the rules' tree proposes each rule whose
@@ -67,7 +67,7 @@
 //! are matched in for a goal of arithmetic (`steps`) states to it only
 //! what it proves of the terms the two share, the atoms the arithmetic
 //! read and what it interprets, each equal to the first of its class
-//! (`equality.rs`, `Exchange`), as Nelson and Oppen share the equalities
+//! (`equality/exchange.rs`, `Exchange`), as Nelson and Oppen share the equalities
 //! of shared variables. An equation whose explanation reads an instance
 //! is a step after the conditions, as they are.
 //!
@@ -221,13 +221,13 @@ enum Bound {
 /// arithmetic, over a reader of their own: the atoms, each with its type,
 /// interned, and the rounds made until none gives an instance. What is
 /// handed back is no instance but what the closure proves of the terms
-/// it shares with the arithmetic (`equality.rs`, `Exchange`): the atoms
+/// it shares with the arithmetic (`equality/exchange.rs`, `Exchange`): the atoms
 /// read and what the arithmetic interprets, each stated equal to the
 /// first of its class, as Nelson and Oppen share the equalities of
 /// their shared variables and nothing else. What was made since the last
 /// call. The reader is kept across the readings of one goal, so that each
 /// instance is made once, and the closure of the equations in scope is
-/// asked over it (`equality.rs`, `of_atoms`).
+/// asked over it (`equality/`, `of_atoms`).
 pub(crate) fn steps(
     check: &mut Searching<'_, '_>,
     goal: &Goal<'_>,

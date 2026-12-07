@@ -432,7 +432,7 @@ pub struct Limits {
     /// `conditional.rs`).
     pub merges: u64,
     /// The branches a proof by cases of decided equality makes for one
-    /// goal, at every depth (`luminus_checker_search`, `equality.rs`).
+    /// goal, at every depth (`luminus_checker_search`, `equality/`).
     pub splits: u32,
     /// How the check runs. It is no bound: no answer depends on it.
     pub tuning: Tuning,

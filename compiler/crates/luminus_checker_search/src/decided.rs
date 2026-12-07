@@ -43,7 +43,7 @@
 //! does not refute it, the equations in scope are given to the same
 //! closure, since they only add facts: the closure and the arithmetic
 //! exchange equalities of the terms they share until neither finds more
-//! (`equality.rs`, `of_atoms`, `exchanged`), and a
+//! (`equality/`, `of_atoms`, `exchanged`), and a
 //! call it proves equal to a call on closed values or with a closed
 //! operand gives an equation; the products, quotients and remainders the
 //! reading read with an operand it proves closed are read among them,
@@ -159,7 +159,7 @@ fn from_hypotheses(
     let mut splits = Vec::new();
     // What the closure of the equations proves of the atoms read, where
     // the problem is not refuted without it: it only adds facts, so it is
-    // asked where it can change the answer (`equality.rs`, `of_atoms`).
+    // asked where it can change the answer (`equality/`, `of_atoms`).
     if !matches!(answer, Asked::Refuted(_)) {
         let reading = held.reading();
         let atoms: Vec<(Value, bool)> = reading
@@ -372,7 +372,7 @@ fn searched(
 }
 
 /// Decides a goal of arithmetic from hypotheses, quietly: what the
-/// closure of decided equality asks of two numbers (`equality.rs`).
+/// closure of decided equality asks of two numbers (`equality/`).
 // tidy(decides quietly): the closure of decided equality asks the arithmetic with its hypotheses
 // given, and reads no scope
 pub(crate) fn from_given(
