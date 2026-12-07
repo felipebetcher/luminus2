@@ -40,13 +40,15 @@ the step that organises its concept, not before.
 
 Done: the layers of work, conversion, the count, typing and the writer
 are each a part and a view, and forward nothing. Every attempt is a
-bracket.
+bracket. The check holds the parts side by side, a rule names the part
+or the view it takes, and the marks of an attempt are one function over
+the parts (3a).
 
 Left, in this order:
 
 | What | Now | Aim |
 |---|---|---|
-| a. The flat check: the rules stand side by side, and a rule names the parts it takes | 88 `evaluating(\|` closures in `luminus_rules`, 20 `Deref` impls, the marks of an attempt chained by hand | 0, 0, one function over the parts |
+| a. The flat check: the rules stand side by side, and a rule names the parts it takes | Done: 0 `evaluating(\|` closures (88 before), 0 `Deref` impls of the rules' layers (10 before; 12 left in the workspace, the checker's layers and types that are no layer), the marks of an attempt one function over the parts (6 `CheckpointPart` impls before) | 0, 0, one function over the parts |
 | b. `CheckerState` by owner, and the checker's views | one struct of 33 fields, 16 visible to the crate | parts with private fields |
 | c. `Region` of the values by owner | 42 fields, 41 visible to the crate | 7 parts with private fields |
 | d. What the ports left wide | `CountKept` 50 fields of 3 owners, 30 visible to the crate; `TypingKept` 6 visible; `ConversionKept` 4 visible | each field private to its owner |
@@ -87,8 +89,9 @@ failures of the combinations, and the costs recorded in `failing.md`.
 |---|---|---|
 | `pub` items no other crate names | 763 | 82 |
 | Files over 1,500 lines | 35 | 23 |
-| Functions that only forward between layers | 375 | 0 in the five layers ported |
-| Closures that only split a borrow | 484 | 88 |
+| Functions that only forward between layers | 375 | 0 in the rules |
+| Closures that only split a borrow | 484 | 0 |
+| Functions that take the whole view of typing, of the writer | 675, 117 before 3a | 661, 106 |
 | Items in a knot | 638 | 574 |
 | Modules in a cycle | 265 | 316 |
 

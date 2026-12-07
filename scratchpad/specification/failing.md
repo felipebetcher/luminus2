@@ -1862,14 +1862,12 @@ No program fails here. Every attempt is a bracket (`luminus_typing`,
 `layer.rs`), and each part of the state marks itself (`Part`). What
 `structure/designs/close-attempts.md` leaves for later is still open:
 
-- The marks of the rules' layers are a chain (`CheckpointPart`: `Working`,
-  `ConversionParts`, `Counting`, and `WholeMarkForRules::mark_whole` over
-  them), and the
-  checker's are a chain through `layer!` (`OwnFields`). Both become one
-  function over the parts side by side with the flat check and the
-  checker's views (close-attempts, §9, moves 5 and 6).
+- The marks of the rules are one function over the parts
+  (`WholeMarkForRules`), but the checker's are a chain through `layer!`
+  (`OwnFields`), which becomes one function with the checker's views
+  (close-attempts, §9, move 6).
 - `Comparisons` and `Walking` are copied whole at each mark
-  (`ConversionLayer::checkpoint_mark`). Whether they can be marked by their
+  (`ConversionKept::mark`). Whether they can be marked by their
   lengths is close-attempts §10's experiment.
 - One mark is no bracket: `Judged` keeps the mark of the end of a block
   across what its driver reads, and takes it back before the block is
@@ -1878,22 +1876,26 @@ No program fails here. Every attempt is a bracket (`luminus_typing`,
 
 ## The layers of the rules, after the ports to parts and views
 
-No program fails here. The layers of work, of conversion, of the count,
-of typing and of the writer are parts and a view, and forward nothing
+No program fails here. The check holds the parts of the rules side by
+side, each concept is a part and a view, and nothing forwards
 (`compiler/architecture.md`, Who runs the rules). What stays:
 
-- `Check` is a ring over the writer's, and its rules ask evaluation
-  through 88 closures (`evaluating(|`, `luminus_rules`), which go with
-  the flat check.
 - The views of typing and of the writer borrow every part of the
-  check, so a function of either reaches all of them: 677 functions
-  take the view of typing and 92 the writer's, 32 take
-  `TypingKept` alone and 11 read the parts of work through `&`
-  (`TypingReads`). A view narrower than typing's, for a rule that reads
-  fewer parts, waits on the flat check, where a rule names the parts it
-  takes.
-- `TypingKept` keeps the fields the ring held, with the same
-  visibility: six are visible to the crate (`memos`, `recursion`,
+  check, so a function of either reaches all of them: 661 functions
+  take the view of typing and 106 the writer's (the `fn` items of an
+  `impl` on the view or with a parameter of its type). Read by the
+  parts each body reaches, a fixpoint over the calls on `self`, about
+  120 of typing's methods reach no part of the count or of typing. They
+  do not take conversion's view (`Converting`) because its fields are
+  private to conversion, and typing's code reads the parts by their
+  fields; a view of typing's own over conversion's parts would hold the
+  same parts as conversion's. Which of them form a concept of their
+  own, with its own view, is the split of typing (step 4 of
+  `scratchpad/structure/plan.md`). The narrowing taken so far: the open
+  entries' rules over the view of work, the reads of the reading back
+  over `ReadsWork`, and the check of a rule over the parts it reads.
+- `TypingKept` keeps its fields with the visibility the ring gave
+  them: six are visible to the crate (`memos`, `recursion`,
   `field_levels`, `reading_back`, `judging`, `formers_owed`), and
   `recursion` is written from 4 files. Its writes become methods of the
   part as each module of termination owns its share.
@@ -1910,15 +1912,7 @@ of typing and of the writer are parts and a view, and forward nothing
   (`each_checked!`) and to each fault as an argument, the replay writes
   no field of the walk's position, and the log, the position and the
   replay can be parts apart.
-- `ConversionLayer` still reaches `Work` by dereference, as every layer
-  above it does (22 `Deref` and `DerefMut` impls): a driver reaches
-  the shared reads of the parts of work so (`TypingReads`), and they go
-  with the flat check.
 - Four fields of `ConversionKept` (`memos`, `comparisons`, `comparing`,
   `walking`) are still visible to the crate and written from 10, 3, 4
   and 2 files. Each is the state of one module; private, its writes
   become methods of that module's part.
-- Four functions of the checker that only read take the check by
-  `&mut` (`Stamp::read_since`, `Stamp::holds`, `waits_on`, and the test
-  of a constant in `read_after`, which asks `Counting::is_constant`),
-  because a view is lent by `&mut`. A view that only reads would give back `&`.
