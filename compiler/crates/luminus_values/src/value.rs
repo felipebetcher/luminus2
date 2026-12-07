@@ -70,16 +70,119 @@ pub enum ValueForm<Waiting, Unforced> {
     Literal(Literal),
 }
 
-/// A value: any form, an unknown and a value not forced among them.
-pub type Value = ValueForm<Flexible, Suspended>;
+/// A value: any form, an unknown and a value not forced among them. Its
+/// form is private to this crate. Whoever reads it outside asks
+/// `as_it_stands`, which settles nothing, or, in the rules, `Settled`
+/// (`luminus_conversion`, `weak_head.rs`), which waits where it must.
+/// Whoever builds one names its form through a maker (`Value::local`) or
+/// `Value::from`.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(transparent)]
+pub struct Value(AsItStands);
 
 /// A value read as it stands, its head not opened: its questions answer
 /// "no" for an unknown and for a neutral stuck on one as for any other
 /// value that is not what they ask. Its one maker outside this crate is
-/// `Value::as_it_stands`, a name longer than the path of a rule
-/// (`Settled`), and every reader of it outside this crate is marked with
-/// its reason (`luminus_tidy`, `as_it_stands`).
+/// `Value::as_it_stands`, and every reader of it above this crate is
+/// marked with its reason (`luminus_tidy`, `as_it_stands`). A pattern
+/// names its forms through `ValueForm`, the name of the enum.
 pub type AsItStands = ValueForm<Flexible, Suspended>;
+
+/// A value prints as its form.
+impl std::fmt::Debug for Value {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(formatter)
+    }
+}
+
+/// A form is a value: the one door in, for whoever names a form as data.
+impl From<AsItStands> for Value {
+    #[inline]
+    fn from(form: AsItStands) -> Self {
+        Self(form)
+    }
+}
+
+/// The makers of a value, one for each form: each is the form, and O(1).
+impl Value {
+    #[inline]
+    #[must_use]
+    pub const fn sort_at(class: Option<Class>, level: Found) -> Self {
+        Self(ValueForm::Sort(class, level))
+    }
+
+    #[inline]
+    #[must_use]
+    pub const fn function_type(closure: Closure) -> Self {
+        Self(ValueForm::FunctionType(closure))
+    }
+
+    #[inline]
+    #[must_use]
+    pub const fn function(closure: Closure) -> Self {
+        Self(ValueForm::Function(closure))
+    }
+
+    #[inline]
+    #[must_use]
+    pub const fn rigid(rigid: Rigid) -> Self {
+        Self(ValueForm::Rigid(rigid))
+    }
+
+    #[inline]
+    #[must_use]
+    pub const fn tuple_type(closure: Closure) -> Self {
+        Self(ValueForm::TupleType(closure))
+    }
+
+    #[inline]
+    #[must_use]
+    pub const fn tuple(tuple: Tuple) -> Self {
+        Self(ValueForm::Tuple(tuple))
+    }
+
+    #[inline]
+    #[must_use]
+    pub const fn constructed(constructed: Constructed) -> Self {
+        Self(ValueForm::Constructed(constructed))
+    }
+
+    #[inline]
+    #[must_use]
+    pub const fn local(local: Local) -> Self {
+        Self(ValueForm::Local(local))
+    }
+
+    #[inline]
+    #[must_use]
+    pub const fn unknown(flexible: Flexible) -> Self {
+        Self(ValueForm::Unknown(flexible))
+    }
+
+    #[inline]
+    #[must_use]
+    pub const fn neutral(neutral: Neutral) -> Self {
+        Self(ValueForm::Neutral(neutral))
+    }
+
+    #[inline]
+    #[must_use]
+    pub const fn suspended(suspended: Suspended) -> Self {
+        Self(ValueForm::Suspended(suspended))
+    }
+
+    #[inline]
+    #[must_use]
+    pub const fn over(over: Over) -> Self {
+        Self(ValueForm::Over(over))
+    }
+
+    #[inline]
+    #[must_use]
+    pub const fn literal(literal: Literal) -> Self {
+        Self(ValueForm::Literal(literal))
+    }
+}
 
 const _: () = assert!(size_of::<Value>() == 8);
 
@@ -95,7 +198,7 @@ pub enum Blocking {
     OnAVariable(StuckOn),
     /// An unknown alone, not solved where it was read.
     OnAnUnknown,
-    /// A value not forced yet (`Value::Suspended`).
+    /// A value not forced yet (`Value::suspended`).
     Suspended,
 }
 
@@ -111,17 +214,20 @@ impl Value {
     /// Whether an answer about the value is worth keeping: it has a node,
     /// so comparing it may cost more than looking the answer up.
     pub fn has_node(&self) -> bool {
-        match self {
-            Self::FunctionType(_)
-            | Self::Function(_)
-            | Self::Rigid(_)
-            | Self::Constructed(_)
-            | Self::TupleType(_)
-            | Self::Tuple(_)
-            | Self::Neutral(_)
-            | Self::Over(_)
-            | Self::Literal(_) => true,
-            Self::Sort(..) | Self::Local(_) | Self::Unknown(_) | Self::Suspended(_) => false,
+        match self.0 {
+            ValueForm::FunctionType(_)
+            | ValueForm::Function(_)
+            | ValueForm::Rigid(_)
+            | ValueForm::Constructed(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Neutral(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_) => true,
+            ValueForm::Sort(..)
+            | ValueForm::Local(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Suspended(_) => false,
         }
     }
 
@@ -130,20 +236,20 @@ impl Value {
     /// what may still open them asks here, and names each group. O(1).
     #[must_use]
     pub fn blocking(self) -> Blocking {
-        match self {
-            Self::Local(local) => Blocking::OnAVariable(StuckOn::Local(local)),
-            Self::Neutral(neutral) => Blocking::OnAVariable(StuckOn::Neutral(neutral)),
-            Self::Unknown(_) => Blocking::OnAnUnknown,
-            Self::Suspended(_) => Blocking::Suspended,
-            Self::Sort(..)
-            | Self::FunctionType(_)
-            | Self::Function(_)
-            | Self::Rigid(_)
-            | Self::TupleType(_)
-            | Self::Tuple(_)
-            | Self::Constructed(_)
-            | Self::Over(_)
-            | Self::Literal(_) => Blocking::Whole,
+        match self.0 {
+            ValueForm::Local(local) => Blocking::OnAVariable(StuckOn::Local(local)),
+            ValueForm::Neutral(neutral) => Blocking::OnAVariable(StuckOn::Neutral(neutral)),
+            ValueForm::Unknown(_) => Blocking::OnAnUnknown,
+            ValueForm::Suspended(_) => Blocking::Suspended,
+            ValueForm::Sort(..)
+            | ValueForm::FunctionType(_)
+            | ValueForm::Function(_)
+            | ValueForm::Rigid(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Constructed(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_) => Blocking::Whole,
         }
     }
 
@@ -155,8 +261,15 @@ impl Value {
     /// unknown. O(1).
     #[inline]
     #[must_use]
-    pub fn as_it_stands(self) -> AsItStands {
-        self
+    pub const fn as_it_stands(self) -> AsItStands {
+        self.0
+    }
+
+    /// The form, to be written in place: for the collection alone, which
+    /// moves the handle a value holds to where its node now stands. O(1).
+    #[inline]
+    pub(crate) fn as_it_stands_mut(&mut self) -> &mut AsItStands {
+        &mut self.0
     }
 
     /// The form, where no unknown and no value not forced stands at its
@@ -165,19 +278,19 @@ impl Value {
     #[inline]
     #[must_use]
     pub fn without_a_wait(self) -> Option<ValueForm<Never, Never>> {
-        Some(match self {
-            Self::Sort(class, level) => ValueForm::Sort(class, level),
-            Self::FunctionType(closure) => ValueForm::FunctionType(closure),
-            Self::Function(closure) => ValueForm::Function(closure),
-            Self::Rigid(rigid) => ValueForm::Rigid(rigid),
-            Self::TupleType(closure) => ValueForm::TupleType(closure),
-            Self::Tuple(tuple) => ValueForm::Tuple(tuple),
-            Self::Constructed(constructed) => ValueForm::Constructed(constructed),
-            Self::Local(local) => ValueForm::Local(local),
-            Self::Neutral(neutral) => ValueForm::Neutral(neutral),
-            Self::Over(over) => ValueForm::Over(over),
-            Self::Literal(literal) => ValueForm::Literal(literal),
-            Self::Unknown(_) | Self::Suspended(_) => return None,
+        Some(match self.0 {
+            ValueForm::Sort(class, level) => ValueForm::Sort(class, level),
+            ValueForm::FunctionType(closure) => ValueForm::FunctionType(closure),
+            ValueForm::Function(closure) => ValueForm::Function(closure),
+            ValueForm::Rigid(rigid) => ValueForm::Rigid(rigid),
+            ValueForm::TupleType(closure) => ValueForm::TupleType(closure),
+            ValueForm::Tuple(tuple) => ValueForm::Tuple(tuple),
+            ValueForm::Constructed(constructed) => ValueForm::Constructed(constructed),
+            ValueForm::Local(local) => ValueForm::Local(local),
+            ValueForm::Neutral(neutral) => ValueForm::Neutral(neutral),
+            ValueForm::Over(over) => ValueForm::Over(over),
+            ValueForm::Literal(literal) => ValueForm::Literal(literal),
+            ValueForm::Unknown(_) | ValueForm::Suspended(_) => return None,
         })
     }
 }
@@ -203,21 +316,21 @@ impl<Waiting, Unforced> ValueForm<Waiting, Unforced> {
         Waiting: Into<Flexible>,
         Unforced: Into<Suspended>,
     {
-        match self {
-            Self::Sort(class, level) => Value::Sort(class, level),
-            Self::FunctionType(closure) => Value::FunctionType(closure),
-            Self::Function(closure) => Value::Function(closure),
-            Self::Rigid(rigid) => Value::Rigid(rigid),
-            Self::TupleType(closure) => Value::TupleType(closure),
-            Self::Tuple(tuple) => Value::Tuple(tuple),
-            Self::Constructed(constructed) => Value::Constructed(constructed),
-            Self::Local(local) => Value::Local(local),
-            Self::Unknown(waiting) => Value::Unknown(waiting.into()),
-            Self::Neutral(neutral) => Value::Neutral(neutral),
-            Self::Suspended(unforced) => Value::Suspended(unforced.into()),
-            Self::Over(over) => Value::Over(over),
-            Self::Literal(literal) => Value::Literal(literal),
-        }
+        Value(match self {
+            Self::Sort(class, level) => ValueForm::Sort(class, level),
+            Self::FunctionType(closure) => ValueForm::FunctionType(closure),
+            Self::Function(closure) => ValueForm::Function(closure),
+            Self::Rigid(rigid) => ValueForm::Rigid(rigid),
+            Self::TupleType(closure) => ValueForm::TupleType(closure),
+            Self::Tuple(tuple) => ValueForm::Tuple(tuple),
+            Self::Constructed(constructed) => ValueForm::Constructed(constructed),
+            Self::Local(local) => ValueForm::Local(local),
+            Self::Unknown(waiting) => ValueForm::Unknown(waiting.into()),
+            Self::Neutral(neutral) => ValueForm::Neutral(neutral),
+            Self::Suspended(unforced) => ValueForm::Suspended(unforced.into()),
+            Self::Over(over) => ValueForm::Over(over),
+            Self::Literal(literal) => ValueForm::Literal(literal),
+        })
     }
 
     /// Whether the value is a type by its form: a function type, a tuple

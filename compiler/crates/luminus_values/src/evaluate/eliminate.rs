@@ -19,6 +19,7 @@ use crate::evaluate::machine::Control;
 use crate::evaluate::state::State;
 use crate::limits::{Shortcut, Wrong};
 use crate::nodes::ConstructorShape;
+use crate::value::ValueForm;
 use crate::value::{
     Arguments, ClosureNode, Elimination, Environment, Global, Head, Instance, Mention, Rigid,
     RigidNode, Value,
@@ -201,7 +202,10 @@ impl<'s> State<'s> {
     pub fn rigid_member(&mut self, mention: Mention) -> Rigid {
         let key = mention.key();
         let shared = self.takes(Shortcut::Mentions);
-        if shared && let Some(Value::Rigid(rigid)) = self.region.nodes.mentioned(key) {
+        if shared
+            && let Some(ValueForm::Rigid(rigid)) =
+                self.region.nodes.mentioned(key).map(Value::as_it_stands)
+        {
             return rigid;
         }
         let rigid = self.region.nodes.rigid_node(RigidNode {
@@ -210,29 +214,29 @@ impl<'s> State<'s> {
         });
         if shared {
             // Over a neutral kept before the member was written.
-            self.region.nodes.mention(key, Value::Rigid(rigid));
+            self.region.nodes.mention(key, Value::rigid(rigid));
         }
         rigid
     }
 
     /// The neutral that eliminates a value whose head does not reduce.
     pub fn eliminated(&mut self, value: Value, elimination: Elimination) -> Result<Value, Wrong> {
-        let (head, of) = match value {
-            Value::Local(local) => (Head::Local(local), None),
-            Value::Unknown(flexible) => (Head::Unknown(flexible), None),
-            Value::Neutral(neutral) => (self.region[neutral].head, Some(neutral)),
+        let (head, of) = match value.as_it_stands() {
+            ValueForm::Local(local) => (Head::Local(local), None),
+            ValueForm::Unknown(flexible) => (Head::Unknown(flexible), None),
+            ValueForm::Neutral(neutral) => (self.region[neutral].head, Some(neutral)),
             // What a member with no body gives: the caller saw that it
             // is no constructor and no former.
-            Value::Rigid(rigid) => (Head::Member(rigid), None),
-            Value::Constructed(_)
-            | Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => return Err(Wrong::malformed()),
+            ValueForm::Rigid(rigid) => (Head::Member(rigid), None),
+            ValueForm::Constructed(_)
+            | ValueForm::Sort(..)
+            | ValueForm::FunctionType(_)
+            | ValueForm::Function(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_) => return Err(Wrong::malformed()),
         };
         Ok(self.region.nodes.neutral(head, of, Some(elimination)))
     }
@@ -244,8 +248,8 @@ impl<'s> State<'s> {
         function: Value,
         arguments: Arguments,
     ) -> Result<Control, Wrong> {
-        match function {
-            Value::Function(closure) => {
+        match function.as_it_stands() {
+            ValueForm::Function(closure) => {
                 let closure = self.region[closure];
                 let (_, count, Some(body)) = self.shape(work, closure)? else {
                     return Err(Wrong::malformed());
@@ -260,7 +264,7 @@ impl<'s> State<'s> {
                     environment: Environment::of(closure.environment, frame, arguments.count),
                 }))
             }
-            Value::Rigid(rigid) => {
+            ValueForm::Rigid(rigid) => {
                 let node = self.region[rigid];
                 if node.arguments.is_some() {
                     // What a declared function gave is called.
@@ -288,18 +292,18 @@ impl<'s> State<'s> {
                     },
                 )?))
             }
-            stuck @ (Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Constructed(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_)) => Ok(Control::Return(
-                self.eliminated(stuck, Elimination::Apply(arguments))?,
+            stuck @ (ValueForm::Sort(..)
+            | ValueForm::FunctionType(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Constructed(_)
+            | ValueForm::Local(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Neutral(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_)) => Ok(Control::Return(
+                self.eliminated(Value::from(stuck), Elimination::Apply(arguments))?,
             )),
         }
     }
@@ -345,26 +349,28 @@ impl<'s> State<'s> {
         value: Value,
         field: u32,
     ) -> Result<Value, Wrong> {
-        let fields = match value {
-            Value::Tuple(tuple) => self.region[tuple].fields,
-            Value::Constructed(constructed) => self.region[constructed].fields(),
+        let fields = match value.as_it_stands() {
+            ValueForm::Tuple(tuple) => self.region[tuple].fields,
+            ValueForm::Constructed(constructed) => self.region[constructed].fields(),
             // A field of what a declared function gives waits.
-            Value::Rigid(handle) => {
+            ValueForm::Rigid(handle) => {
                 if !self.has_no_body(work, self.region[handle].global()) {
                     return Err(Wrong::malformed());
                 }
                 return self.eliminated(value, Elimination::Project(field));
             }
-            stuck @ (Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_)) => return self.eliminated(stuck, Elimination::Project(field)),
+            stuck @ (ValueForm::Sort(..)
+            | ValueForm::FunctionType(_)
+            | ValueForm::Function(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Local(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Neutral(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_)) => {
+                return self.eliminated(Value::from(stuck), Elimination::Project(field));
+            }
         };
         self.region
             .argument(fields, field)
@@ -402,23 +408,23 @@ impl<'s> State<'s> {
         work: &TermBuilder<'s>,
         value: Value,
     ) -> Result<Option<(ConstructorNumber, Arguments)>, Wrong> {
-        let rigid = match value {
-            Value::Rigid(handle) => self.region[handle],
-            Value::Constructed(constructed) => {
+        let rigid = match value.as_it_stands() {
+            ValueForm::Rigid(handle) => self.region[handle],
+            ValueForm::Constructed(constructed) => {
                 let node = self.region[constructed];
                 return Ok(Some((node.number(), node.fields())));
             }
-            Value::Literal(_) => return self.constructor_parts(value),
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_) => return Ok(None),
+            ValueForm::Literal(_) => return self.constructor_parts(value),
+            ValueForm::Sort(..)
+            | ValueForm::FunctionType(_)
+            | ValueForm::Function(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Local(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Neutral(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_) => return Ok(None),
         };
         // What a member with no body gives waits.
         if self.has_no_body(work, rigid.global()) {

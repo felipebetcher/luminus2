@@ -55,6 +55,7 @@ use crate::readings::{
 };
 use crate::reads::kept::TermReadsKept;
 use crate::value::Value;
+use crate::value::ValueForm;
 use luminus_structures::Part as _;
 use luminus_terms::Unknown;
 
@@ -787,7 +788,7 @@ impl Region {
     #[inline]
     // tidy(decides plain): the one answer: a projection or an application of a variable
     pub fn piece_of(&self, value: Value) -> Option<Local> {
-        let Value::Neutral(neutral) = value else {
+        let ValueForm::Neutral(neutral) = value.as_it_stands() else {
             return None;
         };
         let node = self[neutral];
@@ -813,20 +814,20 @@ impl Region {
     // match on an address refines
     pub fn path_of(&self, value: Value) -> Option<(Local, Vec<u32>)> {
         let mut fields = Vec::new();
-        let mut at = match value {
-            Value::Local(local) => return Some((local, fields)),
-            Value::Neutral(neutral) => neutral,
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Unknown(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => return None,
+        let mut at = match value.as_it_stands() {
+            ValueForm::Local(local) => return Some((local, fields)),
+            ValueForm::Neutral(neutral) => neutral,
+            ValueForm::Sort(..)
+            | ValueForm::FunctionType(_)
+            | ValueForm::Function(_)
+            | ValueForm::Rigid(_)
+            | ValueForm::Constructed(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_) => return None,
         };
         loop {
             let node = self[at];

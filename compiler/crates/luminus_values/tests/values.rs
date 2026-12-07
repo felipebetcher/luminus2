@@ -9,6 +9,7 @@ use luminus_terms::{
 use luminus_values::evaluate::State;
 use luminus_values::limits::{Bounds, Wrong};
 use luminus_values::shape::Shapes;
+use luminus_values::value::ValueForm;
 use luminus_values::value::{Arguments, Environment, Follows, Mention, Region, RigidNode, Value};
 
 /// Whoever reads values and keeps nothing beside the region.
@@ -56,8 +57,8 @@ fn an_unknown_is_read_through_its_solution_once_it_has_one() {
         .evaluate(&builder, root, mention.term(), Environment::EMPTY)
         .unwrap();
     assert!(matches!(
-        state.force(&builder, value).unwrap(),
-        Value::Unknown(_)
+        state.force(&builder, value).unwrap().as_it_stands(),
+        ValueForm::Unknown(_)
     ));
     builder.solve(unknown, sort);
     assert_eq!(
@@ -264,7 +265,7 @@ fn a_constructor_that_takes_binders_is_alone_a_member() {
     let value = state
         .member_at(&builder, RigidNode::new(full, None))
         .unwrap();
-    assert!(matches!(value, Value::Rigid(_)));
+    assert!(matches!(value.as_it_stands(), ValueForm::Rigid(_)));
 }
 
 /// A constructor of no binder is, alone, that constructor applied to
@@ -321,7 +322,7 @@ fn a_member_that_is_no_constructor_is_a_member_applied() {
         let value = state
             .member_at(&builder, RigidNode::new(boxed, arguments))
             .unwrap();
-        assert!(matches!(value, Value::Rigid(_)));
+        assert!(matches!(value.as_it_stands(), ValueForm::Rigid(_)));
     }
 }
 

@@ -162,7 +162,7 @@ impl Value {
     /// where no rule reads its level.
     #[must_use]
     pub const fn sort(class: Option<luminus_terms::Class>) -> Self {
-        Self::Sort(class, Found::LOWEST)
+        Self::sort_at(class, Found::LOWEST)
     }
 }
 

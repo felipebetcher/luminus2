@@ -624,12 +624,12 @@ impl Nodes {
     /// A tuple over a run of values.
     #[inline]
     pub(crate) fn tuple(&mut self, fields: Arguments) -> Value {
-        Value::Tuple(Tuple(self.tuples.push(TupleNode { fields })))
+        Value::tuple(Tuple(self.tuples.push(TupleNode { fields })))
     }
 
     #[inline]
     pub(crate) fn literal(&mut self, literal: LiteralNode) -> Value {
-        Value::Literal(Literal(self.literals.push(literal)))
+        Value::literal(Literal(self.literals.push(literal)))
     }
 
     /// The magnitude of a number written as words; none where the table
@@ -700,12 +700,12 @@ impl Nodes {
     /// `State::constructed` alone make.
     #[inline]
     pub(crate) fn constructed(&mut self, node: ConstructedNode) -> Value {
-        Value::Constructed(Constructed(self.constructeds.push(node)))
+        Value::constructed(Constructed(self.constructeds.push(node)))
     }
 
     #[inline]
     pub(crate) fn rigid(&mut self, rigid: RigidNode) -> Value {
-        Value::Rigid(Rigid(self.rigids.push(rigid)))
+        Value::rigid(Rigid(self.rigids.push(rigid)))
     }
 
     // tidy(decides plain): where the bit is made
@@ -717,7 +717,7 @@ impl Nodes {
     ) -> Value {
         let plain = of.is_none_or(|of| self.neutrals[of.0].plain)
             && elimination.is_none_or(Elimination::keeps_plain);
-        Value::Neutral(Neutral(self.neutrals.push(NeutralNode {
+        Value::neutral(Neutral(self.neutrals.push(NeutralNode {
             head,
             of,
             elimination,

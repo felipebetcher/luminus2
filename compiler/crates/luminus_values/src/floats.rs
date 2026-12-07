@@ -27,6 +27,7 @@
 //! tidy(tests_variant Value): the crate of values, whose machine reads each kind of value it
 //! computes
 
+use crate::value::ValueForm;
 use luminus_terms::{Known, TermBuilder};
 
 use crate::evaluate::State;
@@ -48,12 +49,12 @@ impl<'s> State<'s> {
         // reads the same where the binding stands and where a term
         // writes the binding as its value.
         let mut word = self.region.argument(arguments, 1)?;
-        while let Value::Local(local) = word
+        while let ValueForm::Local(local) = word.as_it_stands()
             && let Some(bound) = self.opened_local(local)
         {
             word = bound;
         }
-        let Value::Literal(word) = word else {
+        let ValueForm::Literal(word) = word.as_it_stands() else {
             return None;
         };
         match self.region[word] {
@@ -91,7 +92,7 @@ impl<'s> State<'s> {
             (None, Head::Member(rigid)) => Call {
                 member: rigid,
                 arguments: self.region[rigid].arguments?,
-                value: Value::Rigid(rigid),
+                value: Value::rigid(rigid),
             },
             (Some(of), Head::Member(rigid)) => {
                 let call = self.region[of];
@@ -102,7 +103,7 @@ impl<'s> State<'s> {
                         Call {
                             member: rigid,
                             arguments,
-                            value: Value::Neutral(of),
+                            value: Value::neutral(of),
                         }
                     }
                     _ => return None,

@@ -90,6 +90,7 @@
 //! computes
 
 use crate::enumerations::{IntegerForm, ListForm, NaturalForm};
+use crate::value::ValueForm;
 use luminus_structures::natural;
 use luminus_terms::{ConstructorNumber, Known, NumberOf, Operation, Read, Target};
 
@@ -372,7 +373,7 @@ impl<'s> State<'s> {
         if words.is_empty() {
             return Ok(rest);
         }
-        if let Value::Literal(literal) = rest {
+        if let ValueForm::Literal(literal) = rest.as_it_stands() {
             match self.region[literal] {
                 LiteralNode::Natural { magnitude, .. } => {
                     let total = natural::sum(words, &self.region.words(magnitude));
@@ -451,8 +452,8 @@ impl<'s> State<'s> {
             rest: Some(value),
             of: None,
         };
-        match value {
-            Value::Literal(literal) => match self.region[literal] {
+        match value.as_it_stands() {
+            ValueForm::Literal(literal) => match self.region[literal] {
                 LiteralNode::Natural { of, magnitude } => Layer {
                     closed: self.region.words(magnitude).to_vec(),
                     rest: None,
@@ -465,7 +466,7 @@ impl<'s> State<'s> {
                 },
                 LiteralNode::Word { .. } | LiteralNode::List { .. } => other,
             },
-            Value::Constructed(constructed) => {
+            ValueForm::Constructed(constructed) => {
                 let node = self.region[constructed];
                 match self.natural_constructor(work, node) {
                     Some((NaturalForm::Zero, of)) => Layer {
@@ -490,17 +491,17 @@ impl<'s> State<'s> {
                     None => other,
                 }
             }
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Neutral(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Rigid(_) => other,
+            ValueForm::Sort(..)
+            | ValueForm::FunctionType(_)
+            | ValueForm::Function(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Local(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Neutral(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
+            | ValueForm::Rigid(_) => other,
         }
     }
 
@@ -515,7 +516,7 @@ impl<'s> State<'s> {
         &mut self,
         value: Value,
     ) -> Result<Option<(ConstructorNumber, Arguments)>, Wrong> {
-        let Value::Literal(literal) = value else {
+        let ValueForm::Literal(literal) = value.as_it_stands() else {
             return Ok(None);
         };
         match self.region[literal] {
@@ -589,7 +590,7 @@ impl<'s> State<'s> {
         work: &TermBuilder<'s>,
         value: Value,
     ) -> Result<Value, Wrong> {
-        let Value::Literal(literal) = value else {
+        let ValueForm::Literal(literal) = value.as_it_stands() else {
             return Ok(value);
         };
         let of = match self.region[literal] {
@@ -724,8 +725,8 @@ impl<'s> State<'s> {
         if self.region.argument(run, held).is_none() {
             self.region.give(run, held, written);
         }
-        let above = match self.region.argument(run, slot) {
-            Some(Value::Literal(literal)) => self.region[literal]
+        let above = match self.region.argument(run, slot).map(Value::as_it_stands) {
+            Some(ValueForm::Literal(literal)) => self.region[literal]
                 .offset()
                 .map(|(of, by, _)| (of, self.region.words(by).to_vec())),
             _ => None,
@@ -855,8 +856,8 @@ impl<'s> State<'s> {
                 .ok_or(Wrong::malformed())?;
             if let (
                 Computed::NumberOf(NumberOf::Natural { .. } | NumberOf::Integer { .. }),
-                Value::Literal(word),
-            ) = (call.computed, value)
+                ValueForm::Literal(word),
+            ) = (call.computed, value.as_it_stands())
             {
                 return self.number_of_word(work, call, word);
             }
@@ -915,13 +916,13 @@ impl<'s> State<'s> {
                     }
                     Operation::LessOrEqual { unit, .. } if left.is_zero() => {
                         let unit = self.companion(work, call.global, unit)?;
-                        Some(Value::Rigid(self.bare(unit)?))
+                        Some(Value::rigid(self.bare(unit)?))
                     }
                     Operation::LessOrEqual { empty, .. }
                         if right.is_zero() && left.is_positive() =>
                     {
                         let empty = self.companion(work, call.global, empty)?;
-                        Some(Value::Rigid(self.bare(empty)?))
+                        Some(Value::rigid(self.bare(empty)?))
                     }
                     Operation::SignedDifference { integer } if right.is_zero() => {
                         let value = self.rebuilt(left, of)?;

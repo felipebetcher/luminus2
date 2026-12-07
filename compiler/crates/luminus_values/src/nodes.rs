@@ -171,7 +171,7 @@ impl LocalsMade {
 /// the value is the local itself.
 impl From<Local> for Value {
     fn from(local: Local) -> Self {
-        Self::Local(local)
+        Self::local(local)
     }
 }
 
@@ -1149,10 +1149,10 @@ impl NeutralNode {
     /// which no neutral eliminates first. O(1).
     pub fn eliminated(&self) -> Option<Value> {
         match (self.of, self.head) {
-            (Some(of), _) => Some(Value::Neutral(of)),
-            (None, Head::Local(local)) => Some(Value::Local(local)),
-            (None, Head::Unknown(flexible)) => Some(Value::Unknown(flexible)),
-            (None, Head::Member(rigid)) => Some(Value::Rigid(rigid)),
+            (Some(of), _) => Some(Value::neutral(of)),
+            (None, Head::Local(local)) => Some(Value::local(local)),
+            (None, Head::Unknown(flexible)) => Some(Value::unknown(flexible)),
+            (None, Head::Member(rigid)) => Some(Value::rigid(rigid)),
             (
                 None,
                 Head::Definition { .. }

@@ -339,7 +339,7 @@ impl<'s> State<'s> {
         let given = self.names_before(work, stopped, cursor)?;
         let (outside, frame) = self.names_copied(stopped.environment, given, statements.slots())?;
         self.region
-            .give_in_frame(frame, given, Value::Neutral(label));
+            .give_in_frame(frame, given, Value::neutral(label));
         for position in 0..arguments.count {
             let argument = self
                 .region

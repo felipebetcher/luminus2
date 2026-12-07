@@ -68,6 +68,7 @@
 //! tidy(tests_variant Value): the crate of values, whose machine reads each kind of value it
 //! computes
 
+use crate::value::ValueForm;
 use luminus_structures::{Id, Marks};
 
 use crate::answers::{KeptAnswers, YoungAnswers};
@@ -525,7 +526,7 @@ macro_rules! keep {
 impl Marker<'_> {
     /// The value a value stands for: what a forced suspension came to.
     fn forced(&self, mut value: Value) -> Value {
-        while let Value::Suspended(suspended) = value
+        while let ValueForm::Suspended(suspended) = value.as_it_stands()
             && let Some(forced) = self.nodes.suspensions[suspended.0].forced
         {
             value = forced;
@@ -578,25 +579,26 @@ impl Marker<'_> {
             let Some(cell) = node.unfolded else {
                 break None;
             };
-            match self.forced(cell) {
-                Value::Neutral(next) if !again => {
+            let forced = self.forced(cell);
+            match forced.as_it_stands() {
+                ValueForm::Neutral(next) if !again => {
                     self.way.push(at);
                     at = next;
                 }
-                weak if crate::nodes::is_whole(weak) => break Some(weak),
-                Value::Sort(..)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::Rigid(_)
-                | Value::Constructed(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Local(_)
-                | Value::Unknown(_)
-                | Value::Neutral(_)
-                | Value::Suspended(_)
-                | Value::Over(_)
-                | Value::Literal(_) => break None,
+                _ if crate::nodes::is_whole(forced) => break Some(forced),
+                ValueForm::Sort(..)
+                | ValueForm::FunctionType(_)
+                | ValueForm::Function(_)
+                | ValueForm::Rigid(_)
+                | ValueForm::Constructed(_)
+                | ValueForm::TupleType(_)
+                | ValueForm::Tuple(_)
+                | ValueForm::Local(_)
+                | ValueForm::Unknown(_)
+                | ValueForm::Neutral(_)
+                | ValueForm::Suspended(_)
+                | ValueForm::Over(_)
+                | ValueForm::Literal(_) => break None,
             }
         };
         let Some(mut weak) = weak else {
@@ -722,21 +724,23 @@ impl Marker<'_> {
 impl Visitor for Marker<'_> {
     fn value(&mut self, value: &mut Value) {
         *value = self.forced(*value);
-        match *value {
-            Value::FunctionType(closure) | Value::Function(closure) | Value::TupleType(closure) => {
+        match value.as_it_stands() {
+            ValueForm::FunctionType(closure)
+            | ValueForm::Function(closure)
+            | ValueForm::TupleType(closure) => {
                 keep!(self, closures, Closure, closure);
             }
-            Value::Rigid(rigid) => keep!(self, rigids, Rigid, rigid),
-            Value::Tuple(tuple) => keep!(self, tuples, Tuple, tuple),
-            Value::Constructed(constructed) => {
+            ValueForm::Rigid(rigid) => keep!(self, rigids, Rigid, rigid),
+            ValueForm::Tuple(tuple) => keep!(self, tuples, Tuple, tuple),
+            ValueForm::Constructed(constructed) => {
                 keep!(self, constructeds, Constructed, constructed)
             }
-            Value::Literal(literal) => keep!(self, literals, Literal, literal),
-            Value::Local(local) => keep!(self, locals, Local, local),
-            Value::Unknown(flexible) => keep!(self, flexibles, Flexible, flexible),
-            Value::Neutral(neutral) => keep!(self, neutrals, Neutral, neutral),
-            Value::Suspended(suspended) => keep!(self, suspensions, Suspended, suspended),
-            Value::Sort(..) | Value::Over(_) => {}
+            ValueForm::Literal(literal) => keep!(self, literals, Literal, literal),
+            ValueForm::Local(local) => keep!(self, locals, Local, local),
+            ValueForm::Unknown(flexible) => keep!(self, flexibles, Flexible, flexible),
+            ValueForm::Neutral(neutral) => keep!(self, neutrals, Neutral, neutral),
+            ValueForm::Suspended(suspended) => keep!(self, suspensions, Suspended, suspended),
+            ValueForm::Sort(..) | ValueForm::Over(_) => {}
         }
     }
 
@@ -804,19 +808,21 @@ impl Kept<'_> {
 
 impl Visitor for Kept<'_> {
     fn value(&mut self, value: &mut Value) {
-        match value {
-            Value::FunctionType(closure) | Value::Function(closure) | Value::TupleType(closure) => {
+        match value.as_it_stands_mut() {
+            ValueForm::FunctionType(closure)
+            | ValueForm::Function(closure)
+            | ValueForm::TupleType(closure) => {
                 Self::holds(&self.0.closures, closure.0);
             }
-            Value::Rigid(rigid) => Self::holds(&self.0.rigids, rigid.0),
-            Value::Tuple(tuple) => Self::holds(&self.0.tuples, tuple.0),
-            Value::Constructed(constructed) => Self::holds(&self.0.constructeds, constructed.0),
-            Value::Literal(literal) => Self::holds(&self.0.literals, literal.0),
-            Value::Local(local) => Self::holds(&self.0.locals, local.0),
-            Value::Unknown(flexible) => Self::holds(&self.0.flexibles, flexible.0),
-            Value::Neutral(neutral) => Self::holds(&self.0.neutrals, neutral.0),
-            Value::Suspended(suspended) => Self::holds(&self.0.suspensions, suspended.0),
-            Value::Sort(..) | Value::Over(_) => {}
+            ValueForm::Rigid(rigid) => Self::holds(&self.0.rigids, rigid.0),
+            ValueForm::Tuple(tuple) => Self::holds(&self.0.tuples, tuple.0),
+            ValueForm::Constructed(constructed) => Self::holds(&self.0.constructeds, constructed.0),
+            ValueForm::Literal(literal) => Self::holds(&self.0.literals, literal.0),
+            ValueForm::Local(local) => Self::holds(&self.0.locals, local.0),
+            ValueForm::Unknown(flexible) => Self::holds(&self.0.flexibles, flexible.0),
+            ValueForm::Neutral(neutral) => Self::holds(&self.0.neutrals, neutral.0),
+            ValueForm::Suspended(suspended) => Self::holds(&self.0.suspensions, suspended.0),
+            ValueForm::Sort(..) | ValueForm::Over(_) => {}
         }
     }
 
@@ -882,19 +888,21 @@ fn moved<T>(marks: &Marks, id: &mut Id<T>) {
 
 impl Visitor for Mover<'_> {
     fn value(&mut self, value: &mut Value) {
-        match value {
-            Value::FunctionType(closure) | Value::Function(closure) | Value::TupleType(closure) => {
+        match value.as_it_stands_mut() {
+            ValueForm::FunctionType(closure)
+            | ValueForm::Function(closure)
+            | ValueForm::TupleType(closure) => {
                 moved(&self.0.closures, &mut closure.0);
             }
-            Value::Rigid(rigid) => moved(&self.0.rigids, &mut rigid.0),
-            Value::Tuple(tuple) => moved(&self.0.tuples, &mut tuple.0),
-            Value::Constructed(constructed) => moved(&self.0.constructeds, &mut constructed.0),
-            Value::Literal(literal) => moved(&self.0.literals, &mut literal.0),
-            Value::Local(local) => moved(&self.0.locals, &mut local.0),
-            Value::Unknown(flexible) => moved(&self.0.flexibles, &mut flexible.0),
-            Value::Neutral(neutral) => moved(&self.0.neutrals, &mut neutral.0),
-            Value::Suspended(suspended) => moved(&self.0.suspensions, &mut suspended.0),
-            Value::Sort(..) | Value::Over(_) => {}
+            ValueForm::Rigid(rigid) => moved(&self.0.rigids, &mut rigid.0),
+            ValueForm::Tuple(tuple) => moved(&self.0.tuples, &mut tuple.0),
+            ValueForm::Constructed(constructed) => moved(&self.0.constructeds, &mut constructed.0),
+            ValueForm::Literal(literal) => moved(&self.0.literals, &mut literal.0),
+            ValueForm::Local(local) => moved(&self.0.locals, &mut local.0),
+            ValueForm::Unknown(flexible) => moved(&self.0.flexibles, &mut flexible.0),
+            ValueForm::Neutral(neutral) => moved(&self.0.neutrals, &mut neutral.0),
+            ValueForm::Suspended(suspended) => moved(&self.0.suspensions, &mut suspended.0),
+            ValueForm::Sort(..) | ValueForm::Over(_) => {}
         }
     }
 
@@ -1206,7 +1214,7 @@ impl Collection {
                 if !marked.neutrals.is_marked(neutral.0.index()) {
                     return None;
                 }
-                while let Value::Suspended(suspended) = answer
+                while let ValueForm::Suspended(suspended) = answer.as_it_stands()
                     && let Some(forced) = suspensions[suspended.0].forced
                 {
                     answer = forced;

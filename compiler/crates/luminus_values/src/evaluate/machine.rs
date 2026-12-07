@@ -71,6 +71,7 @@
 use crate::evaluate::state::State;
 use crate::limits::{Shortcut, Wrong};
 use crate::nodes::tables::collect::Visitor;
+use crate::value::ValueForm;
 use crate::value::{
     Arguments, ClosureNode, Elimination, Environment, Flexible, Frame, Head, Instance, ListItems,
     LiteralNode, Neutral, ReadingStart, Region, RigidNode, Since, Suspended, Value,
@@ -369,7 +370,7 @@ impl<'s> State<'s> {
             && makes_a_node(self.form(work, closure.instance, closure.term))
             && let Some(suspended) = self.region.nodes.kept_suspension(closure)
         {
-            return Control::Return(Value::Suspended(suspended));
+            return Control::Return(Value::suspended(suspended));
         }
         Control::Enter(closure)
     }
@@ -515,11 +516,11 @@ impl<'s> State<'s> {
                 }
                 Control::Kept(neutral) => {
                     if self.pending.len() == base {
-                        return Ok(Value::Neutral(neutral));
+                        return Ok(Value::neutral(neutral));
                     }
                     match self.pending.pop().ok_or(Wrong::malformed())? {
                         Pending::Opened { neutral: outer, .. } => Control::Kept(outer),
-                        Pending::Opening { .. } => Control::Deliver(Value::Neutral(neutral)),
+                        Pending::Opening { .. } => Control::Deliver(Value::neutral(neutral)),
                         top @ (Pending::Eliminate(_)
                         | Pending::Statement { .. }
                         | Pending::Forced { .. }
@@ -529,7 +530,7 @@ impl<'s> State<'s> {
                         | Pending::Unfolded { .. }
                         | Pending::Piece { .. }
                         | Pending::Operand { .. }
-                        | Pending::Forcing) => self.resume(work, top, Value::Neutral(neutral))?,
+                        | Pending::Forcing) => self.resume(work, top, Value::neutral(neutral))?,
                     }
                 }
             };
@@ -553,16 +554,16 @@ impl<'s> State<'s> {
         let value = match self.form(work, instance, term) {
             Form::Variable(index) => self.lookup(environment, index)?,
             Form::Mention(target, site) => self.mention(work, instance, target, site)?,
-            Form::Sort(class, site) => Value::Sort(
+            Form::Sort(class, site) => Value::sort_at(
                 class,
                 match site {
                     Some(site) => self.sort_level(work, instance, site)?,
                     None => crate::levels::Found::LOWEST,
                 },
             ),
-            Form::FunctionType { .. } => Value::FunctionType(self.region.nodes.closure(closure)),
-            Form::Function { .. } => Value::Function(self.region.nodes.closure(closure)),
-            Form::TupleType { .. } => Value::TupleType(self.region.nodes.closure(closure)),
+            Form::FunctionType { .. } => Value::function_type(self.region.nodes.closure(closure)),
+            Form::Function { .. } => Value::function(self.region.nodes.closure(closure)),
+            Form::TupleType { .. } => Value::tuple_type(self.region.nodes.closure(closure)),
             Form::Tuple { fields } => {
                 let given = self.region.nodes.reserve(fields.len());
                 for (position, field) in fields.iter().enumerate() {
@@ -686,7 +687,9 @@ impl<'s> State<'s> {
                 };
                 match natural {
                     Some((target, site)) => {
-                        let Value::Rigid(of) = self.mention(work, instance, target, site)? else {
+                        let ValueForm::Rigid(of) =
+                            self.mention(work, instance, target, site)?.as_it_stands()
+                        else {
                             return Err(Wrong::malformed());
                         };
                         self.region
@@ -711,7 +714,9 @@ impl<'s> State<'s> {
                 if self.known(work, global) != Some(Known::Natural) {
                     return Err(Wrong::malformed());
                 }
-                let Value::Rigid(of) = self.mention(work, instance, target, site)? else {
+                let ValueForm::Rigid(of) =
+                    self.mention(work, instance, target, site)?.as_it_stands()
+                else {
                     return Err(Wrong::malformed());
                 };
                 let by = self.magnitude(by)?;
@@ -780,7 +785,7 @@ impl<'s> State<'s> {
                             environment,
                         }));
                     }
-                    None => Value::Unknown(self.region.nodes.flexible(unknown, environment)),
+                    None => Value::unknown(self.region.nodes.flexible(unknown, environment)),
                 }
             }
             Form::Application {
@@ -815,8 +820,8 @@ impl<'s> State<'s> {
     /// One step of forcing a value that what waits on top reads: the
     /// value where nothing of it is suspended, or what computes it.
     fn forced(&mut self, work: &TermBuilder<'s>, value: Value) -> Result<Control, Wrong> {
-        Ok(match value {
-            Value::Suspended(suspended) => {
+        Ok(match value.as_it_stands() {
+            ValueForm::Suspended(suspended) => {
                 let node = self.region[suspended];
                 match node.forced {
                     Some(forced) => Control::Return(forced),
@@ -829,24 +834,24 @@ impl<'s> State<'s> {
                     }
                 }
             }
-            Value::Unknown(flexible) => match self.solving(work, flexible) {
+            ValueForm::Unknown(flexible) => match self.solving(work, flexible) {
                 Some(control) => control,
                 None => Control::Deliver(value),
             },
-            Value::Neutral(neutral) if self.region[neutral].head.unknown().is_some() => {
+            ValueForm::Neutral(neutral) if self.region[neutral].head.unknown().is_some() => {
                 Control::Unfold(neutral)
             }
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Neutral(_)
-            | Value::Over(_)
-            | Value::Literal(_) => Control::Deliver(value),
+            ValueForm::Sort(..)
+            | ValueForm::FunctionType(_)
+            | ValueForm::Function(_)
+            | ValueForm::Rigid(_)
+            | ValueForm::Constructed(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Local(_)
+            | ValueForm::Neutral(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_) => Control::Deliver(value),
         })
     }
 
@@ -931,7 +936,7 @@ impl<'s> State<'s> {
             Pending::Weak { neutral, start } => {
                 let node = self.region[neutral];
                 match node.elimination {
-                    Some(elimination) if node.of.map(Value::Neutral) != Some(value) => {
+                    Some(elimination) if node.of.map(Value::neutral) != Some(value) => {
                         self.pending.push(Pending::Through { neutral, start });
                         self.pending.push(Pending::Eliminate(elimination));
                         Control::Deliver(value)
@@ -1211,7 +1216,7 @@ impl<'s> State<'s> {
             Repeated::Open { count, replicate } => {
                 // The call of a definition, which no step of the machine
                 // opens here: a neutral, as evaluation makes one.
-                let arguments = self.run_of(&[Value::Rigid(content), count, cell]);
+                let arguments = self.run_of(&[Value::rigid(content), count, cell]);
                 self.eliminated(replicate, Elimination::Apply(arguments))?
             }
             Repeated::Closed(magnitude) if magnitude.is_empty() => {
@@ -1311,7 +1316,7 @@ impl<'s> State<'s> {
                     term,
                     environment,
                 };
-                Ok(Value::Suspended(self.suspension(closure)))
+                Ok(Value::suspended(self.suspension(closure)))
             }
             // A list of cells seen as an array is its node at once: a
             // suspension forced towards a weak head would keep the list

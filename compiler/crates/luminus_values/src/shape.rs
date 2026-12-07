@@ -40,6 +40,7 @@
 //! to a mark, O(what was numbered since). Space: one entry for each value
 //! shaped and each shape.
 
+use crate::value::ValueForm;
 use luminus_structures::Map;
 
 use crate::evaluate::State;
@@ -198,24 +199,24 @@ impl<'s> State<'s> {
                     continue;
                 }
             }
-            let number = match at {
+            let number = match at.as_it_stands() {
                 // A suspension forced is its value.
-                Value::Suspended(suspended) => match self.region[suspended].forced {
+                ValueForm::Suspended(suspended) => match self.region[suspended].forced {
                     Some(forced) => shapes.of[&forced],
                     None => shapes.number(Shape::Itself(at)),
                 },
-                Value::Sort(..)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::Rigid(_)
-                | Value::Constructed(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Local(_)
-                | Value::Unknown(_)
-                | Value::Neutral(_)
-                | Value::Over(_)
-                | Value::Literal(_) => {
+                ValueForm::Sort(..)
+                | ValueForm::FunctionType(_)
+                | ValueForm::Function(_)
+                | ValueForm::Rigid(_)
+                | ValueForm::Constructed(_)
+                | ValueForm::TupleType(_)
+                | ValueForm::Tuple(_)
+                | ValueForm::Local(_)
+                | ValueForm::Unknown(_)
+                | ValueForm::Neutral(_)
+                | ValueForm::Over(_)
+                | ValueForm::Literal(_) => {
                     let shape = self.shape_of(shapes, at)?;
                     shapes.number(shape)
                 }
@@ -257,13 +258,13 @@ impl<'s> State<'s> {
         value: Value,
     ) -> Result<Vec<Value>, Wrong> {
         let region = &self.region;
-        Ok(match value {
-            Value::Literal(literal) => match region[literal] {
+        Ok(match value.as_it_stands() {
+            ValueForm::Literal(literal) => match region[literal] {
                 LiteralNode::Natural { .. } => Vec::new(),
                 LiteralNode::Offset { rest, .. } => vec![rest],
                 LiteralNode::Word { of, .. } => vec![of],
                 LiteralNode::List { of, items } => {
-                    let mut parts = vec![Value::Rigid(of)];
+                    let mut parts = vec![Value::rigid(of)];
                     match items {
                         ListItems::Each(items) => parts.extend(self.run(items)?),
                         ListItems::Repeated { item, .. } => parts.push(item),
@@ -271,17 +272,17 @@ impl<'s> State<'s> {
                     parts
                 }
             },
-            Value::Rigid(rigid) => match region[rigid].arguments {
+            ValueForm::Rigid(rigid) => match region[rigid].arguments {
                 Some(arguments) => self.run(arguments)?,
                 None => Vec::new(),
             },
-            Value::Constructed(constructed) => self.run(region[constructed].arguments())?,
-            Value::Neutral(neutral) => {
+            ValueForm::Constructed(constructed) => self.run(region[constructed].arguments())?,
+            ValueForm::Neutral(neutral) => {
                 let node = region[neutral];
                 let mut parts = Vec::new();
                 match (node.head, node.of) {
-                    (Head::Member(rigid), None) => parts.push(Value::Rigid(rigid)),
-                    (_, Some(of)) => parts.push(Value::Neutral(of)),
+                    (Head::Member(rigid), None) => parts.push(Value::rigid(rigid)),
+                    (_, Some(of)) => parts.push(Value::neutral(of)),
                     _ => {}
                 }
                 match node.elimination {
@@ -298,15 +299,15 @@ impl<'s> State<'s> {
                 }
                 parts
             }
-            Value::Suspended(suspended) => region[suspended].forced.into_iter().collect(),
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Over(_) => Vec::new(),
+            ValueForm::Suspended(suspended) => region[suspended].forced.into_iter().collect(),
+            ValueForm::Sort(..)
+            | ValueForm::FunctionType(_)
+            | ValueForm::Function(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Local(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Over(_) => Vec::new(),
         })
     }
 
@@ -372,8 +373,8 @@ impl<'s> State<'s> {
                 arguments,
             ));
         }
-        Ok(match value {
-            Value::Literal(literal) => match region[literal] {
+        Ok(match value.as_it_stands() {
+            ValueForm::Literal(literal) => match region[literal] {
                 LiteralNode::Natural { magnitude, .. } => {
                     Shape::Number(region.words(magnitude).to_vec())
                 }
@@ -390,7 +391,7 @@ impl<'s> State<'s> {
                     region.words(magnitude).to_vec(),
                 ),
                 LiteralNode::List { of: type_, items } => {
-                    let type_ = of(shapes, Value::Rigid(type_));
+                    let type_ = of(shapes, Value::rigid(type_));
                     match items {
                         ListItems::Each(items) => Shape::List(
                             type_,
@@ -405,17 +406,17 @@ impl<'s> State<'s> {
                     }
                 }
             },
-            Value::Neutral(neutral) => {
+            ValueForm::Neutral(neutral) => {
                 let node = region[neutral];
                 let below = match (node.head, node.of) {
-                    (_, Some(below)) => Some(of(shapes, Value::Neutral(below))),
+                    (_, Some(below)) => Some(of(shapes, Value::neutral(below))),
                     (Head::Definition(mention), None) => {
                         let key = self.mention_key(shapes, mention);
                         Some(shapes.number(Shape::Mentioned(key)))
                     }
-                    (Head::Member(rigid), None) => Some(of(shapes, Value::Rigid(rigid))),
+                    (Head::Member(rigid), None) => Some(of(shapes, Value::rigid(rigid))),
                     (Head::Local(local), None) => {
-                        Some(shapes.number(Shape::Itself(Value::Local(local))))
+                        Some(shapes.number(Shape::Itself(Value::local(local))))
                     }
                     _ => None,
                 };
@@ -445,17 +446,17 @@ impl<'s> State<'s> {
                 }
             }
             // A member applied is read above.
-            Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Unknown(_)
-            | Value::Suspended(_)
-            | Value::Over(_) => Shape::Itself(value),
+            ValueForm::Rigid(_)
+            | ValueForm::Constructed(_)
+            | ValueForm::Sort(..)
+            | ValueForm::FunctionType(_)
+            | ValueForm::Function(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Local(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_) => Shape::Itself(value),
         })
     }
 

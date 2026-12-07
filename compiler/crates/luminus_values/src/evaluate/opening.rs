@@ -25,6 +25,7 @@
 use crate::evaluate::machine::{Control, OperandPlace, Pending};
 use crate::evaluate::state::State;
 use crate::limits::{Shortcut, Wrong};
+use crate::value::ValueForm;
 use crate::value::{
     Arguments, ClosureNode, Elimination, Environment, Head, Neutral, ReadingStart, Since, Value,
 };
@@ -79,38 +80,38 @@ impl<'s> State<'s> {
             if !seen.insert(value) {
                 continue;
             }
-            match value {
-                Value::Literal(_) | Value::Sort(..) => {}
-                Value::Rigid(rigid) => {
+            match value.as_it_stands() {
+                ValueForm::Literal(_) | ValueForm::Sort(..) => {}
+                ValueForm::Rigid(rigid) => {
                     if let Some(given) = self.region[rigid].arguments {
                         push(&self.region, &mut stack, given)?;
                     }
                 }
-                Value::Tuple(tuple) => {
+                ValueForm::Tuple(tuple) => {
                     push(&self.region, &mut stack, self.region[tuple].fields)?;
                 }
-                Value::Constructed(constructed) => {
+                ValueForm::Constructed(constructed) => {
                     let node = self.region[constructed];
                     push(&self.region, &mut stack, node.arguments)?;
                 }
-                Value::Local(local) => match self.opened_local(local) {
+                ValueForm::Local(local) => match self.opened_local(local) {
                     Some(bound) => stack.push(bound),
                     None => return Ok(false),
                 },
-                Value::Suspended(suspended) => {
+                ValueForm::Suspended(suspended) => {
                     let node = self.region[suspended];
                     match node.forced {
                         Some(forced) => stack.push(forced),
                         None => environment(&self.region, &mut stack, node.closure.environment)?,
                     }
                 }
-                Value::Function(closure)
-                | Value::FunctionType(closure)
-                | Value::TupleType(closure) => {
+                ValueForm::Function(closure)
+                | ValueForm::FunctionType(closure)
+                | ValueForm::TupleType(closure) => {
                     let environment_of = self.region[closure].environment;
                     environment(&self.region, &mut stack, environment_of)?;
                 }
-                Value::Neutral(start) => {
+                ValueForm::Neutral(start) => {
                     let mut at = Some(start);
                     while let Some(here) = at {
                         let node = self.region[here];
@@ -129,7 +130,7 @@ impl<'s> State<'s> {
                         if node.of.is_none() {
                             match node.head {
                                 Head::Definition(_) | Head::Member(_) => {}
-                                Head::Local(local) => stack.push(Value::Local(local)),
+                                Head::Local(local) => stack.push(Value::local(local)),
                                 Head::Unknown(_)
                                 | Head::Cast(_)
                                 | Head::Ap(_)
@@ -141,7 +142,7 @@ impl<'s> State<'s> {
                         at = node.of;
                     }
                 }
-                Value::Unknown(_) | Value::Over(_) => return Ok(false),
+                ValueForm::Unknown(_) | ValueForm::Over(_) => return Ok(false),
             }
         }
         Ok(true)
@@ -152,9 +153,9 @@ impl<'s> State<'s> {
     /// on the way is filled.
     pub fn force(&mut self, work: &TermBuilder<'s>, mut value: Value) -> Result<Value, Wrong> {
         loop {
-            let kept = match value {
-                Value::Suspended(suspended) => self.region[suspended].forced,
-                Value::Unknown(flexible) => {
+            let kept = match value.as_it_stands() {
+                ValueForm::Suspended(suspended) => self.region[suspended].forced,
+                ValueForm::Unknown(flexible) => {
                     let node = self.region[flexible];
                     if node.solved.is_none() && work.solution(node.unknown).is_none() {
                         self.region.readings.met(node.unknown);
@@ -162,20 +163,20 @@ impl<'s> State<'s> {
                     }
                     node.solved
                 }
-                Value::Neutral(neutral) if self.region[neutral].head.unknown().is_some() => {
+                ValueForm::Neutral(neutral) if self.region[neutral].head.unknown().is_some() => {
                     self.region[neutral].unfolded
                 }
-                Value::Sort(..)
-                | Value::FunctionType(_)
-                | Value::Function(_)
-                | Value::Rigid(_)
-                | Value::Constructed(_)
-                | Value::TupleType(_)
-                | Value::Tuple(_)
-                | Value::Local(_)
-                | Value::Neutral(_)
-                | Value::Over(_)
-                | Value::Literal(_) => return Ok(value),
+                ValueForm::Sort(..)
+                | ValueForm::FunctionType(_)
+                | ValueForm::Function(_)
+                | ValueForm::Rigid(_)
+                | ValueForm::Constructed(_)
+                | ValueForm::TupleType(_)
+                | ValueForm::Tuple(_)
+                | ValueForm::Local(_)
+                | ValueForm::Neutral(_)
+                | ValueForm::Over(_)
+                | ValueForm::Literal(_) => return Ok(value),
             };
             match kept {
                 Some(kept) => value = kept,
@@ -203,7 +204,7 @@ impl<'s> State<'s> {
             return Ok(kept);
         }
         let opened = self.machine(work, None, Control::Unfold(neutral))?;
-        Ok((opened != Value::Neutral(neutral)).then_some(opened))
+        Ok((opened != Value::neutral(neutral)).then_some(opened))
     }
 
     /// A neutral with its head opened one step, for a comparison that
@@ -237,7 +238,7 @@ impl<'s> State<'s> {
         {
             self.region.give_weak_head(next, weak);
         }
-        Ok(Some(if step == Value::Neutral(neutral) {
+        Ok(Some(if step == Value::neutral(neutral) {
             weak
         } else {
             step
@@ -372,7 +373,7 @@ impl<'s> State<'s> {
                 match self.join_statement(work, node, cursor)? {
                     (_, value, Ends::Order(_)) => {
                         let frame = self.region.nodes.frame(node.environment, 1);
-                        self.region.give_in_frame(frame, 0, Value::Neutral(neutral));
+                        self.region.give_in_frame(frame, 0, Value::neutral(neutral));
                         self.pending.push(Pending::Opened { neutral, since });
                         Control::Enter(ClosureNode {
                             instance: node.instance,
@@ -560,7 +561,7 @@ impl<'s> State<'s> {
         let start = self.region.readings.reading_starts();
         self.pending.push(Pending::Weak { neutral, start });
         self.pending.push(self.opening());
-        Control::Return(Value::Neutral(of))
+        Control::Return(Value::neutral(of))
     }
 
     /// What a neutral eliminates is opened to a value: the neutral's own
@@ -739,23 +740,23 @@ impl<'s> State<'s> {
     /// The unknown at the head of a forced value, if one is.
     #[inline]
     pub fn flexible(&self, value: Value) -> Option<Unknown> {
-        match value {
-            Value::Unknown(flexible) => Some(self.region[flexible].unknown),
-            Value::Neutral(neutral) => self.region[neutral]
+        match value.as_it_stands() {
+            ValueForm::Unknown(flexible) => Some(self.region[flexible].unknown),
+            ValueForm::Neutral(neutral) => self.region[neutral]
                 .head
                 .unknown()
                 .map(|flexible| self.region[flexible].unknown),
-            Value::Sort(..)
-            | Value::FunctionType(_)
-            | Value::Function(_)
-            | Value::Rigid(_)
-            | Value::Constructed(_)
-            | Value::TupleType(_)
-            | Value::Tuple(_)
-            | Value::Local(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => None,
+            ValueForm::Sort(..)
+            | ValueForm::FunctionType(_)
+            | ValueForm::Function(_)
+            | ValueForm::Rigid(_)
+            | ValueForm::Constructed(_)
+            | ValueForm::TupleType(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Local(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
+            | ValueForm::Literal(_) => None,
         }
     }
 }
