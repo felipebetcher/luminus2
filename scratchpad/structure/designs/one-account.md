@@ -625,6 +625,37 @@ says. It is the index's `unsure` made general: three questions in four
 would rest on it. 4.1 lands no code, and 4.2, whose undos serve 4.3's
 driver alone, waits on the decision this number asks for.
 
+### Account 4.2: what the search's driver reads where a class waits
+
+The final run asks each class where a resource comes in, as rustc and
+Iris do. Where a class still waits, the search's driver reads what the
+walk logged at that entry, and the final run judges. The walk asks the
+same classes as it enters (`log/rules.rs`, `enter_held`, read whole).
+Where one waits, it holds what it enters counted and alone, and leaves
+the class to the replay.
+
+| The read | What the walk logs where the class waits | What the search's driver reads | How it goes back |
+|---|---|---|---|
+| A position's erasure (`enter_held`, `held_standing`) | `EnterHeld`, counted: the class around read as `linear` (`enclosing`), the position `Standing::Held` with `inside` from that | the position entered, `At::Once { tracked }` as the walk's `in_tracked` says: held alone | the first such entry is kept, as `unsure` is; its class is asked again at each question; once known, the trail is undone to it and the log read again from it |
+| What a constant computes (`enter_constant`, `computes_of`) | `EnterConstant` with the `computes` the rule gave (`unwrap_or(computes)`): `WhereFree` stays, so the constant is computed | a constant computed, `Paths::constant` set | as above: `WhereFree` may come out `Never` (`At::Unheld`, no constant) |
+| How a result is held (`enter_result`, `held_at`) | `EnterResult`, and a standing of the result; the walk asks no class here | no choice of the walk: the driver reads it held alone, `At::Result` | as above; the cost is one more entry kept, read again where it comes out `ghost` or `tracked` |
+| A function's kind (`function_begins`, `kind_value`) | `Function { kind: Waits }`; `Positions::function_begins` sets aside the erased positions around, as for a tracked function | the body counted, as the walk counted it | as above: a kind that comes out `Erased`, or not `Tracked` where the walk stood erased, erases the body |
+| Whether a binding ends its path (`binding_ends`) | `Bind`; the walk asks nothing here | no choice of the walk: the driver reads it as not ending, as the index's `unsure` does | what `unsure` does today: `binding_ends_logged` asked again at each reading, and the log read again from it once known |
+
+**How it learns that a class came out.** The index learns by asking
+again: each reading asks `binding_ends_logged` of the first unsure
+binding, one class question per question, and reads the log again from
+it once it is known (`read_log`). The driver does the same for the
+first entry of the five whose class waited. The others behind it are
+asked again as the read goes on past it. That costs one class question
+a question, and the events from that entry read again once each time a
+class comes out.
+
+Two of the five have no choice of the walk to read, the result and the
+end of a binding. There the driver reads what the walk did not
+contradict: held alone, not ending. What they cost is that of the
+other three: one entry kept, and a reading again from it.
+
 ### The commits, in order
 
 Each leaves `main` passing (the quick run, `pairs.sh` on the folders
