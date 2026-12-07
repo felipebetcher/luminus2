@@ -58,13 +58,13 @@ pub(super) fn started(
     at: &Typed,
     value: Node,
 ) -> Stopping<bool> {
-    if let Some(repeated) = empty_array(check.state.statement(), value) {
+    if let Some(repeated) = empty_array(check.here.statement(), value) {
         return emptied(check, item, at, value, repeated);
     }
-    let Some((name, entries)) = constructor_entries(check.state.statement(), value) else {
+    let Some((name, entries)) = constructor_entries(check.here.statement(), value) else {
         return Ok(false);
     };
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     let mut given = Vec::with_capacity(entries.len());
     let mut empty = false;
     for entry in entries {
@@ -72,10 +72,10 @@ pub(super) fn started(
         let Some(field) = entry.name else {
             return Ok(false);
         };
-        let uninitialized = is_uninitialized(check.state.statement(), entry.value);
+        let uninitialized = is_uninitialized(check.here.statement(), entry.value);
         // A field written a start is started in its own cell
         // (`place::write_cell`).
-        empty |= uninitialized || is_start(check.state.statement(), entry.value);
+        empty |= uninitialized || is_start(check.here.statement(), entry.value);
         given.push((field, entry.value, uninitialized));
     }
     if !empty {
@@ -112,7 +112,7 @@ pub(super) fn started(
         }
     }
     if !given_in_scope.is_empty() {
-        check.state.started(shell, given_in_scope);
+        check.scope.started(shell, given_in_scope);
     }
     Ok(true)
 }
@@ -252,13 +252,13 @@ fn constructor_number(
         return Ok(None);
     };
     let Some(constructors) = check
-        .state
+        .members
         .constructors(mentioned.block, mentioned.member)
         .map(<[luminus_names::names::Constructor]>::to_vec)
     else {
         return Ok(None);
     };
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     Ok(match name {
         None => (constructors.len() == 1).then_some(ConstructorNumber::ONLY),
         Some(name) => Constructor::numbered(&constructors, Some(statement.text(name))),
@@ -280,10 +280,10 @@ fn whole_empty(
     let access = luminus_names::role_table::Role::Access;
     let part = match luminus_checker_tokens::address::access_part_at(check, item, address)? {
         // An access in scope is of the member that plays `Access`.
-        Some(part) => Some((part, check.state.proved(access, access)?)),
+        Some(part) => Some((part, check.members.proved(access, access)?)),
         None if luminus_checker_tokens::contradicts(check, item)? => {
             let part = luminus_checker_tokens::moves::whole_part(check, item)?;
-            let played = check.state.needed(
+            let played = check.needed(
                 access,
                 at_node(item),
                 "the whole access a contradiction answers with",
@@ -293,7 +293,7 @@ fn whole_empty(
         None => None,
     };
     let Some((part, access)) = part else {
-        return Err(check.state.error_found_by(
+        return Err(check.error_found_by(
             Code::NoAccessHere,
             "memory.md",
             at_node(item),
@@ -303,7 +303,7 @@ fn whole_empty(
     let type_ =
         luminus_checker_asking::library::applied(check, access, &[of, address, empty, part])?;
     if !luminus_checker_asking::heads::is_whole(check, type_, part)? {
-        return Err(check.state.error_found_by(
+        return Err(check.error_found_by(
             Code::AccessNotWhole,
             "memory.md",
             at_node(item),
@@ -312,7 +312,7 @@ fn whole_empty(
     }
     match luminus_checker_tokens::found(check, item, type_)? {
         Some(held) => Ok(held),
-        None => Err(check.state.error_found_by(
+        None => Err(check.error_found_by(
             Code::NoAccessHere,
             "memory.md",
             at_node(item),

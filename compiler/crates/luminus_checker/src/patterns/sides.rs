@@ -49,7 +49,7 @@ impl Rows {
             .first()
             .and_then(|row| row.tests.first())
             .map_or(self.node, |test| test.pattern);
-        let statement = check.state.statement();
+        let statement = check.here.statement();
         let texts: Vec<&'s str> = names
             .iter()
             .map(|(name, _, _)| statement.text(*name))
@@ -82,7 +82,7 @@ impl Rows {
                         (expected, false, None),
                     )
                 })?;
-            check.state.enter(None, binding.name());
+            check.scope.enter(None, binding.name());
             self.rest = Some(Join {
                 local: binding.name(),
                 names: texts.iter().map(|text| (*text).to_owned()).collect(),
@@ -124,7 +124,7 @@ impl Rows {
     /// at a place no row takes: named by the type of the place.
     pub(super) fn record_has_no_branch(&self, check: &mut Walking<'_>, place: usize) -> Stop {
         let type_ = luminus_checker_report::printer::printed(check, self.places[place].type_);
-        check.state.error_found_by(
+        check.error_found_by(
             Code::ConstructorHasNoBranch,
             self.section,
             at_node(self.node),
@@ -191,7 +191,7 @@ impl Rows {
             };
             at = *parent;
         }
-        check.state.error_found_by(
+        check.error_found_by(
             Code::ConstructorHasNoBranch,
             self.section,
             at_node(self.node),
@@ -210,13 +210,13 @@ impl Rows {
         row: &Row,
         at: Node,
     ) -> Stopping<()> {
-        let statement = check.state.statement();
+        let statement = check.here.statement();
         for &(name, place) in &row.names {
             let written = statement.text(name);
             // A field bound under this name is the name already.
             if let Stands::Level(level) = self.places[place].at
                 && check
-                    .state
+                    .scope
                     .find_depth(written)
                     .is_some_and(|found| found as u32 == level)
             {
@@ -269,7 +269,7 @@ impl Rows {
         )?;
         let Place { type_, value, .. } = self.places[place];
         let (typed, subject) = self.mention(check, place)?;
-        let depth = check.state.scope().len();
+        let depth = check.scope.entries().len();
         let abstracted = self.abstracted(check, place)?;
         let node = self.node;
         let places = self.places.len();
@@ -362,7 +362,7 @@ impl Rows {
 /// pattern), with a stack of its own.
 // tidy(ends): a pattern, a tree
 pub(super) fn has_sides(check: &Walking<'_>, pattern: Node) -> bool {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     let mut work = vec![pattern];
     while let Some(pattern) = work.pop() {
         match statement.pattern(pattern) {
@@ -378,7 +378,7 @@ pub(super) fn has_sides(check: &Walking<'_>, pattern: Node) -> bool {
 /// Refuses an or-pattern whose sides do not bind the same names.
 // tidy(ends): the sides of a pattern, trees
 pub(super) fn same_names(check: &mut Walking<'_>, pattern: Node, sides: &[Node]) -> Stopping<()> {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     let names = |side: Node| {
         let mut names = Vec::new();
         let mut work = vec![side];
@@ -401,7 +401,7 @@ pub(super) fn same_names(check: &mut Walking<'_>, pattern: Node, sides: &[Node])
     if sides.iter().all(|side| Some(names(*side)) == first) {
         return Ok(());
     }
-    Err(check.state.error(
+    Err(check.error(
         Code::NamesOfPathsDisagree,
         at_node(pattern),
         Message::new("each side of an or-pattern binds the same names"),
@@ -419,7 +419,7 @@ pub(super) fn has_alternatives(check: &Walking<'_>, rows: &[Row]) -> bool {
 /// LUS2056 where the type of a name a row binds names what one path to
 /// it has of its own.
 pub(super) fn paths_disagree(check: &mut Walking<'_>, at: Node) -> Stop {
-    check.state.error(
+    check.error(
         Code::NamesOfPathsDisagree,
         at_node(at),
         Message::new(

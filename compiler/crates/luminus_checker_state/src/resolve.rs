@@ -23,9 +23,9 @@
 //!
 //! The label of the function of a definition names the definition anywhere
 //! in its body, a lambda included, as `self` does where no function is
-//! written inside it (`CheckerState::self_label`). A name a block binds to
+//! written inside it (`luminus_checker`, `labels.rs`). A name a block binds to
 //! a module or to a member is no local: it is kept beside the scope
-//! (`CheckerState::bind_alias`).
+//! (`Scope::bind_alias`).
 
 use luminus_rules::HoldsTyping;
 use std::sync::Arc;
@@ -35,7 +35,9 @@ use luminus_reduced::{Name, Node};
 use luminus_rules::terms::{Block, Member};
 use luminus_rules::{Fresh, Local, Typed};
 
-use crate::checker::{Checker, CheckerState, Stop, Stopping, name as at_name, node as at_node};
+use crate::checker::{Checker, Stop, Stopping, name as at_name, node as at_node};
+use crate::here::StatementInWork;
+use crate::members::Members;
 use luminus_names::names::{Failure, Found, Module, Names, Program, Reached, Slot, Stands};
 
 /// What a name stands for where it is written.
@@ -54,22 +56,27 @@ pub enum Resolved<'s> {
 
 /// Looks a name up in the scopes of the file. `head` says the name is
 /// followed by a field, so that a root is read.
-pub fn resolve<'s>(run: &CheckerState<'s>, written: &'s str, head: bool) -> Resolved<'s> {
-    if let Some(stands) = run.alias(written) {
+pub fn resolve<'s>(run: &Checker<'s>, written: &'s str, head: bool) -> Resolved<'s> {
+    if let Some(stands) = run.scope.alias(written) {
         return Resolved::Stands(stands);
     }
-    if let Some(entry) = run.find(written) {
+    if let Some(entry) = run.scope.find(written) {
         return Resolved::Local(entry.local);
     }
-    let now = run.statement_index;
-    if let Some(own) = run.own.get(written).filter(|own| own.statement < now) {
+    let now = run.here.statement_index();
+    if let Some(own) = run
+        .members
+        .own()
+        .get(written)
+        .filter(|own| own.statement < now)
+    {
         return Resolved::Own(own.member);
     }
-    let names: &'s Names = run.names;
+    let names: &'s Names = run.members.names();
     if let Some(stands) = luminus_names::outside::name(names, written, now) {
         return Resolved::Stands(stands);
     }
-    if head && luminus_names::outside::root(run.program, written) {
+    if head && luminus_names::outside::root(run.members.program(), written) {
         return Resolved::Root;
     }
     Resolved::Outside
@@ -77,8 +84,8 @@ pub fn resolve<'s>(run: &CheckerState<'s>, written: &'s str, head: bool) -> Reso
 
 /// A name no scope of the file binds, in the modules whose `public`
 /// names are bare in it.
-pub fn bare<'s>(run: &mut CheckerState<'s>, written: &'s str) -> Option<&'s Stands> {
-    let names: &'s Names = run.names;
+pub fn bare<'s>(members: &Members<'s>, written: &'s str) -> Option<&'s Stands> {
+    let names: &'s Names = members.names();
     for module in &names.header().bare {
         if let (Found::Public, Some(stands)) = module.field(written) {
             return Some(stands);
@@ -90,13 +97,10 @@ pub fn bare<'s>(run: &mut CheckerState<'s>, written: &'s str) -> Option<&'s Stan
 /// The member of another block a name stands for, read with nothing
 /// written: none for a binder, a member of the block in work, a module
 /// and a name nothing binds.
-pub fn member_named<'s>(
-    run: &mut CheckerState<'s>,
-    written: &'s str,
-) -> Option<(&'s Arc<Block>, Member)> {
+pub fn member_named<'s>(run: &Checker<'s>, written: &'s str) -> Option<(&'s Arc<Block>, Member)> {
     let stands = match resolve(run, written, false) {
         Resolved::Stands(stands) => stands,
-        Resolved::Root | Resolved::Outside => bare(run, written)?,
+        Resolved::Root | Resolved::Outside => bare(&run.members, written)?,
         Resolved::Local(_) | Resolved::Own(_) => return None,
     };
     match stands {
@@ -118,7 +122,7 @@ pub fn member<'s>(
 /// What is said of a module or a root that stands where a value is
 /// asked (LUS1010).
 pub fn no_value(check: &mut Checker<'_>, at: Node) -> Stop {
-    check.state.error(
+    check.error(
         Code::ModuleWhereValueIsAsked,
         at_node(at),
         Message::new("a module has no type: bind it, or reach a field"),
@@ -128,24 +132,12 @@ pub fn no_value(check: &mut Checker<'_>, at: Node) -> Stop {
 /// The name of the file a definition failed in is mentioned: what
 /// mentions it is listed as not checked.
 pub fn untyped<'s>(
-    run: &mut CheckerState<'s>,
+    here: &mut StatementInWork<'s>,
     written: &'s str,
     failure: Option<&Failure>,
 ) -> Stop {
-    mentioned(run, written, failure);
+    here.mentions(written, failure);
     Stop::Reported
-}
-
-/// The name of the file a definition failed in is mentioned, where the
-/// walk goes on past it (`untyped`).
-pub(crate) fn mentioned<'s>(
-    run: &mut CheckerState<'s>,
-    written: &'s str,
-    failure: Option<&Failure>,
-) {
-    run.statement_facts
-        .mentions_untyped
-        .get_or_insert_with(|| (written, failure.cloned()));
 }
 
 /// Where a path stands before its next step.
@@ -165,8 +157,8 @@ fn through<'s>(
     start: Option<&'s Arc<Module>>,
     steps: &[Name],
 ) -> Stopping<(&'s Stands, usize)> {
-    let run = &mut check.state;
-    let statement = run.statement;
+    let run = check;
+    let statement = run.here.statement();
     let mut standing = match start {
         Some(module) => Standing::Module(module),
         None => Standing::Root(statement.text(head).to_owned()),
@@ -189,7 +181,7 @@ fn through<'s>(
                 taken += 1;
                 path.push('.');
                 path.push_str(statement.text(step));
-                let program: &'s Program = run.program;
+                let program: &'s Program = run.members.program();
                 standing = match luminus_names::outside::path(program, &path) {
                     Some(Reached::Folder) => Standing::Root(path),
                     Some(Reached::File(file)) => match program.module(file) {
@@ -228,7 +220,7 @@ fn through<'s>(
 
 /// A path the order of the run did not read: the scan of the file and
 /// the walk disagree on what hides a root.
-fn not_loaded(run: &mut CheckerState<'_>, step: Name) -> Stop {
+fn not_loaded(run: &mut Checker<'_>, step: Name) -> Stop {
     run.error(
         Code::CompilerFault,
         at_name(step),
@@ -239,13 +231,8 @@ fn not_loaded(run: &mut CheckerState<'_>, step: Name) -> Stop {
 /// What is said of a name asked of a module that is no `public` name of
 /// it: LUS1005 where the module has it, LUS2011 with the closest field
 /// where it has not.
-pub fn no_field(
-    run: &mut CheckerState<'_>,
-    module: &Arc<Module>,
-    name: Name,
-    found: Found,
-) -> Stop {
-    let written = run.statement.text(name);
+pub fn no_field(run: &mut Checker<'_>, module: &Arc<Module>, name: Name, found: Found) -> Stop {
+    let written = run.here.statement().text(name);
     let named = |text: &str| Named::Text(text.to_owned());
     if found == Found::Private {
         return run.error_found_by(
@@ -281,12 +268,12 @@ pub fn path<'s>(
     head: Name,
     fields: &[Name],
 ) -> Stopping<Option<(&'s Stands, usize)>> {
-    let run = &check.state;
-    let written = run.statement.text(head);
+    let run = &*check;
+    let written = run.here.statement().text(head);
     let start = match resolve(run, written, !fields.is_empty()) {
         Resolved::Stands(stands @ Stands::Module(_)) => Some(stands),
         Resolved::Root => None,
-        Resolved::Outside if !fields.is_empty() => match bare(&mut check.state, written) {
+        Resolved::Outside if !fields.is_empty() => match bare(&check.members, written) {
             Some(stands @ Stands::Module(_)) => Some(stands),
             _ => return Ok(None),
         },
@@ -306,23 +293,23 @@ pub fn path<'s>(
 /// another module: the name it is bound to is then that module or that
 /// member. None for any other value, which is checked_block as a value.
 pub fn stands_for<'s>(check: &mut Checker<'s>, value: Node) -> Stopping<Option<&'s Stands>> {
-    let run = &check.state;
-    let Some((head, steps)) = run.statement.path(value) else {
+    let run = &*check;
+    let Some((head, steps)) = run.here.statement().path(value) else {
         return Ok(None);
     };
-    let written = run.statement.text(head);
-    let of_another = |run: &CheckerState<'s>, stands: &Stands| match stands {
-        Stands::Member(block, _) => run.home(Some(block)).is_some(),
+    let written = run.here.statement().text(head);
+    let of_another = |members: &Members<'s>, stands: &Stands| match stands {
+        Stands::Member(block, _) => members.home(Some(block)).is_some(),
         Stands::Module(_) => true,
         Stands::Failed(_) => false,
     };
     if steps.is_empty() {
         let stands = match resolve(run, written, false) {
             Resolved::Stands(stands) => Some(stands),
-            Resolved::Outside => bare(&mut check.state, written),
+            Resolved::Outside => bare(&run.members, written),
             Resolved::Local(_) | Resolved::Own(_) | Resolved::Root => None,
         };
-        return Ok(stands.filter(|stands| of_another(&check.state, stands)));
+        return Ok(stands.filter(|stands| of_another(&run.members, stands)));
     }
     match path(check, head, &steps)? {
         Some((stands, taken)) if taken == steps.len() => Ok(Some(stands)),
@@ -371,22 +358,25 @@ fn edits(left: &[u8], right: &[u8]) -> usize {
 /// The names in scope where an unknown name stands that are close to
 /// it: the locals, the names of the block and of the file, the roots
 /// aside, and the bare names of the prelude.
-pub fn close_in_scope(run: &CheckerState<'_>, written: &str) -> Vec<String> {
-    let now = run.statement_index;
-    let locals = run.scope.iter().filter_map(|entry| entry.name);
+pub fn close_in_scope(run: &Checker<'_>, written: &str) -> Vec<String> {
+    let now = run.here.statement_index();
+    let locals = run.scope.entries().iter().filter_map(|entry| entry.name);
     let own = run
-        .own
+        .members
+        .own()
         .iter()
         .filter(|(_, own)| own.statement < now)
         .map(|(name, _)| *name);
     let file = run
-        .names
+        .members
+        .names()
         .entries()
         .iter()
         .filter(|(_, named)| named.statement < now)
         .map(|(name, _)| name.as_str());
     let outside = run
-        .names
+        .members
+        .names()
         .header()
         .bare
         .iter()
@@ -419,15 +409,15 @@ pub enum InTable<'s> {
     Absent,
 }
 
-impl<'s> crate::checker::CheckerState<'s> {
+impl<'s> Members<'s> {
     /// The block a key names by its address, of the file or of another
     /// module; none for zero, the block in work. O(1) expected.
     pub fn block_at(
         &self,
         address: usize,
     ) -> Option<&'s std::sync::Arc<luminus_rules::terms::Block>> {
-        let names: &'s luminus_names::names::Names = self.names;
-        let program: &'s luminus_names::names::Program = self.program;
+        let names: &'s luminus_names::names::Names = self.names();
+        let program: &'s luminus_names::names::Program = self.program();
         let names = match names.order().contains_key(&address) {
             true => names,
             false => program.home(address)?.names(),
@@ -445,11 +435,11 @@ impl<'s> crate::checker::CheckerState<'s> {
     /// keeps its slot, its member assumed at its declared type, so no
     /// other instance takes its place. O(1) expected: three lookups.
     pub fn instance(&self, slot: Slot) -> InTable<'s> {
-        if let Some((_, member)) = self.instances_in_work.iter().find(|(at, _)| *at == slot) {
+        if let Some((_, member)) = self.instances_in_work().iter().find(|(at, _)| *at == slot) {
             return InTable::Declared(None, *member);
         }
-        let names: &'s luminus_names::names::Names = self.names;
-        let program: &'s luminus_names::names::Program = self.program;
+        let names: &'s luminus_names::names::Names = self.names();
+        let program: &'s luminus_names::names::Program = self.program();
         let own = |address: usize| address == 0 || names.holds(address);
         match luminus_names::outside::instance(names, program, slot) {
             luminus_names::outside::Instance::Declared(block, member) => {
@@ -457,8 +447,8 @@ impl<'s> crate::checker::CheckerState<'s> {
             }
             // A failed instance of the block in work comes before one of
             // the file or of another module.
-            _ if (own(slot.0.0) || own(slot.1.0)) && !self.instances_failed.is_empty() => {
-                InTable::RestsOn(self.instances_failed[0].0, None)
+            _ if (own(slot.0.0) || own(slot.1.0)) && !self.instances_failed().is_empty() => {
+                InTable::RestsOn(self.instances_failed()[0].0, None)
             }
             luminus_names::outside::Instance::RestsOn(name, failure) => {
                 InTable::RestsOn(name, Some(failure))
@@ -468,7 +458,7 @@ impl<'s> crate::checker::CheckerState<'s> {
     }
 }
 
-impl<'s> crate::checker::CheckerState<'s> {
+impl<'s, C> Checker<'s, C> {
     /// The instance at a slot, as whoever reads the table outside this
     /// module takes it: the member, of a block admitted or of the block in
     /// work, or none where the table holds none. An instance whose
@@ -479,10 +469,10 @@ impl<'s> crate::checker::CheckerState<'s> {
         &mut self,
         slot: Slot,
     ) -> Result<Option<Instanced<'s>>, crate::checker::Stop> {
-        match self.instance(slot) {
+        match self.members.instance(slot) {
             InTable::Declared(block, member) => Ok(Some((block, member))),
             InTable::Absent => Ok(None),
-            InTable::RestsOn(name, failure) => Err(untyped(self, name, failure)),
+            InTable::RestsOn(name, failure) => Err(untyped(&mut self.here, name, failure)),
         }
     }
 }

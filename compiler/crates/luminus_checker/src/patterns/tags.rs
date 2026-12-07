@@ -45,7 +45,7 @@ pub(super) fn in_cell(
     }
     let address = check.typing().value(typed)?;
     let Some((held, content)) = token_at(check, node, address)? else {
-        return Err(check.state.error_found_by(
+        return Err(check.error_found_by(
             Code::NoAccessHere,
             "memory.md",
             at_node(node),
@@ -63,7 +63,7 @@ pub(super) fn in_cell(
             TagBytes::Outside => {}
             TagBytes::Niche => return Err(in_niche(check, node, of)?),
             TagBytes::Unknown => {
-                return Err(check.state.error_found_by(
+                return Err(check.error_found_by(
                     Code::NoAccessHere,
                     "memory.md",
                     at_node(node),
@@ -75,7 +75,7 @@ pub(super) fn in_cell(
         }
     }
     let Some(value) = luminus_checker_asking::heads::full_value(check, node, of, content)? else {
-        return Err(check.state.error_found_by(
+        return Err(check.error_found_by(
             Code::ReadOfCellNotFull,
             "memory.md",
             at_node(node),
@@ -147,28 +147,38 @@ fn in_niche(check: &mut Walking<'_>, node: Node, of: Value) -> Stopping<Stop> {
         None => return Err(luminus_rules::Wrong::malformed().into()),
     };
     let written = luminus_checker_report::printer::printed(check, weak);
-    let run = &check.below.state;
+    let run = &check.below;
     // The statement of the type in this file, and how many constructors
     // it has.
     let here = match &block {
         None => run
+            .members
             .own()
             .values()
             .find(|own| own.member == Some(member))
             .map(|own| {
                 (
                     own.statement,
-                    run.own_types().get(&member).map_or(0, Vec::len),
+                    run.members.own_types().get(&member).map_or(0, Vec::len),
                 )
             }),
-        Some(block) if run.names().holds(std::sync::Arc::as_ptr(block) as usize) => {
-            run.names().statement_of(block, member).map(|statement| {
-                let count = run
-                    .names()
-                    .constructors_of(block, member)
-                    .map_or(0, <[_]>::len);
-                (statement, count)
-            })
+        Some(block)
+            if run
+                .members
+                .names()
+                .holds(std::sync::Arc::as_ptr(block) as usize) =>
+        {
+            run.members
+                .names()
+                .statement_of(block, member)
+                .map(|statement| {
+                    let count = run
+                        .members
+                        .names()
+                        .constructors_of(block, member)
+                        .map_or(0, <[_]>::len);
+                    (statement, count)
+                })
         }
         Some(_) => None,
     };
@@ -176,10 +186,10 @@ fn in_niche(check: &mut Walking<'_>, node: Node, of: Value) -> Stopping<Stop> {
         "the access to the cell is cut, and the layout of {type} keeps the tag in the bytes of a field: with no access, the tag is read through the shell only where no field covers it, as `#[tag(u8)]` before the statement of {type} keeps it",
     )
     .with("type", Named::Text(written));
-    let place = run.place(at_node(node));
+    let place = run.here.place(at_node(node));
     let mut diagnostic = Diagnostic::new(Code::NoAccessHere, place, message).found_by("memory.md");
     if let Some((statement, count)) = here
-        && let Some(&written_in) = check.state.statements().get(statement as usize)
+        && let Some(&written_in) = check.here.statements().get(statement as usize)
     {
         let last = count.saturating_sub(1) as u64;
         let width = match last {
@@ -198,6 +208,6 @@ fn in_niche(check: &mut Walking<'_>, node: Node, of: Value) -> Stopping<Stop> {
             ),
         );
     }
-    check.state.say(diagnostic);
+    check.said.say(diagnostic);
     Ok(Stop::Reported)
 }

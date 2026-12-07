@@ -548,7 +548,7 @@ impl Numbers<'_, '_> {
     }
 
     fn sum(&mut self, one: Value, other: Value) -> Stopping<Value> {
-        let natural_sum = self.check.state.needed(
+        let natural_sum = self.check.needed(
             Role::NaturalSum,
             luminus_checker_state::checker::node(self.node),
             "the end of a range of an array",
@@ -570,7 +570,7 @@ impl Numbers<'_, '_> {
         if let Some(words) = self.check.converting().linear_difference(high, low)? {
             return luminus_checker_asking::library::natural_value(self.check, self.node, &words);
         }
-        let difference = self.check.state.needed(
+        let difference = self.check.needed(
             Role::TruncatedDifference,
             luminus_checker_state::checker::node(self.node),
             "the count of a range past another",

@@ -147,12 +147,12 @@ fn named_or_kept(
         InFront::NoneStands((began, typed)) if verdict == Verdict::Undecided => {
             // It stands where it is: refused where a member it leans on
             // is an action.
-            let spot = check.state.place(at_node(node)).spot();
+            let spot = check.here.place(at_node(node)).spot();
             check.counting().stands_leaning(&began, spot)?;
             return Ok((typed, Some(began)));
         }
         InFront::NoneStands(_) => {
-            return Err(check.state.error_found_by(
+            return Err(check.error_found_by(
                 Code::CannotInfer,
                 "syntax.md#application",
                 at_node(node),
@@ -191,7 +191,7 @@ pub(crate) fn no_statement_takes(
     section: &'static str,
 ) -> luminus_checker_state::checker::Stop {
     if !check.count_kept().position_here().new_value_stands() {
-        return check.state.error_found_by(
+        return check.error_found_by(
             Code::CallIsNoTerm,
             "theory.md#rules",
             at_node(node),

@@ -78,7 +78,7 @@ use luminus_names::role_table::Role;
 /// the constructor of `Full` at `v` with `Filled(v)` a part. Any other
 /// content is the rules' (`Gives`).
 pub(crate) fn full(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
-    let Some(full) = check.state.offered(Role::Full) else {
+    let Some(full) = check.members.offered(Role::Full) else {
         return Ok(Answer::NotMine);
     };
     let Some((asked, Some(arguments))) = luminus_checker_asking::shapes::called(
@@ -106,7 +106,7 @@ pub(crate) fn full(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answe
         Some(value) => (value, None),
         None => {
             // `Full`'s row names `Content`.
-            let of = check.state.proved(Role::Content, Role::Full)?;
+            let of = check.members.proved(Role::Content, Role::Full)?;
             let of = luminus_checker_asking::library::applied(check, of, &[held])?;
             match crate::equality::constructed(check, goal, of, content)? {
                 crate::equality::Constructed::Found(found, conditions) => {
@@ -135,7 +135,7 @@ pub(crate) fn full(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answe
         Err(answer) => return Ok(failed(answer)),
     };
     let Some(constructor) = full
-        .constructors(&check.state)
+        .constructors(&check.members)
         // A type of one constructor: `Full` and `Equal`.
         .and_then(|constructors| match constructors {
             [only] => Some(only.member),
@@ -382,10 +382,10 @@ fn by_fields(
 /// reason of an `.Error`, of the `Result` the prelude plays; none for any
 /// other value.
 fn side_of_choice(check: &mut Searching<'_>, value: Value) -> Stopping<Option<Value>> {
-    let Some(result) = check.state.offered(Role::Result) else {
+    let Some(result) = check.members.offered(Role::Result) else {
         return Ok(None);
     };
-    let Some(sides) = result.constructors(&check.state) else {
+    let Some(sides) = result.constructors(&check.members) else {
         return Ok(None);
     };
     let sides: Vec<_> = sides.iter().map(|side| side.member).collect();
@@ -562,7 +562,7 @@ fn by_lemma(
     given: &[Value],
     steps: &mut Vec<ProofStep>,
 ) -> Stopping<Result<Value, Answer>> {
-    let Some(lemma) = check.state.offered(name) else {
+    let Some(lemma) = check.members.offered(name) else {
         return Ok(Err(Answer::NotMine));
     };
     let target = lemma.target(check);
@@ -622,11 +622,11 @@ pub(crate) fn initialized_value(
     check: &mut Searching<'_>,
     content: Value,
 ) -> Stopping<Option<Value>> {
-    let Some(content_role) = check.state.offered(Role::Content) else {
+    let Some(content_role) = check.members.offered(Role::Content) else {
         return Ok(None);
     };
     let initialized = content_role
-        .constructors(&check.state)
+        .constructors(&check.members)
         .and_then(|constructors| {
             luminus_rules::enumerations::ContentForm::Initialized
                 .number()
@@ -653,7 +653,7 @@ pub(crate) fn initialized_value(
 
 /// The type of the cells of an `Array(T, n)`; none for any other type.
 fn array_element(check: &mut Searching<'_>, type_: Value) -> Stopping<Option<Value>> {
-    let Some(array) = check.state.offered(Role::Array) else {
+    let Some(array) = check.members.offered(Role::Array) else {
         return Ok(None);
     };
     Ok(
@@ -674,7 +674,7 @@ fn array_element(check: &mut Searching<'_>, type_: Value) -> Stopping<Option<Val
 
 /// `FilledCells(cells)` of a `held`, in the decider of `FilledCells`.
 fn goal_at(check: &mut Searching<'_>, held: Value, cells: Value) -> Stopping<Value> {
-    let filled_cells = check.state.proved(Role::FilledCells, Role::FilledCells)?;
+    let filled_cells = check.members.proved(Role::FilledCells, Role::FilledCells)?;
     luminus_checker_asking::library::applied(check, filled_cells, &[held, cells])
 }
 
@@ -741,7 +741,7 @@ pub(crate) fn lemma(
     name: Role,
     arguments: &[Value],
 ) -> Stopping<Option<(Value, Value)>> {
-    let Some(lemma) = check.state.offered(name) else {
+    let Some(lemma) = check.members.offered(name) else {
         return Ok(None);
     };
     let target = lemma.target(check);
@@ -757,7 +757,7 @@ pub(crate) fn reflexive(
     one: Value,
     other: Value,
 ) -> Stopping<Option<(Value, Value)>> {
-    let Some(former) = check.state.offered(Role::Equal) else {
+    let Some(former) = check.members.offered(Role::Equal) else {
         return Ok(None);
     };
     let former = luminus_checker_asking::library::value(check, former)?;
@@ -776,7 +776,7 @@ pub(crate) fn reflexive(
         return Ok(None);
     };
     let Some(constructor) = check
-        .state
+        .members
         .constructors(mentioned.block, mentioned.member)
         // A type of one constructor: `Full` and `Equal`.
         .and_then(|constructors| match constructors {

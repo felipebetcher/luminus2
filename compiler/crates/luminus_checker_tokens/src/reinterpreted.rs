@@ -121,9 +121,7 @@ pub(crate) fn cut_by(
         // owes that they are no more than the bytes.
         let narrower =
             luminus_checker_asking::library::bytes_type(check, size, Role::Reinterpretable)?;
-        let fits = check
-            .state
-            .needed(Role::NaturalLessOrEqual, at_node(node), NARROWER)?;
+        let fits = check.needed(Role::NaturalLessOrEqual, at_node(node), NARROWER)?;
         let fits = luminus_checker_asking::library::applied(check, fits, &[size, count])?;
         let printed = luminus_checker_report::printer::printed(check, fits);
         let fits = crate::owed_proof(
@@ -139,7 +137,7 @@ pub(crate) fn cut_by(
                 .with("goal", Named::Text(printed)),
             ),
         )?;
-        let retype = check.state.needed(Role::Retype, at_node(node), NARROWER)?;
+        let retype = check.needed(Role::Retype, at_node(node), NARROWER)?;
         let address = luminus_checker_asking::library::applied(
             check,
             retype,
@@ -252,14 +250,12 @@ fn narrower_mended(
     (of, size, whole): (Value, Value, Value),
 ) -> Stopping<Held> {
     let address = asked.arguments[at];
-    let bytes_of = check.state.needed(Role::BytesOf, at_node(node), NARROWER)?;
+    let bytes_of = check.needed(Role::BytesOf, at_node(node), NARROWER)?;
     let wider = luminus_checker_asking::library::applied(check, bytes_of, &[of, address])?;
-    let byte = check.state.proved(Role::Byte, Role::Reinterpretable)?;
+    let byte = check.members.proved(Role::Byte, Role::Reinterpretable)?;
     let byte = luminus_checker_asking::library::applied(check, byte, &[])?;
     let zero = luminus_checker_asking::library::natural_value(check, node, &[])?;
-    let at_offset = check
-        .state
-        .needed(Role::AtOffset, at_node(node), NARROWER)?;
+    let at_offset = check.needed(Role::AtOffset, at_node(node), NARROWER)?;
     let first = luminus_checker_asking::library::applied(
         check,
         at_offset,
@@ -278,7 +274,7 @@ fn narrower_mended(
     let all = luminus_checker_asking::library::bytes_type(check, whole, Role::Reinterpretable)?;
     let empty = crate::pieces::content(check, node, all, None)?;
     // The bytes held are an access.
-    let access = check.state.proved(Role::Access, Role::Access)?;
+    let access = check.members.proved(Role::Access, Role::Access)?;
     let over = luminus_checker_asking::library::applied(check, access, &[all, wider, empty, part])?;
     let Some(request) = read(check, over)? else {
         return Err(luminus_rules::Wrong::malformed().into());
@@ -433,7 +429,9 @@ fn all_empty(check: &mut Tokens<'_>, cells: Value, of: Value) -> Stopping<bool> 
     let array = luminus_checker_asking::library::array_type(check, of)?
         .ok_or(luminus_rules::Wrong::malformed())?;
     // `Reinterpretable`'s row writes `[.Uninitialized; n]`.
-    let replicate = check.state.proved(Role::Replicate, Role::Reinterpretable)?;
+    let replicate = check
+        .members
+        .proved(Role::Replicate, Role::Reinterpretable)?;
     let empty =
         luminus_checker_asking::library::empty_cells(check, array.held, array.length, replicate)?;
     check.converts_where_it_stands(cells, empty)
@@ -489,8 +487,8 @@ fn below_whole(check: &mut Tokens<'_>, node: Node) -> Stop {
 /// A diagnostic of a move, found by the rule of the search.
 fn reported(check: &mut Tokens<'_>, node: Node, code: Code, message: Message) -> Stop {
     let diagnostic =
-        luminus_diagnostics::Diagnostic::new(code, check.state.place(at_node(node)), message)
+        luminus_diagnostics::Diagnostic::new(code, check.here.place(at_node(node)), message)
             .found_by("tokens.md#the-search-for-tokens");
-    check.state.say(diagnostic);
+    check.said.say(diagnostic);
     Stop::Reported
 }

@@ -59,14 +59,14 @@ pub(crate) fn missing(
     };
     let mut diagnostic = luminus_diagnostics::Diagnostic::new(
         Code::NoAccessHere,
-        check.state.place(at_node(node)),
+        check.here.place(at_node(node)),
         message,
     )
     .found_by("tokens.md#the-search-for-tokens");
     if let Some(went) = went {
         diagnostic = diagnostic.with_note(went, Message::new("the token went here"));
     }
-    check.state.say(diagnostic);
+    check.said.say(diagnostic);
     Stop::Reported
 }
 
@@ -100,13 +100,13 @@ pub(crate) fn several<'h>(
             .join(", "),
     );
     match moves {
-        true => check.state.error(
+        true => check.error(
             Code::SeveralTokensAnswer,
             at_node(node),
             Message::new("several tokens answer this: {names}; name the one meant")
                 .with("names", names),
         ),
-        false => check.state.error_found_by(
+        false => check.error_found_by(
             Code::CannotInfer,
             "tokens.md#the-search-for-tokens",
             at_node(node),
@@ -120,7 +120,7 @@ pub(crate) fn several<'h>(
 
 /// A token as the program names it: its local and its fields.
 pub(crate) fn named(check: &Tokens<'_>, held: &Held) -> String {
-    let mut text = check.state.named_local(held.local).to_owned();
+    let mut text = check.scope.named_local(held.local).to_owned();
     for field in &held.path {
         text.push_str(&format!(".{field}"));
     }
@@ -129,7 +129,7 @@ pub(crate) fn named(check: &Tokens<'_>, held: &Held) -> String {
 
 /// The error of a budget passed while a request was decided.
 pub(crate) fn budget(check: &mut Tokens<'_>, node: Node, budget: Budget) -> Stop {
-    check.state.error_found_by(
+    check.error_found_by(
         Code::BudgetPassed,
         "errors.md#limits",
         at_node(node),
@@ -140,7 +140,7 @@ pub(crate) fn budget(check: &mut Tokens<'_>, node: Node, budget: Budget) -> Stop
 /// The error of a request whose answer needs a move where none can be
 /// written: it waited past its call.
 pub(crate) fn no_room(check: &mut Tokens<'_>, node: Node) -> Stop {
-    check.state.error_found_by(
+    check.error_found_by(
         Code::CannotInfer,
         "tokens.md#the-search-for-tokens",
         at_node(node),
@@ -162,7 +162,7 @@ pub(crate) fn content_differs(
     let wanted = luminus_checker_report::printer::printed(check, wanted);
     let has = luminus_checker_report::printer::printed(check, has);
     let token = named(check, held);
-    check.state.error_found_by(
+    check.error_found_by(
         Code::EqualityHoleFails,
         "tokens.md#the-search-for-tokens",
         at_node(node),
@@ -191,7 +191,7 @@ pub(crate) fn several_facts(
             )
         })
         .collect();
-    check.state.error(
+    check.error(
         Code::SeveralTokensAnswer,
         at_node(node),
         Message::new(
@@ -211,8 +211,8 @@ pub(crate) fn several_facts(
 )]
 // tidy(drops_error): the words of a message: a local held `ghost`, none named where its class waits
 fn ghost_held(check: &mut Tokens<'_>, head: Head) -> Option<String> {
-    for position in (0..check.state.scope().len()).rev() {
-        let local = check.state.scope()[position].local;
+    for position in (0..check.scope.entries().len()).rev() {
+        let local = check.scope.entries()[position].local;
         if !matches!(
             check.converting().held_local(local),
             Ok(luminus_rules::Held::Ghost)
@@ -221,7 +221,7 @@ fn ghost_held(check: &mut Tokens<'_>, head: Head) -> Option<String> {
         }
         let type_ = check.local_type(local);
         if token_head(check, type_).ok()?.as_ref() == Some(&head) {
-            return Some(format!("`{}`", check.state.named_local(local)));
+            return Some(format!("`{}`", check.scope.named_local(local)));
         }
     }
     None

@@ -122,7 +122,7 @@ use luminus_checker_state::checker::{
 };
 
 /// The head of a loop in work or decided, by its place among
-/// `CheckerState::heads`.
+/// `Asking::heads`.
 pub struct Head<'s> {
     pub node: Node,
     /// The join point, and what its calls give before the opened parts
@@ -748,7 +748,7 @@ pub fn full_value(
     match content_value(check, crate::shapes::Stands::WhereTheStepStands, content)? {
         Some(value) => Ok(value),
         None => {
-            let full = check.state.needed(
+            let full = check.needed(
                 luminus_names::role_table::Role::Full,
                 luminus_checker_state::checker::node(node),
                 "a content read as a value",
@@ -1155,7 +1155,7 @@ pub fn standing_for(
     check: &Asking<'_>,
     origin: luminus_rules::Local,
 ) -> Stopping<luminus_rules::Local> {
-    match check.state.standing_for(origin) {
+    match check.scope.standing_for(origin) {
         Some((_, local)) => Ok(local),
         None => Err(luminus_rules::Wrong::malformed().into()),
     }
@@ -1175,7 +1175,7 @@ pub struct Along {
 /// A local a part in work hands on, as a binder of its join point or
 /// its label and as a field of its result: the local it stands for,
 /// which finds what stands for it where the walk is
-/// (`CheckerState::standing_for`), and the name the source reads it by, where one
+/// (`Scope::standing_for`), and the name the source reads it by, where one
 /// does. A local with no name, or whose name a later binder hides, is
 /// handed as any other.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1202,10 +1202,10 @@ pub enum Most {
 /// binders stand outside it: none where the name is not in scope. A
 /// scope lookup: what the name is bound to now is the answer.
 pub fn local_of(check: &Asking<'_>, name: &str) -> Option<(luminus_rules::Local, usize)> {
-    let run = &check.state;
-    let depth = run.find_depth(name)?;
-    let entry = run.find(name)?;
-    Some((run.binders()[entry.binder as usize].local, depth))
+    let run = check;
+    let depth = run.scope.find_depth(name)?;
+    let entry = run.scope.find(name)?;
+    Some((run.scope.binders()[entry.binder as usize].local, depth))
 }
 
 /// The locals that the binders of a join point, or the fields of a

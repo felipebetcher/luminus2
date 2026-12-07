@@ -77,12 +77,12 @@ pub(super) fn fixed(
         // A token a loop carries stands for the outside one it was.
         let origin = match held.path.is_empty() {
             true => {
-                let origin = check.state.origin_of(held.local);
+                let origin = check.scope.origin_of(held.local);
                 let level = check
-                    .state
+                    .scope
                     .locals()
                     .get(&origin)
-                    .map(|&binder| check.state.binders()[binder as usize].level as usize);
+                    .map(|&binder| check.scope.binders()[binder as usize].level as usize);
                 level.is_some_and(|level| level < depth).then_some(origin)
             }
             false => None,
@@ -466,7 +466,7 @@ fn tokens_differ(check: &mut Walking<'_>, node: Node, words: &'static str) -> St
     ) {
         return Stop::Reported;
     }
-    check.state.error_found_by(
+    check.error_found_by(
         Code::TokensDifferWherePathsMeet,
         "syntax.md#where-paths-meet",
         at_node(node),
@@ -531,11 +531,12 @@ pub(super) fn names_inside(check: &mut Walking<'_>, value: Value, depth: usize) 
         luminus_structures::Set::default();
     while let Some(value) = read.pop() {
         for local in check.counting().locals_named(value)? {
-            let run = &check.below.state;
+            let run = &check.below;
             let level = run
+                .scope
                 .locals()
                 .get(&local)
-                .map(|&binder| run.binders()[binder as usize].level as usize);
+                .map(|&binder| run.scope.binders()[binder as usize].level as usize);
             if !level.is_some_and(|level| level >= depth) || !seen.insert(local) {
                 continue;
             }

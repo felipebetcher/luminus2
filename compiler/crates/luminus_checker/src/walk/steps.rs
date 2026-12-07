@@ -63,7 +63,7 @@
 //!
 //! Time: O(1) to keep a walk, O(1) to wake it, and to take it up the
 //! binders between the scope it stood in and the scope it is taken up
-//! from (`CheckerState::move_to`), nothing where it stood in a scope still
+//! from (`Scope::move_to`), nothing where it stood in a scope still
 //! open around that one. Space: one entry for each walk kept.
 
 use crate::dispatch::taken_up::in_its_place;
@@ -188,7 +188,7 @@ pub(crate) fn postpone<'s>(
     // A step that ends its path has nothing after it: it writes in
     // front of itself where it is taken up (`in_its_place`). Any other
     // has a place kept in front of its statement, named as written.
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     let in_front = match &step {
         Step::Call { node, .. }
         | Step::Match { node, .. }
@@ -205,7 +205,7 @@ pub(crate) fn postpone<'s>(
     };
     let (typed, postponed) =
         luminus_checker_tokens::waiting::postponed(check, (step, in_front), type_, at)?;
-    let place = check.state.place(at);
+    let place = check.here.place(at);
     let index = check.keep_walk(postponed);
     luminus_checker_state::checker::unknowns(check)
         .wait_walk(on, Waiting::new(Waits::Walk(index), place));
@@ -408,7 +408,7 @@ fn take_up_alone<'s>(check: &mut Walking<'s>, kept: u32, chosen: Option<Choice>)
                 .map(|open| open.0)
                 != walk.statement =>
         {
-            return Err(check.state.error_found_by(
+            return Err(check.error_found_by(
                 Code::CannotInfer,
                 "syntax.md#application",
                 at,
@@ -497,7 +497,7 @@ pub(crate) fn chooses(check: &mut Walking<'_>, kept: u32) -> Stopping<Option<Cho
         return Ok(None);
     };
     let waits = check.converting().waits_on(expected.type_())?.is_some();
-    let choice = match check.state.statement().type_source(node) {
+    let choice = match check.here.statement().type_source(node) {
         TypeSource::Tuple if waits => Choice::OwnTuple,
         TypeSource::Lambda if !waits => Choice::Lambda,
         TypeSource::Named
@@ -524,7 +524,7 @@ pub(crate) fn decided(check: &Walking<'_>, kept: u32) -> Option<Chosen> {
         return None;
     };
     let choice = match &check.walk_kept(index)?.step {
-        Step::Check { node, .. } => match check.state.statement().type_source(*node) {
+        Step::Check { node, .. } => match check.here.statement().type_source(*node) {
             TypeSource::Literal { kind, .. } => match kind {
                 LiteralKind::Number => Choice::Number,
                 LiteralKind::Float | LiteralKind::String => return None,

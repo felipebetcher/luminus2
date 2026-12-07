@@ -34,7 +34,7 @@
 //! The questions, each with its one reader: the former, constructor or
 //! declared member a value is at its weak head, with its arguments
 //! (`called`), and so the constructors of the `type` it is
-//! (`CheckerState::constructors`), its declaration, and whether two
+//! (`Members::constructors`), its declaration, and whether two
 //! values are one (`same_member`); the member a value is a call of,
 //! rigid or waiting (`member_called`); whether it is a call of the member
 //! a role names (`library::library_call`, and `roles::plays` of a

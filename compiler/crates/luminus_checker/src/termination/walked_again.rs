@@ -55,7 +55,7 @@ pub(crate) fn again_owed<'s>(
     check: &mut Walking<'s>,
     statements: &[luminus_reduced::Statement<'s>],
 ) {
-    while let Some(part) = check.state.take_again() {
+    while let Some(part) = check.cycles.take_again() {
         again_part(check, statements, &part);
     }
 }
@@ -64,19 +64,19 @@ pub(crate) fn again_owed<'s>(
 /// stands, the first walk said the rest of what the source says, and an
 /// error the first walk did not give is a fault of the compiler.
 fn verdicts_only(check: &mut Walking<'_>, diagnostics: usize) {
-    let run = &mut check.below.state;
-    let said = run.take_said_since(diagnostics);
+    let run = &mut check.below;
+    let said = run.said.take_said_since(diagnostics);
     for diagnostic in said {
         let measure = matches!(
             diagnostic.code,
             Code::CannotProveItEnds | Code::BudgetPassed
         );
         if measure {
-            run.say(diagnostic);
+            run.said.say(diagnostic);
         } else if diagnostic.code.severity() == luminus_diagnostics::Severity::Error {
             let place = diagnostic.place;
-            run.say(diagnostic);
-            run.say(luminus_diagnostics::Diagnostic::new(
+            run.said.say(diagnostic);
+            run.said.say(luminus_diagnostics::Diagnostic::new(
                 Code::CompilerFault,
                 place,
                 Message::new(
@@ -124,26 +124,26 @@ fn again_part<'s>(
 ) {
     let mut sources = Vec::with_capacity(members.len());
     for member in members {
-        let Some(source) = check.state.walk_source_again(*member) else {
+        let Some(source) = check.cycles.walk_source_again(*member) else {
             return;
         };
         sources.push(source);
     }
     let first = sources[0].statement;
     check.start_statement(statements[first as usize], first);
-    let limits = check.state.admissions().limits();
+    let limits = check.members.admissions().limits();
     check.within(limits);
-    let run = &mut check.below.state;
-    let diagnostics = run.said().len();
-    let declared = run.places().len();
+    let run = &mut check.below;
+    let diagnostics = run.said.said().len();
+    let declared = run.members.places().len();
     // The reasons of the first walk stand for the first bodies alone.
-    run.forget_reasons_of(members);
+    run.members.forget_reasons_of(members);
     let walked = walk_part(check, statements, members, &sources);
     let (outcome, part) = match walked {
         Ok((part, maker)) => (Ok(()), Some((part, maker))),
         Err(stop) => (Err(stop), None),
     };
-    check.state.clear_renamed();
+    check.cycles.clear_renamed();
     crate::statement_end::members_owed::statement_ends(check, outcome, diagnostics, declared);
     verdicts_only(check, diagnostics);
     let Some((part, maker)) = part else {
@@ -186,7 +186,7 @@ fn walk_part<'s>(
         check.rules.declare(fueled, &typed)?;
         let value = check.typing().value(&typed)?;
         crate::definitions::statement::decide_by_type(check, fueled, value);
-        check.state.renamed(member, fueled);
+        check.cycles.renamed(member, fueled);
         measured.push(Measured::of(Callee::Member(fueled), position, made));
         part.push(Again {
             member,
@@ -247,13 +247,13 @@ fn in_statement<'s>(
     index: u32,
 ) -> luminus_reduced::Statement<'s> {
     let statement = statements[index as usize];
-    let run = &mut check.below.state;
-    if run.statement_index() != index {
+    let run = &mut check.below;
+    if run.here.statement_index() != index {
         check.statement_walk.uses = None;
         check.statement_walk.name_places = None;
         check.statement_walk.ends_at.clear();
     }
-    run.stand_in_statement(statement, index);
+    run.here.stand_in_statement(statement, index);
     statement
 }
 
@@ -345,10 +345,10 @@ fn walk_fueled<'s>(
                             .map(|name| check.rules.name(name))
                     },
                     |check, position, local, mark| match names.get(position) {
-                        Some(name) => check.state.enter(*name, local),
+                        Some(name) => check.scope.enter(*name, local),
                         None => {
                             binder_entered(check, local);
-                            check.state.enter_own(local, mark);
+                            check.scope.enter_own(local, mark);
                         }
                     },
                     |check, _, asked| {
@@ -380,11 +380,11 @@ fn rewritten<'s>(
 ) {
     let index = again.source.statement;
     check.start_statement(statements[index as usize], index);
-    let limits = check.state.admissions().limits();
+    let limits = check.members.admissions().limits();
     check.within(limits);
-    let run = &mut check.below.state;
-    let diagnostics = run.said().len();
-    let declared = run.places().len();
+    let run = &mut check.below;
+    let diagnostics = run.said.said().len();
+    let declared = run.members.places().len();
     check.statement_walk.defining = Some(again.member);
     let first_unknown = luminus_checker_state::checker::unknowns(check).made();
     let names = &again.names;
@@ -393,7 +393,7 @@ fn rewritten<'s>(
     let fueled = again.fueled;
     let body = luminus_rules::Typing::definition_body(check, again.member, |check, awaited, _| {
         crate::definitions::definition::body_driven(check, again.member, |check, expected| {
-            let depth = check.state.scope().len();
+            let depth = check.scope.entries().len();
             luminus_checker_asking::function_drivers::function_driven(
                 check,
                 (expected, Some(awaited)),
@@ -408,12 +408,12 @@ fn rewritten<'s>(
                 },
                 |check, position, local, mark| {
                     let name = names.get(position).copied().flatten();
-                    check.state.enter_marked(name, local, mark);
+                    check.scope.enter_marked(name, local, mark);
                 },
                 |check, _, asked| {
                     crate::loops::local_recursion::function_body(check, |check| {
                         luminus_checker_tokens::in_front::body(check, (asked, None), |check| {
-                            let locals: Vec<luminus_rules::Local> = check.state.scope()[depth..]
+                            let locals: Vec<luminus_rules::Local> = check.scope.entries()[depth..]
                                 .iter()
                                 .map(|entry| entry.local)
                                 .collect();

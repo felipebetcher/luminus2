@@ -642,7 +642,7 @@ fn cast_to_cells(
         luminus_rules::Step::Argument(given.len() as u32 - 1),
     ];
     // `Array`'s row names `List`.
-    let of = check.state.proved(Role::List, Role::Array)?;
+    let of = check.members.proved(Role::List, Role::Array)?;
     let of = luminus_checker_asking::library::applied(check, of, &[lists.content])?;
     // A decision that waits is a hole the stages decide, whose failure is
     // the mismatch of the piece and its binder.
@@ -661,7 +661,7 @@ fn cast_to_cells(
             }
             None => return Ok(held),
         };
-    let lemma = check.state.needed(
+    let lemma = check.needed(
         Role::EqualContentsGiveEqualArrays,
         at_node(node),
         "a piece of a mend cast along its cells",
@@ -1011,9 +1011,7 @@ impl Lists {
     }
 
     fn append(&self, check: &mut Tokens<'_>, left: Value, right: Value) -> Stopping<Value> {
-        let append = check
-            .state
-            .needed(Role::Append, at_node(self.node), MENDED)?;
+        let append = check.needed(Role::Append, at_node(self.node), MENDED)?;
         luminus_checker_asking::library::applied(check, append, &[self.content, left, right])
     }
 
@@ -1028,9 +1026,7 @@ impl Lists {
         index: Value,
         value: Value,
     ) -> Stopping<Value> {
-        let update = check
-            .state
-            .needed(Role::Update, at_node(self.node), MENDED)?;
+        let update = check.needed(Role::Update, at_node(self.node), MENDED)?;
         luminus_checker_asking::library::applied(
             check,
             update,
@@ -1070,14 +1066,14 @@ impl Lists {
 /// A role `Sliceable`'s row names, applied: the cut and the mend of an
 /// array are moves through an instance of it.
 fn sliceable(check: &mut Tokens<'_>, role: Role, arguments: &[Value]) -> Stopping<Value> {
-    let played = check.state.proved(role, Role::Sliceable)?;
+    let played = check.members.proved(role, Role::Sliceable)?;
     luminus_checker_asking::library::applied(check, played, arguments)
 }
 
 /// The end of a range of an array, `from + count`, which a cut or a mend
 /// reads (LUS1004 at `node` where the run plays no `natural_sum`).
 fn range_end(check: &mut Tokens<'_>, node: Node, from: Value, count: Value) -> Stopping<Value> {
-    let sum = check.state.needed(
+    let sum = check.needed(
         Role::NaturalSum,
         at_node(node),
         "a cut or a mend of an array",
@@ -1213,7 +1209,7 @@ pub(crate) fn inside(
         Ok(()) => match luminus_checker_asking::addresses::is_zero(check, from)? {
             true => count,
             false => {
-                let difference = check.state.needed(
+                let difference = check.needed(
                     Role::TruncatedDifference,
                     at_node(node),
                     "a range of an array",

@@ -38,7 +38,7 @@ pub(super) fn transport<'s>(
     asked: Expected,
 ) -> Stopping<Option<Typed>> {
     let expected = asked.type_();
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     let [Branch { pattern, body }] = rows else {
         return Ok(None);
     };
@@ -104,14 +104,17 @@ pub(super) fn transport<'s>(
             // The cast is typed with nothing refined, so the branch is
             // walked with the name of the variable bound to the other
             // side: where it names the variable, it names that value.
-            let run = &check.below.state;
-            let depth = run.scope().len();
+            let run = &check.below;
+            let depth = run.scope.entries().len();
             let named = run
-                .scope()
+                .scope
+                .entries()
                 .iter()
                 .rev()
                 .find(|entry| Value::from(entry.local) == variable)
-                .and_then(|entry| Some((entry.name?, run.binders()[entry.binder as usize].mark)));
+                .and_then(|entry| {
+                    Some((entry.name?, run.scope.binders()[entry.binder as usize].mark))
+                });
             let Some((name, mark)) = named else {
                 return check_against(check, *body, expected);
             };

@@ -93,7 +93,7 @@ pub(super) fn entry_invariants<'s>(
             |check, position, local| match written.get(position) {
                 Some(name) => {
                     let mark = Some(luminus_rules::terms::Class::Ghost);
-                    check.state.enter_marked(Some(*name), local, mark);
+                    check.scope.enter_marked(Some(*name), local, mark);
                 }
                 None => source.bound(check, position - written.len(), local),
             },
@@ -166,7 +166,7 @@ pub(super) fn owed_at_entry(
     use luminus_checker_state::checker::Tried;
     use luminus_names::role_table::Role;
     if check.count_kept().position_here().nothing_runs()
-        || check.state.offered(Role::Obligations).is_none()
+        || check.members.offered(Role::Obligations).is_none()
     {
         return Ok(None);
     }
@@ -251,7 +251,7 @@ pub(super) fn invariant_type(
     let given = (0..written).map(|position| depth + position);
     let before = (0..at).map(|position| invariants + position);
     for place in given.chain(before) {
-        let local = check.state.scope()[place].local;
+        let local = check.scope.entries()[place].local;
         luminus_checker_asking::unify::give_fitted(check, &mut telescope, local.into())?;
     }
     Ok(check.converting().parameter(&telescope)?)
@@ -267,7 +267,7 @@ fn invariant_erased(check: &mut Walking<'_>, part: &BinderPart, item: Item) -> S
     // every binder of the loop's function is.
     match check.converting().held(part.mark, type_, Held::Linear).decided() {
         Ok(Ok(Held::Ghost | Held::Tracked)) | Err(Stop::Waits(_)) => Ok(()),
-        Ok(Ok(Held::Free | Held::Linear)) => Err(check.state.error_found_by(
+        Ok(Ok(Held::Free | Held::Linear)) => Err(check.error_found_by(
             Code::DefaultDoesNotFit,
             "values.md#loop",
             at_node(item.node()),

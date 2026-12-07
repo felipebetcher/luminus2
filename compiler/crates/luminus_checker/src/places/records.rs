@@ -45,7 +45,7 @@ pub(crate) struct Written {
 
 /// The fields written of a local that still stand in scope.
 fn written_of(check: &Walking<'_>, local: Local) -> Vec<(u32, Local)> {
-    let run = &check.below.state;
+    let run = &check.below;
     check
         .logs
         .written_fields
@@ -54,7 +54,8 @@ fn written_of(check: &Walking<'_>, local: Local) -> Vec<(u32, Local)> {
             written.of == local
                 && !check.logs.used_whole.contains(&local)
                 && run
-                    .scope()
+                    .scope
+                    .entries()
                     .get(written.at)
                     .is_some_and(|entry| entry.local == written.held)
         })
@@ -83,7 +84,7 @@ pub(super) fn field_number(
     let Some((_, signs)) = luminus_checker_report::printer::field_signs(check, type_)? else {
         return Ok(None);
     };
-    let written = check.state.statement().text(name);
+    let written = check.here.statement().text(name);
     Ok(signs
         .iter()
         .position(|sign| sign.name.as_deref() == Some(written))
@@ -102,7 +103,7 @@ fn field_of(check: &mut Walking<'_>, local: Local, name: Name) -> Stopping<Optio
     let Some((fields, signs)) = luminus_checker_report::printer::field_signs(check, type_)? else {
         return Ok(None);
     };
-    let written = check.state.statement().text(name);
+    let written = check.here.statement().text(name);
     let Some(number) = signs
         .iter()
         .position(|sign| sign.name.as_deref() == Some(written))
@@ -135,7 +136,7 @@ fn field_written(
 ) -> Stopping<()> {
     let type_ = check.local_type(local);
     if luminus_checker_asking::unify::private_constructor(check, type_)? {
-        return Err(check.state.error_found_by(
+        return Err(check.error_found_by(
             Code::TokensOpenedOutsideModule,
             "memory.md#the-cut",
             at_name(field),
@@ -143,7 +144,7 @@ fn field_written(
         ));
     }
     let Some((number, type_)) = field_of(check, local, field)? else {
-        return Err(check.state.error_found_by(
+        return Err(check.error_found_by(
             Code::NoSuchField,
             "memory.md",
             at_name(field),
@@ -151,7 +152,7 @@ fn field_written(
         ));
     };
     let held = crate::blocks::binding::bind_unnamed(check, value, Some(type_))?;
-    let at = check.state.scope().len() - 1;
+    let at = check.scope.entries().len() - 1;
     check.logs.written_fields.push(Written {
         of: local,
         field: number,
@@ -196,7 +197,7 @@ pub(super) fn path_written(
     let mut walk =
         |check: &mut Walking<'_>| rebuilt(check, item, (base, &path), type_, &rest, value);
     let held = crate::blocks::binding::bind_walked_value(check, item, &mut walk)?;
-    let at = check.state.scope().len() - 1;
+    let at = check.scope.entries().len() - 1;
     check.logs.written_fields.push(Written {
         of: local,
         field: number,
@@ -226,7 +227,7 @@ fn rebuilt(
     let Some((record, signs)) = luminus_checker_report::printer::field_signs(check, type_)? else {
         return Err(no_field(check, first));
     };
-    let written = check.state.statement().text(first);
+    let written = check.here.statement().text(first);
     let Some(position) = signs
         .iter()
         .position(|sign| sign.name.as_deref() == Some(written))
@@ -274,7 +275,7 @@ fn rebuilt(
 }
 
 fn private(check: &mut Walking<'_>, field: Name) -> luminus_checker_state::checker::Stop {
-    check.state.error_found_by(
+    check.error_found_by(
         Code::TokensOpenedOutsideModule,
         "memory.md#the-cut",
         at_name(field),
@@ -283,7 +284,7 @@ fn private(check: &mut Walking<'_>, field: Name) -> luminus_checker_state::check
 }
 
 fn no_field(check: &mut Walking<'_>, field: Name) -> luminus_checker_state::checker::Stop {
-    check.state.error_found_by(
+    check.error_found_by(
         Code::NoSuchField,
         "memory.md",
         at_name(field),

@@ -1023,7 +1023,7 @@ fn kind_word<U>(kind: Kinded<U>) -> &'static str {
 /// The names where the walk stands: the file's, the modules it reaches,
 /// the members of the block in work and the binders open.
 struct Spelling<'r, 's> {
-    run: &'r luminus_checker_state::checker::CheckerState<'s>,
+    members: &'r luminus_checker_state::members::Members<'s>,
     writer: &'r luminus_rules::Writer<'s>,
     /// The name of each binder open, by its level.
     /// The name of each binder of the scope, the outermost first.
@@ -1211,9 +1211,9 @@ impl<'a> Reader<'a> {
 impl<'r, 's> Spelling<'r, 's> {
     /// The names where the walk stands now. O(the scope).
     fn new<C: Reads<'s>>(check: &'r Checker<'s, C>) -> Self {
-        let run = &check.state;
-        let names = run.scope().iter().map(|entry| {
-            let name = run.binders()[entry.binder as usize].name;
+        let run = check;
+        let names = run.scope.entries().iter().map(|entry| {
+            let name = run.scope.binders()[entry.binder as usize].name;
             name.map(str::to_owned)
         });
         Self::named(check, names.collect())
@@ -1223,11 +1223,14 @@ impl<'r, 's> Spelling<'r, 's> {
     /// closed since: of the binder of each local of its environment.
     /// O(the scope).
     fn of_unknown<C: Reads<'s>>(check: &'r Checker<'s, C>, unknown: Unknown) -> Self {
-        let run = &check.state;
+        let run = check;
         let depth = check.scope_depth(unknown).unwrap_or(Depth::OUTERMOST);
         let names = depth.binders().map(|level| {
-            let binder = *run.locals().get(&check.scope_local(unknown, level)?)?;
-            run.binders()[binder as usize].name.map(str::to_owned)
+            let binder = *run
+                .scope
+                .locals()
+                .get(&check.scope_local(unknown, level)?)?;
+            run.scope.binders()[binder as usize].name.map(str::to_owned)
         });
         Self::named(check, names.collect())
     }
@@ -1244,7 +1247,7 @@ impl<'r, 's> Spelling<'r, 's> {
             }
         }
         Self {
-            run: &check.state,
+            members: &check.members,
             writer: check.writer(),
             levels,
             read: NamesRead::default(),
@@ -1255,10 +1258,10 @@ impl<'r, 's> Spelling<'r, 's> {
     /// instance read in this run holds, or the role it plays
     /// (`printer.rs`, `operator_of_member`; `Role::operator`).
     fn operator(&self, block: &Arc<Block>, member: Member) -> Option<&'static str> {
-        if let Some(symbol) = crate::printer::operator_of_member(self.run, block, member) {
+        if let Some(symbol) = crate::printer::operator_of_member(self.members, block, member) {
             return Some(symbol);
         }
-        let module = self.run.home(Some(block))?;
+        let module = self.members.home(Some(block))?;
         module.names().role_of(block, member)?.operator()
     }
 
@@ -1268,7 +1271,7 @@ impl<'r, 's> Spelling<'r, 's> {
     fn member(&self, block: Option<&Arc<Block>>, member: Member) -> String {
         let Some(block) = block else {
             return self
-                .run
+                .members
                 .own()
                 .iter()
                 .filter(|(_, own)| own.member == Some(member))
@@ -1277,10 +1280,10 @@ impl<'r, 's> Spelling<'r, 's> {
                 .unwrap_or("_")
                 .to_owned();
         };
-        if let Some((_, written)) = self.run.names().written(block, member) {
+        if let Some((_, written)) = self.members.names().written(block, member) {
             return written.to_owned();
         }
-        if let Some(module) = self.run.home(Some(block))
+        if let Some(module) = self.members.home(Some(block))
             && let Some((luminus_names::names::Reach::Own, name)) =
                 module.names().written(block, member)
         {
@@ -1312,7 +1315,7 @@ impl Naming for Spelling<'_, '_> {
         let operator = block.and_then(|block| self.operator(block, member));
         if let Some((_, former, _, _)) = declaration.and_then(Declaration::constructor) {
             let name = self
-                .run
+                .members
                 .constructors(block, former)
                 .and_then(|constructors| {
                     constructors
@@ -1398,7 +1401,7 @@ impl Naming for Spelling<'_, '_> {
                 reader.former_of_result(member)?
             }
         };
-        let known = self.run.constructors(reader.block(), former)?;
+        let known = self.members.constructors(reader.block(), former)?;
         Some(named_by_number(reader.constructors(former), known))
     }
 }
@@ -1492,7 +1495,7 @@ fn names_read(check: &mut Checker<'_>, term: Term) -> NamesRead {
     }
     let mut found = Vec::new();
     for level in levels {
-        let scope = &check.state.scope();
+        let scope = &check.scope.entries();
         let Some(local) =
             luminus_checker_state::checker::position_of(scope, level).map(|at| scope[at].local)
         else {
@@ -1546,7 +1549,7 @@ fn constructors_of(check: &mut Checker<'_>, type_: Value) -> Option<Vec<Option<S
         Some(block) => Reader::Done(block),
     };
     check
-        .state
+        .members
         .constructors(mentioned.block, mentioned.member)
         .map(|known| named_by_number(reader.constructors(mentioned.member), known))
 }
@@ -1736,7 +1739,7 @@ pub fn mismatch<'s, C: Says<'s>>(
             (left, right) = (left_argument, right_argument);
         }
     }
-    check.state.error_found_by(
+    check.error_found_by(
         luminus_diagnostics::Code::TypeMismatch,
         section,
         at,
@@ -1946,13 +1949,13 @@ impl Naming for Dumped<'_> {
 
 /// The operator a member is written as, where a call of it is one
 /// (`printer.rs`): the operation of numbers the run holds it as
-/// (`CheckerState::operation_of`). O(1) expected.
+/// (`Members::operation_of`). O(1) expected.
 fn operator_of_member(
-    run: &luminus_checker_state::checker::CheckerState<'_>,
+    members: &luminus_checker_state::members::Members<'_>,
     block: &std::sync::Arc<luminus_rules::terms::Block>,
     member: luminus_rules::terms::Member,
 ) -> Option<&'static str> {
-    run.operation_of(block, member)?.symbol()
+    members.operation_of(block, member)?.symbol()
 }
 
 /// The fields of a record type, and what each writes beside its type;

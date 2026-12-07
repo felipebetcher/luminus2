@@ -202,7 +202,7 @@ fn entry(check: &mut Tokens<'_>, join: Local, parameter: &Parameter, at: At) -> 
             .0
         }
         None => {
-            let every = check.state.needed(
+            let every = check.needed(
                 Role::EveryNaturalIsAccessible,
                 at,
                 "a measure of termination",
@@ -226,7 +226,7 @@ fn inner_call(
     let call = Call {
         fuel,
         passed,
-        at: check.state.place(at),
+        at: check.here.place(at),
         callee,
         turn: Turn::Measured,
     };

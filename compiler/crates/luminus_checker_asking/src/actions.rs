@@ -45,8 +45,8 @@ use luminus_checker_state::checker::Stop;
 // tidy(waits stop_waits): a statement reserved in front whose part was never walked stands in a
 // statement that failed and said why: what it waits on says nothing more
 pub fn settle(check: &mut Asking<'_>) {
-    let (run, writer) = check.below.state_and_rules();
-    let count = run.places().len();
+    let (members, writer) = (&check.below.members, &check.below.rules);
+    let count = members.places().len();
     let mut rank: Vec<u32> = vec![0; count];
     let mut users: Vec<Vec<u32>> = vec![Vec::new(); count];
     let mut reached: Vec<u32> = Vec::new();
@@ -63,7 +63,7 @@ pub fn settle(check: &mut Asking<'_>) {
             own(member, &mut rank, &mut reached);
         }
     }
-    for (member, reason) in run.reasons().iter() {
+    for (member, reason) in members.reasons().iter() {
         match reason {
             Reason::Own => own(*member, &mut rank, &mut reached),
             Reason::Member(mentioned) => {

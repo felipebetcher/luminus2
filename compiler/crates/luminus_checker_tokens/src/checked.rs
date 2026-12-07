@@ -59,7 +59,7 @@ pub(crate) fn placeholder_at(
 ) -> Stopping<(Unknown, Typed)> {
     let (unknown, typed) = check.writing().walk_waits(expected)?;
     let computed = check.count_kept().position_here().computed();
-    let place = check.state.place(at);
+    let place = check.here.place(at);
     let entry = luminus_checker_state::checker::unknowns(check).entry_mut(unknown);
     (entry.role, entry.place, entry.computed) = (Purpose::Part, place, computed);
     Ok((unknown, typed))
@@ -68,7 +68,7 @@ pub(crate) fn placeholder_at(
 /// A type left to be found, at a node: an unknown that is some type.
 pub fn unknown_type(check: &mut Tokens<'_>, at: At) -> Stopping<Typed> {
     let (unknown, typed) = check.typing().type_hole()?;
-    let place = check.state.place(at);
+    let place = check.here.place(at);
     luminus_checker_state::checker::unknowns(check)
         .entry_mut(unknown)
         .place = place;
@@ -77,7 +77,7 @@ pub fn unknown_type(check: &mut Tokens<'_>, at: At) -> Stopping<Typed> {
 
 /// Says where what is walked next stands, for the count of uses.
 pub fn stand_at(check: &mut Tokens<'_>, at: luminus_names::names::At) {
-    let place = check.state.place(at);
+    let place = check.here.place(at);
     check.counting().at(place.spot());
 }
 
@@ -397,7 +397,7 @@ fn met(check: &mut Tokens<'_>, node: Node, typed: Typed, expected: Expected) -> 
         return Ok(cast);
     }
     if let Some(message) = conversion_named(check, found, wanted) {
-        return Err(check.state.error_found_by(
+        return Err(check.error_found_by(
             Code::TypeMismatch,
             "values.md#literals",
             at_node(node),
@@ -495,7 +495,7 @@ fn cells_where_array(
 
 /// `contents(items)`: a list of values as the list of their full cells.
 fn contents_of(check: &mut Tokens<'_>, node: Node, items: Typed) -> Stopping<Typed> {
-    let contents = check.state.needed(
+    let contents = check.needed(
         Role::Contents,
         at_node(node),
         "a list of values where a list of cells is expected",
@@ -524,7 +524,7 @@ pub fn sized(
     cells: Typed,
     array: ArrayType,
 ) -> Stopping<Typed> {
-    let array_length = check.state.needed(
+    let array_length = check.needed(
         Role::ArrayLength,
         at_node(node),
         "a list of cells where an array is expected",
@@ -650,7 +650,7 @@ pub(crate) fn view_at(
     };
     let value_type = check.typing().view_binder(some, &values)?;
     // `check.pointed` read the walked type as a `Pointer`.
-    let pointer = check.state.proved(
+    let pointer = check.members.proved(
         luminus_names::role_table::Role::Pointer,
         luminus_names::role_table::Role::Pointer,
     )?;

@@ -158,7 +158,7 @@ pub(crate) fn read(check: &mut Walking<'_>, node: Node) -> Stopping<Function> {
 /// Whether a function is one the checker runs: its result is written
 /// `constant U`.
 fn runs_in_checker(check: &Walking<'_>, node: Node) -> bool {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     let result = match statement.expression(node).function() {
         Some(FunctionWritten::Function {
             result: Some(result),
@@ -182,7 +182,7 @@ fn runs_in_checker(check: &Walking<'_>, node: Node) -> bool {
 /// checker decides it at its end, and it is the same function wherever it
 /// is called. The answer is where the first such name is written.
 fn names_a_local(check: &Walking<'_>, node: Node) -> Option<At> {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     let mut first = None;
     luminus_names::blocks::walk_from(
         statement,
@@ -204,7 +204,7 @@ fn names_a_local(check: &Walking<'_>, node: Node) -> Option<At> {
 /// locals that `type` closes over, since the label stands for the former
 /// at them.
 fn mentioned<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Vec<Closed<'s>>> {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     let mut named: Vec<&'s str> = Vec::new();
     luminus_names::blocks::walk_from(
         statement,
@@ -238,8 +238,8 @@ fn mentioned<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Vec<Closed<'s>
     }
     // The locals the types of those name, until none is added.
     let scope: Vec<(usize, Option<&'s str>, luminus_rules::Local)> = check
-        .state
-        .scope()
+        .scope
+        .entries()
         .iter()
         .enumerate()
         .map(|(depth, entry)| (depth, entry.name, entry.local))
@@ -271,7 +271,7 @@ fn standing_for<'s>(
     check: &Walking<'s>,
     items: &[luminus_checker_asking::function_drivers::Item],
 ) -> Stopping<Vec<(usize, &'s str, Local)>> {
-    let run = &check.below.state;
+    let run = &check.below;
     let mut locals = Vec::new();
     for item in items {
         let luminus_checker_asking::function_drivers::Item::Closed(index, _) = *item else {
@@ -279,9 +279,9 @@ fn standing_for<'s>(
         };
         let closed = &check.closed[index as usize];
         let level = closed.level.ok_or(luminus_rules::Wrong::malformed())?;
-        let level = luminus_checker_state::checker::position_of(run.scope(), level)
+        let level = luminus_checker_state::checker::position_of(run.scope.entries(), level)
             .ok_or(luminus_rules::Wrong::malformed())?;
-        let Some(local) = run.scope().get(level).map(|entry| entry.local) else {
+        let Some(local) = run.scope.entries().get(level).map(|entry| entry.local) else {
             return Err(luminus_rules::Wrong::malformed().into());
         };
         locals.push((level, closed.name, local));
@@ -313,7 +313,7 @@ pub(crate) fn function(
     if runs_in_checker(check, node)
         && let Some(local) = names_a_local(check, node)
     {
-        return Err(check.state.error_found_by(
+        return Err(check.error_found_by(
             Code::MarkDoesNotFit,
             "values.md#constants-and-keys",
             local,
@@ -328,12 +328,12 @@ pub(crate) fn function(
         // for what it closes over: a function that calls itself is a
         // cycle of one, and its keys are those of each call.
         let label = check
-            .state
+            .here
             .statement()
             .expression(node)
             .function()
             .and_then(FunctionWritten::label)
-            .map(|label| check.state.statement().text(label));
+            .map(|label| check.here.statement().text(label));
         let closed = prefix.clone();
         let names = (
             luminus_checker_state::checker::SelfValue(Some(member)),
@@ -464,8 +464,10 @@ pub(crate) fn unbound_type(
 /// Time: the freeze of its members and a lookup of their words; for a
 /// shape new to the run, the facts about levels the check kept so far.
 fn shaped<'s>(check: &mut Walking<'s>, former: Member) -> Stopping<Typed> {
-    let (run, writer) = check.below.state_and_rules();
+    let run: &mut luminus_checker_state::checker::Checker<'_> = &mut check.below;
+    let writer = &mut run.rules;
     let constructors = run
+        .members
         .own_types()
         .get(&former)
         .map(Vec::as_slice)
@@ -481,7 +483,7 @@ fn shaped<'s>(check: &mut Walking<'s>, former: Member) -> Stopping<Typed> {
     // A shape new to the run states the levels the check kept of its
     // members, and from here on the check reads the sort of the `type`
     // as the block of the shape states it.
-    let Some((shown, sites)) = writer.shape_apart(&group, &before, run.admissions()) else {
+    let Some((shown, sites)) = writer.shape_apart(&group, &before, run.members.admissions()) else {
         return own(check, former);
     };
     if let Err(refused) = shown.admitted {
@@ -494,11 +496,11 @@ fn shaped<'s>(check: &mut Walking<'s>, former: Member) -> Stopping<Typed> {
         let said = crate::definitions::block::admission_refused(
             refused,
             shown.blamed,
-            check.state.places(),
+            check.members.places(),
             check.rules.sites_made(),
             &sites,
         );
-        check.state.say_all(said);
+        check.said.say_all(said);
         return Err(Stop::Reported);
     }
     let block = shown.block;
@@ -522,7 +524,7 @@ fn held<'s>(
     check: &Walking<'s>,
     block: &std::sync::Arc<luminus_rules::terms::Block>,
 ) -> Option<(&'s std::sync::Arc<luminus_rules::terms::Block>, Member)> {
-    let names: &'s luminus_names::names::Names = check.state.names();
+    let names: &'s luminus_names::names::Names = check.members.names();
     let held = luminus_names::outside::shape(names, block)?
         .shape(std::sync::Arc::as_ptr(block) as usize)?;
     Some((held, held.members().next()?))
@@ -571,10 +573,10 @@ fn over_locals<'s>(
     // The member stands at the top of the block: no local of the body
     // is in scope, nothing is bound in front, and no loop is in work.
     let top = Surroundings::new(
-        luminus_checker_state::checker::Standing {
+        luminus_checker_state::scope::Standing {
             scope: None,
             environment: luminus_rules::Environment::EMPTY,
-            surrounding: check.below.state.surrounding_with_no_self_value(),
+            surrounding: check.below.scope.surrounding_with_no_self_value(),
         },
         Parts::Apart,
     );
@@ -631,12 +633,12 @@ fn over_locals<'s>(
             written
         })
     });
-    let run = &mut check.below.state;
+    let run = &mut check.below;
     check.closed.truncate(first);
     let member = written?;
     if let Some(name) = name {
-        let depth = run.scope().len();
-        let text = run.statement().text(name);
+        let depth = run.scope.entries().len();
+        let text = run.here.statement().text(name);
         check.local_members.push(LocalMember {
             name: text,
             depth,
@@ -651,13 +653,13 @@ fn over_locals<'s>(
 /// The member a name stands for, where a block bound it so and no local
 /// bound since hides it.
 pub(crate) fn find<'r, 's>(check: &'r Walking<'s>, name: &str) -> Option<&'r LocalMember<'s>> {
-    let run = &check.below.state;
+    let run = &check.below;
     let found = check
         .local_members
         .iter()
         .rev()
-        .find(|local| local.name == name && local.depth <= run.scope().len())?;
-    match run.find_depth(name) {
+        .find(|local| local.name == name && local.depth <= run.scope.entries().len())?;
+    match run.scope.find_depth(name) {
         Some(depth) if depth >= found.depth => None,
         _ => Some(found),
     }
@@ -712,7 +714,7 @@ fn callee_at_locals<'s>(
 
 /// A member a block bound, named where it is no callee (LUS2018).
 pub(crate) fn not_called(check: &mut Walking<'_>, name: Name) -> Stop {
-    check.state.error_found_by(
+    check.error_found_by(
         Code::MarkDoesNotFit,
         "values.md#constants-and-keys",
         at_name(name),
@@ -735,8 +737,8 @@ pub(crate) struct TypeLabel<'s> {
 /// The label of a `type` being written that a name is, where no binder
 /// hides it: the innermost of that name.
 pub(crate) fn label<'s>(check: &Walking<'s>, name: &str) -> Option<TypeLabel<'s>> {
-    let run = &check.below.state;
-    if run.find(name).is_some() {
+    let run = &check.below;
+    if run.scope.find(name).is_some() {
         return None;
     }
     check
@@ -755,8 +757,11 @@ pub(crate) fn self_called<'s>(
     entries: Option<Children<'s>>,
     subject: Subject,
 ) -> Stopping<Typed> {
-    let run = &check.below.state;
-    let former = run.self_type().ok_or(luminus_rules::Wrong::malformed())?;
+    let run = &check.below;
+    let former = run
+        .scope
+        .self_type()
+        .ok_or(luminus_rules::Wrong::malformed())?;
     let closed = check
         .statement_walk
         .self_closed()
@@ -776,7 +781,7 @@ pub(crate) fn member_at<'s>(
     entries: Option<Children<'s>>,
     subject: Subject,
 ) -> Stopping<Typed> {
-    let run = &check.below.state;
+    let run = &check.below;
     let mut levels = Vec::new();
     for item in closed {
         let luminus_checker_asking::function_drivers::Item::Closed(index, _) = *item else {
@@ -784,13 +789,15 @@ pub(crate) fn member_at<'s>(
         };
         let level = check.closed[index as usize]
             .level
-            .and_then(|level| luminus_checker_state::checker::position_of(run.scope(), level))
+            .and_then(|level| {
+                luminus_checker_state::checker::position_of(run.scope.entries(), level)
+            })
             .ok_or(luminus_rules::Wrong::malformed())?;
         levels.push(level);
     }
     let mut operands: Vec<Operand> = Vec::new();
     for level in levels {
-        let local = check.state.scope()[level].local;
+        let local = check.scope.entries()[level].local;
         let part = luminus_rules::Typing::part_apart(check, |check| {
             check.typing().variable(Fresh::NEW, local)
         })?;

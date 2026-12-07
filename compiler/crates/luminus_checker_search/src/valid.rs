@@ -229,13 +229,13 @@ fn asked(check: &mut Searching<'_>, type_: Value) -> Stopping<Option<Asked>> {
         return Ok(None);
     };
     // The call matched is of the member that plays `Valid`.
-    let valid = check.state.proved(Role::Valid, Role::Valid)?;
+    let valid = check.members.proved(Role::Valid, Role::Valid)?;
     Ok(only_constructor(check, valid).map(|constructor| (constructor, held, bytes)))
 }
 
 /// `Valid(T, bytes)` as a former applied, at its weak head.
 fn asked_rigid(check: &mut Searching<'_>, weak: Value) -> Stopping<Option<Asked>> {
-    let Some(valid) = check.state.offered(Role::Valid) else {
+    let Some(valid) = check.members.offered(Role::Valid) else {
         return Ok(None);
     };
     let Some((asked, Some(arguments))) = luminus_checker_asking::shapes::called(
@@ -257,7 +257,7 @@ fn asked_rigid(check: &mut Searching<'_>, weak: Value) -> Stopping<Option<Asked>
 /// The one constructor of the `type` that plays a role, as a target; none
 /// where it has another.
 fn only_constructor<'s>(check: &mut Searching<'s>, played: Played<'s>) -> Option<Target> {
-    let [only] = played.constructors(&check.state)? else {
+    let [only] = played.constructors(&check.members)? else {
         return None;
     };
     let member = only.member;
@@ -271,9 +271,9 @@ fn constructor_at(
     name: Role,
     number: luminus_rules::terms::ConstructorNumber,
 ) -> Option<Target> {
-    let played = check.state.offered(name)?;
+    let played = check.members.offered(name)?;
     let member = played
-        .constructors(&check.state)
+        .constructors(&check.members)
         .and_then(|constructors| number.item(constructors))?
         .member;
     Some(played.of_its_block(check, member))
@@ -307,7 +307,7 @@ fn valid_value(
         bytes: &laid,
         read,
         words: Vec::new(),
-        natural: match check.state.needed_by_proof(Role::Natural) {
+        natural: match check.needed_by_proof(Role::Natural) {
             Ok(natural) => luminus_checker_asking::library::applied(check, natural, &[])?,
             Err(not_played) => return Ok(Err(Unread::NotPlayed(not_played))),
         },
@@ -418,7 +418,7 @@ pub(crate) fn kept(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answe
 
 /// `Kept(T, bytes, part)` as a former applied, at its weak head.
 fn kept_rigid(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
-    let Some(kept) = check.state.offered(Role::Kept) else {
+    let Some(kept) = check.members.offered(Role::Kept) else {
         return Ok(Answer::NotMine);
     };
     let Some((asked, Some(arguments))) = luminus_checker_asking::shapes::called(
@@ -463,7 +463,7 @@ fn kept_of(
     }
     // `.Exact`, at the value a proof of `Valid` of the bytes reads.
     let mut steps = Vec::new();
-    let valid = match check.state.needed_by_proof(Role::Valid) {
+    let valid = match check.needed_by_proof(Role::Valid) {
         Ok(valid) => valid,
         Err(not_played) => return Ok(Unread::NotPlayed(not_played).answer("Kept")),
     };
@@ -884,7 +884,7 @@ fn numbers_of(check: &mut Searching<'_>, bytes: Value) -> Stopping<Option<Value>
 /// `layout(T)`, as the rules compute it; none where it is stuck, or
 /// where the run plays no `layout`, which no layout is known by.
 fn layout_of(check: &mut Searching<'_>, held: Value) -> Stopping<Option<Value>> {
-    let Some(layout) = check.state.offered(Role::LayoutOf) else {
+    let Some(layout) = check.members.offered(Role::LayoutOf) else {
         return Ok(None);
     };
     let layout = luminus_checker_asking::library::applied(check, layout, &[held])?;
@@ -906,8 +906,10 @@ fn closed_size(check: &mut Searching<'_>, held: Value) -> Stopping<Option<u64>> 
 /// `size(T)`, `size_of(layout(T))`, as a value, closed or not, read by a
 /// move through an instance of `Reinterpretable`, whose row names both.
 pub fn size(check: &mut Searching<'_>, of: Value) -> Stopping<Value> {
-    let layout = check.state.proved(Role::LayoutOf, Role::Reinterpretable)?;
-    let size_of = check.state.proved(Role::SizeOf, Role::Reinterpretable)?;
+    let layout = check
+        .members
+        .proved(Role::LayoutOf, Role::Reinterpretable)?;
+    let size_of = check.members.proved(Role::SizeOf, Role::Reinterpretable)?;
     let layout = luminus_checker_asking::library::applied(check, layout, &[of])?;
     luminus_checker_asking::library::applied(check, size_of, &[layout])
 }
@@ -915,14 +917,14 @@ pub fn size(check: &mut Searching<'_>, of: Value) -> Stopping<Value> {
 /// `Valid(T, bytes)`, the goal of a move from bytes to a cell, through an
 /// instance of `Reinterpretable`, whose row names it.
 pub fn goal(check: &mut Searching<'_>, of: Value, bytes: Value) -> Stopping<Value> {
-    let valid = check.state.proved(Role::Valid, Role::Reinterpretable)?;
+    let valid = check.members.proved(Role::Valid, Role::Reinterpretable)?;
     luminus_checker_asking::library::applied(check, valid, &[of, bytes])
 }
 
 /// `size_of(layout)`; none where the run plays no `size_of`, which no
 /// size is known by.
 fn size_of(check: &mut Searching<'_>, layout: Value) -> Stopping<Option<Value>> {
-    let Some(size_of) = check.state.offered(Role::SizeOf) else {
+    let Some(size_of) = check.members.offered(Role::SizeOf) else {
         return Ok(None);
     };
     Ok(Some(luminus_checker_asking::library::applied(
@@ -1727,16 +1729,16 @@ fn array(
             Err(unread) => return Ok(Err(unread)),
         }
     }
-    let content = match check.state.needed_by_proof(Role::Content) {
+    let content = match check.needed_by_proof(Role::Content) {
         Ok(content) => content,
         Err(not_played) => return Ok(Err(Unread::NotPlayed(not_played))),
     };
-    if let Err(not_played) = check.state.needed_by_proof(Role::List) {
+    if let Err(not_played) = check.needed_by_proof(Role::List) {
         return Ok(Err(Unread::NotPlayed(not_played)));
     }
     let cells = initialized_cells(check, content, array.held, &items)?
         .ok_or_else(luminus_rules::Wrong::malformed)?;
-    let seen = match check.state.needed_by_proof(Role::CellsAsArray) {
+    let seen = match check.needed_by_proof(Role::CellsAsArray) {
         Ok(seen) => seen.target(check),
         Err(not_played) => return Ok(Err(Unread::NotPlayed(not_played))),
     };
@@ -1791,7 +1793,7 @@ fn pointed_type(check: &mut Searching<'_>, held: Value) -> Stopping<Option<Value
 /// The member that plays a role, offered: none where the run plays none,
 /// and the reader finds no proof by it.
 fn bytes_member(check: &mut Searching<'_>, name: Role) -> Option<Target> {
-    let played = check.state.offered(name)?;
+    let played = check.members.offered(name)?;
     Some(played.target(check))
 }
 
@@ -1839,7 +1841,7 @@ fn initialized_cells<'s>(
     items: &[Value],
 ) -> Stopping<Option<Value>> {
     let initialized = content
-        .constructors(&check.state)
+        .constructors(&check.members)
         .and_then(|constructors| ContentForm::Initialized.number().item(constructors))
         .ok_or_else(luminus_rules::Wrong::malformed)?
         .member;
@@ -1888,7 +1890,7 @@ fn record(
             Some(check.writing().tuple_fields(weak)?)
         }
         Some((former, _)) => {
-            let Some(constructors) = check.state.constructors(former.block, former.member) else {
+            let Some(constructors) = check.members.constructors(former.block, former.member) else {
                 return not_read;
             };
             let place = usize::try_from(chosen.unwrap_or(0))

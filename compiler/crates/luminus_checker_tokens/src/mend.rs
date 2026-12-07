@@ -222,14 +222,15 @@ pub(crate) fn mended_at(
     // The fields the start of the shell gave a value with no name, each
     // where that value still stands (`luminus_checker`, `starts.rs`, `Logs::started`).
     let given: Vec<(u32, Local)> = check
-        .state
+        .scope
         .started_in(shell.local)
         .cloned()
         .unwrap_or_default()
         .into_iter()
         .filter(|&(_, local)| {
-            let run = &check.state;
-            run.standing_for(run.origin_of(local))
+            let run = &*check;
+            run.scope
+                .standing_for(run.scope.origin_of(local))
                 .is_some_and(|(_, standing)| standing == local)
         })
         .collect();
@@ -313,7 +314,7 @@ pub(crate) fn mended_at(
         }
     };
     if !check.converts_where_it_stands(content, held_content)? && !whole {
-        return Err(check.state.error_found_by(
+        return Err(check.error_found_by(
             Code::AccessNotWhole,
             "memory.md",
             at_node(node),
@@ -416,7 +417,7 @@ pub(crate) fn token_in_field(
 // value: emptied since the cut, not given where the shell's content is `.Uninitialized`, or empty
 // where the content asked holds a value in it
 fn no_record(check: &mut Tokens<'_>, node: Node) -> Stop {
-    check.state.error_found_by(
+    check.error_found_by(
         Code::ReadOfCellNotFull,
         "memory.md",
         at_node(node),

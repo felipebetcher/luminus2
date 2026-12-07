@@ -72,7 +72,7 @@ refused or where a statement that failed left a member, and otherwise
 freezes it and admits it by what the check kept against what the block
 states, by lookups and with no walk of the terms (`admitted.rs`). A
 block the checker said an error about is refused there too: every error
-the checker says passes one door (`CheckerState::say`), which notes it
+the checker says passes one door (`Said::say`), which notes it
 on what the check lent it (`ErrorsSaid`), and `admit` takes the note
 back. Every block the block imports
 stood; what it states it read in a role is the member the rows of its
@@ -453,7 +453,7 @@ writes, as the rules' driver hands a rule each part. The value of a type
 with every entry left out is built there too (`built`), for a block
 with no value and for a type the search answers by building it. The
 roles the deciders of the search answer are data the walk gives where
-it makes the checker (`CheckerState::decided`). How two addresses stand
+it makes the checker (`Members::decided`). How two addresses stand
 to each other is the search for tokens' (`luminus_checker_tokens`,
 `relation.rs`).
 
@@ -912,7 +912,7 @@ so a rule on mentions would refuse valid blocks. What
 `language/tokens.md` promises of a private constructor, that every
 value of the type comes out of a function of its module, therefore
 rests on the checker: on one lookup that every way of writing a
-constructor goes through (`CheckerState::may_write`), on the one that
+constructor goes through (`Checker::may_write`), on the one that
 reads a name of another module (`Module::field`), and on the search for
 tokens asking the first before it builds or opens a value.
 
@@ -1698,10 +1698,10 @@ so what is kept past where it was made, as an unknown, a step that waits
 or a goal of the stages, holds a `Place`, the number of its statement
 beside it, whose parts are private: it is read only with its own
 statement (`Place::written_in`, and in the checker
-`CheckerState::written`), and said at as it is (`Where`). What acts
+`StatementInWork::written`), and said at as it is (`Where`). What acts
 where the walk stands, as a search that writes in front of the statement
 in work, takes its node only where the walk stands in its statement
-(`CheckerState::node_in_work`): where the walk stands is a fact of the
+(`StatementInWork::node_in_work`): where the walk stands is a fact of the
 run, which no type holds. The origin of a statement gives the bytes of any of its
 places in its file, and `luminus_structures::Lines` turns an offset into
 a line and a column. So an

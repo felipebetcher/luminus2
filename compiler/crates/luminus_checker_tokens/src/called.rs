@@ -160,7 +160,7 @@ pub fn binder_names<'n, 's, L: crate::layer::ReachesTokens<'s>>(
     let texts = match check.tokens().typing().member_alone(callee)? {
         Some(mentioned) => check
             .checker()
-            .state
+            .members
             .played_by(mentioned.block, mentioned.member)
             .and_then(luminus_checker_state::roles::binder_names)
             .filter(|names| names.len() == signs.len()),
@@ -329,7 +329,7 @@ pub fn operand_answer<'s, L: crate::layer::ReachesTokens<'s>>(
 /// is then searched for where a token left out is.
 // tidy(decides is_hole): the one answer: an entry that leaves its binder out
 pub fn entry_left_out(check: &Tokens<'_>, entry: Option<Node>) -> bool {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     entry.is_none_or(|entry| statement.expression(entry).is_hole())
 }
 
@@ -349,7 +349,7 @@ pub fn entries_left_out(check: &Tokens<'_>, filled: &[Option<Node>]) -> Vec<bool
 /// (`language/syntax.md`, Application). O(1): the reduced form
 /// answers both of each node (`luminus_reduced`, `Statement::runs_nothing`).
 fn waits_for_its_type(check: &Tokens<'_>, entry: Option<Node>) -> bool {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     entry.is_some_and(|entry| {
         statement.type_source(entry).needs_the_type_expected() && statement.runs_nothing(entry)
     })
@@ -609,7 +609,7 @@ pub fn constructing(
     expected: Value,
     which: Which,
 ) -> Stopping<Constructing> {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     let written = match which {
         Which::Name(name) => name.map(|name| statement.text(name)),
         Which::Only | Which::Numbered(_) => None,
@@ -619,7 +619,7 @@ pub fn constructing(
     let (mentioned, parameters) = match shape {
         Shape::Rigid(mentioned, parameters) => (mentioned, parameters),
         Shape::Unknown { .. } => {
-            return Err(check.state.error(
+            return Err(check.error(
                 Code::ConstructorWithoutType,
                 at_node(node),
                 Message::new(""),
@@ -638,7 +638,7 @@ pub fn constructing(
         }
     };
     let Some(constructors) = check
-        .state
+        .members
         .constructors(mentioned.block, mentioned.member)
         .map(<[Constructor]>::to_vec)
     else {
@@ -667,9 +667,7 @@ pub fn constructing(
     let constructor = number
         .item(&constructors)
         .ok_or(luminus_rules::Wrong::malformed())?;
-    check
-        .state
-        .may_write(address(mentioned.block), constructor, at_node(node))?;
+    check.may_write(address(mentioned.block), constructor, at_node(node))?;
     // The parameters of the type come from the type expected; its
     // indices are what the constructor gives.
     let count = check
@@ -727,7 +725,7 @@ pub fn unknown_constructor_of(
             "`{type}` has no constructor with no name; its constructors are {constructors}",
         ),
     };
-    check.state.error_found_by(
+    check.error_found_by(
         Code::UnknownConstructor,
         "syntax.md#application",
         at,
@@ -782,7 +780,7 @@ pub fn refuted_body(
     dead: bool,
 ) -> Stopping<Option<Typed>> {
     use luminus_checker_state::checker::Tried;
-    let Some(empty) = check.state.offered(Role::Empty) else {
+    let Some(empty) = check.members.offered(Role::Empty) else {
         return Ok(None);
     };
     let empty = luminus_checker_state::roles::role_mention(check, empty)?;
@@ -832,12 +830,12 @@ pub fn refuted_body(
 /// value with every entry left out.
 pub fn no_value(check: &mut Tokens<'_>, node: Node) -> Stop {
     // Blocks asks it, but where a loop asks what its `break` gives.
-    let place = check.state.place(at_node(node));
+    let place = check.here.place(at_node(node));
     let section = check
-        .state
+        .here
         .check_asked_at(place)
         .unwrap_or("syntax.md#blocks");
-    check.state.error_found_by(
+    check.error_found_by(
         Code::BlockHasNoValue,
         section,
         at_node(node),

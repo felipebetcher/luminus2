@@ -52,8 +52,8 @@ pub(crate) fn frozen_again(
 /// a statement of its own, so a call through a fact is whole wherever it
 /// stands. Each is no more after. O(the binders since `depth`).
 pub(crate) fn frozen_in_front(check: &mut Walking<'_>, node: Node, depth: usize) -> Stopping<()> {
-    let thawed: Vec<(Local, luminus_checker_tokens::Thawed)> = check.state.scope()
-        [depth.min(check.state.scope().len())..]
+    let thawed: Vec<(Local, luminus_checker_tokens::Thawed)> = check.scope.entries()
+        [depth.min(check.scope.entries().len())..]
         .iter()
         .rev()
         .filter_map(|entry| {

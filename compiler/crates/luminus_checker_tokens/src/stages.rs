@@ -130,7 +130,7 @@ pub fn stages(check: &mut Tokens<'_>, over: &Over, ending: Ending) -> Stopping<(
                 // The one keeper of a stage that waits: it is kept on the
                 // unknown it waits on, and the list runs again for it once
                 // that is solved.
-                let said = check.state.said().len();
+                let said = check.said.said().len();
                 match staged(check, stage, &open, ending) {
                     // What a stage fails to fill where a part of the
                     // definition failed may rest on that part: what it
@@ -143,7 +143,7 @@ pub fn stages(check: &mut Tokens<'_>, over: &Over, ending: Ending) -> Stopping<(
                             luminus_checker_state::unknowns::Asked::WherePathsMeet,
                         ) =>
                     {
-                        check.state.rests_since(said);
+                        check.said.rests_since(said);
                         return Err(Stop::Reported);
                     }
                     Ok(Staged::Solved) => {
@@ -319,7 +319,7 @@ fn token(check: &mut Tokens<'_>, open: &Open, ending: Ending) -> Stopping<Staged
     // the unknown was made in, under the refinement it was made under:
     // the search writes in front of the statement the walk stands in.
     let found = in_own_scope(check, unknown, |check, _| {
-        let Some(node) = check.state.node_in_work(at) else {
+        let Some(node) = check.here.node_in_work(at) else {
             return Ok::<_, luminus_checker_state::checker::Stop>(Staged::NotMine);
         };
         // The search reads the path to where the request stood.
@@ -805,8 +805,7 @@ pub fn ask_at_last(check: &mut Tokens<'_>, kept: Vec<usize>, blames: bool) -> St
             continue;
         };
         let place = waiting.place;
-        let asked =
-            luminus_checker_state::checker::CheckAsked(asked.map(|section| (place, section)));
+        let asked = luminus_checker_state::here::CheckAsked(asked.map(|section| (place, section)));
         let comparison = owed.comparison();
         let (found, expected) = (comparison.found(), comparison.expected());
         // Kept where the rules discharge it; what any other answer did is
@@ -1457,7 +1456,7 @@ fn unanswered(check: &mut Tokens<'_>, index: usize) -> Stopping<()> {
         // A request that waited for the end of its statement and that no
         // token, as it stands, answers there (`language/tokens.md`, Where
         // the search runs).
-        return Err(check.state.error_found_by(
+        return Err(check.error_found_by(
             Code::CannotInfer,
             "tokens.md#the-search-for-tokens",
             open.place,

@@ -61,7 +61,7 @@ pub(crate) fn operation_called<'s>(
     entries: luminus_reduced::Children<'s>,
     read: Read,
 ) -> Stopping<Option<Typed>> {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     let entries: Vec<Node> = entries.collect();
     let [first, second] = entries[..] else {
         return Ok(None);
@@ -83,7 +83,7 @@ pub(crate) fn operation_called<'s>(
         return Ok(None);
     };
     let Some(operation) =
-        luminus_checker_state::operations::operation_of_member(&mut check.state, block, member)
+        luminus_checker_state::operations::operation_of_member(&mut check.members, block, member)
     else {
         return Ok(None);
     };
@@ -132,7 +132,7 @@ pub(crate) fn read_number_operations(check: &mut luminus_checker_search::layer::
                 continue;
             };
             let role = domain.former();
-            if check.state.number_known(role, operation) {
+            if check.members.number_known(role, operation) {
                 continue;
             }
             // None held yet is read again by the next block, which may
@@ -146,7 +146,7 @@ pub(crate) fn read_number_operations(check: &mut luminus_checker_search::layer::
                 Ok(false) => Some((std::sync::Arc::clone(block), member)),
                 _ => None,
             };
-            check.state.number_read((role, operation, held));
+            check.members.number_read((role, operation, held));
         }
     }
 }

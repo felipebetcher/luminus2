@@ -239,7 +239,7 @@ fn opened_tuple(check: &mut Walking<'_>, types: &[Value]) -> Stopping<Value> {
             })
         },
         |_, _, _, _| Ok(DefaultPart::Written),
-        |check, _, local| check.state.enter(None, local),
+        |check, _, local| check.scope.enter(None, local),
     );
     Ok(check.typing().value(&typed?)?)
 }
@@ -272,7 +272,7 @@ fn part_unknowns(
             made.push(None);
             continue;
         }
-        let depth = check.state.scope().len();
+        let depth = check.scope.entries().len();
         let level = WriterLevel::now(check);
         let typed = luminus_checker_asking::function_drivers::function_type_driven(
             check,
@@ -295,12 +295,12 @@ fn part_unknowns(
                 })
             },
             |_, _, _, _| Ok(DefaultPart::Written),
-            |check, _, local| check.state.enter(None, local),
+            |check, _, local| check.scope.enter(None, local),
             // The type of its place, given the arguments before it as they
             // read over these binders: a part applied to them, any other
             // as the entry wrote it.
             |check, _| {
-                let binders: Vec<Value> = check.state.scope()[depth..]
+                let binders: Vec<Value> = check.scope.entries()[depth..]
                     .iter()
                     .map(|entry| Value::from(entry.local))
                     .collect();
@@ -371,7 +371,7 @@ pub(super) fn signature<'s>(
         types.push((type_of(check, name)?, mark_of(check, name)));
     }
     let rebinding = Rebinding::of(check, written, layout.opened, carried)?;
-    let depth = check.state.scope().len();
+    let depth = check.scope.entries().len();
     let level = WriterLevel::now(check);
     let mut marks = Vec::with_capacity(carried.len());
     for index in 0..carried.len() {
@@ -473,7 +473,7 @@ pub(super) fn signature<'s>(
                 // A value with parts is its former on each part applied to
                 // the written variables and the opened binder.
                 if let Some(at) = parted.iter().position(|one| one.index == index) {
-                    let binders: Vec<Value> = check.state.scope()[depth..=depth + written.len()]
+                    let binders: Vec<Value> = check.scope.entries()[depth..=depth + written.len()]
                         .iter()
                         .map(|entry| Value::from(entry.local))
                         .collect();
@@ -520,7 +520,7 @@ pub(super) fn signature<'s>(
                 })
             }
             Place::Fuel => {
-                let binders: Vec<(Option<&str>, luminus_rules::Local)> = check.state.scope()
+                let binders: Vec<(Option<&str>, luminus_rules::Local)> = check.scope.entries()
                     [depth..]
                     .iter()
                     .map(|entry| (entry.name, entry.local))
@@ -554,20 +554,20 @@ pub(super) fn signature<'s>(
         |check, position, local| match layout.place(position) {
             Place::Written(at) => {
                 let mark = types[at].1;
-                check.state.enter_marked(Some(written[at]), local, mark);
+                check.scope.enter_marked(Some(written[at]), local, mark);
             }
             Place::Opened => {
                 opened.set(Some(local));
                 check
-                    .state
+                    .scope
                     .enter_own(local, Some(luminus_rules::terms::Class::Ghost));
             }
             Place::Carried(index) => {
                 check
-                    .state
+                    .scope
                     .enter_marked(carried[index].name, local, marks[index]);
             }
-            Place::Fuel => check.state.enter_own(local, None),
+            Place::Fuel => check.scope.enter_own(local, None),
             Place::Invariant(at) => source.bound(check, at, local),
         },
         |check, _| match meeting {

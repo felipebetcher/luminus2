@@ -735,7 +735,7 @@ fn element_read(check: &mut Walking<'_>, node: Node, array: Typed, index: Node) 
         Role::MoveOutAt
     };
     let began = check.counting().began();
-    let depth = check.state.scope().len();
+    let depth = check.scope.entries().len();
     let made = luminus_checker_state::checker::unknowns(check).made();
     let call = element_call(check, node, name, array, Operand::Node(index))?;
     known_read(check, node, (began, depth, made), call)
@@ -901,7 +901,7 @@ fn element_written(
     pointer(check, item, &array)?;
     // A start is written in the cell of the element, as any cell is
     // started (`starts.rs`).
-    if crate::places::starts::is_start(check.state.statement(), value) {
+    if crate::places::starts::is_start(check.here.statement(), value) {
         let at = element_address(check, item, array, index, Data::Written)?;
         return write_cell(check, item, at, value, false);
     }
@@ -1061,7 +1061,7 @@ fn opened(
 }
 
 fn no_place(check: &mut Walking<'_>, node: Node) -> Stop {
-    check.state.error(
+    check.error(
         Code::NotAPlace,
         at_node(node),
         Message::new(
@@ -1071,7 +1071,7 @@ fn no_place(check: &mut Walking<'_>, node: Node) -> Stop {
 }
 
 fn no_cell(check: &mut Walking<'_>, node: Node) -> Stop {
-    check.state.error(
+    check.error(
         Code::NotAPlace,
         at_node(node),
         Message::new("an erased or `tracked` field has no cell, and so no address"),
@@ -1079,7 +1079,7 @@ fn no_cell(check: &mut Walking<'_>, node: Node) -> Stop {
 }
 
 fn no_pointer(check: &mut Walking<'_>, node: Node) -> Stop {
-    check.state.error_found_by(
+    check.error_found_by(
         Code::NoSuchField,
         "memory.md",
         at_node(node),
@@ -1090,7 +1090,7 @@ fn no_pointer(check: &mut Walking<'_>, node: Node) -> Stop {
 }
 
 fn no_array(check: &mut Walking<'_>, node: Node) -> Stop {
-    check.state.error_found_by(
+    check.error_found_by(
         Code::NoSuchField,
         "memory.md",
         at_node(node),
@@ -1099,7 +1099,7 @@ fn no_array(check: &mut Walking<'_>, node: Node) -> Stop {
 }
 
 fn index_erased(check: &mut Walking<'_>, node: Node) -> Stop {
-    check.state.error_found_by(
+    check.error_found_by(
         Code::NoSuchField,
         "memory.md",
         at_node(node),
@@ -1110,7 +1110,7 @@ fn index_erased(check: &mut Walking<'_>, node: Node) -> Stop {
 }
 
 fn through_address(check: &mut Walking<'_>, node: Node) -> Stop {
-    check.state.error_found_by(
+    check.error_found_by(
         Code::NoSuchField,
         "memory.md",
         at_node(node),
@@ -1125,7 +1125,7 @@ fn through_address(check: &mut Walking<'_>, node: Node) -> Stop {
 /// O(the nodes of the part outside its blocks).
 // tidy(ends): the syntax of the part, a tree
 pub(crate) fn indexes(check: &Walking<'_>, part: Node) -> bool {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     let mut work = vec![part];
     while let Some(at) = work.pop() {
         match statement.postfix(at).step() {
@@ -1157,8 +1157,8 @@ pub(crate) fn has_cell(check: &mut Walking<'_>, name: Name, local: Local) -> Sto
 /// Whether a binder has a cell, read as its type stands now (`has_cell`).
 fn cell_read(check: &mut Walking<'_>, name: Name, local: Local) -> Stopping<bool> {
     let paths = {
-        let run = &mut check.below.state;
-        let statement = run.statement();
+        let run = &mut check.below;
+        let statement = run.here.statement();
         let uses = check
             .statement_walk
             .uses
@@ -1199,7 +1199,7 @@ fn own_address(
         if check.typing().pointed(type_)?.is_some() {
             return Ok(false);
         }
-        let written = check.state.statement().text(field);
+        let written = check.here.statement().text(field);
         let Some((fields, signs)) = luminus_checker_report::printer::field_signs(check, type_)?
         else {
             return Ok(false);
@@ -1228,7 +1228,7 @@ fn own_address(
 /// names a row of a `match` binds get theirs where they are bound
 /// (`sides.rs`, `name_places`).
 pub(crate) fn body_binders(check: &mut Walking<'_>, block: Node) -> Vec<Name> {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     let Some(parent) = crate::loops::in_work::parent_of(check, block) else {
         return Vec::new();
     };
@@ -1259,7 +1259,7 @@ pub(crate) fn body_binders(check: &mut Walking<'_>, block: Node) -> Vec<Name> {
 /// in scope, each a statement of the block in work.
 pub(crate) fn binder_cells(check: &mut Walking<'_>, item: Node, names: &[Name]) -> Stopping<()> {
     for &name in names {
-        let written = check.state.statement().text(name);
+        let written = check.here.statement().text(name);
         let Some((local, _)) = luminus_checker_asking::heads::local_of(check, written) else {
             continue;
         };
@@ -1273,5 +1273,5 @@ pub(crate) fn binder_cells(check: &mut Walking<'_>, item: Node, names: &[Name]) 
 
 /// The names a pattern binds, in order.
 fn pattern_names(check: &Walking<'_>, pattern: Node) -> Vec<Name> {
-    check.state.statement().bound_names(pattern)
+    check.here.statement().bound_names(pattern)
 }

@@ -1080,7 +1080,7 @@ pub fn decide(
     at: impl Where,
     when: When,
 ) -> Stopping<Decision> {
-    let at = at.place(&check.state);
+    let at = at.place(&check.here);
     let given = check
         .logs
         .kept_decisions
@@ -1157,7 +1157,7 @@ pub fn hole_quietly(
     if check.question_budget.is_some() {
         return Err(luminus_rules::Wrong::malformed().into());
     }
-    let at = at.place(&check.state);
+    let at = at.place(&check.here);
     let expected = check.typing().as_type(goal)?;
     let (hole, typed) = luminus_checker_asking::unify::unknown_at(
         check,
@@ -1209,7 +1209,7 @@ pub fn quietly<R: luminus_checker_state::checker::Leaves>(
     given: Option<&[(Value, Value)]>,
     kept: fn(&mut Searching<'_>, Refutation) -> R,
 ) -> Stopping<Quietly<Value, R>> {
-    let at = at.map(|at| check.state.place(at));
+    let at = at.map(|at| check.here.place(at));
     // A goal with no hypotheses given reads those where the walk stands,
     // so a decider never asks one: inside one a question is a part of its
     // goal (`Goal::part`).
@@ -1284,7 +1284,7 @@ pub fn contradicted(
     goal: Value,
     at: impl Where,
 ) -> Stopping<bool> {
-    let at = at.place(&check.state);
+    let at = at.place(&check.here);
     in_own_scope(check, hole, |check, own| {
         let goal = Goal {
             own,
@@ -1649,7 +1649,7 @@ fn opened<'g>(
 }
 
 /// The roles of the table of deciders, which the askers read to see a
-/// head a decider answers (`CheckerState::decided`, `luminus_checker_asking`, `unify.rs`,
+/// head a decider answers (`Members::decided`, `luminus_checker_asking`, `unify.rs`,
 /// `answers`).
 pub const DECIDED: [Role; TABLE.len()] = {
     let mut roles = [TABLE[0].0; TABLE.len()];
@@ -1764,7 +1764,7 @@ fn one_constructor(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answe
             let Some(block) = mentioned.block else {
                 return Ok(Answer::NotMine);
             };
-            match check.state.constructors(Some(block), mentioned.member) {
+            match check.members.constructors(Some(block), mentioned.member) {
                 Some([constructor]) => {
                     Some((block, mentioned.member, constructor.member, arguments))
                 }
@@ -2203,10 +2203,10 @@ fn reported(
         }
         Some(Failing::Literal(type_)) => {
             // The literal is said where the walk stands in its statement.
-            if let Some(node) = check.state.node_in_work(at)
+            if let Some(node) = check.here.node_in_work(at)
                 && let Some(token) =
                     check
-                        .state
+                        .here
                         .statement()
                         .expression(node)
                         .literal()
@@ -2220,12 +2220,12 @@ fn reported(
             }
         }
         Some(Failing::Said(code, section, said)) => {
-            return check.state.error_found_by(code, section, at, said);
+            return check.error_found_by(code, section, at, said);
         }
         None => {}
     }
     if computed && owed {
-        let written = check.state.written(at);
+        let written = check.here.written(at);
         let call = match written.at {
             At::Node(node) if of_call => Some(luminus_checker_report::written::text(
                 written.statement,
@@ -2239,10 +2239,10 @@ fn reported(
             "the checker computes this, and it is stuck at {name}: what the operation owes does not hold",
             luminus_checker_report::usage::Stopped::Operation(call),
         );
-        check.state.say(diagnostic);
+        check.said.say(diagnostic);
         return luminus_checker_state::checker::Stop::Reported;
     }
-    check.state.error_found_by(code, section, at, message)
+    check.error_found_by(code, section, at, message)
 }
 
 /// What a hole that a part left to the stages says where its decider
@@ -2292,7 +2292,7 @@ fn danger(check: &mut Searching<'_>, proof: Value, hole: Unknown) -> Stopping<Da
 
 /// The sign and the words of a number as written.
 pub fn read(check: &Searching<'_>, literal: Literal) -> (bool, Vec<u32>) {
-    check.state.statement().number(literal)
+    check.here.statement().number(literal)
 }
 
 /// LUS2015: a literal whose fit failed (`language/values.md`, Literals).
@@ -2306,7 +2306,7 @@ fn does_not_fit(
     type_: Value,
     failed: Message,
 ) -> Stop {
-    let literal = check.state.statement().digits(written).to_owned();
+    let literal = check.here.statement().digits(written).to_owned();
     let closed = match check.converting().numeric(type_) {
         Ok(Numeric::Fixed {
             signed: Some(signed),
@@ -2318,7 +2318,7 @@ fn does_not_fit(
         let type_ = luminus_checker_report::printer::printed(check, type_);
         let (negative, words) = read(check, written);
         if !fits_a_word(negative, &words) {
-            return check.state.error(
+            return check.error(
                 Code::IntegerLiteralDoesNotFit,
                 at_node(node),
                 Message::new(
@@ -2334,9 +2334,7 @@ fn does_not_fit(
             .reworded(
                 "`{literal}` is no value of `{type}`: `{goal}` fails where {values}; the hypotheses read are {hypotheses}",
             );
-        return check
-            .state
-            .error(Code::IntegerLiteralDoesNotFit, at_node(node), message);
+        return check.error(Code::IntegerLiteralDoesNotFit, at_node(node), message);
     };
     let power = |bits: u32| natural::shifted_left(&[1], u64::from(bits));
     let below = |number: Vec<u32>| natural::difference(&number, &[1]).unwrap_or_default();
@@ -2350,7 +2348,7 @@ fn does_not_fit(
         ("0".to_owned(), natural::to_decimal(&below(power(bits))))
     };
     let type_ = luminus_checker_report::printer::printed(check, type_);
-    check.state.error(
+    check.error(
         Code::IntegerLiteralDoesNotFit,
         at_node(node),
         Message::new("`{literal}` is no value of `{type}`, whose values are {lowest} to {highest}")

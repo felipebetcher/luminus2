@@ -85,7 +85,7 @@ pub(super) fn constructors_fit(
     };
     for &(number, text) in expected.constructors {
         let constructor = check
-            .state
+            .members
             .constructors(None, member)
             .and_then(|constructors| number.item(constructors))
             .map(|constructor| constructor.member);
@@ -177,7 +177,7 @@ fn part_fits(
     };
     let Some(fits) = fits else {
         let text = role.expected().map_or("", |expected| expected.type_);
-        return Err(check.state.error(
+        return Err(check.error(
             Code::CompilerFault,
             attribute,
             Message::new("the expected type of the role `{role}` is not checked: `{text}`")
@@ -311,7 +311,7 @@ pub(crate) fn mention_in_text(check: &mut Walking<'_>, written: &str) -> Stoppin
     if role == reading.role {
         return luminus_checker_state::roles::own(check, reading.member);
     }
-    match check.state.offered(role) {
+    match check.members.offered(role) {
         Some(played) => luminus_checker_state::roles::role_mention(check, played),
         None => {
             if let Some(reading) = &mut check.reading_role {

@@ -46,7 +46,7 @@ pub(crate) fn scrutinee_of_match<'s>(
 ) -> Stopping<Settled<Scrutinee>> {
     let first = branches
         .clone()
-        .find_map(|branch| check.state.statement().branch(branch))
+        .find_map(|branch| check.here.statement().branch(branch))
         .map(|branch| branch.pattern);
     scrutinee_walked(check, scrutinee, first)
 }
@@ -100,7 +100,7 @@ fn refined_path<'s>(
     check: &mut Walking<'s>,
     scrutinee: Node,
 ) -> Stopping<Option<luminus_rules::Local>> {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     let Some((head, steps)) = statement.path(scrutinee) else {
         return Ok(None);
     };
@@ -158,7 +158,7 @@ pub(crate) fn match_on<'s>(
 ) -> Stopping<Typed> {
     let (typed, scrutinee_value) = walked.get();
     let (scrutinee_type, scrutinee_value) = (typed.type_(), *scrutinee_value);
-    let rows = crate::patterns::rows::branches(check.state.statement(), branches);
+    let rows = crate::patterns::rows::branches(check.here.statement(), branches);
     // A split reads the type of the scrutinee, and one that takes it
     // apart by its constructors asks each whether it fits the value
     // (`Check::probe`), which reads its head. Rows that split nothing
@@ -207,7 +207,7 @@ pub(crate) fn case_on<'s>(
     walked: Settled<Scrutinee>,
     expected: Option<Expected>,
 ) -> Stopping<Option<Typed>> {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     if !crate::patterns::tree::splits(statement, rows, rest) {
         // Rows that only name the scrutinee read nothing of it.
         let section = match rest {

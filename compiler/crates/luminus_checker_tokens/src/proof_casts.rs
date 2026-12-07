@@ -157,7 +157,7 @@ fn family_of(check: &mut Tokens<'_>, of: Value, whole: Value, leaf: Value) -> St
             })
         },
         |_, _, _, _| Ok(DefaultPart::Written),
-        |check, _, local| check.state.enter(None, local),
+        |check, _, local| check.scope.enter(None, local),
         |check, _| sort(check, None, false),
     );
     let (family_type, _) = family_type?;
@@ -168,7 +168,7 @@ fn family_of(check: &mut Tokens<'_>, of: Value, whole: Value, leaf: Value) -> St
         Some(Kind::Erased),
         1,
         |_, _| None,
-        |check, _, local, mark| check.state.enter_marked(None, local, mark),
+        |check, _, local, mark| check.scope.enter_marked(None, local, mark),
         |check, inside, result| {
             let level = check
                 .writer()
@@ -199,7 +199,7 @@ fn family_of(check: &mut Tokens<'_>, of: Value, whole: Value, leaf: Value) -> St
 fn proved(check: &mut Tokens<'_>, proof: Value, equation: [Value; 3]) -> Stopping<Typed> {
     match check.converting().force(proof)?.blocking() {
         luminus_rules::Blocking::OnAVariable(luminus_rules::StuckOn::Local(local))
-            if check.state.locals().contains_key(&local) =>
+            if check.scope.locals().contains_key(&local) =>
         {
             Ok(check.typing().variable(Fresh::NEW, local)?)
         }
@@ -207,7 +207,10 @@ fn proved(check: &mut Tokens<'_>, proof: Value, equation: [Value; 3]) -> Stoppin
         luminus_rules::Blocking::Whole
         | luminus_rules::Blocking::OnAnUnknown
         | luminus_rules::Blocking::Suspended => {
-            let Some(goal) = check.state.offered(luminus_names::role_table::Role::Equal) else {
+            let Some(goal) = check
+                .members
+                .offered(luminus_names::role_table::Role::Equal)
+            else {
                 return Ok(check.writing().written_typed(proof)?);
             };
             let goal = luminus_checker_asking::library::value(check, goal)?;
@@ -369,7 +372,7 @@ fn decided_goal(
         luminus_checker_search::deciders::Quietly::Proved(proof) => Some(Proof::Found(proof)),
         // A budget passed is no answer: the limit refuses.
         luminus_checker_search::deciders::Quietly::Stopped(budget) => {
-            return Err(check.state.error_found_by(
+            return Err(check.error_found_by(
                 luminus_diagnostics::Code::BudgetPassed,
                 "errors.md#limits",
                 at_node(node),
@@ -848,9 +851,9 @@ fn waiting_hole(
         at_node(node),
         luminus_checker_state::unknowns::Purpose::Hole,
     )?;
-    let place = check.state.place(at_node(node));
+    let place = check.here.place(at_node(node));
     let section = check
-        .state
+        .here
         .check_asked_at(place)
         .unwrap_or("proofs.md#equal-types");
     check.fails_saying(

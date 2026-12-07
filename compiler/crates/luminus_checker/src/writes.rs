@@ -100,7 +100,7 @@ pub(crate) struct Ends<'s> {
     /// at each of its ends.
     pub(crate) depth: usize,
     /// Where its ends meet as those of a `match`, its place among
-    /// `CheckerState::meetings` (`meetings.rs`).
+    /// `Walking::meetings` (`meetings.rs`).
     pub(crate) meeting: Option<usize>,
     /// The nodes it was handed on to, each with the part it ended before,
     /// given back where this one ends (`hand_on`).
@@ -142,8 +142,8 @@ pub(crate) fn read_after<'s>(
     node: Node,
     names: &[&'s str],
 ) -> Stopping<Vec<&'s str>> {
-    let run = &mut check.below.state;
-    let statement = run.statement();
+    let run = &mut check.below;
+    let statement = run.here.statement();
     let body = check
         .statement_walk
         .body()
@@ -360,8 +360,8 @@ pub(crate) fn written_by<'s>(
     check: &mut Walking<'s>,
     node: Node,
 ) -> Vec<luminus_names::blocks::Written<'s>> {
-    let run = &mut check.below.state;
-    let statement = run.statement();
+    let run = &mut check.below;
+    let statement = run.here.statement();
     check
         .statement_walk
         .uses
@@ -416,14 +416,15 @@ pub(crate) fn current_local<'s>(
     check: &mut Walking<'s>,
     name: &'s str,
 ) -> Stopping<luminus_rules::Local> {
-    let run = &check.below.state;
-    let Some(local) =
-        run.innermost_named_unless(name, |run, local| run.hides(run.origin_of(local)))
+    let run = &check.below;
+    let Some(local) = run
+        .scope
+        .innermost_named_unless(name, |scope, local| scope.hides(scope.origin_of(local)))
     else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     // A record whose fields were written is the record of them now.
-    let node = check.state.statement().root();
+    let node = check.here.statement().root();
     Ok(crate::places::records::whole(check, node, name, local)?.unwrap_or(local))
 }
 
@@ -434,13 +435,12 @@ pub(crate) fn current_local<'s>(
 /// write stands for what it writes (`write`), so a write of the binding
 /// is passed over with it.
 pub(crate) fn hiding(check: &mut Walking<'_>, name: &str, local: luminus_rules::Local) {
-    let run = &check.below.state;
-    let hides = check
-        .frames
-        .iter::<InWork>()
-        .any(|(_, in_work)| in_work.written.contains(&name) && in_work.depth < run.scope().len());
+    let run = &check.below;
+    let hides = check.frames.iter::<InWork>().any(|(_, in_work)| {
+        in_work.written.contains(&name) && in_work.depth < run.scope.entries().len()
+    });
     if hides {
-        check.state.mark_hiding(local);
+        check.scope.mark_hiding(local);
     }
 }
 
@@ -448,9 +448,10 @@ pub(crate) fn hiding(check: &mut Walking<'_>, name: &str, local: luminus_rules::
 /// binder or a field that holds the local takes it, so that it holds the
 /// value as the local does.
 pub(crate) fn mark_of(check: &Walking<'_>, name: &str) -> Option<luminus_rules::terms::Class> {
-    let run = &check.below.state;
-    run.find(name)
-        .and_then(|entry| run.binders()[entry.binder as usize].mark)
+    let run = &check.below;
+    run.scope
+        .find(name)
+        .and_then(|entry| run.scope.binders()[entry.binder as usize].mark)
 }
 
 /// The type of a local a name is bound to where the walk stands.
@@ -475,7 +476,7 @@ fn result_type<'s>(
     }
     fields.push((Some("value"), value, None));
     let rebinding = Rebinding::of(check, written, true, carried)?;
-    let depth = check.state.scope().len();
+    let depth = check.scope.entries().len();
     let level = WriterLevel::now(check);
     let first = fields.len();
     let count = first + carried.len();
@@ -500,7 +501,7 @@ fn result_type<'s>(
             })
         },
         |_, _, _, _| Ok(DefaultPart::Written),
-        |check, _, local| check.state.enter(None, local),
+        |check, _, local| check.scope.enter(None, local),
     )
 }
 
@@ -626,7 +627,7 @@ pub(crate) fn exit_tried(check: &mut Walking<'_>, node: Node, ends: usize) -> St
     let Some(unknown) = check.converting().waits_on(value)? else {
         return Ok(());
     };
-    let place = check.state.place(at_node(node));
+    let place = check.here.place(at_node(node));
     let entry = luminus_checker_state::checker::unknowns(check).entry_mut(unknown);
     if matches!(
         entry.role,
@@ -920,7 +921,7 @@ pub(crate) fn writing_part<'s, B>(
             (check.typing().as_expected(&result)?, None)
         }
     };
-    let depth = check.state.scope().len();
+    let depth = check.scope.entries().len();
     let ends = begin_ends(
         check,
         node,
@@ -990,7 +991,7 @@ pub(crate) fn write<'s>(
     steps: Children<'s>,
     value: Node,
 ) -> Stopping<()> {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     let text = statement.text(name);
     let steps: Vec<Postfix<'s>> = steps.map(|step| statement.postfix(step)).collect();
     // Where nothing runs, a write to a local bound where something is
@@ -999,7 +1000,7 @@ pub(crate) fn write<'s>(
     if let Some((local, _)) = local_of(check, text)
         && let Err(luminus_rules::Wrong::ErasedWriteToOuter) = check.counting().may_write(local)
     {
-        return Err(check.state.error(
+        return Err(check.error(
             Code::ErasedWriteToOuterLocal,
             at_name(name),
             Message::new(
@@ -1048,11 +1049,11 @@ pub(crate) fn write<'s>(
     let type_ = check.local_type(local);
     let type_ = telescoped(check, type_)?;
     let constant = check.is_constant(local);
-    let origin = check.state.origin_of(local);
+    let origin = check.scope.origin_of(local);
     let written = crate::blocks::binding::bind_written(check, name, (type_, constant), value)?;
     // The new local stands for what the local it writes stood for, so a
     // binding that hides the name after it hides no write (`current`).
-    check.state.stands_for(written, origin);
+    check.scope.stands_for(written, origin);
     Ok(())
 }
 
@@ -1066,8 +1067,8 @@ pub(crate) fn write<'s>(
 pub(crate) fn telescoped(check: &mut Walking<'_>, type_: Value) -> Stopping<Value> {
     let mut naming = Vec::new();
     for local in check.counting().locals_named(type_)? {
-        let run = &check.below.state;
-        let Some((name, level)) = run.bound_as(local) else {
+        let run = &check.below;
+        let Some((name, level)) = run.scope.bound_as(local) else {
             continue;
         };
         let written = check
@@ -1110,8 +1111,8 @@ fn address_named<'s>(
         }
         Some(_) => None,
         None => {
-            let run = &mut check.below.state;
-            let text = run.statement().text(name);
+            let run = &mut check.below;
+            let text = run.here.statement().text(name);
             luminus_checker_state::resolve::member_named(run, text)
                 .map(|(block, member)| (block, member, 0))
         }
@@ -1134,21 +1135,21 @@ fn address_named<'s>(
 /// definition, which is never written, and LUS1004 where nothing binds
 /// it.
 fn no_local(check: &mut Walking<'_>, name: Name) -> Stop {
-    let run = &mut check.below.state;
-    let text = run.statement().text(name);
+    let run = &mut check.below;
+    let text = run.here.statement().text(name);
     let named = match luminus_checker_state::resolve::resolve(run, text, false) {
         luminus_checker_state::resolve::Resolved::Outside
         | luminus_checker_state::resolve::Resolved::Root => {
-            luminus_checker_state::resolve::bare(run, text).is_some()
+            luminus_checker_state::resolve::bare(&run.members, text).is_some()
         }
         luminus_checker_state::resolve::Resolved::Local(_)
         | luminus_checker_state::resolve::Resolved::Own(_)
         | luminus_checker_state::resolve::Resolved::Stands(_) => true,
     };
     if !named && crate::definitions::local::find(check, text).is_none() {
-        return crate::names::unknown_name(&mut check.state, name);
+        return crate::names::unknown_name(check, name);
     }
-    check.state.error(
+    check.error(
         Code::WriteToTopLevelDefinition,
         at_name(name),
         Message::new("`{name}` is no local: a top-level definition is never written")

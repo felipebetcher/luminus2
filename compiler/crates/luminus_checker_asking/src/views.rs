@@ -47,7 +47,7 @@ pub struct ViewOf {
 /// number system is the `Natural` or the `Integer`. None otherwise, and
 /// where the instance asks for more than the arguments of the former.
 pub fn view_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<ViewOf>> {
-    let Some(view_trait) = check.state.offered(Role::View) else {
+    let Some(view_trait) = check.members.offered(Role::View) else {
         return Ok(None);
     };
     // A former applied, or one that takes no argument, which stands bare.
@@ -60,7 +60,7 @@ pub fn view_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<ViewOf>>
         return Ok(None);
     }
     let slot = (view_trait.key(), key_of(&former));
-    let Some((block, member)) = check.state.instance_told(slot)? else {
+    let Some((block, member)) = check.instance_told(slot)? else {
         return Ok(None);
     };
     let target = match block {
@@ -117,7 +117,7 @@ pub fn lemma(
     view: ViewOf,
     values: &[Value],
 ) -> Stopping<Option<(Value, Value)>> {
-    let Some(lemma) = check.state.offered(role) else {
+    let Some(lemma) = check.members.offered(role) else {
         return Ok(None);
     };
     let target = lemma.target(check);

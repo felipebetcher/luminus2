@@ -108,7 +108,7 @@ pub(crate) fn progressed_at(
     join: luminus_rules::Local,
     answered: &[Answered],
 ) -> Stopping<Option<Turn>> {
-    if check.state.offered(Role::Progressed).is_none() {
+    if check.members.offered(Role::Progressed).is_none() {
         return Ok(None);
     }
     // The thread owes nothing at each call of its name.
@@ -224,7 +224,7 @@ fn made_progress(check: &mut Walking<'_>, node: Node, turn: &Progressed) -> Stop
     match tried {
         Tried::GivenUp(Decided::Yes) => Ok(true),
         Tried::GivenUp(Decided::No) | Tried::Kept(()) => Ok(false),
-        Tried::GivenUp(Decided::Stopped(budget)) => Err(check.state.error_found_by(
+        Tried::GivenUp(Decided::Stopped(budget)) => Err(check.error_found_by(
             luminus_diagnostics::Code::BudgetPassed,
             "errors.md#limits",
             at_node(node),

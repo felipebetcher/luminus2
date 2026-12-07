@@ -1,6 +1,6 @@
 //! What the check of a block asks of what is outside it, beside
 //! the parts of members the rules read and the names it looks up in
-//! other modules (`CheckerState::field`): a name of the file brought by a
+//! other modules (`Members::names`): a name of the file brought by a
 //! block before, a path from a root, whether a name is a root, the
 //! member that plays a role, the member of the library a rule asked by
 //! its row (`luminus_rules`, `stated.rs`), the instance at a slot the

@@ -33,8 +33,8 @@ pub fn blame_ended<'s, C: crate::printer::Says<'s>>(
                 luminus_checker_state::unknowns::Asked::WherePathsMeet,
             ) => {}
         Stop::Waits(_) => {
-            let place = at.place(&check.state);
-            check.state.say(Diagnostic::new(
+            let place = at.place(&check.here);
+            check.said.say(Diagnostic::new(
                 Code::CompilerFault,
                 place,
                 Message::new(
@@ -90,9 +90,9 @@ fn mismatch_section<'s, C: crate::printer::Says<'s>>(
     check: &Checker<'s, C>,
     at: impl Where,
 ) -> &'static str {
-    let place = at.place(&check.state);
+    let place = at.place(&check.here);
     check
-        .state
+        .here
         .check_asked_at(place)
         .unwrap_or("theory.md#conversion-and-equality")
 }
@@ -125,7 +125,7 @@ pub fn blame<'s, C: crate::printer::Says<'s>>(
     let refusal = match stop {
         Stop::Reported => return stop,
         Stop::Refusal(refused) => refused.refusal(),
-        Stop::Waits(_) if !check.state.is_finishing() => return stop,
+        Stop::Waits(_) if !check.here.is_finishing() => return stop,
         // What waits to the end where a part of the statement failed may
         // rest on it, whose error was said, as Lean says no hole left
         // unfilled in a declaration that logged an error.
@@ -147,9 +147,7 @@ pub fn blame<'s, C: crate::printer::Says<'s>>(
                 .map_or("syntax.md#application", |entry| {
                     crate::blame::open_section(&entry.role)
                 });
-            return check
-                .state
-                .error_found_by(Code::CannotInfer, section, at, message);
+            return check.error_found_by(Code::CannotInfer, section, at, message);
         }
     };
     let (code, section, message) = match refusal {
@@ -175,11 +173,11 @@ pub fn blame<'s, C: crate::printer::Says<'s>>(
             )
             .with("expected", luminus_diagnostics::Value::Text(expected))
             .with("found", luminus_diagnostics::Value::Text(found));
-            return check.state.error(Code::CompilerFault, at, message);
+            return check.error(Code::CompilerFault, at, message);
         }
         Refusal::Wrong(wrong) | Refusal::Differs(wrong, _) => match wrong {
             Wrong::Bound(budget) => {
-                return check.state.error_found_by(
+                return check.error_found_by(
                     Code::BudgetPassed,
                     "errors.md#limits",
                     at,
@@ -193,7 +191,7 @@ pub fn blame<'s, C: crate::printer::Says<'s>>(
                 "the result of a constructor is not its `type` at its parameters",
             ),
             Wrong::Unfitted => {
-                return check.state.error(
+                return check.error(
                     Code::CompilerFault,
                     at,
                     Message::new(
@@ -347,7 +345,7 @@ pub fn blame<'s, C: crate::printer::Says<'s>>(
                 // faults with nothing else in common are told apart by
                 // it, and whoever meets one starts from it. It may be a
                 // rule or a reader of the checker's own.
-                return check.state.error_found_by(
+                return check.error_found_by(
                     Code::CompilerFault,
                     "errors.md#errors",
                     at,
@@ -380,7 +378,7 @@ pub fn blame<'s, C: crate::printer::Says<'s>>(
             | Wrong::Tag => {
                 // What refused is the data of the message: no test reads
                 // it, and whoever meets the fault starts from it.
-                return check.state.error_found_by(
+                return check.error_found_by(
                     Code::CompilerFault,
                     "errors.md#errors",
                     at,
@@ -403,13 +401,11 @@ pub fn blame<'s, C: crate::printer::Says<'s>>(
             .and_then(|(_, spot)| luminus_names::names::Place::of_spot(*spot))
     {
         check
-            .state
+            .said
             .say(Diagnostic::new(code, place, Message::new(message)).found_by(section));
         return Stop::Reported;
     }
-    check
-        .state
-        .error_found_by(code, section, at, Message::new(message))
+    check.error_found_by(code, section, at, Message::new(message))
 }
 
 /// What LUS2002 says of an unknown nothing fixed, by what it stands for

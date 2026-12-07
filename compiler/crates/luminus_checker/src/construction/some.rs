@@ -63,7 +63,7 @@ pub(crate) fn formed<'s>(
     check: &mut Walking<'s>,
     node: Node,
 ) -> Stopping<Option<luminus_rules::Typed>> {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     let (primary, entries): (Node, Option<Children<'s>>) = match statement.called_once(node) {
         Some((primary, entries)) if statement.expression(primary).name().is_some() => {
             (primary, Some(entries))
@@ -76,14 +76,15 @@ pub(crate) fn formed<'s>(
     // said by the walk that reads the expression as written.
     if let Some(name) = statement.expression(primary).name() {
         let written = statement.text(name);
-        let run = &check.below.state;
-        let now = run.statement_index();
+        let run = &check.below;
+        let now = run.here.statement_index();
         let of_file = run
+            .members
             .own()
             .get(written)
             .is_some_and(|own| own.statement < now)
-            || run.names().entries().contains_key(written);
-        if run.find(written).is_some() || !of_file {
+            || run.members.names().entries().contains_key(written);
+        if run.scope.find(written).is_some() || !of_file {
             return Ok(None);
         }
     }
@@ -158,7 +159,7 @@ pub(crate) fn formed<'s>(
         return Ok(given_up(check, head));
     }
 
-    let depth = check.state.scope().len();
+    let depth = check.scope.entries().len();
     let mut forming = Forming {
         head: Some((
             head.standing_anywhere()
@@ -179,7 +180,7 @@ pub(crate) fn formed<'s>(
             // Each field bound since stands for the parameter it was
             // made for: its binder is the entry of the scope it made.
             while forming.fields < position.min(left.len()) {
-                let local = check.state.scope()[depth + forming.fields].local;
+                let local = check.scope.entries()[depth + forming.fields].local;
                 forming.fields += 1;
                 if luminus_checker_asking::unify::give_fitted(
                     check,
@@ -269,7 +270,7 @@ pub(crate) fn formed<'s>(
         |_, _, _, _| Ok(DefaultPart::Written),
         |check, position, local| {
             let mark = (position < left.len()).then_some(Class::Ghost);
-            check.state.enter_marked(None, local, mark);
+            check.scope.enter_marked(None, local, mark);
         },
     );
     let type_ = type_?;
@@ -458,7 +459,7 @@ fn left_out(
                     variable.into(),
                 );
                 walk.values.push(variable.into());
-                check.state.enter_marked(None, variable, Some(Class::Ghost));
+                check.scope.enter_marked(None, variable, Some(Class::Ghost));
             }
         },
     );

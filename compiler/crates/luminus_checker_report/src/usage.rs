@@ -377,7 +377,7 @@ fn named<'s, C: Says<'s>>(check: &mut Checker<'s, C>, fault: &Fault) -> String {
     let Some(local) = fault.local else {
         return String::new();
     };
-    let mut text = check.state.named_local(local).to_owned();
+    let mut text = check.scope.named_local(local).to_owned();
     let mut type_ = check.local_type(local);
     let mut value = luminus_rules::Value::Local(local);
     for &field in &fault.path {
@@ -417,11 +417,12 @@ fn stuck_at<'s, C: Says<'s>>(
 ) -> String {
     match stuck {
         Some(luminus_rules::StuckAt::Local(local)) => {
-            let run = &check.state;
+            let run = &*check;
             let name = run
+                .scope
                 .locals()
                 .get(&local)
-                .and_then(|binder| run.binders()[*binder as usize].name);
+                .and_then(|binder| run.scope.binders()[*binder as usize].name);
             format!("`{}`, a variable that is no key", name.unwrap_or("_"))
         }
         Some(luminus_rules::StuckAt::Call(call)) => format!(
@@ -447,7 +448,7 @@ pub fn said<'s, C: Says<'s>>(
 ) {
     match faults {
         Ok(faults) => {
-            let whole = whole.place(&check.state);
+            let whole = whole.place(&check.here);
             report(check, faults, whole);
         }
         Err(wrong) => crate::blame::said(check, wrong, whole),
@@ -463,7 +464,7 @@ fn report<'s, C: Says<'s>>(check: &mut Checker<'s, C>, faults: Vec<Fault>, whole
         let place = Place::of_spot(fault.place).unwrap_or(whole);
         if fault.kind == FaultKind::Stuck {
             let diagnostic = stuck(check, place, text(fault.kind), Stopped::At(fault.stuck));
-            check.state.say(diagnostic);
+            check.said.say(diagnostic);
             continue;
         }
         let name = named(check, &fault);
@@ -574,7 +575,7 @@ fn report<'s, C: Says<'s>>(check: &mut Checker<'s, C>, faults: Vec<Fault>, whole
         if let Some(other) = fault.other.and_then(Place::of_spot) {
             diagnostic = diagnostic.with_note(other, Message::new(note(fault.kind)));
         }
-        let written = check.state.written(place);
+        let written = check.here.written(place);
         if fault.kind.is_warning()
             && let At::Node(node) = written.at
         {
@@ -636,7 +637,7 @@ fn report<'s, C: Says<'s>>(check: &mut Checker<'s, C>, faults: Vec<Fault>, whole
             };
             diagnostic = diagnostic.with_edit(at, replacement);
         }
-        check.state.say(diagnostic);
+        check.said.say(diagnostic);
     }
 }
 

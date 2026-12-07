@@ -354,7 +354,7 @@ pub(crate) fn equal(check: &mut Searching<'_>, goal: &deciders::Goal<'_>) -> Sto
 
 /// The type `Empty`, where the run has its role.
 pub(crate) fn empty_type(check: &mut Searching<'_>) -> Stopping<Option<Value>> {
-    let Some(empty) = check.state.offered(Role::Empty) else {
+    let Some(empty) = check.members.offered(Role::Empty) else {
         return Ok(None);
     };
     let import = empty.target(check);
@@ -482,7 +482,7 @@ pub(crate) fn of_atoms(
     };
     let mut types = [None, None];
     for (at, name) in [Role::Natural, Role::Integer].into_iter().enumerate() {
-        if let Some(played) = check.state.offered(name) {
+        if let Some(played) = check.members.offered(name) {
             let import = played.target(check);
             types[at] = Some(
                 luminus_checker_asking::unify::applied(
@@ -1089,7 +1089,7 @@ fn stepped_there(
 /// library has them not.
 fn lemmas(check: &mut Searching<'_>) -> Stopping<Option<Lemmas>> {
     let mention = |check: &mut Searching<'_>, name: Role| -> Stopping<Option<(Import, Value)>> {
-        let Some(played) = check.state.offered(name) else {
+        let Some(played) = check.members.offered(name) else {
             return Ok(None);
         };
         let import = played.target(check);
@@ -1135,7 +1135,7 @@ fn lemmas(check: &mut Searching<'_>) -> Stopping<Option<Lemmas>> {
 
 /// Whether a value is a member of the library, unapplied.
 fn is_member(check: &mut Searching<'_>, value: Value, name: Role) -> Stopping<bool> {
-    let Some(played) = check.state.offered(name) else {
+    let Some(played) = check.members.offered(name) else {
         return Ok(false);
     };
     let Some((mentioned, None)) = luminus_checker_asking::shapes::called(
@@ -2884,7 +2884,7 @@ fn seen_node<'s>(
         return Ok(None);
     };
     if check
-        .state
+        .members
         .offered(Role::EqualContentsGiveEqualArrays)
         .is_none()
     {
@@ -4306,7 +4306,7 @@ pub(crate) fn refuted_by_scope(check: &mut Searching<'_>, motive: Value) -> Stop
             )?;
             if let Some((mentioned, _)) = called
                 && check
-                    .state
+                    .members
                     .constructors(mentioned.block, mentioned.member)
                     .is_some()
             {

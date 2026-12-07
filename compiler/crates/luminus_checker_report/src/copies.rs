@@ -25,7 +25,7 @@ pub fn said<'s, C: crate::printer::Says<'s>>(
     let (stopped, crossed) = match walked {
         Ok(walked) => (walked.stopped.clone(), walked.crossed.clone()),
         Err(wrong) => {
-            let at = check.state.statement().root();
+            let at = check.here.statement().root();
             crate::blame::said(check, *wrong, luminus_checker_state::checker::node(at));
             return;
         }
@@ -34,19 +34,23 @@ pub fn said<'s, C: crate::printer::Says<'s>>(
     // the run compares with its other ones (LUS6006). A declared function
     // of the library is an instruction, which the table holds none of.
     for (crossed, place) in crossed {
-        let run = &mut check.state;
+        let run = &mut *check;
         let member = Some(crossed.member);
         let symbol = match &crossed.block {
-            None if !run.names().header().library => run
+            None if !run.members.names().header().library => run
+                .members
                 .symbols()
                 .iter()
                 .find(|symbol| symbol.member == member)
                 .map(|symbol| symbol.symbol.clone()),
             None => None,
-            Some(block) => {
-                luminus_names::outside::symbol(run.names(), run.program(), block, crossed.member)
-                    .map(<[u8]>::to_vec)
-            }
+            Some(block) => luminus_names::outside::symbol(
+                run.members.names(),
+                run.members.program(),
+                block,
+                crossed.member,
+            )
+            .map(<[u8]>::to_vec),
         };
         let (Some(symbol), Some(place)) = (symbol, luminus_names::names::Place::of_spot(place))
         else {
@@ -54,7 +58,7 @@ pub fn said<'s, C: crate::printer::Says<'s>>(
         };
         // A C function crosses at the copy, or the call is refused there.
         let Some(prototype) = crossed.prototype else {
-            run.say(Diagnostic::new(
+            run.said.say(Diagnostic::new(
                 Code::NoLayout,
                 place,
                 Message::new(
@@ -76,24 +80,25 @@ pub fn said<'s, C: crate::printer::Says<'s>>(
                     "the copy this call makes passes a vector of other than 8 or 16 bytes to a C function"
                 }
             };
-            run.say(Diagnostic::new(
+            run.said.say(Diagnostic::new(
                 crate::copies::refused_code(refused),
                 place,
                 Message::new(text),
             ));
             continue;
         }
-        run.keep_symbol(luminus_names::names::ExternalSymbol {
-            symbol,
-            prototype: Some(prototype),
-            member: None,
-            place,
-        });
+        run.members
+            .keep_symbol(luminus_names::names::ExternalSymbol {
+                symbol,
+                prototype: Some(prototype),
+                member: None,
+                place,
+            });
     }
     for (fails, member, place) in stopped {
-        let run = &mut check.state;
+        let run = &mut *check;
         let Some(place) = luminus_names::names::Place::of_spot(place)
-            .or_else(|| member.map(|member| run.places()[member.index()]))
+            .or_else(|| member.map(|member| run.members.places()[member.index()]))
         else {
             continue;
         };
@@ -104,11 +109,12 @@ pub fn said<'s, C: crate::printer::Says<'s>>(
                 "the copy this call makes, at the values of its keys, computes a constant that is stuck there, at {name}",
                 crate::usage::Stopped::At(Some(at)),
             );
-            check.state.say(diagnostic);
+            check.said.say(diagnostic);
             continue;
         }
         let (code, section, text) = error_of(fails.stopped());
-        run.say(Diagnostic::new(code, place, Message::new(text)).found_by(section));
+        run.said
+            .say(Diagnostic::new(code, place, Message::new(text)).found_by(section));
     }
 }
 

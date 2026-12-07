@@ -423,10 +423,10 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
         | Purpose::Failed(_)
         | Purpose::LoopValue { .. } => None,
     };
-    let run = &mut check.below.state;
+    let run = &mut check.below;
     // The part is read in its own statement, which an unknown of an
     // earlier statement of the definition is not.
-    let written = run.written(at);
+    let written = run.here.written(at);
     if let (Some(part_type), At::Node(node)) = (part, written.at) {
         // The walk of a part waited to the end on the type it reads.
         let statement = written.statement;
@@ -448,7 +448,7 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
                     }
                     None => None,
                 };
-                let run = &mut check.below.state;
+                let run = &mut check.below;
                 let Some(expected) = typed else {
                     return Err(run.error(
                         Code::ConstructorWithoutType,
@@ -498,7 +498,7 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
 pub(crate) fn finish(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
     // A declared type finishes before its body is walked: the body is
     // not at its end once this is done.
-    let finishing = luminus_checker_state::checker::Finishing(true);
+    let finishing = luminus_checker_state::here::Finishing(true);
     luminus_structures::setting::with(check, finishing, |check| {
         at_an_end(check, |check| finished(check, first))
     })

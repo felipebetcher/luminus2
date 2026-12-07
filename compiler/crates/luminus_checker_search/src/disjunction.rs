@@ -136,7 +136,7 @@ fn cases(check: &mut Searching<'_>, type_: Value) -> Stopping<Option<Vec<Case>>>
     let Some(block) = mentioned.block else {
         return Ok(None);
     };
-    let count = match check.state.constructors(Some(block), mentioned.member) {
+    let count = match check.members.constructors(Some(block), mentioned.member) {
         Some(constructors) if constructors.len() >= 2 => constructors.len(),
         _ => return Ok(None),
     };

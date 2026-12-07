@@ -29,7 +29,7 @@ use luminus_rules::paths::index::Order;
 /// Where the path to where the search stands used `local`, or a part of
 /// it that holds the field path `path` (`Counting::path_spent`).
 pub fn spent(check: &mut Checker<'_>, local: Local, path: &[u32]) -> Stopping<Option<Spot>> {
-    let standing = check.state.standing_at;
+    let standing = check.standing_at;
     Ok(check.counting().path_spent(local, path, standing)?)
 }
 
@@ -41,7 +41,7 @@ pub fn spent_for_choice(
     local: Local,
     path: &[u32],
 ) -> Stopping<Option<Spot>> {
-    let standing = check.state.standing_at;
+    let standing = check.standing_at;
     Ok(check
         .counting()
         .path_spent_for_choice(local, path, standing)?)
@@ -61,7 +61,7 @@ pub fn spent_before(
     path: &[u32],
     before: Order,
 ) -> Stopping<Option<Spot>> {
-    let standing = check.state.standing_at;
+    let standing = check.standing_at;
     Ok(check
         .counting()
         .path_spent_before(local, path, before, standing)?)
@@ -74,7 +74,7 @@ pub fn spent_through_field(
     local: Local,
     path: &[u32],
 ) -> Stopping<Option<Spot>> {
-    let standing = check.state.standing_at;
+    let standing = check.standing_at;
     Ok(check
         .counting()
         .path_spent_through_field(local, path, standing)?)
@@ -84,7 +84,7 @@ pub fn spent_through_field(
 /// `local`, or a part of it that holds `path`, into names: the length of
 /// the path of the part opened (`Counting::path_opened_into_names`).
 pub fn opened_into_names(check: &mut Checker<'_>, local: Local, path: &[u32]) -> Option<usize> {
-    let standing = check.state.standing_at;
+    let standing = check.standing_at;
     check
         .counting()
         .path_opened_into_names(local, path, standing)
@@ -94,7 +94,7 @@ pub fn opened_into_names(check: &mut Checker<'_>, local: Local, path: &[u32]) ->
 /// the search stands (`Counting::claim_on_the_path`,
 /// `luminus_checker_tokens`, `waiting.rs`).
 pub fn on_the_path(check: &mut Checker<'_>, at: u32) -> bool {
-    let standing = check.state.standing_at;
+    let standing = check.standing_at;
     check.counting().claim_on_the_path(at, standing)
 }
 
@@ -138,7 +138,7 @@ impl<'s> OnThePath<'s> for luminus_rules::Check<'s> {
         else {
             return true;
         };
-        let standing = check.state.standing_at;
+        let standing = check.standing_at;
         check.counting().on_the_path(at, standing)
     }
 }
@@ -169,5 +169,5 @@ luminus_structures::field_setting!(
     /// for the extent of a walk (`luminus_structures`, `setting.rs`); where it stood is put back
     /// after.
     pub StandingAt(Option<u32>) for ['s, L: crate::layer::CheckerLayer<'s>] L,
-    |check| &mut check.checker().state.standing_at
+    |check| &mut check.checker().standing_at
 );

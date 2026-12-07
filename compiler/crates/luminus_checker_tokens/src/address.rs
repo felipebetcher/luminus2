@@ -407,9 +407,7 @@ pub(crate) fn in_doubt(check: &mut Tokens<'_>, node: Node, why: String) -> Stop 
         )
         .with("why", Named::Text(why))
     };
-    check
-        .state
-        .error(Code::AddressesNeitherSameNorApart, at_node(node), message)
+    check.error(Code::AddressesNeitherSameNorApart, at_node(node), message)
 }
 
 /// What a request takes of the pieces that answer it, each at what it
@@ -712,9 +710,7 @@ fn opened(check: &mut Tokens<'_>, node: Node, held: Held) -> Stopping<Held> {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let why = "a content that is no constructor, opened where it is full";
-    let lemma = check
-        .state
-        .needed(Role::FullContentIsInitialized, at_node(node), why)?;
+    let lemma = check.needed(Role::FullContentIsInitialized, at_node(node), why)?;
     let at = at_node(node);
     // The type of what it gives, at the cell type and the content: its
     // result, which reads no proof.
@@ -762,7 +758,7 @@ fn opened(check: &mut Tokens<'_>, node: Node, held: Held) -> Stopping<Held> {
     };
     // The lemma's row names `Content`.
     let content = check
-        .state
+        .members
         .proved(Role::Content, Role::FullContentIsInitialized)?;
     let initialized = crate::pieces::constructor_at(
         check,
@@ -1098,11 +1094,11 @@ pub fn access_holding(
     for position in 0..arguments.count() {
         values.push(check.converting().argument_at(arguments, position)?);
     }
-    let Some(content) = check.state.offered(Role::Content) else {
+    let Some(content) = check.members.offered(Role::Content) else {
         return Ok(None);
     };
     let Some(initialized) = content
-        .constructors(&check.state)
+        .constructors(&check.members)
         .and_then(|constructors| {
             luminus_rules::enumerations::ContentForm::Initialized
                 .number()
@@ -1120,7 +1116,7 @@ pub fn access_holding(
     )?
     .0;
     // The type is an `Access`.
-    let access = check.state.proved(Role::Access, Role::Access)?;
+    let access = check.members.proved(Role::Access, Role::Access)?;
     Ok(Some(luminus_checker_asking::library::applied(
         check, access, &values,
     )?))

@@ -63,7 +63,7 @@ pub(crate) fn block<'s>(
     // value would (`language/values.md`, `loop`).
     if value.is_none()
         && let Some(&last) = items.last()
-        && let Some(jump) = check.state.statement().statement(last).expression()
+        && let Some(jump) = check.here.statement().statement(last).expression()
         && crate::loops::jumps::is_jump(check, jump)
     {
         items.pop();
@@ -114,14 +114,14 @@ fn block_in<'s>(
         // What the value leaves out is answered by a hypothesis while the
         // scope of the block stands; the rest waits for the statement
         // around the block.
-        let depth = check.state.scope().len();
+        let depth = check.scope.entries().len();
         return settled_in_scope(check, |check| {
             luminus_structures::setting::with(check, Lent(true), |check| {
                 leave(check, node, value, Leaves::Block(depth), expected)
             })
         });
     }
-    let depth = check.state.scope().len();
+    let depth = check.scope.entries().len();
     // The block is a front: a part of a statement, or of its value, that
     // gives a new value is bound in it.
     let mut writing = Writing::new(check, items.len(), expected);
@@ -163,7 +163,7 @@ fn statements_and_value<'s>(
         if walked.answer().is_none() {
             break;
         }
-        let first = check.state.scope().len();
+        let first = check.scope.entries().len();
         let begun = check.counting().statement_depth();
         statement_begins(check, begun, false);
         walked = ended(check, |check| statement(check, item))
@@ -283,7 +283,7 @@ fn lend(check: &mut Walking<'_>, lent: bool) -> bool {
 /// which is asked there. Any other is walked first and LUS2027 where it
 /// is no `Unit`.
 pub(crate) fn takes_its_type(check: &Walking<'_>, value: Node) -> bool {
-    match check.state.statement().type_source(value) {
+    match check.here.statement().type_source(value) {
         // A constructor takes its type from where it stands, with its
         // entries or not (`language/syntax.md`, Application, Constructors).
         TypeSource::Constructor { .. } | TypeSource::Hole | TypeSource::EndsIn => true,
@@ -318,7 +318,7 @@ pub(crate) fn block_value(
 ) -> Stopping<Typed> {
     match (value, expected) {
         (Some(value), Some(expected))
-            if check.state.statement().expression(value).tuple().is_some()
+            if check.here.statement().expression(value).tuple().is_some()
                 && check.converting().waits_on(expected.type_())?.is_some() =>
         {
             let typed = infer(check, value)?;
@@ -330,7 +330,7 @@ pub(crate) fn block_value(
             {
                 let typed = infer(check, value)?;
                 if unit_where_known(check, typed.type_())? == Some(false) {
-                    return Err(check.state.error_found_by(
+                    return Err(check.error_found_by(
                         Code::BlockHasValue,
                         "syntax.md#blocks",
                         at_node(value),
@@ -394,7 +394,7 @@ pub(crate) fn block_value(
 /// scope do not contradict. O(one decided goal).
 pub(crate) fn contradiction_bound(check: &mut Walking<'_>, node: Node) -> Stopping<bool> {
     use luminus_checker_state::checker::Tried;
-    let Some(empty) = check.state.offered(Role::Empty) else {
+    let Some(empty) = check.members.offered(Role::Empty) else {
         return Ok(false);
     };
     let empty = role_mention(check, empty)?;
@@ -422,7 +422,7 @@ pub(crate) fn contradiction_bound(check: &mut Walking<'_>, node: Node) -> Stoppi
 
 /// The prelude's `Unit` as a type, typed by the rule of a mention.
 pub(crate) fn unit_typed(check: &mut Walking<'_>, node: Node) -> Stopping<Typed> {
-    let unit = check.state.needed(
+    let unit = check.needed(
         Role::Unit,
         at_node(node),
         "a function with no `->` and a block with no value",

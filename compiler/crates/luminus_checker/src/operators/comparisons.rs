@@ -52,7 +52,7 @@ enum Sum {
 /// The leaves of an operator of arithmetic, walked. A recursion as deep
 /// as the operators nest, on the stack that grows.
 fn leaves(check: &mut Walking<'_>, node: Node) -> Stopping<Sum> {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     match statement.expression(node).operation() {
         Some(OperationForm::Arithmetic(operands)) => {
             let mut parts = Vec::new();
@@ -167,7 +167,7 @@ pub(crate) fn met(
         (operand, Some(Numeric::Fixed { signed, .. })) => {
             let signed = signed != Some(false);
             if signed && meet == Domain::Natural {
-                return Err(check.state.error_found_by(
+                return Err(check.error_found_by(
                     Code::TypeMismatch,
                     "values.md#operators",
                     at_node(node),
@@ -388,7 +388,7 @@ pub(super) fn compared<'s>(
     // would hide (below).
     let code_runs = check.counting().code_runs_here()?;
     let former = match domain {
-        Some(domain) => check.state.offered(domain.former()).map(Played::key),
+        Some(domain) => check.members.offered(domain.former()).map(Played::key),
         None if proposition || !code_runs => match type_of_operands(&operands) {
             Some(type_) => former_of(check, type_)?,
             None => None,
@@ -428,7 +428,7 @@ pub(super) fn compared<'s>(
             ));
         }
         return Err(if untyped {
-            check.state.error_found_by(
+            check.error_found_by(
                 Code::CannotInfer,
                 "values.md#operators",
                 at_node(node),
@@ -438,7 +438,7 @@ pub(super) fn compared<'s>(
                 .with("operator", Named::Text(spelling.form().to_owned())),
             )
         } else if proposition || domain.is_none() {
-            check.state.error_found_by(
+            check.error_found_by(
                 Code::TypeMismatch,
                 "values.md#operators",
                 at_node(node),
@@ -563,12 +563,12 @@ fn addresses(
 ) -> Stopping<Typed> {
     let form = spelling.form();
     let named = |check: &mut Walking<'_>, name: Role| {
-        let played = check.state.needed(name, at_node(node), form)?;
+        let played = check.needed(name, at_node(node), form)?;
         luminus_checker_asking::library::mentioned(check, played)
     };
     let [left, right] = operands;
     if matches!(relation, Relation::Less | Relation::LessOrEqual) {
-        return Err(check.state.error_found_by(
+        return Err(check.error_found_by(
             Code::TypeMismatch,
             "values.md#operators",
             at_node(node),

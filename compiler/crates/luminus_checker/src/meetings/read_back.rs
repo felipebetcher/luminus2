@@ -70,8 +70,9 @@ pub(super) fn constructor_here(
     else {
         return Ok(None);
     };
-    let run = &check.below.state;
+    let run = &check.below;
     Ok(run
+        .members
         .constructors(former.block, former.member)
         .and_then(|constructors| {
             luminus_rules::terms::ConstructorNumber::each(constructors.len())
@@ -134,7 +135,7 @@ pub(super) fn read_back(
         of,
     )? {
         Some((former, _)) => check
-            .state
+            .members
             .constructors(former.block, former.member)
             .map_or(0, <[_]>::len),
         _ => return Ok(None),

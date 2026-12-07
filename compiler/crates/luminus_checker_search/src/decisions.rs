@@ -148,10 +148,10 @@ fn instance_field<'s>(
     let Some(&(role, field, _)) = HELD.iter().find(|(_, _, what)| *what == held) else {
         return Ok(None);
     };
-    let Some(trait_) = check.state.offered(role).map(Played::key) else {
+    let Some(trait_) = check.members.offered(role).map(Played::key) else {
         return Ok(None);
     };
-    let InTable::Declared(Some(block), member) = check.state.instance((trait_, former)) else {
+    let InTable::Declared(Some(block), member) = check.members.instance((trait_, former)) else {
         return Ok(None);
     };
     let target = check.rules.import(block, member);
@@ -327,7 +327,7 @@ fn head_member<'s>(
 /// admitted (`language/tokens.md`, Operators): the instance the table
 /// gives at the slot of the field's trait and the former, read at its
 /// binders as variables. None where the table gives none there, or its
-/// field calls no member. Read once in a run (`CheckerState::held`).
+/// field calls no member. Read once in a run (`Members::held`).
 /// O(1) expected past the first read.
 pub fn held<'s>(
     check: &mut Searching<'s>,
@@ -351,17 +351,17 @@ fn held_giving<'s>(
     held: Held,
 ) -> Stopping<Option<(Admitted<'s>, bool)>> {
     if luminus_checker_state::kept::reads_kept(check)
-        && let Some(found) = check.state.held().get(&(former, held))
+        && let Some(found) = check.members.held().get(&(former, held))
     {
         return Ok(found.map(|(block, member, tuple)| ((block, member), tuple)));
     }
     let Some(&(role, field, _)) = HELD.iter().find(|(_, _, what)| *what == held) else {
         return Ok(None);
     };
-    let Some(trait_) = check.state.offered(role).map(Played::key) else {
+    let Some(trait_) = check.members.offered(role).map(Played::key) else {
         return Ok(None);
     };
-    let found = match check.state.instance((trait_, former)) {
+    let found = match check.members.instance((trait_, former)) {
         InTable::Declared(Some(block), member) => {
             let target = check.rules.import(block, member);
             let tried = luminus_checker_state::checker::attempt(check, |check| {
@@ -382,7 +382,7 @@ fn held_giving<'s>(
         }
         InTable::Declared(None, _) | InTable::RestsOn(..) | InTable::Absent => None,
     };
-    check.state.hold((former, held), found);
+    check.members.hold((former, held), found);
     Ok(found.map(|(block, member, tuple)| ((block, member), tuple)))
 }
 
@@ -810,7 +810,7 @@ pub fn domain_held<'s>(
     domain: luminus_checker_state::operations::Domain,
     what: luminus_names::operations::Held,
 ) -> Stopping<Option<Admitted<'s>>> {
-    let Some(former) = check.state.offered(domain.former()).map(Played::key) else {
+    let Some(former) = check.members.offered(domain.former()).map(Played::key) else {
         return Ok(None);
     };
     held(check, former, what)

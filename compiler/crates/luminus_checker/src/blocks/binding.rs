@@ -76,8 +76,8 @@ pub(crate) fn bind_written(
     (type_, constant): (Value, bool),
     value: Node,
 ) -> Stopping<luminus_rules::Local> {
-    let place = check.state.place(at_node(value));
-    let asked = luminus_checker_state::checker::CheckAsked(Some((place, "syntax.md#blocks")));
+    let place = check.here.place(at_node(value));
+    let asked = luminus_checker_state::here::CheckAsked(Some((place, "syntax.md#blocks")));
     luminus_structures::setting::with(check, asked, |check| {
         bind(
             check,
@@ -136,7 +136,7 @@ pub(super) fn frame_array_bound<'s>(
     else {
         return Ok(false);
     };
-    let written = check.state.statement().text(name);
+    let written = check.here.statement().text(name);
     let walk = crate::places::cells::frame_array_call(block, member, entries, value, None);
     crate::places::cells::frame_array(check, item, Some(written), walk)?;
     Ok(true)
@@ -209,7 +209,7 @@ pub(crate) fn bind_with<'s>(
     };
     // `name = constant e;` binds a constant as `name: constant T = e;`
     // does, where `e` is no type (`Typing::computes_no_type`).
-    let (constant, computed, value) = match marking(check.state.statement(), value) {
+    let (constant, computed, value) = match marking(check.here.statement(), value) {
         Marking::Constant(operand) => (true, Some(value), operand),
         Marking::Plain
         | Marking::Sort(..)
@@ -292,7 +292,7 @@ fn failed(
         Some(expected) => expected,
         None => {
             let (unknown, type_) = check.typing().type_hole()?;
-            let place = check.state.place(at_node(value));
+            let place = check.here.place(at_node(value));
             let entry = luminus_checker_state::checker::unknowns(check).entry_mut(unknown);
             (entry.role, entry.place) = (Purpose::Failed(failed), place);
             check.typing().as_expected(&type_)?

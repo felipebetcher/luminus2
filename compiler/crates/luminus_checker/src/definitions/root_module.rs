@@ -55,11 +55,11 @@ use luminus_rules::terms::{Member, Read};
 /// Where the statement just checked_block in a root module defines `main`,
 /// asks its type.
 pub(crate) fn defined(check: &mut Walking<'_>) {
-    let run = &check.below.state;
+    let run = &check.below;
     let Some(main) = run.main_of_build() else {
         return;
     };
-    let Some(member) = run.own().get(MAIN).and_then(|own| own.member) else {
+    let Some(member) = run.members.own().get(MAIN).and_then(|own| own.member) else {
         return;
     };
     let at = luminus_checker_state::checker::name(main.name());
@@ -85,8 +85,8 @@ fn typed(check: &mut Walking<'_>, member: Member, at: At) -> Stopping<()> {
     match check.typing().main_fits(type_) {
         Ok(()) => {}
         Err(luminus_rules::Refusal::Wrong(luminus_rules::Wrong::WrongMain)) => {
-            let place = check.state.place(at);
-            check.state.say(luminus_diagnostics::Diagnostic::new(
+            let place = check.here.place(at);
+            check.said.say(luminus_diagnostics::Diagnostic::new(
                 Code::WrongMain,
                 place,
                 Message::new(
@@ -102,14 +102,14 @@ fn typed(check: &mut Walking<'_>, member: Member, at: At) -> Stopping<()> {
 /// Says LUS2041 where a name is the `main` of a root module, a
 /// definition of the file, mentioned in code that runs.
 pub(crate) fn mentioned(check: &mut Walking<'_>, name: Name) {
-    let run = &check.below.state;
-    let written = run.statement().text(name);
-    if !run.is_main_of_build(written) || check.count_kept().position_here().erased() {
+    let run = &check.below;
+    let written = run.here.statement().text(name);
+    if !run.members.is_main_of_build(written) || check.count_kept().position_here().erased() {
         return;
     }
     let of_file = match luminus_checker_state::resolve::resolve(run, written, false) {
         luminus_checker_state::resolve::Resolved::Own(_) => true,
-        luminus_checker_state::resolve::Resolved::Stands(_) => run.names().defines(written),
+        luminus_checker_state::resolve::Resolved::Stands(_) => run.members.names().defines(written),
         luminus_checker_state::resolve::Resolved::Local(_)
         | luminus_checker_state::resolve::Resolved::Root
         | luminus_checker_state::resolve::Resolved::Outside => false,
@@ -117,10 +117,8 @@ pub(crate) fn mentioned(check: &mut Walking<'_>, name: Name) {
     if !of_file {
         return;
     }
-    let place = check
-        .state
-        .place(luminus_checker_state::checker::name(name));
-    check.state.say(luminus_diagnostics::Diagnostic::new(
+    let place = check.here.place(luminus_checker_state::checker::name(name));
+    check.said.say(luminus_diagnostics::Diagnostic::new(
         Code::MainUsedAsValue,
         place,
         Message::new(
@@ -132,7 +130,7 @@ pub(crate) fn mentioned(check: &mut Walking<'_>, name: Name) {
 /// Says LUS2041 where `self`, or the label of its function, names the
 /// `main` of a root module in code that runs.
 pub(crate) fn named_inside(check: &mut Walking<'_>, member: Member, at: At) {
-    let run = &check.below.state;
+    let run = &check.below;
     let defines_main = run
         .main_of_build()
         .is_some_and(|main| main.value().is_some());
@@ -142,8 +140,8 @@ pub(crate) fn named_inside(check: &mut Walking<'_>, member: Member, at: At) {
     {
         return;
     }
-    let place = check.state.place(at);
-    check.state.say(luminus_diagnostics::Diagnostic::new(
+    let place = check.here.place(at);
+    check.said.say(luminus_diagnostics::Diagnostic::new(
         Code::MainUsedAsValue,
         place,
         Message::new("`main` runs once: `self` inside it would run it again"),
@@ -154,8 +152,8 @@ pub(crate) fn named_inside(check: &mut Walking<'_>, member: Member, at: At) {
 /// as the statement in work writes it, whose type is one of the three: a
 /// `main` of another type (LUS6005) is given nothing.
 pub(crate) fn starts_here(check: &mut Walking<'_>, block: Node) -> Stopping<bool> {
-    let run = &check.below.state;
-    let statement = run.statement();
+    let run = &check.below;
+    let statement = run.here.statement();
     let Some(value) = run.main_of_build().and_then(|main| main.value()) else {
         return Ok(false);
     };
@@ -186,7 +184,7 @@ pub(crate) fn starts_here(check: &mut Walking<'_>, block: Node) -> Stopping<bool
 /// Whether a function of the source is the whole value of `main` of the
 /// root module of a build, as the statement in work writes it.
 fn is_main_function(check: &Walking<'_>, function: Node) -> bool {
-    let main = check.below.state.main_of_build();
+    let main = check.below.main_of_build();
     main.and_then(|main| main.value()) == Some(function)
 }
 
@@ -241,7 +239,7 @@ pub(crate) fn entered<'s>(
 /// member declared one: the module's own, then those of the modules below
 /// it. O(the members of the module and the cells below it).
 fn static_cells(check: &mut Walking<'_>) -> Stopping<Vec<Value>> {
-    let names = check.below.state.names();
+    let names = check.below.members.names();
     let cells: Vec<(&std::sync::Arc<luminus_rules::terms::Block>, Member)> = names
         .cells()
         .chain(
@@ -389,7 +387,7 @@ fn obligations(check: &mut Walking<'_>, node: Node, nothing: bool) -> Stopping<O
 /// names.
 /// O(the members of the module).
 fn declared_addresses<'s>(check: &mut Walking<'s>) -> Stopping<Vec<(Value, Value)>> {
-    let names = check.below.state.names();
+    let names = check.below.members.names();
     let mut addresses = Vec::new();
     for named in names.entries().values() {
         let luminus_names::names::Stands::Member(block, member) = &named.stands else {
@@ -523,7 +521,7 @@ pub(crate) fn left(check: &mut Walking<'_>, node: Node) -> Stopping<()> {
             match check.typing().left_in_main(token) {
                 Ok(()) => {}
                 Err(luminus_rules::Refusal::Wrong(luminus_rules::Wrong::NotForgettable)) => {
-                    return Err(check.state.error_found_by(
+                    return Err(check.error_found_by(
                         Code::CellCannotDie,
                         "library.md#main",
                         luminus_checker_state::checker::node(node),

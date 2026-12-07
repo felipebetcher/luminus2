@@ -58,7 +58,7 @@ pub(crate) fn calls_itself(check: &Walking<'_>, label: Option<Name>, body: Optio
     let Some(body) = body else {
         return false;
     };
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     let label = label.map(|label| statement.text(label));
     luminus_names::blocks::walk_from(
         statement,
@@ -144,8 +144,8 @@ fn recursive_join<'s>(
     let (binding, awaited) =
         declaring.answer(&mut check.typing(), &mut writing.sequence, written)?;
     let join = binding.name();
-    check.state.enter(None, binding.name());
-    let depth = check.state.scope().len();
+    check.scope.enter(None, binding.name());
+    let depth = check.scope.entries().len();
     // The fuel outlives the frame: `measure::ends` reads it after the
     // body.
     let fuel_at = names.len();
@@ -166,10 +166,10 @@ fn recursive_join<'s>(
                     .map(|name| check.rules.name(name))
             },
             |check, position, local, mark| match names.get(position) {
-                Some(name) => check.state.enter(*name, local),
+                Some(name) => check.scope.enter(*name, local),
                 None => {
                     crate::termination::measure::binder_entered(check, local);
-                    check.state.enter_own(local, mark);
+                    check.scope.enter_own(local, mark);
                 }
             },
             |check, _, asked| {
@@ -189,7 +189,7 @@ fn recursive_join<'s>(
         }
     };
     let calls = check.typing().join_calls()?;
-    let place = check.state.place(at_node(node));
+    let place = check.here.place(at_node(node));
     let order = match fuel {
         // A function in a body is no loop: none of its calls waits.
         Some(fuel) => {
@@ -197,7 +197,7 @@ fn recursive_join<'s>(
             crate::termination::measure::ends(check, fuel, &calls, place, what).map(|(order, _)| order)
         }
         None => luminus_checker_state::termination::join_order(&calls, place).ok_or_else(|| {
-            check.state.error(
+            check.error(
                 Code::RecursionNotStructural,
                 at_node(node),
                 Message::new(

@@ -56,7 +56,7 @@ use luminus_rules::terms::{Declaration, Holds, Measure, Member, Read as _, Targe
 use luminus_rules::{Below, Candidates, CycleMention, HeldWhere, HoldsQuestion, Passed};
 use luminus_structures::{Map, Set, strongly_connected};
 
-use crate::checker::{Answered as _, Checker, CheckerState};
+use crate::checker::{Answered as _, Checker};
 use luminus_names::names::Place;
 use luminus_names::role_table::Role;
 
@@ -64,7 +64,7 @@ type Mention = CycleMention;
 
 /// The cycles of calls of the block in work.
 #[derive(Default)]
-pub(crate) struct Cycles {
+pub struct Cycles {
     /// The definitions that have their bodies and are not whole, in the
     /// order written.
     open: Vec<Member>,
@@ -80,29 +80,80 @@ pub(crate) struct Cycles {
     /// (`language/syntax.md`, Termination, In a record), by definition.
     // tidy(table): no answer: what the body of each open definition holds that may not end,
     // recorded as it was walked
-    pub(crate) not_ending: Map<Member, Vec<Holds>>,
+    not_ending: Map<Member, Vec<Holds>>,
     /// What those bodies held of definitions whose places were not
     /// stated yet, by the definition that held it.
     // tidy(table): no answer: what the body of each open definition held of definitions whose
     // places were not stated yet
-    pub(crate) asked: Map<Member, Vec<HoldsQuestion>>,
+    asked: Map<Member, Vec<HoldsQuestion>>,
     /// The function each definition is, where its statement wrote one
     /// with its body: what a second walk reads (`luminus_checker`, `measure.rs`, `again`).
     // tidy(table): no answer: the function each definition's statement wrote, which a second walk
     // reads
-    pub(crate) sources: Map<Member, Source>,
+    sources: Map<Member, Source>,
     /// The parts whose calls go down by no list, each owed a second
     /// walk, in the order found.
-    pub(crate) again: Vec<Vec<Member>>,
+    again: Vec<Vec<Member>>,
     /// While a cycle is walked again, each of its definitions with the
     /// definition with a fuel that its name stands for there.
-    pub(crate) renamed: Vec<(Member, Member)>,
+    renamed: Vec<(Member, Member)>,
+}
+
+/// The one method that changes each thing the cycles hold, for the
+/// walk.
+impl Cycles {
+    /// What the end of a statement found of the judgments its members
+    /// hold where they call one another.
+    pub fn holds_found(&mut self, not_ending: Vec<(Member, Holds)>, asked: Vec<HoldsQuestion>) {
+        for (member, place) in not_ending {
+            self.not_ending.entry(member).or_default().push(place);
+        }
+        for ask in asked {
+            self.asked.entry(ask.member).or_default().push(ask);
+        }
+    }
+
+    /// Keeps the source of a definition, to walk it again with a fuel.
+    pub fn keep_source(&mut self, member: Member, source: Source) {
+        self.sources.insert(member, source);
+    }
+
+    /// The source of a definition, now walked again; none where none was
+    /// kept.
+    pub fn walk_source_again(&mut self, member: Member) -> Option<Source> {
+        let source = self.sources.get_mut(&member)?;
+        source.walked = true;
+        Some(*source)
+    }
+
+    /// The first cycle to walk again with a fuel, taken off.
+    pub fn take_again(&mut self) -> Option<Vec<Member>> {
+        (!self.again.is_empty()).then(|| self.again.remove(0))
+    }
+
+    /// A member of a cycle walked again is `fueled` there.
+    pub fn renamed(&mut self, member: Member, fueled: Member) {
+        self.renamed.push((member, fueled));
+    }
+
+    /// No member of a cycle is walked again under another name.
+    pub fn clear_renamed(&mut self) {
+        self.renamed.clear();
+    }
+
+    /// The member of a cycle walked again that `member` stands for
+    /// there, the member itself where none is walked again.
+    pub(crate) fn fueled(&self, member: Member) -> Member {
+        self.renamed
+            .iter()
+            .find(|(of, _)| *of == member)
+            .map_or(member, |(_, fueled)| *fueled)
+    }
 }
 
 /// Takes in the bodies a statement gave, with the mentions the rules
 /// logged for them, and closes each cycle that is whole now.
 pub fn bodies_written(check: &mut Checker<'_>, bodies: &[Member], mentions: Vec<Mention>) {
-    let (run, writer) = (&mut check.state, &mut check.rules);
     let mut waited_for = false;
     // A cell of static memory has no body that unfolds, and is in no
     // cycle.
@@ -110,7 +161,8 @@ pub fn bodies_written(check: &mut Checker<'_>, bodies: &[Member], mentions: Vec<
         .iter()
         .copied()
         .filter(|&member| {
-            !writer
+            !check
+                .rules
                 .writer()
                 .declaration(member)
                 .and_then(Declaration::static_cell)
@@ -119,27 +171,29 @@ pub fn bodies_written(check: &mut Checker<'_>, bodies: &[Member], mentions: Vec<
         .collect();
     let bodies = &bodies[..];
     for &member in bodies {
-        waited_for |= run.cycles.awaited.remove(&member);
-        run.cycles.open.push(member);
+        waited_for |= check.cycles.awaited.remove(&member);
+        check.cycles.open.push(member);
     }
     for mention in mentions {
         if !bodies.contains(&mention.callee)
-            && writer
+            && check
+                .rules
                 .writer()
                 .declaration(mention.callee)
                 .and_then(Declaration::declared)
                 .is_some()
         {
-            run.cycles.awaited.insert(mention.callee);
+            check.cycles.awaited.insert(mention.callee);
         }
-        run.cycles
+        check
+            .cycles
             .mentions
             .entry(mention.caller)
             .or_default()
             .push(mention);
     }
     if waited_for {
-        let open = run.cycles.open.clone();
+        let open = check.cycles.open.clone();
         close(check, &open);
     } else {
         close(check, bodies);
@@ -149,7 +203,7 @@ pub fn bodies_written(check: &mut Checker<'_>, bodies: &[Member], mentions: Vec<
 /// Closes what is left when the block ends: a member that never got its
 /// body is assumed by then, and holds no one back.
 pub fn block_ends(check: &mut Checker<'_>) {
-    let open = check.state.cycles.open.clone();
+    let open = check.cycles.open.clone();
     close(check, &open);
 }
 
@@ -159,7 +213,6 @@ fn close(check: &mut Checker<'_>, candidates: &[Member]) {
     if candidates.is_empty() {
         return;
     }
-    let (run, writer) = (&mut check.state, &mut check.rules);
     let index: Map<Member, usize> = candidates
         .iter()
         .enumerate()
@@ -170,15 +223,15 @@ fn close(check: &mut Checker<'_>, candidates: &[Member]) {
     let mut edges: Vec<Vec<usize>> = vec![Vec::new(); candidates.len()];
     let mut held: Vec<bool> = vec![false; candidates.len()];
     for (at, member) in candidates.iter().enumerate() {
-        for mention in run.cycles.mentions.get(member).map_or(&[][..], |all| all) {
+        for mention in check.cycles.mentions.get(member).map_or(&[][..], |all| all) {
             if let Some(&to) = index.get(&mention.callee) {
                 edges[at].push(to);
                 continue;
             }
-            held[at] |= match writer.writer().declaration(mention.callee) {
+            held[at] |= match check.rules.writer().declaration(mention.callee) {
                 // Whole where the block states how it ends.
                 Some(Declaration::Definition { .. }) => {
-                    writer.writer().termination(mention.callee).is_none()
+                    check.rules.writer().termination(mention.callee).is_none()
                 }
                 Some(Declaration::Declared { .. }) => true,
                 _ => false,
@@ -214,7 +267,6 @@ fn close(check: &mut Checker<'_>, candidates: &[Member]) {
 /// assumed at their types, so that nothing unfolds what may not end.
 fn close_part(check: &mut Checker<'_>, members: &[Member]) {
     let (holds, ends) = holds_of_part(check, members);
-    let (run, writer) = (&mut check.state, &mut check.rules);
     let index: Map<Member, usize> = members
         .iter()
         .enumerate()
@@ -224,11 +276,12 @@ fn close_part(check: &mut Checker<'_>, members: &[Member]) {
     let mut failed = false;
     let mut instances = luminus_rules::Cycles::default();
     for (at, member) in members.iter().enumerate() {
-        for mention in run.cycles.mentions.remove(member).unwrap_or_default() {
+        for mention in check.cycles.mentions.remove(member).unwrap_or_default() {
             let Some(&to) = index.get(&mention.callee) else {
                 continue;
             };
-            let place = Place::of_spot(mention.place).unwrap_or(run.places[member.index()]);
+            let place =
+                Place::of_spot(mention.place).unwrap_or(check.members.places()[member.index()]);
             for handed in &mention.handed {
                 instances.hands(
                     (mention.caller, handed.from),
@@ -246,7 +299,7 @@ fn close_part(check: &mut Checker<'_>, members: &[Member]) {
                 }),
                 None => {
                     failed = true;
-                    run.say(Diagnostic::new(
+                    check.said.say(Diagnostic::new(
                         Code::RecursionNotStructural,
                         place,
                         Message::new(
@@ -275,20 +328,21 @@ fn close_part(check: &mut Checker<'_>, members: &[Member]) {
             // A part is walked again with a fuel (`luminus_checker`, `measure.rs`), once and
             // where the statements wrote its functions. It stays open and
             // unfolds nowhere meanwhile.
-            Err(Unordered { .. })
-                if crate::termination::walks_again(run, writer.writer(), members) =>
-            {
-                run.cycles.again.push(members.to_vec());
-                run.cycles.open.retain(|member| !members.contains(member));
+            Err(Unordered { .. }) if walks_again(check, members) => {
+                check.cycles.again.push(members.to_vec());
+                check.cycles.open.retain(|member| !members.contains(member));
                 return;
             }
             Err(Unordered(left)) => {
-                run.say(not_smaller(&calls, &left));
+                check.said.say(not_smaller(&calls, &left));
                 None
             }
         }
     };
-    run.cycles.open.retain(|member| !index.contains_key(member));
+    check
+        .cycles
+        .open
+        .retain(|member| !index.contains_key(member));
     match lists {
         Some(lists) => {
             let cycle: Vec<luminus_rules::terms::Ending<'_>> = members
@@ -297,9 +351,9 @@ fn close_part(check: &mut Checker<'_>, members: &[Member]) {
                 .zip(holds)
                 .map(|((member, list), holds)| (*member, &list[..], holds))
                 .collect();
-            writer.close_cycle(&cycle);
+            check.rules.close_cycle(&cycle);
             for place in ends {
-                run.say(Diagnostic::new(
+                check.said.say(Diagnostic::new(
                     Code::MayNotEndInErasedPosition,
                     place,
                     Message::new(
@@ -311,7 +365,7 @@ fn close_part(check: &mut Checker<'_>, members: &[Member]) {
         }
         None => {
             for &member in members {
-                match writer.failed(member) {
+                match check.rules.failed(member) {
                     // A definition of a cycle that does not end keeps the
                     // type its name was bound to when its statement ended.
                     luminus_rules::FailedMember::KeepsItsType
@@ -527,13 +581,12 @@ fn fits_a_column(
 /// another part that never closed holds nothing. O(rounds × asked ×
 /// the places read).
 fn holds_of_part(check: &mut Checker<'_>, members: &[Member]) -> (Vec<Box<[Holds]>>, Vec<Place>) {
-    let run = &mut check.state;
     let mut candidates = Candidates::default();
     let mut asked = Vec::new();
     for member in members {
-        let held = run.cycles.not_ending.remove(member).unwrap_or_default();
+        let held = check.cycles.not_ending.remove(member).unwrap_or_default();
         candidates.insert(*member, held);
-        asked.extend(run.cycles.asked.remove(member).unwrap_or_default());
+        asked.extend(check.cycles.asked.remove(member).unwrap_or_default());
     }
     loop {
         let mut grew = false;
@@ -627,18 +680,18 @@ fn minimal(mut places: Vec<Holds>) -> Box<[Holds]> {
 /// Whether a part whose calls go down by no list is walked again with a
 /// fuel: each of its definitions was written by its statement as a
 /// function and was not walked again, and the library gives a fuel.
-fn walks_again(
-    run: &mut CheckerState<'_>,
-    writer: &luminus_rules::Writer<'_>,
-    members: &[Member],
-) -> bool {
+fn walks_again(check: &mut Checker<'_>, members: &[Member]) -> bool {
     members.iter().all(|member| {
-        run.cycles
+        check
+            .cycles
             .sources
             .get(member)
             .is_some_and(|source| !source.walked)
-            && !type_names_any(writer, *member, members)
-    }) && run.offered(Role::EveryNaturalIsAccessible).is_some()
+            && !type_names_any(check.rules.writer(), *member, members)
+    }) && check
+        .members
+        .offered(Role::EveryNaturalIsAccessible)
+        .is_some()
 }
 
 /// Whether the declared type of a definition names one of `members`,

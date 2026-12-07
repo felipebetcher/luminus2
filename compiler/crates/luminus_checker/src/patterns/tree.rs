@@ -120,7 +120,7 @@ impl Rows {
         };
         match kind {
             kind @ (Kind::Record | Kind::Through(_)) => {
-                let depth = check.state.scope().len();
+                let depth = check.scope.entries().len();
                 let mut writing = Writing::new(check, 1, Some(expected));
                 let split = match kind {
                     Kind::Through(count) => {
@@ -148,7 +148,7 @@ impl Rows {
                 )?;
                 let value = self.places[place].value;
                 let (typed, subject) = self.mention(check, place)?;
-                let depth = check.state.scope().len();
+                let depth = check.scope.entries().len();
                 let abstracted = self.abstracted(check, place)?;
                 let node = self.node;
                 let places = self.places.len();
@@ -175,7 +175,7 @@ impl Rows {
                         MatchEnds::AsksBranchAt(_) => return Err(Wrong::malformed().into()),
                         MatchEnds::AsksRespects(asking) => {
                             let proved = respected(check, node, asking.names(), asking.equation());
-                            check.state.leave(depth);
+                            check.scope.leave(depth);
                             asking.answer(&mut check.typing(), proved?)?
                         }
                         MatchEnds::Typed(typed) => break typed,
@@ -246,7 +246,7 @@ impl Rows {
                         self.taken.remove(&arms.place);
                     }
                     self.places.truncate(arms.places);
-                    check.state.leave(arms.depth);
+                    check.scope.leave(arms.depth);
                     asking.answer(&mut check.typing(), branch?)
                 }
                 SplitStep::Waits(waiting) => {
@@ -294,7 +294,7 @@ impl Rows {
         constructors: &[Constructor],
         type_: Value,
     ) -> Stopping<(Vec<Option<ConstructorNumber>>, Vec<ConstructorNumber>, bool)> {
-        let statement = check.state.statement();
+        let statement = check.here.statement();
         let by_name: Map<Option<&str>, ConstructorNumber> =
             ConstructorNumber::each(constructors.len())
                 .zip(constructors)
@@ -323,7 +323,7 @@ impl Rows {
                 | Pattern::Apart { .. }
                 | Pattern::Alternatives { .. }
                 | Pattern::Error => {
-                    return Err(check.state.error_found_by(
+                    return Err(check.error_found_by(
                         Code::TypeMismatch,
                         "syntax.md#application",
                         at_node(pattern),
@@ -340,7 +340,7 @@ impl Rows {
                     type_,
                 ));
             };
-            check.state.may_write(
+            check.may_write(
                 of,
                 number.item(constructors).ok_or(Wrong::malformed())?,
                 at_node(pattern),
@@ -393,7 +393,7 @@ impl Rows {
         };
         // The hypotheses are names of the scope the source cannot write.
         for hypothesis in offer.hypotheses {
-            check.state.enter(None, *hypothesis);
+            check.scope.enter(None, *hypothesis);
         }
         // The default branch makes the use the `match` made of the
         // scrutinee: a row there that names it takes it from the rule,
@@ -412,7 +412,7 @@ impl Rows {
                     ..
                 },
                 Some(_),
-            ) if check.state.locals().contains_key(&local) => {
+            ) if check.scope.locals().contains_key(&local) => {
                 Some((self.root.take(), self.root_is))
             }
             (
@@ -542,7 +542,7 @@ impl Rows {
         (local, names, carried): (luminus_rules::Local, &[String], &[luminus_rules::Local]),
         expected: Expected,
     ) -> Stopping<Typed> {
-        let statement = check.state.statement();
+        let statement = check.here.statement();
         let mut operands: Vec<Operand> = Vec::new();
         for name in names {
             let Some(&(_, place)) = row
@@ -627,7 +627,7 @@ pub(crate) fn split_waits(
     branches: &[Branch],
     rest: Option<Node>,
 ) -> Stopping<Option<luminus_rules::terms::Unknown>> {
-    if !splits(check.state.statement(), branches, rest) {
+    if !splits(check.here.statement(), branches, rest) {
         return Ok(None);
     }
     if let Some(on) = check.converting().waits_on(type_)? {
@@ -667,14 +667,14 @@ fn fits_wait(
     let Some((asked, _)) = luminus_checker_asking::shapes::called(check, stands, type_)? else {
         return Ok(None);
     };
-    let Some(constructors) = check.state.constructors(asked.block, asked.member) else {
+    let Some(constructors) = check.members.constructors(asked.block, asked.member) else {
         return Ok(None);
     };
     let names: Vec<Option<String>> = constructors
         .iter()
         .map(|constructor| constructor.name.clone())
         .collect();
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     let mut every = patterns.is_empty();
     let mut named = Vec::new();
     for &pattern in patterns {

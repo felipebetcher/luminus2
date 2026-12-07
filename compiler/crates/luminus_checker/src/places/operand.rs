@@ -41,9 +41,9 @@ pub(crate) fn operand<'s>(
     postfixes: Children<'s>,
     (read, result): (crate::operators::operation::Read, Option<Expected>),
 ) -> Stopping<Typed> {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     if statement.expression(primary).constructor().is_some() {
-        return Err(check.state.error(
+        return Err(check.error(
             Code::ConstructorWithoutType,
             at_node(node),
             Message::new(""),
@@ -79,9 +79,9 @@ pub(crate) fn operand<'s>(
                     return Err(luminus_checker_state::resolve::no_value(check, node));
                 }
                 Stands::Failed(failure) => {
-                    let run = &mut check.below.state;
-                    let written = run.statement().text(head);
-                    return Err(untyped(run, written, Some(failure)));
+                    let run = &mut check.below;
+                    let written = run.here.statement().text(head);
+                    return Err(untyped(&mut run.here, written, Some(failure)));
                 }
             });
         }
@@ -98,8 +98,8 @@ pub(crate) fn operand<'s>(
     let callee = match (reached, primary_name) {
         (Some(reached), _) => Some(reached),
         (None, Some(name)) => {
-            let run = &mut check.below.state;
-            let written = run.statement().text(name);
+            let run = &mut check.below;
+            let written = run.here.statement().text(name);
             luminus_checker_state::resolve::member_named(run, written)
         }
         (None, None) => None,
@@ -118,10 +118,10 @@ pub(crate) fn operand<'s>(
     ) && let Some(entries) = only.call()
         && statement.text(name) == "decide"
         && matches!(
-            luminus_checker_state::resolve::resolve(&check.state, statement.text(name), false),
+            luminus_checker_state::resolve::resolve(check, statement.text(name), false),
             luminus_checker_state::resolve::Resolved::Outside
         )
-        && luminus_checker_state::resolve::bare(&mut check.state, statement.text(name)).is_none()
+        && luminus_checker_state::resolve::bare(&check.members, statement.text(name)).is_none()
     {
         let entries: Vec<Node> = entries.collect();
         if let [entry] = entries[..]
@@ -161,19 +161,19 @@ pub(crate) fn operand<'s>(
             .statement_walk
             .self_closed()
             .cloned()
-            .zip(check.state.self_type()),
+            .zip(check.scope.self_type()),
         Some(Naming::SelfValue) => check
             .statement_walk
             .self_value_closed()
             .cloned()
-            .zip(check.state.self_value()),
+            .zip(check.scope.self_value()),
         Some(Naming::Name(name))
             if check.statement_walk.self_value_closed().is_some()
                 && check
                     .statement_walk
                     .self_label()
                     .is_some_and(|(label, _)| label == statement.text(name))
-                && check.state.find(statement.text(name)).is_none() =>
+                && check.scope.find(statement.text(name)).is_none() =>
         {
             Some(self_with_closed(check)?).map(|(member, closed)| (closed, member))
         }
@@ -225,14 +225,12 @@ pub(crate) fn operand<'s>(
                     Some(check.typing().variable(Fresh::NEW, local)?)
                 }
                 Some(_) => None,
-                None => {
-                    match luminus_checker_state::resolve::member_named(&mut check.state, written) {
-                        Some((block, member)) if local.is_none() => Some(
-                            luminus_checker_state::resolve::member(check, block, member)?,
-                        ),
-                        _ => None,
-                    }
-                }
+                None => match luminus_checker_state::resolve::member_named(check, written) {
+                    Some((block, member)) if local.is_none() => Some(
+                        luminus_checker_state::resolve::member(check, block, member)?,
+                    ),
+                    _ => None,
+                },
             }
         }
         Some(_) | None => None,
@@ -346,7 +344,7 @@ pub(crate) fn operand<'s>(
             // `break` is the one field of the name of a loop, which a
             // jump reads (`jumps.rs`, `jump`); no other value has it.
             Postfix::Break => {
-                return Err(check.state.error_found_by(
+                return Err(check.error_found_by(
                     Code::NoSuchField,
                     "syntax.md#grammar",
                     at_node(node),
@@ -446,7 +444,7 @@ pub(crate) fn project<'s>(
     mut subject: Subject,
     name: Name,
 ) -> Stopping<Typed> {
-    let written = check.state.statement().text(name);
+    let written = check.here.statement().text(name);
     loop {
         if let Some(on) = check.converting().waits_on(value.type_())? {
             let type_ = None;
@@ -475,7 +473,7 @@ pub(crate) fn project<'s>(
                 subject = check.counting().subject();
                 continue;
             }
-            return Err(check.state.error_found_by(
+            return Err(check.error_found_by(
                 Code::NoSuchField,
                 "memory.md",
                 at_name(name),
@@ -509,11 +507,12 @@ fn taken_out(check: &mut Walking<'_>, type_: Value, field_type: Value, name: Nam
     else {
         return Ok(());
     };
-    let run = &check.below.state;
+    let run = &check.below;
     let hidden = run
+        .members
         .constructors(mentioned.block, mentioned.member)
         .is_some_and(|constructors| constructors.iter().any(|constructor| !constructor.public));
-    let Some(module) = run.home(mentioned.block).filter(|_| hidden) else {
+    let Some(module) = run.members.home(mentioned.block).filter(|_| hidden) else {
         return Ok(());
     };
     match check.converting().class_of(field_type).refused_as_none()? {
@@ -539,7 +538,7 @@ fn taken_out(check: &mut Walking<'_>, type_: Value, field_type: Value, name: Nam
              holds it: call a function of the module",
         ),
     };
-    Err(check.state.error_found_by(
+    Err(check.error_found_by(
         Code::TokensOpenedOutsideModule,
         "syntax.md#modules-and-visibility",
         at_name(name),

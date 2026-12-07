@@ -33,13 +33,13 @@ pub(super) fn respected(
 ) -> Stopping<Typed> {
     let goal = equal_of(check, node, equation)?;
     for name in names {
-        check.state.enter(None, name);
+        check.scope.enter(None, name);
     }
     // The three names are the innermost of the scope and prove nothing
     // of the branch themselves.
-    let outside = check.state.scope().len() - 3;
+    let outside = check.scope.entries().len() - 3;
     for entry in (0..outside).rev() {
-        let local = check.state.scope()[entry].local;
+        let local = check.scope.entries()[entry].local;
         let type_ = check.local_type(local);
         // The rule takes a proof whose type reads as the `Equal` it owes
         // (`luminus_rules`, `matching.rs`, `states_equation`): a local of
@@ -116,7 +116,7 @@ pub(super) fn respected(
         luminus_checker_search::deciders::Quietly::Proved(()) => return Ok(typed),
         // A budget passed is no answer: the limit refuses.
         luminus_checker_search::deciders::Quietly::Stopped(budget) => {
-            return Err(check.state.error_found_by(
+            return Err(check.error_found_by(
                 Code::BudgetPassed,
                 "errors.md#limits",
                 at_node(node),
@@ -126,7 +126,7 @@ pub(super) fn respected(
         luminus_checker_search::deciders::Quietly::Refuted(_)
         | luminus_checker_search::deciders::Quietly::NoAnswer => {}
     }
-    Err(check.state.error_found_by(
+    Err(check.error_found_by(
         Code::CannotInfer,
         "syntax.md#application",
         at_node(node),

@@ -176,7 +176,7 @@ fn merged(check: &mut Asking<'_>, steps: Vec<Step>) -> Stopping<Vec<Step>> {
             // The law of two offsets reads `natural_sum`: where the run
             // plays none, no two steps are one by it.
             (Some(&Step::Range { from: outer, .. }), Step::Range { from, count }) => {
-                match check.state.offered(Role::NaturalSum) {
+                match check.members.offered(Role::NaturalSum) {
                     Some(natural_sum) => Some(Step::Range {
                         from: sum(check, natural_sum, outer, from)?,
                         count,
@@ -185,7 +185,7 @@ fn merged(check: &mut Asking<'_>, steps: Vec<Step>) -> Stopping<Vec<Step>> {
                 }
             }
             (Some(&Step::Range { from: outer, .. }), Step::Cell(index)) => {
-                match check.state.offered(Role::NaturalSum) {
+                match check.members.offered(Role::NaturalSum) {
                     Some(natural_sum) => Some(Step::Cell(sum(check, natural_sum, outer, index)?)),
                     None => None,
                 }
@@ -358,7 +358,7 @@ pub(crate) struct Link {
 /// local and the other starts from a local; none otherwise.
 pub(crate) fn link(check: &mut Asking<'_>, left: Value, right: Value) -> Stopping<Option<Link>> {
     let (left, right) = (root(check, left)?, root(check, right)?);
-    let order = |check: &Asking<'_>, local: Local| check.state.locals().get(&local).copied();
+    let order = |check: &Asking<'_>, local: Local| check.scope.locals().get(&local).copied();
     Ok(match (left, right) {
         (Value::Local(one), Value::Local(other)) if one != other => {
             // Of two locals, the one bound later is defined.

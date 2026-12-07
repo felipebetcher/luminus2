@@ -55,7 +55,7 @@ pub(crate) fn infer_form<'s>(
     node: Node,
     result: Option<Expected>,
 ) -> Stopping<Typed> {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     match statement.expression(node) {
         Expression::Operand { primary, postfixes } => operand(
             check,
@@ -80,9 +80,9 @@ pub(crate) fn infer_form<'s>(
             let subject = check.counting().subject();
             crate::definitions::local::self_called(check, node, None, subject)
         }
-        Expression::SelfType if check.state.self_type().is_some() => {
+        Expression::SelfType if check.scope.self_type().is_some() => {
             let former = check
-                .state
+                .scope
                 .self_type()
                 .ok_or(luminus_rules::Wrong::malformed())?;
             own(check, former)
@@ -97,9 +97,9 @@ pub(crate) fn infer_form<'s>(
             let subject = check.counting().subject();
             crate::definitions::local::member_at(check, node, (member, &closed), None, subject)
         }
-        Expression::SelfValue if check.state.self_value().is_some() => {
+        Expression::SelfValue if check.scope.self_value().is_some() => {
             let member = check
-                .state
+                .scope
                 .self_value()
                 .ok_or(luminus_rules::Wrong::malformed())?;
             crate::definitions::root_module::named_inside(check, member, at_node(node));
@@ -132,7 +132,7 @@ fn holding_out_of_place(
     check: &mut Walking<'_>,
     node: Node,
 ) -> luminus_checker_state::checker::Stop {
-    check.state.error_found_by(
+    check.error_found_by(
                 Code::MarkDoesNotFit,
                 "theory.md#where-marks-are-written",
                 at_node(node),
@@ -148,7 +148,7 @@ fn holding_out_of_place(
 // tidy(decides expression_marked): sends a marked node to `marking`
 // tidy(decides expression_hole): a `_` walked where no type is asked
 fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     match statement.expression(node) {
         Expression::Marked { .. } => match marking(statement, node) {
             Marking::Kind(kind, function_node) => function(
@@ -191,13 +191,13 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
         Expression::Hole => hole(check, node, None),
         Expression::Type { .. } => crate::definitions::local::unbound_type(check, None, node),
         // `Self` names a `type` and `self` a function only in its body.
-        Expression::SelfType => Err(check.state.error_found_by(
+        Expression::SelfType => Err(check.error_found_by(
             Code::UnknownName,
             "syntax.md#modules-and-visibility",
             at_node(node),
             Message::new("no `Self` is in scope here: it names a `type` in its body"),
         )),
-        Expression::SelfValue => Err(check.state.error_found_by(
+        Expression::SelfValue => Err(check.error_found_by(
             Code::UnknownName,
             "syntax.md#modules-and-visibility",
             at_node(node),
@@ -263,7 +263,7 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
             function(check, node, None, Before::Nothing, Awaited::default())
                 .map(|written| written.typed)
         }
-        Expression::Lambda { .. } => Err(check.state.error_found_by(
+        Expression::Lambda { .. } => Err(check.error_found_by(
             Code::CannotInfer,
             "syntax.md#application",
             at_node(node),
@@ -277,7 +277,7 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
         } => {
             crate::loops::join_point::loop_(check, node, (name, invariants, unbounded, body), None)
         }
-        Expression::Constructor { .. } => Err(check.state.error(
+        Expression::Constructor { .. } => Err(check.error(
             Code::ConstructorWithoutType,
             at_node(node),
             Message::new(""),
@@ -297,7 +297,7 @@ pub(crate) fn check_form<'s>(
     node: Node,
     expected: Expected,
 ) -> Stopping<Typed> {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     // A lambda, a constructor, a tuple and a list read the type expected
     // of them: where it waits on an unknown, so does their walk.
     let source = statement.type_source(node);
@@ -431,13 +431,11 @@ pub(crate) fn check_form<'s>(
         Expression::Tuple { entries } => tuple(check, node, entries, expected),
         // A tuple type is a type: where the type expected is no sort, a
         // value is asked (`language/syntax.md`, Tuple types).
-        Expression::TupleType { .. } if !may_be_sort(check, expected.type_())? => {
-            Err(check.state.error(
-                Code::TupleTypeWhereValueIsExpected,
-                at_node(node),
-                Message::new("a value of the type expected is asked here"),
-            ))
-        }
+        Expression::TupleType { .. } if !may_be_sort(check, expected.type_())? => Err(check.error(
+            Code::TupleTypeWhereValueIsExpected,
+            at_node(node),
+            Message::new("a value of the type expected is asked here"),
+        )),
         Expression::Literal { kind, literal } if kind.takes_the_type_expected() => {
             crate::operators::literals::literal(check, node, (kind, literal), Some(expected))
         }
@@ -500,7 +498,7 @@ pub(crate) fn check_form<'s>(
 /// form names it (`CheckAsked`), as where it is asked again once
 /// owed. O(1) beside the walk.
 fn marked_against(check: &mut Walking<'_>, node: Node, expected: Expected) -> Stopping<Typed> {
-    let Marking::Kind(kind, _) = marking(check.state.statement(), node) else {
+    let Marking::Kind(kind, _) = marking(check.here.statement(), node) else {
         return check_inferred(check, node, expected);
     };
     let asked = kind_asked(check, node, Some(kind), expected)?;

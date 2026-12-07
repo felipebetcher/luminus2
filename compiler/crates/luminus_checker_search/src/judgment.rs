@@ -155,7 +155,7 @@ fn judgment_head(
     let Some(name) = luminus_names::role_table::Role::of_judgment(judgment) else {
         return Ok(None);
     };
-    let Some(former) = check.state.offered(name) else {
+    let Some(former) = check.members.offered(name) else {
         return Ok(None);
     };
     let target = former.target(check);

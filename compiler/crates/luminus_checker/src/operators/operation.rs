@@ -279,7 +279,7 @@ pub(super) fn is_literal(check: &Walking<'_>, operand: &Operand) -> Option<bool>
     let Operand::Node(node) = operand else {
         return None;
     };
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     match statement.type_source(*node) {
         TypeSource::Literal { literal, .. } => Some(statement.digits(literal).starts_with('-')),
         TypeSource::Constructor { .. } => Some(false),
@@ -297,7 +297,7 @@ pub(super) fn is_literal(check: &Walking<'_>, operand: &Operand) -> Option<bool>
 
 /// Whether a part is an operator of arithmetic.
 pub(super) fn is_arithmetic(check: &Walking<'_>, node: Node) -> bool {
-    match check.state.statement().expression(node).operation() {
+    match check.here.statement().expression(node).operation() {
         Some(OperationForm::Arithmetic(_)) => true,
         Some(OperationForm::Comparison(_)) | None => false,
     }
@@ -325,7 +325,7 @@ pub(super) fn typed(check: &mut Walking<'_>, operand: Operand) -> Stopping<Opera
 /// of its own.
 // tidy(ends): the syntax of the part, a tree
 pub(crate) fn takes_its_type(check: &Walking<'_>, node: Node) -> bool {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     let mut work = vec![node];
     while let Some(node) = work.pop() {
         match statement.type_source(node) {
@@ -588,7 +588,7 @@ fn arithmetic_begun<'s>(
             // at the end of the definition.
             return function_called(check, node, block, member, left, right);
         } else {
-            return Err(check.state.error_found_by(
+            return Err(check.error_found_by(
                 Code::CannotInfer,
                 "values.md#literals",
                 at_node(node),
@@ -603,7 +603,7 @@ fn arithmetic_begun<'s>(
     // that is no number.
     let former = match (domain, other) {
         (Some(domain), _) => check
-            .state
+            .members
             .offered(domain.former())
             .map(luminus_checker_state::roles::Played::key),
         (None, Some(type_)) => former_of(check, type_)?,
@@ -755,7 +755,7 @@ pub(crate) fn read_as_number(
     };
     let reading = match check.converting().numeric(expected.type_())? {
         Numeric::Natural if signed != Some(false) => {
-            return Err(check.state.error_found_by(
+            return Err(check.error_found_by(
                 Code::TypeMismatch,
                 "values.md#operators",
                 at_node(node),

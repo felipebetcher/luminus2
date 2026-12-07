@@ -427,7 +427,7 @@ fn fact_of(
     tokens: &[Value],
     facts: &[u32],
 ) -> Stopping<Vec<Fact>> {
-    let Some(look) = check.state.offered(role) else {
+    let Some(look) = check.members.offered(role) else {
         return Ok(Vec::new());
     };
     let target = look.target(check);
@@ -512,7 +512,7 @@ fn numbered(check: &mut Searching<'_>, atom: Value) -> Stopping<Option<Value>> {
 
 /// The `Frozen` facts in scope at an address.
 fn frozen_at(check: &mut Searching<'_>, at: Value) -> Stopping<Vec<Fact>> {
-    let Some(frozen) = check.state.offered(Role::Frozen) else {
+    let Some(frozen) = check.members.offered(Role::Frozen) else {
         return Ok(Vec::new());
     };
     let (block, member) = frozen.key();
@@ -542,9 +542,9 @@ fn frozen_at(check: &mut Searching<'_>, at: Value) -> Stopping<Vec<Fact>> {
 /// for its origin, with no value, and no field of a record opened into
 /// names (`unify::read_through_names`), so that one token is one entry.
 fn held(check: &mut Searching<'_>, token: &Held) -> Stopping<Option<Value>> {
-    let origin = check.state.origin_of(token.local);
+    let origin = check.scope.origin_of(token.local);
     let innermost = check
-        .state
+        .scope
         .standing_for(origin)
         .is_none_or(|(_, standing)| standing == token.local);
     if !innermost

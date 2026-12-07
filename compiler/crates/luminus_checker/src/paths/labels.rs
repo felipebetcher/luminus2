@@ -75,7 +75,7 @@ pub(crate) fn label_ended(
 /// loop in work around it: a jump out of the part. O(the nodes of the
 /// part).
 pub(crate) fn jumps_out(check: &Walking<'_>, node: Node) -> bool {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     statement.expression(node).part_with_ends().is_some() && calls_a_loop(check, node)
 }
 
@@ -92,8 +92,8 @@ fn handed_to_label<'s>(
 ) -> Stopping<(Vec<&'s str>, Vec<Handed<'s>>)> {
     let written = written_locals(check, node)?;
     let written = read_after(check, node, &written)?;
-    let run = &mut check.below.state;
-    let statement = run.statement();
+    let run = &mut check.below;
+    let statement = run.here.statement();
     // A call of the loop in work after the part passes all it writes
     // and carries.
     let Some((until, handed, also)) = check.frames.last::<InWork>().map(|in_work| {
@@ -192,14 +192,14 @@ pub(crate) fn label<'s>(
                         )
                     })?;
                     // The label is a name of the sequence with no name of the source.
-                    check.state.enter(None, binding.name());
+                    check.scope.enter(None, binding.name());
                     luminus_checker_asking::woken::fits(
                         check,
                         own.type_(),
                         result.type_(),
                         at_node(node),
                     )?;
-                    let depth = check.state.scope().len();
+                    let depth = check.scope.entries().len();
                     let ends = begin_ends(
                         check,
                         node,
@@ -291,7 +291,7 @@ fn label_signature<'s>(
             })
         },
         |_, _, _, _| Ok(DefaultPart::Written),
-        |check, position, local| check.state.enter(given[position].0, local),
+        |check, position, local| check.scope.enter(given[position].0, local),
         |check, _| Ok(check.writing().written_typed(result)?),
     );
     Ok(typed?.0)
@@ -299,12 +299,12 @@ fn label_signature<'s>(
 
 /// The join point a label names, where no local bound since hides it.
 pub(crate) fn label_join(check: &Walking<'_>, name: &str) -> Option<luminus_rules::Local> {
-    let run = &check.below.state;
+    let run = &check.below;
     let (_, recursive) = check
         .frames
         .iter::<Recursive>()
         .find(|(_, recursive)| recursive.label == Some(name))?;
-    match run.find_depth(name) {
+    match run.scope.find_depth(name) {
         Some(depth) if depth >= recursive.depth => None,
         _ => Some(recursive.join),
     }

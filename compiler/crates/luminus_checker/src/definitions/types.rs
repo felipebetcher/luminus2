@@ -79,7 +79,7 @@ pub(super) fn type_definition(
     // `tracked`, whose last constructor `W` holds.
     if let Some((width, at)) = tag {
         let bytes = width.bytes();
-        let Some(former) = check.state.self_type() else {
+        let Some(former) = check.scope.self_type() else {
             return Ok(());
         };
         let last = constructors.len().saturating_sub(1) as u64;
@@ -115,7 +115,7 @@ pub(super) fn type_in_block(
         closed,
         None,
     )?;
-    check.state.self_type().ok_or(Wrong::malformed().into())
+    check.scope.self_type().ok_or(Wrong::malformed().into())
 }
 
 /// A `type`, whose label names it in its body from its former on.
@@ -161,7 +161,7 @@ fn type_labelled<'s>(
     (closed, unbound): (&[luminus_checker_asking::function_drivers::Item], bool),
     tag: Option<TagWidth>,
 ) -> Stopping<()> {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     let InductiveType {
         label,
         parameters,
@@ -218,7 +218,7 @@ fn type_labelled<'s>(
     }
     let forming = forming.map_err(|stop| blame(check, stop, at))?;
     finish(check, first)?;
-    check.below.state.name_self_type(Some(former));
+    check.below.scope.name_self_type(Some(former));
     if let Some(label) = label {
         let label = crate::definitions::local::TypeLabel {
             name: statement.text(label),
@@ -227,7 +227,7 @@ fn type_labelled<'s>(
         };
         *label_kept = Some(crate::definitions::local::label_kept(check, label));
     }
-    check.below.state.declare_former(former);
+    check.below.members.declare_former(former);
 
     // The value parameters and the indices, which a some-type leaves out
     // and reaches by name as it reaches a field.
@@ -244,7 +244,7 @@ fn type_labelled<'s>(
             if let Some((name, _)) = statement.binder(field).bound()
                 && left_out.contains(&statement.text(name))
             {
-                return Err(check.state.error(
+                return Err(check.error(
                     Code::ParameterAndFieldShareName,
                     at_name(name),
                     Message::new(
@@ -267,13 +267,13 @@ fn type_labelled<'s>(
         let binders: Vec<Node> = parameters.iter().chain(&fields).copied().collect();
         let mut items = closed.to_vec();
         items.extend(as_written(&binders));
-        let depth = check.state.scope().len();
+        let depth = check.scope.entries().len();
         let result = |check: &mut Walking<'_>| match form.result {
             Some(result) => infer(check, result),
             None if written_stated == all.len() => at_parameters(check, former, depth, stated),
             // The type at the parameters alone is no type: an index is
             // what the constructor says it is.
-            None => Err(check.state.error(
+            None => Err(check.error(
                 Code::WrongNumberOfArguments,
                 at_node(constructor),
                 Message::new("the type has an index, so each constructor writes its result type"),
@@ -303,7 +303,7 @@ fn type_labelled<'s>(
         finish(check, first)?;
         let at = form.name.map_or(at_node(constructor), at_name);
         if unbound && form.public {
-            return Err(check.state.error_found_by(
+            return Err(check.error_found_by(
                 Code::StatementNotAllowedHere,
                 "syntax.md#inductive-types",
                 at_node(constructor),
@@ -315,17 +315,17 @@ fn type_labelled<'s>(
         let member = reserve(check, at);
         let name = form.name.map(|name| statement.text(name));
         forming.declare_constructor(&mut check.typing(), member, &type_, name)?;
-        let run = &mut check.below.state;
+        let run = &mut check.below;
         let written = Constructor {
             name: name.map(str::to_owned),
             member,
             public: form.public || unbound,
         };
-        run.declare_constructor(former, written.clone());
+        run.members.declare_constructor(former, written.clone());
         check.fields.insert(
             member,
             Written {
-                statement: run.statement_index(),
+                statement: run.here.statement_index(),
                 parameters: stated as u32,
                 fields,
                 result: form.result,
@@ -341,11 +341,11 @@ fn type_labelled<'s>(
     crate::walk::steps::drain(check)?;
     // Where what its class reads is not final, the rules ask it again
     // where the block ends, and the refusal is said at its name.
-    let run = &mut check.below.state;
+    let run = &mut check.below;
     check
         .logs
         .formers_owed
-        .push((former, run.statement_index(), name));
+        .push((former, run.here.statement_index(), name));
     formed
         .judged(&mut check.rules.typing())
         .map_err(|refusal| blame(check, refusal.into(), name))
@@ -374,7 +374,7 @@ fn stated_parameters(
     parameters: &[Node],
     constructors: &[Node],
 ) -> usize {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     let name = |binder: Node| {
         statement
             .binder(binder)
@@ -390,7 +390,7 @@ fn stated_parameters(
         Some(Naming::Name(written)) => {
             let written = statement.text(written);
             label == Some(written)
-                && check.state.find(written).is_none()
+                && check.scope.find(written).is_none()
                 && !parameters
                     .iter()
                     .chain(fields)
@@ -456,7 +456,7 @@ pub(super) fn field_place<C>(
     constructor: Member,
     field: Option<u32>,
 ) -> Place {
-    let reserved = check.state.places()[constructor.index()];
+    let reserved = check.members.places()[constructor.index()];
     let Some(written) = fields.get(&constructor) else {
         return reserved;
     };
@@ -491,7 +491,7 @@ fn at_parameters(
         &subject,
         count,
         |check, parameter| {
-            let local = check.state.scope()[depth + parameter.position].local;
+            let local = check.scope.entries()[depth + parameter.position].local;
             Ok::<_, Stop>(check.typing().variable(Fresh::NEW, local)?)
         },
     )?;

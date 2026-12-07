@@ -94,7 +94,7 @@ fn decided(check: &mut Walking<'_>, part: &Fuel, place: Place, what: Recursion) 
         }
     }
     let Some(columns) = columns(part) else {
-        return Err(check.state.error_found_by(
+        return Err(check.error_found_by(
             Code::BudgetPassed,
             "errors.md#limits",
             place,
@@ -147,7 +147,7 @@ fn decided(check: &mut Walking<'_>, part: &Fuel, place: Place, what: Recursion) 
         let what = format!(
             "the search for whether `{measure}` goes down at each call, where no other measure goes down,"
         );
-        return Err(check.state.error_found_by(
+        return Err(check.error_found_by(
             Code::BudgetPassed,
             "errors.md#limits",
             place,
@@ -183,7 +183,7 @@ fn decided(check: &mut Walking<'_>, part: &Fuel, place: Place, what: Recursion) 
     if owes {
         best.push_str(" a turn does an observable event, but the loop does not carry the `Obligations` of its thread with nothing owed, so it is no server loop: state `Obligations(thread, .Nil)` as an invariant where the thread owes nothing at each call;");
     }
-    Err(check.state.error_found_by(
+    Err(check.error_found_by(
         Code::CannotProveItEnds,
         what.section(),
         place,
@@ -746,7 +746,7 @@ fn nested_fuel(
 pub(super) fn natural(check: &mut Walking<'_>, number: u32) -> Stopping<Value> {
     // Read where the library gives a fuel, whose row names `Natural`.
     let natural = check
-        .state
+        .members
         .proved(Role::Natural, Role::EveryNaturalIsAccessible)?;
     let natural = luminus_checker_asking::library::applied(check, natural, &[])?;
     let written = check.writing().written_typed(natural)?;
@@ -785,6 +785,6 @@ pub(super) fn measured(
     role: Role,
     arguments: &[Value],
 ) -> Stopping<(Value, Value)> {
-    let played = check.state.needed(role, at, "a measure of termination")?;
+    let played = check.needed(role, at, "a measure of termination")?;
     luminus_checker_asking::library::applied_typed(check, played, arguments)
 }

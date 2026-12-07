@@ -56,7 +56,7 @@ pub(crate) fn not_built(
     what: &'static str,
     section: &'static str,
 ) -> Stop {
-    check.state.error(
+    check.error(
         Code::NotBuiltYet,
         at_node(node),
         Message::new("the compiler does not build {what} yet ({section})")
@@ -118,7 +118,7 @@ pub(crate) fn check_against<'s>(
 /// type left to be found.
 // tidy(decides is_hole): a `_` where a type is written is a type to find
 pub(crate) fn written_type(check: &mut Walking<'_>, node: Node) -> Stopping<Typed> {
-    if check.state.statement().expression(node).is_hole() {
+    if check.here.statement().expression(node).is_hole() {
         stand_at(check, at_node(node));
         return unknown_type(check, at_node(node));
     }
@@ -132,10 +132,10 @@ pub(crate) fn written_type(check: &mut Walking<'_>, node: Node) -> Stopping<Type
 
 /// An expression where a type is written, with the type of its term.
 pub(crate) fn type_form(check: &mut Walking<'_>, node: Node) -> Stopping<Typed> {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     // A tuple of values is no type (`language/syntax.md`, Tuple types).
     if statement.expression(node).tuple().is_some() {
-        return Err(check.state.error_found_by(
+        return Err(check.error_found_by(
             Code::TupleValueWhereTypeIsExpected,
             "syntax.md#tuple-types",
             at_node(node),

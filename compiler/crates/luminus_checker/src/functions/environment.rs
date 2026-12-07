@@ -176,7 +176,7 @@ fn closes(check: &mut Walking<'_>) -> Stopping<()> {
         }
         // A field is named as its token is, where that name is free.
         let name = match reached.path.is_empty() {
-            true => Some(check.state.named_local(reached.local).to_owned()).filter(|name| {
+            true => Some(check.scope.named_local(reached.local).to_owned()).filter(|name| {
                 name != "_" && !fields.iter().any(|(other, _)| other.as_ref() == Some(name))
             }),
             false => None,
@@ -199,7 +199,7 @@ fn closes(check: &mut Walking<'_>) -> Stopping<()> {
             })
         },
         |_, _, _, _| Ok(DefaultPart::Found),
-        |check, _, local| check.state.enter(None, local),
+        |check, _, local| check.scope.enter(None, local),
     );
     let tuple = tuple?;
     let value = check.typing().value(&tuple)?;

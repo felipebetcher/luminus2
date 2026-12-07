@@ -28,7 +28,7 @@
 //! A join point, a loop and a label are handed the values used once that
 //! their body reads and every local whose type names one handed, with a
 //! name or with none, each found by the local it stands for (`luminus_checker_asking`, `heads.rs`,
-//! `Handed`; `CheckerState::standing_for`), the dependents by an index of the scope
+//! `Handed`; `Scope::standing_for`), the dependents by an index of the scope
 //! (`Dependents`). A loop's exits meet as the ends of a `match` do
 //! (`meetings.rs`): its result is decided once its body is walked, the
 //! result of its join point an unknown under its binders that the meeting

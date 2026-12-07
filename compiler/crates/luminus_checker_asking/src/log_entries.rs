@@ -131,12 +131,12 @@ pub fn monoid_type(
         },
         |_, _, _, _| Ok(DefaultPart::Written),
         |check, _, local| {
-            check.state.enter(None, local);
+            check.scope.enter(None, local);
             bound.borrow_mut().push(local);
         },
         |check, _| {
             let index = types.borrow()[binder];
-            let monoid = check.state.needed(
+            let monoid = check.needed(
                 Role::Monoid,
                 luminus_checker_state::checker::node(value),
                 "a log, which grows by a monoid,",
@@ -455,7 +455,7 @@ pub fn not_held(
 ) -> Stop {
     let index = luminus_checker_report::printer::printed(check, index);
     let start = luminus_checker_report::printer::printed(check, start);
-    check.state.error_found_by(
+    check.error_found_by(
         luminus_diagnostics::Code::TypeMismatch,
         "syntax.md#where-paths-meet",
         at,

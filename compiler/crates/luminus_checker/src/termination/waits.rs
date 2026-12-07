@@ -60,11 +60,11 @@ pub(crate) fn signals_of(
     check: &mut Walking<'_>,
     depth: usize,
 ) -> Stopping<Option<(Value, usize)>> {
-    if check.state.offered(Role::WaitsOn).is_none() {
+    if check.members.offered(Role::WaitsOn).is_none() {
         return Ok(None);
     }
-    let from = depth.min(check.state.scope().len());
-    let locals: Vec<luminus_rules::Local> = check.state.scope()[from..]
+    let from = depth.min(check.scope.entries().len());
+    let locals: Vec<luminus_rules::Local> = check.scope.entries()[from..]
         .iter()
         .map(|entry| entry.local)
         .collect();
@@ -117,7 +117,7 @@ pub(crate) fn wait(
     obligations: Operand,
 ) -> Stopping<Result<Operand, Operand>> {
     let Some(key) = check
-        .state
+        .members
         .offered(Role::Observed)
         .map(luminus_checker_state::roles::Played::key)
     else {
@@ -218,7 +218,7 @@ fn named(check: &mut Walking<'_>, node: Node, signals: Value, signal: Value) -> 
     match tried {
         Tried::GivenUp(Named::Yes) => Ok(true),
         Tried::GivenUp(Named::No) | Tried::Kept(()) => Ok(false),
-        Tried::GivenUp(Named::Stopped(budget)) => Err(check.state.error_found_by(
+        Tried::GivenUp(Named::Stopped(budget)) => Err(check.error_found_by(
             luminus_diagnostics::Code::BudgetPassed,
             "errors.md#limits",
             at_node(node),

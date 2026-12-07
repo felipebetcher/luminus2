@@ -124,13 +124,13 @@ pub(crate) fn tuple_of_its_fields<'s>(
     node: Node,
     entries: impl Iterator<Item = Node>,
 ) -> Stopping<Typed> {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     let mut fields: Vec<TupleField<'s>> = Vec::new();
     for entry in entries {
         let form = statement.entry(entry);
         let bare = statement.expression(form.value).name();
         let Some(name) = form.name.or(bare) else {
-            return Err(check.state.error_found_by(
+            return Err(check.error_found_by(
                 Code::CannotInfer,
                 "syntax.md#tuple-types",
                 at_node(form.value),
@@ -191,7 +191,7 @@ fn tuple_of<'s>(
     // fields after, by the first that holds it: a program that wants the
     // others equal to it declares the type (`language/syntax.md`, Tuple
     // types).
-    let depth = luminus_rules::terms::Depth::OUTERMOST.deeper(check.state.scope().len() as u32);
+    let depth = luminus_rules::terms::Depth::OUTERMOST.deeper(check.scope.entries().len() as u32);
     let mut named = Vec::new();
     // The type of each field of the type written so far; its variable is
     // the entry of the scope its binder made.
@@ -226,11 +226,13 @@ fn tuple_of<'s>(
             types.push(type_value);
             // A field whose value is a local held `ghost` is marked so,
             // where its type does not already say it.
-            let run = &check.below.state;
+            let run = &check.below;
             let held_ghost = fields[position]
                 .held
-                .and_then(|local| run.locals().get(&local))
-                .is_some_and(|binder| run.binders()[*binder as usize].mark == Some(Class::Ghost));
+                .and_then(|local| run.scope.locals().get(&local))
+                .is_some_and(|binder| {
+                    run.scope.binders()[*binder as usize].mark == Some(Class::Ghost)
+                });
             let mark = (held_ghost
                 && !matches!(
                     check
@@ -249,7 +251,7 @@ fn tuple_of<'s>(
             })
         },
         |_, _, _, _| Ok(DefaultPart::Written),
-        |check, _, local| check.state.enter(None, local),
+        |check, _, local| check.scope.enter(None, local),
     );
     let expected = check.typing().as_expected(&tuple_type?)?;
     let count = fields.len();

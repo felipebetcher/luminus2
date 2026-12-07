@@ -124,7 +124,7 @@ pub fn stated(
                 luminus_names::role_table::Role::Equal,
                 luminus_names::role_table::Role::Empty,
             ] {
-                if check.state.offered(name).is_none() {
+                if check.members.offered(name).is_none() {
                     return Ok(None);
                 }
             }
@@ -195,7 +195,7 @@ fn excluded(check: &mut Tokens<'_>, node: Node, exclusion: &Exclusion) -> Stoppi
                 }
                 bound.push(Value::from(local));
             }
-            check.state.enter(None, local);
+            check.scope.enter(None, local);
         },
         |check, _| empty(check, node),
     );
@@ -250,7 +250,7 @@ fn indexed_sides(
                 let _ = luminus_checker_asking::unify::give_fitted(check, family, local.into());
                 bound.push(Value::from(local));
             }
-            check.state.enter(None, local);
+            check.scope.enter(None, local);
         },
     );
     let of = check.typing().value(&typed?)?;
@@ -267,7 +267,7 @@ fn indexed_sides(
 
 /// The known `Empty`, mentioned.
 pub fn empty(check: &mut Tokens<'_>, node: Node) -> Stopping<Typed> {
-    let empty = check.state.needed(
+    let empty = check.needed(
         luminus_names::role_table::Role::Empty,
         at_node(node),
         "an `Empty` the checker states",

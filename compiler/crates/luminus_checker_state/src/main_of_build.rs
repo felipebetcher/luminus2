@@ -9,7 +9,8 @@
 
 use luminus_reduced::{Declaring, Name, Node};
 
-use crate::checker::CheckerState;
+use crate::checker::Checker;
+use crate::members::Members;
 use luminus_names::marks::{Marking, marking};
 
 /// The name of the function a build runs.
@@ -17,7 +18,7 @@ pub const MAIN: &str = "main";
 
 /// The `main` of the root module of a build that the statement in work
 /// defines: its name, and the value it is defined as, past a mark of
-/// kind, none for an `external`. Only `CheckerState::main_of_build` makes
+/// kind, none for an `external`. Only `Checker::main_of_build` makes
 /// one, so no gate reads the statement as `main` without asking.
 #[derive(Clone, Copy)]
 pub struct MainOfBuild {
@@ -40,19 +41,22 @@ impl MainOfBuild {
     }
 }
 
-impl CheckerState<'_> {
+impl Members<'_> {
     /// Whether a name written in the file is `main` of a build: the file
     /// is the root module of a build and the name is `main`. O(1).
     #[must_use]
     pub fn is_main_of_build(&self, written: &str) -> bool {
-        self.names.header().root_module && written == MAIN
+        self.names().header().root_module && written == MAIN
     }
+}
 
+/// The question asks of the statement in work and of the file.
+impl<C> Checker<'_, C> {
     /// The `main` of a build the statement in work defines, where it
     /// defines one. O(1).
     #[must_use]
     pub fn main_of_build(&self) -> Option<MainOfBuild> {
-        let statement = self.statement;
+        let statement = self.here.statement();
         let (name, value) = match statement.statement(statement.root()).declaring() {
             Some(Declaring::Definition { name, value, .. }) => {
                 let value = match marking(statement, value) {
@@ -68,7 +72,8 @@ impl CheckerState<'_> {
             Some(Declaring::External { name, .. }) => (name, None),
             Some(Declaring::Declaration { .. }) | None => return None,
         };
-        self.is_main_of_build(statement.text(name))
+        self.members
+            .is_main_of_build(statement.text(name))
             .then_some(MainOfBuild { name, value })
     }
 }

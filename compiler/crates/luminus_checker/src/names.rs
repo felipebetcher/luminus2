@@ -33,7 +33,7 @@ pub(crate) fn self_with_closed(
     check: &Walking<'_>,
 ) -> Stopping<(Member, Vec<luminus_checker_asking::function_drivers::Item>)> {
     check
-        .state
+        .scope
         .self_value()
         .zip(check.statement_walk.self_value_closed().cloned())
         .ok_or_else(|| luminus_rules::Wrong::malformed().into())
@@ -45,13 +45,13 @@ pub(crate) fn named_member<'s>(
     check: &mut Walking<'s>,
     node: Node,
 ) -> Stopping<Option<(&'s std::sync::Arc<luminus_rules::terms::Block>, Member)>> {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     let Some((head, fields)) = statement.path(node) else {
         return Ok(None);
     };
     if fields.is_empty() {
-        let run = &mut check.below.state;
-        let written = run.statement().text(head);
+        let run = &mut check.below;
+        let written = run.here.statement().text(head);
         return Ok(luminus_checker_state::resolve::member_named(run, written));
     }
     Ok(
@@ -115,7 +115,7 @@ pub(crate) fn unapplied<'s>(
     let mut callee = (block, member);
     let mut redirected = false;
     if let Some(operation) =
-        luminus_checker_state::operations::operation_of_member(&mut check.state, block, member)
+        luminus_checker_state::operations::operation_of_member(&mut check.members, block, member)
         && !signs.is_empty()
     {
         let first = check.converting().parameter(&telescope)?;
@@ -169,7 +169,7 @@ pub(crate) fn unapplied<'s>(
     }
     // The lambda over the binders of the type expected, which calls the
     // function: it states no kind, and takes that of the type expected.
-    let depth = check.state.scope().len();
+    let depth = check.scope.entries().len();
     let lambda = luminus_checker_asking::function_drivers::function_driven(
         check,
         (expected, None),
@@ -177,12 +177,12 @@ pub(crate) fn unapplied<'s>(
         signs.len(),
         |_, _| None,
         |check, _, local, mark| {
-            check.state.enter_marked(None, local, mark);
+            check.scope.enter_marked(None, local, mark);
             stand_at(check, at_node(node));
         },
         |check, _, result| {
             // Its binders are the entries of the scope from `depth` on.
-            let locals: Vec<luminus_rules::Local> = check.state.scope()[depth..]
+            let locals: Vec<luminus_rules::Local> = check.scope.entries()[depth..]
                 .iter()
                 .map(|entry| entry.local)
                 .collect();
@@ -223,9 +223,9 @@ pub(crate) fn unapplied<'s>(
 /// work, a name of the file that an earlier statement brought, or a
 /// `public` name of the prelude (`luminus_checker_state`, `resolve.rs`).
 pub(crate) fn mention<'s>(check: &mut Walking<'s>, node: Node, name: Name) -> Stopping<Typed> {
-    let written = check.state.statement().text(name);
+    let written = check.here.statement().text(name);
     // A name of the expected type of a role is a role (`luminus_checker_state`, `roles.rs`).
-    if check.reading_role.is_some() && check.state.find(written).is_none() {
+    if check.reading_role.is_some() && check.scope.find(written).is_none() {
         return crate::definitions::expected_types::mention_in_text(check, written);
     }
     if crate::loops::in_work::loop_named(check, written).is_some() {
@@ -238,7 +238,7 @@ pub(crate) fn mention<'s>(check: &mut Walking<'s>, node: Node, name: Name) -> St
     // definition, as `self` does there, where no binder hides it.
     if let Some((label, member)) = check.statement_walk.self_label()
         && label == written
-        && check.state.find(written).is_none()
+        && check.scope.find(written).is_none()
     {
         crate::definitions::root_module::named_inside(check, member, at_name(name));
         if check.statement_walk.self_value_closed().is_some() {
@@ -275,7 +275,7 @@ pub(crate) fn mention<'s>(check: &mut Walking<'s>, node: Node, name: Name) -> St
         None => {}
     }
     crate::definitions::root_module::mentioned(check, name);
-    let run = &mut check.below.state;
+    let run = &mut check.below;
     let stands = match resolve(run, written, false) {
         Resolved::Local(local) => {
             // A token of the scope around a lambda is read through its
@@ -291,21 +291,21 @@ pub(crate) fn mention<'s>(check: &mut Walking<'s>, node: Node, name: Name) -> St
             return crate::places::records::used_whole(check, node, written, local);
         }
         Resolved::Own(Some(member)) => return own(check, member),
-        Resolved::Own(None) => return Err(untyped(run, written, None)),
+        Resolved::Own(None) => return Err(untyped(&mut run.here, written, None)),
         Resolved::Stands(stands) => Some(stands),
-        Resolved::Root | Resolved::Outside => bare(run, written),
+        Resolved::Root | Resolved::Outside => bare(&run.members, written),
     };
     match stands {
         Some(Stands::Member(block, member)) => {
             luminus_checker_state::resolve::member(check, block, *member)
         }
-        Some(Stands::Failed(failure)) => Err(untyped(run, written, Some(failure))),
+        Some(Stands::Failed(failure)) => Err(untyped(&mut run.here, written, Some(failure))),
         Some(Stands::Module(_)) => Err(run.error(
             Code::ModuleWhereValueIsAsked,
             at_name(name),
             Message::new("a module has no type: bind it, or reach a field"),
         )),
-        None if run.program().is_root(written) => Err(run.error(
+        None if run.members.program().is_root(written) => Err(run.error(
             Code::ModuleWhereValueIsAsked,
             at_name(name),
             Message::new("a root is only the head of a path"),
@@ -316,10 +316,10 @@ pub(crate) fn mention<'s>(check: &mut Walking<'s>, node: Node, name: Name) -> St
 
 /// A name no scope binds (LUS1004), with the names in scope close to it.
 pub(crate) fn unknown_name(
-    run: &mut luminus_checker_state::checker::CheckerState<'_>,
+    run: &mut luminus_checker_state::checker::Checker<'_>,
     name: Name,
 ) -> Stop {
-    let written = run.statement().text(name);
+    let written = run.here.statement().text(name);
     let close = close_in_scope(run, written);
     let message = if close.is_empty() {
         Message::new("no `{name}` is in scope here")

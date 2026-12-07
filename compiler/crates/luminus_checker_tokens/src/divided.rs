@@ -264,6 +264,6 @@ fn tuple_of(check: &mut Tokens<'_>, types: &[Value]) -> Stopping<Typed> {
             })
         },
         |_, _, _, _| Ok(luminus_rules::DefaultPart::Written),
-        |check, _, variable| check.state.enter_marked(None, variable, None),
+        |check, _, variable| check.scope.enter_marked(None, variable, None),
     )
 }

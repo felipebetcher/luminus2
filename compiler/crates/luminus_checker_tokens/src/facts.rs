@@ -149,7 +149,7 @@ pub(crate) fn fact(
     at: luminus_names::names::Place,
 ) -> Stopping<bool> {
     // The fact is cast in front of the statement the walk stands in.
-    let Some(node) = check.state.node_in_work(at) else {
+    let Some(node) = check.here.node_in_work(at) else {
         return Ok(false);
     };
     let Some(asked) = read(check, type_)? else {

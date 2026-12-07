@@ -154,7 +154,7 @@ pub struct UnknownEntry {
     pub role: Purpose,
     /// Where it was made in its statement; its scope is the rules'
     /// (`checker::standing_of`).
-    pub(crate) in_statement: crate::checker::InStatement,
+    pub(crate) in_statement: crate::scope::InStatement,
     pub place: Place,
     /// It stands in what the checker computes: where it fails, the part
     /// is stuck there, which is the one error (`luminus_checker_search`, `decided.rs`, `fails`).
@@ -664,7 +664,7 @@ pub(crate) fn told(check: &mut Checker<'_>) {
             Some(entry) => crate::checker::unknowns(check).entry(entry).place,
             None => crate::checker::standing_place(check),
         };
-        let asked = check.state.check_asked_at(place);
+        let asked = check.here.check_asked_at(place);
         let step = Waiting::new(Waits::Owed(made.owed, asked), place);
         let unknowns = &mut crate::checker::unknowns(check);
         match made.on {
@@ -714,7 +714,7 @@ pub fn a_part_failed<'s, C: crate::path_index::OnThePath<'s>>(
     check: &mut Checker<'s, C>,
     asked: Asked,
 ) -> bool {
-    let said = check.state.said().len();
+    let said = check.said.said().len();
     failed_before(check, said, asked)
 }
 
@@ -728,15 +728,15 @@ pub fn failed_before<'s, C: crate::path_index::OnThePath<'s>>(
     if check.rules.logged_an_error() {
         return true;
     }
-    let statement = check.state.statement_index();
+    let statement = check.here.statement_index();
     (0..before).any(|said| {
-        let error = &check.state.said()[said];
+        let error = &check.said.said()[said];
         if error.code.severity() != luminus_diagnostics::Severity::Error
             || error.place.statement() != statement
         {
             return false;
         }
-        match (asked, check.state.failed_at(said)) {
+        match (asked, check.said.failed_at(said)) {
             (Asked::WhereTheSearchStands, Some(at)) => C::reaches(check, at),
             (Asked::WhereTheSearchStands, None) | (Asked::WherePathsMeet, _) => true,
         }

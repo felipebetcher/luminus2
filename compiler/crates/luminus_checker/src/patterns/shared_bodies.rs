@@ -128,7 +128,7 @@ impl Rows {
             luminus_names::role_table::Role::Equal,
             luminus_names::role_table::Role::Empty,
         ] {
-            if check.state.offered(name).is_none() {
+            if check.members.offered(name).is_none() {
                 return Ok(Vec::new());
             }
         }
@@ -169,7 +169,7 @@ impl Rows {
         (names, facts): (&[Named], &[Value]),
         (expected, meeting): (Expected, Option<usize>),
     ) -> Stopping<Join> {
-        let statement = check.state.statement();
+        let statement = check.here.statement();
         let texts: Vec<&str> = names
             .iter()
             .map(|(name, _, _)| statement.text(*name))
@@ -224,7 +224,7 @@ impl Rows {
             let join = binding.expected().type_();
             crate::meetings::decided_early::decided_unless_carried(check, body, meeting, join)?;
         }
-        check.state.enter(None, binding.name());
+        check.scope.enter(None, binding.name());
         let level = luminus_checker_asking::heads::WriterLevel::now(check);
         let rebinding = luminus_checker_asking::heads::Rebinding::standing_for(Self::stood_for(
             check, names, carried,
@@ -248,10 +248,10 @@ impl Rows {
                 {
                     Some(handed) => {
                         check
-                            .state
+                            .scope
                             .enter_standing_for(name, local, mark, handed.origin);
                     }
-                    None => check.state.enter_marked(name, local, mark),
+                    None => check.scope.enter_marked(name, local, mark),
                 }
             },
             // The body reads the binders in place of the locals they stand
@@ -313,7 +313,7 @@ impl Rows {
         (names, carried, facts): (&[Named], &[Handed<'s>], &[Value]),
         (expected, over_binders, meeting): (Expected, bool, Option<usize>),
     ) -> Stopping<Typed> {
-        let statement = check.state.statement();
+        let statement = check.here.statement();
         // Each binder stands for the local of a name's place, or of a
         // value carried: a type is written over the binders before it.
         let stands_for = Self::stood_for(check, names, carried)?;
@@ -324,7 +324,7 @@ impl Rows {
         }
         for &handed in carried {
             let local = luminus_checker_asking::heads::standing(check, handed)?;
-            let mark = check.state.mark_of_local(local);
+            let mark = check.scope.mark_of_local(local);
             given.push((handed.name, check.local_type(local), mark));
         }
         let level = luminus_checker_asking::heads::WriterLevel::now(check);
@@ -387,7 +387,7 @@ impl Rows {
             },
             |check, position, local| {
                 let name = given.get(position).and_then(|(name, _, _)| *name);
-                check.state.enter(name, local);
+                check.scope.enter(name, local);
             },
             // A join point gives its type over its binders; a label gives
             // the type of its sequence. Where the meeting of the ends is
@@ -594,7 +594,7 @@ impl Rows {
 /// them; none for any other pattern, one with a name `as` gives among
 /// them. O(the pattern).
 fn pattern_value(check: &mut Walking<'_>, pattern: Node, type_: Value) -> Stopping<Option<Value>> {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     match statement.pattern(pattern) {
         Pattern::Apart {
             head: Head::Constructor(name),
@@ -611,7 +611,7 @@ fn pattern_value(check: &mut Walking<'_>, pattern: Node, type_: Value) -> Stoppi
             };
             let written = name.map(|name| statement.text(name));
             let Some(number) = check
-                .state
+                .members
                 .constructors(mentioned.block, mentioned.member)
                 .and_then(|known| Constructor::numbered(known, written))
             else {
@@ -705,7 +705,7 @@ fn difference(check: &mut Walking<'_>, node: Node, sides: [Value; 3]) -> Stoppin
             })
         },
         |_, _, _, _| Ok(DefaultPart::Written),
-        |check, _, local| check.state.enter(None, local),
+        |check, _, local| check.scope.enter(None, local),
         |check, _| empty(check, node),
     );
     let (typed, _) = typed?;

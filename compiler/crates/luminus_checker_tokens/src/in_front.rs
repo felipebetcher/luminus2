@@ -38,8 +38,8 @@ pub fn body<'s, L: crate::layer::ReachesTokens<'s>>(
     (expected, ends): (Expected, Option<usize>),
     walk: impl FnOnce(&mut L) -> Stopping<Typed>,
 ) -> Stopping<Typed> {
-    let run = &mut check.tokens().state;
-    let depth = run.scope().len();
+    let run = &mut check.tokens();
+    let depth = run.scope.entries().len();
     let begun = check.tokens().counting().statement_depth();
     let (front, walked) =
         crate::layer::framed(check, Front::Body(expected, begun, ends, false), walk)?;
@@ -464,7 +464,7 @@ where
     L: crate::layer::ReachesTokens<'s>,
     W: FnOnce(&mut L) -> Stopping<Typed>,
 {
-    let text = luminus_checker_report::written::as_written(check.tokens().state.statement(), node);
+    let text = luminus_checker_report::written::as_written(check.tokens().here.statement(), node);
     let written = with_sequence(check, value, |check, writing, value| {
         let statement = writing.statement.clone();
         write_in_front(check, statement, value, |check, value| {
@@ -490,8 +490,8 @@ where
         InFront::NoneStands(value) => return Ok(InFront::NoneStands(value)),
     };
     let check = check.tokens();
-    check.state.enter(None, local);
-    check.state.write_as(local, text);
+    check.scope.enter(None, local);
+    check.scope.write_as(local, text);
     decided_late(check, local)?;
     stand_at(check, at_node(node));
     Ok(InFront::Written(local))
@@ -506,7 +506,7 @@ pub fn bind<'s>(
     typed: Typed,
     constant: bool,
 ) -> Stopping<luminus_rules::Local> {
-    let text = luminus_checker_report::written::as_written(check.state.statement(), node);
+    let text = luminus_checker_report::written::as_written(check.here.statement(), node);
     bind_as(check, writing, (text, began, name), typed, constant)
 }
 
@@ -528,11 +528,11 @@ fn bind_as<'s>(
             .bind_in_front(sequence, (typed, began), Some(&text), constant)
     })?;
     // Entered once, under the name it has from here on.
-    check.state.enter(name, binding);
+    check.scope.enter(name, binding);
     let local = binding;
     // A message names a part bound with no name as it is written.
     if name.is_none() {
-        check.state.write_as(local, text);
+        check.scope.write_as(local, text);
     }
     decided_late(check, binding)?;
     Ok(local)
@@ -589,7 +589,7 @@ pub(crate) fn reserved_local(
     put(check, writing);
     let (binding, reserved) = made?;
     check.reservations_open.insert(reserved.unknown(), serial);
-    check.state.enter(None, binding);
+    check.scope.enter(None, binding);
     let local = binding;
     if let Some(node) = node {
         stand_at(check, at_node(node));
@@ -617,7 +617,7 @@ pub(crate) fn offers(check: &Tokens<'_>, local: Local, path: &[u32]) -> bool {
 fn reserved_here(check: &Tokens<'_>, local: Local, path: &[u32]) -> Option<Local> {
     let at = in_force(check)?;
     let first = check.frames.get::<EnvironmentInWork>(at).first;
-    let scope = &check.state.scope();
+    let scope = &check.scope.entries();
     check.logs.environments[first..]
         .iter()
         .rev()
@@ -670,7 +670,7 @@ pub fn through(
         .position(|&(other, other_path)| other == local && other_path == path)
         .unwrap_or(fields.len()) as u32;
     let text = written_name(check, local, path);
-    let depth = check.state.scope().len();
+    let depth = check.scope.entries().len();
     let step = crate::waiting::TokensStep::Kept {
         binder,
         field,
@@ -687,8 +687,8 @@ pub fn through(
     // The first name of the place kept for it stands in the scope, where
     // the walk stands in a sequence.
     let reserved = match check.typing().value(&typed)?.as_it_stands().local() {
-        Some(name) => (depth..check.state.scope().len())
-            .find(|&place| check.state.scope()[place].local == name)
+        Some(name) => (depth..check.scope.entries().len())
+            .find(|&place| check.scope.entries()[place].local == name)
             .map(|place| (name, place)),
         None => None,
     };
@@ -705,7 +705,7 @@ pub fn through(
 /// How a message names a token read through the environment: its name and
 /// the fields read of it.
 fn written_name(check: &Tokens<'_>, local: Local, path: &[u32]) -> String {
-    let mut text = check.state.named_local(local).to_owned();
+    let mut text = check.scope.named_local(local).to_owned();
     for field in path {
         text.push('.');
         text.push_str(&field.to_string());
@@ -767,7 +767,7 @@ impl<'s> Writing<'s> {
             in_statement: Vec::new(),
             statement: check.counting().statement_depth(),
             serial,
-            depth: check.state.scope().len(),
+            depth: check.scope.entries().len(),
             lent: false,
             ends: None,
         }
@@ -804,7 +804,7 @@ impl<'s> Writing<'s> {
             mark,
             Some(written),
         )?;
-        check.state.enter(Some(written), binding);
+        check.scope.enter(Some(written), binding);
         Ok(())
     }
 
@@ -842,8 +842,8 @@ impl<'s> Writing<'s> {
         check: &mut Tokens<'s>,
         name: Option<Name>,
     ) -> Stopping<Option<&'s str>> {
-        let run = &mut check.state;
-        let written = name.map(|name| run.statement().text(name));
+        let run = &mut *check;
+        let written = name.map(|name| run.here.statement().text(name));
         if let (Some(name), Some(written)) = (name, written) {
             if self.in_statement.contains(&written) {
                 return Err(run.error_found_by(
@@ -868,9 +868,9 @@ impl<'s> Writing<'s> {
         written: Option<&'s str>,
         binding: luminus_rules::Local,
     ) -> u32 {
-        let run = &mut check.state;
-        let level = run.scope().len() as u32;
-        run.enter(written, binding);
+        let run = &mut *check;
+        let level = run.scope.entries().len() as u32;
+        run.scope.enter(written, binding);
         level
     }
 
@@ -884,7 +884,7 @@ impl<'s> Writing<'s> {
         origin: luminus_rules::Local,
     ) {
         check
-            .state
+            .scope
             .enter_standing_for(written, binding, None, origin);
     }
 
@@ -931,7 +931,7 @@ impl<'s> Writing<'s> {
             .sequence_ends(Fresh::NEW, sequence, result)
             .map_err(Stop::from)
             .and_then(|ended| luminus_checker_asking::unify::next(check, ended));
-        check.state.leave(depth);
+        check.scope.leave(depth);
         ended
     }
 

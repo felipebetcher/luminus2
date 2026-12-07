@@ -21,12 +21,7 @@
 //! that is a part of another statement ends inside the attempts of that
 //! statement's parts, and gives up there only what it appended.
 
-use luminus_diagnostics::Diagnostic;
-use luminus_rules::Local;
-use luminus_rules::terms::Member;
-
-use luminus_names::names::Place;
-use luminus_structures::{Part, TrailedMap};
+use luminus_structures::Part;
 
 /// A list that only grows while a mark is open, but in what was
 /// appended since the innermost one. Each mark open is kept as the
@@ -162,31 +157,4 @@ macro_rules! logs {
             }
         }
     };
-}
-
-logs! {
-    Logs, Mark;
-    diagnostics: Appended<Diagnostic<Place>>,
-    /// The diagnostics, by their place in `diagnostics`, that rest on an
-    /// error said before them in their statement: withdrawn where the
-    /// statement ends (`CheckerState::withdraw_resting`).
-    resting: Appended<usize>,
-    /// The parts that failed and were walked past, each with the errors
-    /// it said and where it stood (`checker.rs`, `failing`).
-    failed: Appended<crate::checker::FailedPart>,
-    /// The externals of the block that cross to C (`luminus_checker_asking`, `crossing.rs`).
-    symbols: Appended<luminus_names::names::ExternalSymbol>,
-    /// The reasons found for the members that have their bodies.
-    reasons: Appended<(Member, luminus_rules::Reason)>,
-    /// The part as written that each local bound in front with no name
-    /// was bound for, which a message names it by (`luminus_checker_tokens`, `in_front.rs`,
-    /// `bound_local`).
-    // tidy(table): no answer: the text a local bound with no name was written as
-    as_written: TrailedMap<Local, String>,
-    /// The erased and `tracked` fields a start gave a value, by the shell
-    /// of the start:
-    /// each field's number and the local with no name that holds its
-    /// value, which the mend takes where it is in scope (`luminus_checker`, `starts.rs`).
-    // tidy(table): no answer: the erased fields a start gave a value, by the shell of the start
-    started: TrailedMap<Local, Vec<(u32, Local)>>,
 }

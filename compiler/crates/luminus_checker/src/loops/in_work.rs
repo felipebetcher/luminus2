@@ -22,7 +22,7 @@ pub(crate) struct InWork<'s> {
     pub(crate) written: Vec<&'s str>,
     pub(crate) carried: Vec<Handed<'s>>,
     /// Its head, where something it carries has parts
-    /// (`CheckerState::heads`).
+    /// (`Asking::heads`).
     pub(super) head: Option<usize>,
 }
 
@@ -41,8 +41,8 @@ impl InWork<'_> {
 /// The node a node of the statement in work stands in; none for its
 /// root. O(1), beside the parents of the statement, read once.
 pub(crate) fn parent_of(check: &mut Walking<'_>, node: Node) -> Option<Node> {
-    let run = &mut check.below.state;
-    let statement = run.statement();
+    let run = &mut check.below;
+    let statement = run.here.statement();
     let (_, parents) = check
         .statement_walk
         .name_places
@@ -52,12 +52,12 @@ pub(crate) fn parent_of(check: &mut Walking<'_>, node: Node) -> Option<Node> {
 
 /// The loop in work a name names, where no local bound since hides it.
 pub(crate) fn loop_named(check: &Walking<'_>, name: &str) -> Option<usize> {
-    let run = &check.below.state;
+    let run = &check.below;
     let (of, _) = check
         .frames
         .iter::<InWork>()
         .find(|(_, in_work)| in_work.name == name)?;
-    match run.find_depth(name) {
+    match run.scope.find_depth(name) {
         Some(depth) if depth >= check.frames.get::<InWork>(of).depth => None,
         _ => Some(of),
     }
@@ -65,7 +65,7 @@ pub(crate) fn loop_named(check: &Walking<'_>, name: &str) -> Option<usize> {
 
 /// Whether the syntax of a part calls a loop in work around it.
 pub(crate) fn calls_a_loop(check: &Walking<'_>, node: Node) -> bool {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     luminus_names::blocks::walk_from(
         statement,
         node,

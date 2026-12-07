@@ -58,7 +58,7 @@ impl<'s> Step<'s> {
     /// Walks what the step chose at an end (`Chosen`): the rule of its
     /// form, which does not wait on the type it waited on.
     fn chosen(self, check: &mut Walking<'s>, choice: Choice) -> Stopping<Typed> {
-        let statement = check.state.statement();
+        let statement = check.here.statement();
         match (self, choice) {
             (Self::Check { node, expected }, Choice::OwnTuple) => {
                 let entries = statement

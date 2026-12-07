@@ -128,9 +128,9 @@ pub(crate) fn sorted(
         }
         // A local a join point, a label or a loop is handed stands for the
         // one outside, which its body reads no more.
-        let origin = check.state.origin_of(token.local);
+        let origin = check.scope.origin_of(token.local);
         let innermost = check
-            .state
+            .scope
             .standing_for(origin)
             .is_none_or(|(_, standing)| standing == token.local);
         if !innermost {

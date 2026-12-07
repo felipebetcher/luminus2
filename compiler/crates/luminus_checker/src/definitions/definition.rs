@@ -22,9 +22,8 @@ use crate::statement_end::ends::finish;
 use crate::walk::entries::{check_against, infer};
 use crate::walk::layer::Walking;
 use luminus_checker_report::blame::blame;
-use luminus_checker_state::checker::{
-    CheckAsked, Stop, Stopping, name as at_name, node as at_node,
-};
+use luminus_checker_state::checker::{Stop, Stopping, name as at_name, node as at_node};
+use luminus_checker_state::here::CheckAsked;
 use luminus_checker_tokens::checked::{checked, stand_at, unknown_type};
 use luminus_names::marks::{Marking, marking};
 use luminus_reduced::{FunctionWritten, Name, Node, Statement};
@@ -112,7 +111,7 @@ pub(super) fn signature(
     node: Node,
     ends: TypeEnds,
 ) -> Stopping<(Typed, Value)> {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     let form = match marking(statement, node) {
         Marking::Kind(_, operand) => operand,
         Marking::Plain
@@ -152,7 +151,7 @@ pub(super) fn declaration_converts(
     let (_, written) = declared(check, written_type, ends, None)?;
     let at = at_node(written_type);
     // Definitions asks the comparison: a mismatch names it.
-    let asked = CheckAsked(Some((check.state.place(at), "syntax.md#definitions")));
+    let asked = CheckAsked(Some((check.here.place(at), "syntax.md#definitions")));
     luminus_structures::setting::with(check, asked, |check| {
         luminus_checker_asking::woken::fits(check, written, declared_type, at)?;
         luminus_checker_asking::woken::fits(check, declared_type, written, at)
@@ -186,20 +185,20 @@ pub(super) fn define_ahead(
 }
 
 fn body(check: &mut Walking<'_>, member: Member, value: Node, first: usize) -> Stopping<()> {
-    let run = &mut check.below.state;
-    run.name_self_value(Some(member));
-    let function = own_function(run.statement(), value);
+    let run = &mut check.below;
+    run.scope.name_self_value(Some(member));
+    let function = own_function(run.here.statement(), value);
     let label = function
-        .and_then(|function| run.statement().expression(function).function())
+        .and_then(|function| run.here.statement().expression(function).function())
         .and_then(FunctionWritten::label)
-        .map(|label| (run.statement().text(label), member));
+        .map(|label| (run.here.statement().text(label), member));
     check.statement_walk.name_definition(function, label);
     defining(check, member);
     // The calls of a part walked when the statement ends are of this
     // body too. A function that writes its signature is walked as one
     // with its type declared: the signature first, then the body, whose
     // rule is given the body the member awaits.
-    let function = own_function(check.state.statement(), value);
+    let function = own_function(check.here.statement(), value);
     let body = luminus_rules::Typing::definition_body(check, member, |check, body, signature| {
         body_driven(check, member, |check, expected| match function {
             Some(function) => {
@@ -218,13 +217,15 @@ fn body(check: &mut Walking<'_>, member: Member, value: Node, first: usize) -> S
         })
         .and_then(|body| finish(check, first).map(|()| body))
     })?;
-    let run = &mut check.below.state;
+    let run = &mut check.below;
     // The rules write the body where the statement ends.
     check.logs.bodies.push(body);
-    if let Some(source) =
-        crate::termination::walked_again::source_of(run.statement(), run.statement_index(), value)
-    {
-        run.keep_source(member, source);
+    if let Some(source) = crate::termination::walked_again::source_of(
+        run.here.statement(),
+        run.here.statement_index(),
+        value,
+    ) {
+        run.cycles.keep_source(member, source);
     }
     Ok(())
 }
@@ -237,7 +238,7 @@ fn body(check: &mut Walking<'_>, member: Member, value: Node, first: usize) -> S
 /// before (`luminus_checker_state`, `attributes.rs`).
 fn defining(check: &mut Walking<'_>, member: Member) {
     check.statement_walk.defining = Some(member);
-    if check.state.statement_facts().only_when_closed() {
+    if check.here.statement_facts().only_when_closed() {
         check.rules.state_only_when_closed(member);
     }
 }
@@ -294,7 +295,7 @@ fn definition_of<'s>(
     first: usize,
     member: &mut Option<Member>,
 ) -> Stopping<luminus_rules::Declared> {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     if let Some(declared_type) = declared_type {
         let (typed, type_) = signature(check, reserved, declared_type, TypeEnds::BeforeItsValue)?;
         check.rules.declare(reserved, &typed)?;
@@ -321,9 +322,10 @@ fn definition_of<'s>(
         let label = label.map(|label| statement.text(label));
         let mut declare = |check: &mut Walking<'s>, signature: &Typed| {
             finish(check, first)?;
-            let (run, writer) = check.below.state_and_rules();
+            let run: &mut luminus_checker_state::checker::Checker<'_> = &mut check.below;
+            let writer = &mut run.rules;
             writer.declare(reserved, signature)?;
-            run.name_self_value(Some(reserved));
+            run.scope.name_self_value(Some(reserved));
             check
                 .statement_walk
                 .name_label(label.map(|label| (label, reserved)));
@@ -370,13 +372,13 @@ fn definition_of<'s>(
             .typing()
             .body_at_declared(reserved, written.typed)?;
         check.logs.bodies.push(defined);
-        let run = &mut check.below.state;
+        let run = &mut check.below;
         if let Some(source) = crate::termination::walked_again::source_of(
-            run.statement(),
-            run.statement_index(),
+            run.here.statement(),
+            run.here.statement_index(),
             value,
         ) {
-            run.keep_source(reserved, source);
+            run.cycles.keep_source(reserved, source);
         }
         return top_level_class(check, type_, false, None, value);
     }
@@ -459,7 +461,7 @@ fn own_signature(
     stand_at(check, at_node(value));
     luminus_rules::Typing::part(check, |check| {
         check.nested(|check| {
-            let kind = match marking(check.state.statement(), value) {
+            let kind = match marking(check.here.statement(), value) {
                 Marking::Kind(kind, _) => Some(kind),
                 Marking::Plain
                 | Marking::Sort(..)
@@ -487,7 +489,7 @@ fn own_body<'s>(
     stand_at(check, at_node(value));
     luminus_rules::Typing::part(check, |check| {
         check.nested(|check| {
-            let statement = check.state.statement();
+            let statement = check.here.statement();
             let kind = match marking(statement, value) {
                 Marking::Kind(kind, _) => Some(kind),
                 Marking::Plain
@@ -533,8 +535,8 @@ fn against_declared(
     expected: Expected,
 ) -> Stopping<Typed> {
     let at = at_node(value);
-    let place = check.state.place(at);
-    let asked = luminus_checker_state::checker::CheckAsked(Some((place, "syntax.md#definitions")));
+    let place = check.here.place(at);
+    let asked = luminus_checker_state::here::CheckAsked(Some((place, "syntax.md#definitions")));
     luminus_structures::setting::with(check, asked, |check| {
         checked(check, value, written, expected).map_err(|stop| blame(check, stop, at))
     })

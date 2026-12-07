@@ -795,7 +795,7 @@ pub fn case_bound(
     let fields = probe.fields.clone();
     let mut hypotheses = Vec::with_capacity(probe.hypotheses.len());
     for equation in &probe.hypotheses {
-        let Some(equal) = check.state.offered(Role::Equal) else {
+        let Some(equal) = check.members.offered(Role::Equal) else {
             return Ok(None);
         };
         let equal = luminus_checker_asking::library::value(check, equal)?;
@@ -1052,7 +1052,7 @@ fn generalized(
     base: Within,
     (scrutinee, through, type_, count, former): (Value, Through<'_>, Value, usize, Former),
 ) -> Stopping<Option<Answer>> {
-    let Some(equal) = check.state.offered(Role::Equal) else {
+    let Some(equal) = check.members.offered(Role::Equal) else {
         return Ok(None);
     };
     let equal = equal.target(check);

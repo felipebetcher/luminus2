@@ -425,7 +425,7 @@ pub fn place_written<'s, L: crate::layer::ReachesTokens<'s>>(
     walk: impl FnOnce(&mut L) -> Stopping<Typed>,
 ) -> Stopping<Typed> {
     crate::in_front::body(check, (expected, None), |check| {
-        let depth = check.tokens().state.scope().len();
+        let depth = check.tokens().scope.entries().len();
         // The step is walked where it stood, and bound in the block, as
         // a part bound in front of its statement: its name is the first
         // field, and the rest is what the block leaves beside it. A term
@@ -519,8 +519,8 @@ fn left_in_place(check: &mut Tokens<'_>, depth: usize) -> Stopping<Vec<Held>> {
         luminus_checker_asking::unify::live_held_of(check, |_, position, _| Ok(position >= depth))
     });
     let mut left: Vec<Held> = live?.into_iter().map(|(_, held)| held).collect();
-    for position in depth..check.state.scope().len() {
-        let local = check.state.scope()[position].local;
+    for position in depth..check.scope.entries().len() {
+        let local = check.scope.entries()[position].local;
         let type_ = check.local_type(local);
         if check.logs.rests.contains(&local) && check.converting().waits_on(type_)?.is_some() {
             left.push(held_local(check, local)?);
@@ -572,7 +572,7 @@ fn taken_from(check: &mut Tokens<'_>, node: Node, type_: Value, held: Held) -> S
 
 /// The tuple type of these types, its binders unnamed.
 fn tuple_type_of(check: &mut Tokens<'_>, types: &[Value]) -> Stopping<Expected> {
-    let depth = check.state.scope().len();
+    let depth = check.scope.entries().len();
     let tuple = luminus_checker_asking::function_drivers::tuple_type_driven(
         check,
         types.len(),
@@ -585,9 +585,9 @@ fn tuple_type_of(check: &mut Tokens<'_>, types: &[Value]) -> Stopping<Expected> 
             })
         },
         |_, _, _, _| Ok(luminus_rules::DefaultPart::Written),
-        |check, _, local| check.state.enter(None, local),
+        |check, _, local| check.scope.enter(None, local),
     );
-    check.state.leave(depth);
+    check.scope.leave(depth);
     Ok(check.typing().as_expected(&tuple?)?)
 }
 
@@ -1072,7 +1072,7 @@ pub(crate) fn postpone(
 
 /// Keeps a step of this layer on `on`. O(1).
 fn keep(check: &mut Tokens<'_>, postponed: Postponed<TokensStep>, on: Unknown, at: At) {
-    let place = check.state.place(at);
+    let place = check.here.place(at);
     let index = check.keep_step(postponed);
     luminus_checker_state::checker::unknowns(check)
         .wait_walk(on, Waiting::new(Waits::Tokens(index), place));
@@ -1135,7 +1135,7 @@ fn keep_moves(
     let mark = later.stands_at();
     let text = format!(
         "the moves of {}",
-        luminus_checker_report::written::as_written(check.state.statement(), moves.node)
+        luminus_checker_report::written::as_written(check.here.statement(), moves.node)
     );
     let (names, placeholder, place) = reserve_place(
         check,

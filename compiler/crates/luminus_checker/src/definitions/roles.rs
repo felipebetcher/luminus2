@@ -53,10 +53,10 @@ pub(crate) fn role_owed(check: &mut Walking<'_>, owed: RoleOwed, member: Member)
     match owed {
         RoleOwed::Whole(role, node) => state_role(check, Some((role, node)), Some(member)),
         RoleOwed::Declared(role, node) => {
-            let at = check.state.place(at_node(node));
+            let at = check.here.place(at_node(node));
             known_of(check, role, at)?;
             crate::definitions::expected_types::type_fits(check, role, member, at)?;
-            check.state.role_declared(role, member);
+            check.members.role_declared(role, member);
             Ok(())
         }
         RoleOwed::Defined(role, at) => {
@@ -83,7 +83,7 @@ fn known_of(check: &mut Walking<'_>, name: Role, at: Place) -> Stopping<Option<K
     let known = name.known(|name| {
         // Needed: one the run does not play is LUS1004 at the attribute
         // (`not_played`).
-        let found = check.state.offered(name);
+        let found = check.members.offered(name);
         if found.is_none() {
             missing.get_or_insert(name);
         }
@@ -114,7 +114,7 @@ fn role_known(
             .refused_as_none()?
             .is_none()
     {
-        return Err(check.state.error_found_by(
+        return Err(check.error_found_by(
             Code::AttributeDoesNotFit,
             "library.md#roles",
             at,
@@ -136,7 +136,7 @@ pub(super) fn state_role(
     let (Some((name, node)), Some(member)) = (role, member) else {
         return Ok(());
     };
-    let at = check.state.place(at_node(node));
+    let at = check.here.place(at_node(node));
     let known = known_of(check, name, at)?;
     role_known(check, name, member, known, at)?;
     if let Err(stop) = crate::definitions::expected_types::fits_expected(check, name, member, at) {
@@ -144,6 +144,6 @@ pub(super) fn state_role(
         check.rules.state_known(member, None).refused_as_none()?;
         return Err(stop);
     }
-    check.state.role_declared(name, member);
+    check.members.role_declared(name, member);
     Ok(())
 }

@@ -8,9 +8,9 @@
 //!   read (`attributes.rs`), and plays nothing;
 //! - the roles a module plays, by its block and member, in its `Names`,
 //!   added as each of its blocks is admitted (`CheckedBlock::roles`);
-//! - the roles the block in work plays, in the `CheckerState`.
+//! - the roles the block in work plays, in its members (`members.rs`).
 //!
-//! `CheckerState::role` reads them: the file's own, then those of the
+//! `Members::played` reads them: the file's own, then those of the
 //! module the table names, where that module is below the file (`Below`).
 //! A module of roles sees the roles of what it reaches; every other file
 //! waits on every module of roles, so sees each role.
@@ -44,7 +44,8 @@ use luminus_reduced::{Declaring, Node, ReducedFile, Statement};
 use luminus_rules::terms::{Block, Member, Target};
 use luminus_rules::{Asked, EliminationShape, Fresh, Typed, Value};
 
-use crate::checker::{Answered as _, Checker, CheckerState, Stop, Stopping};
+use crate::checker::{Answered as _, Checker, Stop, Stopping};
+use crate::members::Members;
 use luminus_names::names::Place;
 use luminus_names::role_table::{ConstructorsRead, Role};
 use luminus_structures::Map;
@@ -138,13 +139,13 @@ pub fn names_fit(
         Some(ConstructorsRead::Named(names)) => names,
         Some(ConstructorsRead::One) => {
             if check
-                .state
+                .members
                 .constructors(None, member)
                 .is_some_and(|constructors| constructors.len() == 1)
             {
                 return Ok(());
             }
-            return Err(check.state.error_found_by(
+            return Err(check.error_found_by(
                 Code::AttributeDoesNotFit,
                 "library.md#roles",
                 attribute,
@@ -153,12 +154,15 @@ pub fn names_fit(
             ));
         }
     };
-    let declared = check.state.constructors(None, member).map(|constructors| {
-        constructors
-            .iter()
-            .map(|constructor| constructor.name.clone())
-            .collect::<Vec<_>>()
-    });
+    let declared = check
+        .members
+        .constructors(None, member)
+        .map(|constructors| {
+            constructors
+                .iter()
+                .map(|constructor| constructor.name.clone())
+                .collect::<Vec<_>>()
+        });
     let fits = declared.is_some_and(|declared| {
         declared.len() == names.len()
             && declared
@@ -169,7 +173,7 @@ pub fn names_fit(
     if fits {
         return Ok(());
     }
-    Err(check.state.error_found_by(
+    Err(check.error_found_by(
         Code::AttributeDoesNotFit,
         "library.md#roles",
         attribute,
@@ -184,7 +188,7 @@ pub fn names_fit(
 /// LUS1004 at the attribute of a role: it reads `missing` beside it,
 /// which the run does not play where it is declared.
 pub fn not_played(check: &mut Checker<'_>, role: Role, missing: Role, attribute: Place) -> Stop {
-    check.state.error_found_by(
+    check.error_found_by(
         Code::UnknownName,
         "library.md#roles",
         attribute,
@@ -198,7 +202,7 @@ pub fn not_played(check: &mut Checker<'_>, role: Role, missing: Role, attribute:
 
 /// LUS1015: the declaration is not of the type its role is read at.
 pub fn differs(check: &mut Checker<'_>, role: Role, attribute: Place, expected: &str) -> Stop {
-    check.state.error_found_by(
+    check.error_found_by(
         Code::AttributeDoesNotFit,
         "library.md#roles",
         attribute,
@@ -238,7 +242,7 @@ pub fn signatures_agree(
 /// block of the file or of a module of roles below it (`block` is that
 /// block), or of the block in work, where a statement before the one in
 /// work declared it and it stood (`block` is none). Made only by the one
-/// lookup (`CheckerState::played`), and read by which of three a caller
+/// lookup (`Members::played`), and read by which of three a caller
 /// says (`needed`, `offered`, `proved`). Two are one member where they
 /// are one block and one member (`key`). Two words and a tag, `Copy`.
 #[derive(Clone, Copy, Debug)]
@@ -306,9 +310,9 @@ impl<'s> Played<'s> {
     #[must_use]
     pub fn constructors<'r>(
         self,
-        run: &'r CheckerState<'s>,
+        members: &'r Members<'s>,
     ) -> Option<&'r [luminus_names::names::Constructor]> {
-        run.constructors(self.block, self.member)
+        members.constructors(self.block, self.member)
     }
 
     /// The target a term the checker writes mentions it by: imported from
@@ -378,7 +382,7 @@ impl NotPlayed {
     }
 }
 
-impl<'s> CheckerState<'s> {
+impl<'s> Members<'s> {
     /// The one lookup of the member that plays a role where the walk
     /// stands: of the block in work, then of an earlier block of the file
     /// or of the module of roles that declares it where that module is
@@ -388,7 +392,7 @@ impl<'s> CheckerState<'s> {
     /// not stand. O(the roles of the block in work) and O(1).
     fn played(&mut self, role: Role) -> Option<Played<'s>> {
         if let Some(&(_, member)) = self
-            .roles_in_work
+            .roles_in_work()
             .iter()
             .find(|(played, _)| *played == role)
         {
@@ -397,14 +401,14 @@ impl<'s> CheckerState<'s> {
                 member,
             });
         }
-        let names: &'s luminus_names::names::Names = self.names;
-        let program: &'s luminus_names::names::Program = self.program;
+        let names: &'s luminus_names::names::Names = self.names();
+        let program: &'s luminus_names::names::Program = self.program();
         let below = program
             .roles
             .declaration(role)
             .is_some_and(|(module, _)| names.header().below.reaches_roles_of(module));
-        if !names.roles().contains_key(&role) && below && !self.roles_read.contains(&role) {
-            self.roles_read.push(role);
+        if !names.roles().contains_key(&role) && below {
+            self.role_read(role);
         }
         let (block, member) = luminus_names::outside::role(names, program, role)?;
         Some(Played {
@@ -419,6 +423,52 @@ impl<'s> CheckerState<'s> {
         self.played(role)
     }
 
+    /// A role played wherever the walk holds what the caller holds: a
+    /// member of the role `by`, which is `role` itself or one whose row
+    /// names `role` (`Role::names`), so a declaration of `by` was checked
+    /// against `role` where it stood. None of it is a fault of the
+    /// compiler, as the reader read `by` wrong.
+    pub fn proved(&mut self, role: Role, by: Role) -> Result<Played<'s>, luminus_rules::Wrong> {
+        debug_assert!(
+            by == role || by.names().contains(&role),
+            "the row of `{}` does not name `{}`",
+            by.name(),
+            role.name()
+        );
+        self.played(role)
+            .ok_or_else(luminus_rules::Wrong::malformed)
+    }
+
+    /// The members of the file, of the module of each block of another
+    /// file and of the modules of roles below by the row a rule asks them
+    /// by, as the check is given them.
+    fn rows_in_force(&self) -> luminus_rules::RowsInForce<'s> {
+        let names: &'s luminus_names::names::Names = self.names();
+        names.rows_in_force(self.program())
+    }
+
+    /// The role a member plays, of the block in work where `block` is
+    /// none: from the roles of its module. O(1) expected, and the roles
+    /// of the block in work for one of it.
+    pub fn played_by(&self, block: Option<&Arc<Block>>, member: Member) -> Option<Role> {
+        let Some(block) = block else {
+            return self
+                .roles_in_work()
+                .iter()
+                .find(|(_, its)| *its == member)
+                .map(|(role, _)| *role);
+        };
+        self.names().role_of(block, member).or_else(|| {
+            self.program()
+                .home(Arc::as_ptr(block) as usize)
+                .and_then(|module| module.names().role_of(block, member))
+        })
+    }
+}
+
+/// The lookups of a role that read the statement in work beside the
+/// members, and say where none plays it.
+impl<'s, C> Checker<'s, C> {
     /// A role a form of the language needs: LUS1004 at `at`, naming the
     /// form, where the run plays none the file sees
     /// (`language/library.md`, Roles: "A role the run needs that no
@@ -444,12 +494,13 @@ impl<'s> CheckerState<'s> {
     /// failure of its hole where none plays it (`NotPlayed`): the hole is
     /// where the form stands.
     pub fn needed_by_proof(&mut self, role: Role) -> Result<Played<'s>, NotPlayed> {
-        self.played(role).ok_or_else(|| {
-            let header = self.names.header();
-            let why = match self.program.roles.declaration(role) {
+        let statement_index = self.here.statement_index();
+        self.members.played(role).ok_or_else(|| {
+            let header = self.members.names().header();
+            let why = match self.members.program().roles.declaration(role) {
                 None => Unplayed::Undeclared,
                 Some((module, statement)) if header.role_module == Some(module) => {
-                    if statement >= self.statement_index {
+                    if statement >= statement_index {
                         Unplayed::Later
                     } else {
                         Unplayed::Failed
@@ -459,48 +510,6 @@ impl<'s> CheckerState<'s> {
                 Some(_) => Unplayed::Failed,
             };
             NotPlayed { role, why }
-        })
-    }
-
-    /// A role played wherever the walk holds what the caller holds: a
-    /// member of the role `by`, which is `role` itself or one whose row
-    /// names `role` (`Role::names`), so a declaration of `by` was checked
-    /// against `role` where it stood. None of it is a fault of the
-    /// compiler, as the reader read `by` wrong.
-    pub fn proved(&mut self, role: Role, by: Role) -> Result<Played<'s>, luminus_rules::Wrong> {
-        debug_assert!(
-            by == role || by.names().contains(&role),
-            "the row of `{}` does not name `{}`",
-            by.name(),
-            role.name()
-        );
-        self.played(role)
-            .ok_or_else(luminus_rules::Wrong::malformed)
-    }
-
-    /// The members of the file, of the module of each block of another
-    /// file and of the modules of roles below by the row a rule asks them
-    /// by, as the check is given them.
-    fn rows_in_force(&self) -> luminus_rules::RowsInForce<'s> {
-        let names: &'s luminus_names::names::Names = self.names;
-        names.rows_in_force(self.program)
-    }
-
-    /// The role a member plays, of the block in work where `block` is
-    /// none: from the roles of its module. O(1) expected, and the roles
-    /// of the block in work for one of it.
-    pub fn played_by(&self, block: Option<&Arc<Block>>, member: Member) -> Option<Role> {
-        let Some(block) = block else {
-            return self
-                .roles_in_work
-                .iter()
-                .find(|(_, its)| *its == member)
-                .map(|(role, _)| *role);
-        };
-        self.names.role_of(block, member).or_else(|| {
-            self.program
-                .home(Arc::as_ptr(block) as usize)
-                .and_then(|module| module.names().role_of(block, member))
         })
     }
 }
@@ -516,18 +525,19 @@ pub fn rows_told(check: &mut Checker<'_>) -> Vec<luminus_rules::StatedRow> {
     use luminus_rules::terms::Stating;
     let asked = check.take_rows_asked();
     for &row in &asked {
-        let run = &mut check.state;
         let role = match row {
             StatedRow::Stating(Stating::Instance(judgment), Some(former)) => {
                 let Some(role) = Role::instancing(judgment) else {
                     continue;
                 };
-                let Some(trait_) = run.offered(role) else {
+                let Some(trait_) = check.members.offered(role) else {
                     continue;
                 };
                 let slot = (trait_.key(), (former.block(), former.member()));
-                if let crate::resolve::InTable::RestsOn(name, failure) = run.instance(slot) {
-                    crate::resolve::mentioned(run, name, failure);
+                if let crate::resolve::InTable::RestsOn(name, failure) =
+                    check.members.instance(slot)
+                {
+                    check.here.mentions(name, failure);
                 }
                 continue;
             }
@@ -537,17 +547,18 @@ pub fn rows_told(check: &mut Checker<'_>) -> Vec<luminus_rules::StatedRow> {
             row if let Some(role) = Role::answering(row) => role,
             StatedRow::Alone(_) => continue,
             StatedRow::Stating(..) => {
-                let Some((block, member)) = run.rows_in_force().member(row).answer().flatten()
+                let Some((block, member)) =
+                    check.members.rows_in_force().member(row).answer().flatten()
                 else {
                     continue;
                 };
-                let Some(role) = run.played_by(Some(block), member) else {
+                let Some(role) = check.members.played_by(Some(block), member) else {
                     continue;
                 };
                 role
             }
         };
-        run.offered(role);
+        check.members.offered(role);
     }
     asked
 }
@@ -594,7 +605,7 @@ pub fn plays(
     role: Role,
 ) -> bool {
     check
-        .state
+        .members
         .offered(role)
         .is_some_and(|played| played.is(block, member))
 }
@@ -603,14 +614,7 @@ pub fn plays(
 /// walked again stands for the definition with a fuel there
 /// (`luminus_checker`, `walked_again.rs`, `again_part`).
 fn own_target(check: &Checker<'_>, member: Member) -> Target {
-    let member = check
-        .state
-        .cycles
-        .renamed
-        .iter()
-        .find(|(of, _)| *of == member)
-        .map_or(member, |(_, fueled)| *fueled);
-    Target::Own(member)
+    Target::Own(check.cycles.fueled(member))
 }
 
 /// A mention of a member of the block in work.

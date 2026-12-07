@@ -5,7 +5,7 @@
 //! slot (`Names::instances`). Only the module of the trait or of the
 //! former may declare one, and modules form no cycle, so only the one of
 //! the two that reaches the other can name both: a slot is read in the
-//! file and in the modules of the two (`CheckerState::instance`), and two
+//! file and in the modules of the two (`Members::instance`), and two
 //! declarations at a slot can only meet in one module, where the second
 //! is LUS1007. This is Rust's orphan rule, with a slot keyed by the whole
 //! former, so no two instances overlap; Lean's discrimination tree is
@@ -86,7 +86,7 @@ pub fn slot_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Slot>> {
     let (trait_, argument) = if let Some((judgment, argument)) =
         check.converting().judgment_goal(type_)?
         && let Some(role) = luminus_names::role_table::Role::of_judgment(judgment)
-        && let Some(played) = check.state.offered(role)
+        && let Some(played) = check.members.offered(role)
     {
         (played.key(), argument)
     } else {
@@ -160,11 +160,11 @@ pub fn from_table(
         Ok(None) | Err(Stop::Waits(_)) => return Ok(false),
         Err(stop) => return Err(stop),
     };
-    let (block, member) = match check.state.instance(slot) {
+    let (block, member) = match check.members.instance(slot) {
         InTable::Absent => return Ok(false),
         InTable::RestsOn(name, failure) => {
             return Err(luminus_checker_state::resolve::untyped(
-                &mut check.state,
+                &mut check.here,
                 name,
                 failure,
             ));
@@ -193,7 +193,7 @@ pub fn from_table(
                 luminus_checker_state::checker::Tried::GivenUp(true)
             );
             if same {
-                return Err(check.state.error_found_by(
+                return Err(check.error_found_by(
                     Code::TypeMismatch,
                     "tokens.md#traits-and-instances",
                     at,
@@ -245,7 +245,7 @@ pub fn from_table(
     })?;
     if let Tried::GivenUp(true) = tried {
         let written = luminus_checker_report::printer::printed(check, type_);
-        return Err(check.state.error_found_by(
+        return Err(check.error_found_by(
             Code::TypeMismatch,
             "tokens.md#traits-and-instances",
             at,
@@ -332,11 +332,11 @@ pub fn no_instance(
         .map(|(role, _, _)| *role);
     let at = luminus_checker_state::checker::node(node);
     for role in role.into_iter().chain(domain.map(Domain::former)) {
-        if let Err(stop) = check.state.needed(role, at, spelling.form()) {
+        if let Err(stop) = check.needed(role, at, spelling.form()) {
             return stop;
         }
     }
-    check.state.error_found_by(
+    check.error_found_by(
         Code::TypeMismatch,
         "values.md#operators",
         at_node(node),
@@ -364,7 +364,7 @@ pub fn beyond_numbers(
     if let Some(field) = field
         && let Some(written) = instance_written(check, trait_, type_)
     {
-        let statement = check.state.statement();
+        let statement = check.here.statement();
         let texts: Option<Vec<&str>> = operands
             .iter()
             .map(|operand| match operand {
@@ -378,8 +378,8 @@ pub fn beyond_numbers(
             fix = Some(format!("{written}.{field}(a = {a}, b = {b})"));
         }
     }
-    let run = &mut check.state;
-    let place = run.place(at_node(node));
+    let run = &mut *check;
+    let place = run.here.place(at_node(node));
     let mut diagnostic = luminus_diagnostics::Diagnostic::new(
         Code::OperatorCannotBeUsed,
         place,
@@ -392,7 +392,7 @@ pub fn beyond_numbers(
     if let Some(fix) = fix {
         diagnostic = diagnostic.with_edit(place, fix);
     }
-    run.say(diagnostic);
+    run.said.say(diagnostic);
     Stop::Reported
 }
 
@@ -405,15 +405,17 @@ pub fn beyond_numbers(
 )]
 // tidy(drops_error): the words of the fix of a message: an instance whose head waits is not named
 fn instance_written(check: &mut Asking<'_>, trait_: Role, type_: Value) -> Option<String> {
-    let trait_ = check.state.offered(trait_)?.key();
+    let trait_ = check.members.offered(trait_)?.key();
     let (former, _) = luminus_checker_report::printer::called_as_it_stands(check, type_).ok()??;
-    let run = &check.state;
-    match run.instance((trait_, key_of(&former))) {
+    let run = &*check;
+    match run.members.instance((trait_, key_of(&former))) {
         InTable::Declared(Some(block), member) => run
+            .members
             .names()
             .written(block, member)
             .map(|(_, text)| text.to_owned()),
         InTable::Declared(None, member) => run
+            .members
             .own()
             .iter()
             .find(|(_, own)| own.member == Some(member))

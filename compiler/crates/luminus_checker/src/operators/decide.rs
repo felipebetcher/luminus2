@@ -61,7 +61,7 @@ pub(crate) fn decided_of(
     };
     let Some(decision) = decision else {
         let printed = luminus_checker_report::printer::printed(check, proposition);
-        return Err(check.state.error_found_by(
+        return Err(check.error_found_by(
             Code::TypeMismatch,
             "values.md#operators",
             at_node(node),
@@ -77,9 +77,7 @@ pub(crate) fn decided_of(
 
 /// `Decision(P)`, as the type a part is asked at.
 fn decision_of(check: &mut Walking<'_>, node: Node, proposition: Value) -> Stopping<Expected> {
-    let decision = check
-        .state
-        .needed(Role::Decision, at_node(node), "`decide`")?;
+    let decision = check.needed(Role::Decision, at_node(node), "`decide`")?;
     let type_ = luminus_checker_asking::library::applied(check, decision, &[proposition])?;
     let type_ = check.writing().written_typed(type_)?;
     Ok(check.typing().as_expected(&type_)?)

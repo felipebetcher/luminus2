@@ -19,7 +19,8 @@ use crate::loops::local_recursion::FunctionBody;
 use crate::walk::layer::Walking;
 use crate::writes::{Ends, exit, opened};
 use luminus_checker_asking::heads::Handed;
-use luminus_checker_state::checker::{CheckAsked, Stop, Stopping, node as at_node};
+use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
+use luminus_checker_state::here::CheckAsked;
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Children, Node, Postfix};
 use luminus_rules::HoldsConverting;
@@ -51,7 +52,7 @@ pub(crate) fn is_jump(check: &Walking<'_>, node: Node) -> bool {
 /// whose body holds the expression outside every function written in
 /// it, which a call of the loop would leave (`FunctionBody`).
 pub(crate) fn jump<'s>(check: &Walking<'s>, node: Node) -> Option<Jump<'s>> {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     let (primary, postfixes) = statement.expression(node).operand()?;
     let name = statement.expression(primary).name()?;
     let of = reached(check, statement.text(name))?;
@@ -152,7 +153,7 @@ pub(crate) fn misplaced_name<'s>(
 ) -> Stop {
     match postfixes {
         [Postfix::Call(_), ..] | [Postfix::Break, Postfix::Call(_), ..] => not_a_jump(check, node),
-        _ => check.state.error_found_by(
+        _ => check.error_found_by(
             Code::NoSuchField,
             "values.md#loop",
             at_node(node),
@@ -174,7 +175,7 @@ pub(crate) fn not_a_jump(check: &mut Walking<'_>, node: Node) -> Stop {
             "a call of a loop and `name.break(...)` are jumps: each stands as the last expression, or the last statement, of a block that ends a path of the loop's body",
         ),
     };
-    check.state.error_found_by(
+    check.error_found_by(
         Code::LoopCallNotInTailPosition,
         "values.md#loop",
         at_node(node),
@@ -188,12 +189,12 @@ pub(crate) fn break_value(
     node: Node,
     jump: Jump<'_>,
 ) -> Stopping<Option<Node>> {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     let entries: Vec<Node> = jump.entries.collect();
     match entries[..] {
         [] => Ok(None),
         [entry] => Ok(Some(statement.entry(entry).value)),
-        _ => Err(check.state.error(
+        _ => Err(check.error(
             Code::WrongNumberOfArguments,
             at_node(node),
             Message::new("`break` leaves a loop with one value, or with none"),
@@ -227,7 +228,7 @@ pub(crate) fn jumped<'s>(
         crate::writes::exit_tried(check, jump.call, gives)?;
         // The loop asks what its `break` gives (`language/values.md`,
         // `loop`): a block of no value there names it.
-        let place = check.state.place(at_node(node));
+        let place = check.here.place(at_node(node));
         let asked = CheckAsked(Some((place, "values.md#loop")));
         return luminus_structures::setting::with(check, asked, |check| {
             match check.frames.get::<Ends>(gives).meeting {

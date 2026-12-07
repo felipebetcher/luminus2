@@ -63,7 +63,7 @@ const CUT: &str = "a cut of a token";
 
 /// A role a cut of a token needs, at the cut.
 fn cut_needs<'s>(check: &mut Tokens<'s>, node: Node, role: Role) -> Stopping<Played<'s>> {
-    check.state.needed(role, at_node(node), CUT)
+    check.needed(role, at_node(node), CUT)
 }
 
 /// The constructor `number` of the `type` that plays a role, at its
@@ -75,7 +75,7 @@ pub(crate) fn constructor_at<'s>(
     arguments: &[Value],
 ) -> Stopping<Value> {
     let Some(constructor) = played
-        .constructors(&check.state)
+        .constructors(&check.members)
         .and_then(|constructors| number.item(constructors))
         .map(|constructor| constructor.member)
     else {
@@ -99,9 +99,7 @@ pub fn content(
     of: Value,
     value: Option<Value>,
 ) -> Stopping<Value> {
-    let content = check
-        .state
-        .needed(Role::Content, at_node(node), "the content of a cell")?;
+    let content = check.needed(Role::Content, at_node(node), "the content of a cell")?;
     match value {
         None => constructor_at(check, content, ContentForm::Uninitialized.number(), &[of]),
         Some(value) => constructor_at(
@@ -122,7 +120,7 @@ pub(crate) fn field_address(
     cell: Value,
 ) -> Stopping<Value> {
     // The address of a record in hand is a `Pointer`.
-    let pointer = check.state.proved(Role::Pointer, Role::Pointer)?;
+    let pointer = check.members.proved(Role::Pointer, Role::Pointer)?;
     let pointer = luminus_checker_asking::library::applied(check, pointer, &[cell])?;
     check.computed_value(|check| {
         let at = check.writing().written_typed(at)?;
@@ -144,7 +142,7 @@ pub(crate) fn view_address(
 ) -> Stopping<Value> {
     let value_type = check.typing().view_binder(some, values)?;
     // The address of a value in hand is a `Pointer`.
-    let pointer = check.state.proved(Role::Pointer, Role::Pointer)?;
+    let pointer = check.members.proved(Role::Pointer, Role::Pointer)?;
     let pointer = luminus_checker_asking::library::applied(check, pointer, &[value_type])?;
     check.computed_value(|check| {
         let at = check.writing().written_typed(at)?;
@@ -250,7 +248,7 @@ pub(crate) fn token_type(
         luminus_rules::Step::Argument(position),
     ];
     let inner = check.typing().at_path(type_, &path)?;
-    let product = check.state.needed(
+    let product = check.needed(
         Role::PartProduct,
         at_node(node),
         "a cut of a `tracked` field",
@@ -356,7 +354,7 @@ fn pieces_type(
         |_, _, _, _| Ok(DefaultPart::Written),
         |check, _, variable| {
             // Each piece is in scope for the shell, which names it.
-            check.state.enter_marked(None, variable, None);
+            check.scope.enter_marked(None, variable, None);
             bound.borrow_mut().push(Value::from(variable));
         },
     )
@@ -423,7 +421,7 @@ fn cut_of<'s>(
     if let Some(record) = check.typing().cell_record(of)?
         && luminus_checker_asking::unify::private_constructor(check, record)?
     {
-        return Err(check.state.error_found_by(
+        return Err(check.error_found_by(
             luminus_diagnostics::Code::TokensOpenedOutsideModule,
             "memory.md#the-cut",
             luminus_checker_state::checker::node(node),
@@ -451,7 +449,7 @@ fn cut_of<'s>(
                     luminus_rules::Refusal::Wrong(luminus_rules::Wrong::Cut)
                 ) =>
         {
-            return Err(check.state.error_found_by(
+            return Err(check.error_found_by(
                 luminus_diagnostics::Code::AccessNotWhole,
                 "memory.md",
                 luminus_checker_state::checker::node(node),
@@ -963,7 +961,7 @@ fn record_of_cell(
                 return Ok(None);
             };
             let Some(constructor) = check
-                .state
+                .members
                 .constructors(mentioned.block, mentioned.member)
                 .and_then(|constructors| record_fields.constructor.item(constructors))
                 .map(|constructor| constructor.member)
@@ -1052,7 +1050,7 @@ pub fn cell_type(
         |check, position, variable| {
             // Each binder is in scope for the types of those after it.
             let mark = (position + 1 < count).then_some(luminus_rules::terms::Class::Ghost);
-            check.state.enter_marked(None, variable, mark);
+            check.scope.enter_marked(None, variable, mark);
             bound.borrow_mut().push(Value::from(variable));
         },
     );

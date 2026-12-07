@@ -29,7 +29,7 @@ pub(crate) fn statement_ends(
     // What the rows the statement asked rest on is its own.
     luminus_checker_state::roles::rows_told(check);
     // What rests on an error said before it in the statement goes.
-    check.state.withdraw_resting();
+    check.said.withdraw_resting();
     state_budget(check, declared);
     let owed = check.logs.members_owed.take();
     let own = check.logs.bodies.take();
@@ -59,7 +59,7 @@ pub(crate) fn statement_ends(
         Ok(ended) => ended,
         Err(stop) => {
             check.logs.known_owed.clear();
-            let root = check.state.statement().root();
+            let root = check.here.statement().root();
             // What the walk of the statement logged is said before what
             // rests on it.
             let stop = match check.rules.statement_fails() {
@@ -73,9 +73,9 @@ pub(crate) fn statement_ends(
             // Or it rests on an error an earlier statement said, as the
             // definition of a name whose declaration failed.
             debug_assert!(
-                check.state.said().len() > diagnostics
-                    || check.state.statement_facts().mentions_untyped().is_some()
-                    || check.state.said().iter().any(|diagnostic| {
+                check.said.said().len() > diagnostics
+                    || check.here.statement_facts().mentions_untyped().is_some()
+                    || check.said.said().iter().any(|diagnostic| {
                         diagnostic.code.severity() == luminus_diagnostics::Severity::Error
                     }),
                 "a statement that fails says why"
@@ -83,9 +83,9 @@ pub(crate) fn statement_ends(
             return walked;
         }
     };
-    let root = check.state.statement().root();
+    let root = check.here.statement().root();
     luminus_checker_report::usage::said(check, ended.faults, at_node(root));
-    check.state.holds_found(ended.not_ending, ended.asked);
+    check.cycles.holds_found(ended.not_ending, ended.asked);
     let mentions = match ended.mentions {
         Ok(mentions) => mentions,
         Err(wrong) => {
@@ -93,7 +93,7 @@ pub(crate) fn statement_ends(
             Vec::new()
         }
     };
-    check.state.add_reasons(ended.reasons);
+    check.members.add_reasons(ended.reasons);
     let written: Vec<Member> = bodies.iter().map(luminus_rules::Defined::member).collect();
     // Each cycle of calls that is whole now is closed.
     luminus_checker_state::termination::bodies_written(check, &written, mentions);
@@ -167,7 +167,7 @@ fn ended(
         luminus_rules::MemberEnd::Owed(owed) => return Some(owed),
         luminus_rules::MemberEnd::Ended(ended) => ended,
     };
-    check.state.holds_found(ended.not_ending, ended.asked);
+    check.cycles.holds_found(ended.not_ending, ended.asked);
     luminus_checker_state::termination::bodies_written(check, &[ended.member], ended.mentions);
     None
 }

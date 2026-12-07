@@ -7,19 +7,20 @@
 use luminus_names::operations::{FUNCTIONS, Operation};
 use luminus_names::role_table::Role;
 
-use crate::checker::CheckerState;
+use crate::members::Members;
 use luminus_reduced::Operator;
 use luminus_rules::Numeric;
 
 /// The operation a member of the library is the function of, where it
 /// is one: the member `name` stands for in this file.
 pub fn operation_of_member(
-    run: &mut CheckerState<'_>,
+    members: &mut Members<'_>,
     block: &std::sync::Arc<luminus_rules::terms::Block>,
     member: luminus_rules::terms::Member,
 ) -> Option<Operation> {
     FUNCTIONS.iter().find_map(|(operation, name)| {
-        run.offered(*name)?
+        members
+            .offered(*name)?
             .is(Some(block), member)
             .then_some(*operation)
     })

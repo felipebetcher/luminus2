@@ -529,7 +529,7 @@ fn written_in_front(
                     })
                 },
                 |_, _, _, _| Ok(luminus_rules::DefaultPart::Written),
-                |check, _, local| check.state.enter(None, local),
+                |check, _, local| check.scope.enter(None, local),
             )?
         };
         let motive = check.typing().as_expected(&motive)?;
@@ -623,7 +623,7 @@ fn matched<'s, L: crate::layer::ReachesTokens<'s>>(
                 asking.answer(&mut check.tokens().typing(), stated)
             }
             SplitStep::AsksBranch(mut asking) => {
-                let depth = check.tokens().state.scope().len();
+                let depth = check.tokens().scope.entries().len();
                 let offer = asking.offer(&check.tokens().typing())?;
                 let Arm::Constructor(number) = offer.arm else {
                     return Err(luminus_rules::Wrong::malformed().into());
@@ -637,7 +637,7 @@ fn matched<'s, L: crate::layer::ReachesTokens<'s>>(
                     .copied()
                     .collect();
                 for local in bound {
-                    check.tokens().state.enter(None, local);
+                    check.tokens().scope.enter(None, local);
                 }
                 let case = scrutinee
                     .numbers
@@ -645,7 +645,7 @@ fn matched<'s, L: crate::layer::ReachesTokens<'s>>(
                     .position(|&fits| fits == number)
                     .ok_or(luminus_rules::Wrong::malformed())?;
                 let body = check.nested(|check| branch(check, case, expected));
-                check.tokens().state.leave(depth);
+                check.tokens().scope.leave(depth);
                 asking.answer(
                     &mut check.tokens().typing(),
                     BranchPart { names, body: body? },

@@ -273,7 +273,7 @@ pub(crate) enum Closing {
 /// access thawed, a cell, or what `main` leaves.
 fn closes_anything(check: &Walking<'_>, depth: usize) -> bool {
     crate::definitions::root_module::leaves_main(check, depth)
-        || check.state.scope()[depth.min(check.state.scope().len())..]
+        || check.scope.entries()[depth.min(check.scope.entries().len())..]
             .iter()
             .any(|entry| ending(check, entry.local).is_some())
 }
@@ -327,7 +327,8 @@ pub(crate) fn close<'s>(
         Some(luminus_checker_tokens::in_front::Front::Body(_, _, _, lent)) => *lent,
         _ => false,
     };
-    let ends: Vec<(Local, Ending)> = check.state.scope()[depth.min(check.state.scope().len())..]
+    let ends: Vec<(Local, Ending)> = check.scope.entries()
+        [depth.min(check.scope.entries().len())..]
         .iter()
         .rev()
         .filter_map(|entry| ending(check, entry.local).map(|ending| (entry.local, ending)))
@@ -408,7 +409,7 @@ fn valued(
 /// is a value there, so that what it leaves of the block around it ends
 /// after it.
 fn hands_on(check: &Walking<'_>, value: Node) -> bool {
-    match check.state.statement().expression(value).part_with_ends() {
+    match check.here.statement().expression(value).part_with_ends() {
         Some(PartWithEnds::Block { .. } | PartWithEnds::Match { .. }) => true,
         Some(PartWithEnds::Loop { body, .. }) => crate::loops::in_work::calls_a_loop(check, body),
         None => false,
@@ -433,7 +434,7 @@ fn broken(check: &mut Walking<'_>, value: Option<Node>, asked: Value) -> Stoppin
         && let type_ = check.local_type(local)
         && crate::blocks::block::unit_where_known(check, type_)? == Some(false)
     {
-        return Err(check.state.error_found_by(
+        return Err(check.error_found_by(
             Code::BlockHasValue,
             "values.md#loop",
             luminus_checker_state::checker::node(node),

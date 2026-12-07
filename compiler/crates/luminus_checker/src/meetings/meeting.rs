@@ -311,7 +311,7 @@ pub(crate) enum Begins {
 }
 
 /// A `match` whose ends meet begins: its result, an unknown type, and its
-/// place among `CheckerState::meetings`. Its paths begin as `begins`
+/// place among `Walking::meetings`. Its paths begin as `begins`
 /// says.
 pub(crate) fn begin<'s>(
     check: &mut Walking<'s>,
@@ -320,7 +320,7 @@ pub(crate) fn begin<'s>(
     (value, begins): (Expected, Begins),
 ) -> Stopping<(usize, Expected)> {
     let result = crate::walk::entries::unknown_expected(check, node)?;
-    let depth = check.state.scope().len();
+    let depth = check.scope.entries().len();
     let begun_unreached =
         check.is_unreached() || luminus_checker_asking::unify::never_built_here(check)?.is_some();
     check.meetings.push(Meeting {

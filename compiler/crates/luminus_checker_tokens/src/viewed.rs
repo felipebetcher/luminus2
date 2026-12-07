@@ -62,7 +62,7 @@ pub(crate) fn into_view(
         _ => return Ok(None),
     };
     // The token at the view is an access.
-    let access = check.state.proved(Role::Access, Role::Access)?;
+    let access = check.members.proved(Role::Access, Role::Access)?;
     let stated =
         luminus_checker_asking::library::applied(check, access, &[value_type, view, viewed, part])?;
     moved(check, node, held, stated, true).map(Some)
@@ -150,7 +150,7 @@ pub(crate) fn viewed_back(
             None => continue,
         };
         // The token taken back is an access.
-        let access = check.state.proved(Role::Access, Role::Access)?;
+        let access = check.members.proved(Role::Access, Role::Access)?;
         let stated =
             luminus_checker_asking::library::applied(check, access, &[some, of, back, part])?;
         return moved(check, node, &held, stated, false).map(Some);

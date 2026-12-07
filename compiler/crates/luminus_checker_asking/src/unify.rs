@@ -511,7 +511,7 @@ fn under_number(
     pair: &Undecided,
 ) -> Result<Option<(Unknown, Value, Value)>, Wrong> {
     let Some(natural) = check
-        .state
+        .members
         .offered(luminus_names::role_table::Role::NaturalOf)
     else {
         return Ok(None);
@@ -930,7 +930,7 @@ fn owed_waits(check: &mut Asking<'_>, owed: Owed, on: Option<Unknown>) {
 
 /// `owed_waits`, blamed at `place` where it is refused.
 fn owed_waits_at(check: &mut Asking<'_>, owed: Owed, on: Option<Unknown>, place: Place) {
-    let asked = check.state.check_asked_at(place);
+    let asked = check.here.check_asked_at(place);
     let step = Waiting::new(Waits::Owed(owed, asked), place);
     let unknowns = luminus_checker_state::checker::unknowns(check);
     match on {
@@ -1361,7 +1361,7 @@ pub fn head_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<(usize, 
     // what it states.
     if let Some((judgment, _)) = check.converting().judgment_goal(type_)?
         && let Some(role) = luminus_names::role_table::Role::of_judgment(judgment)
-        && let Some(played) = check.state.offered(role)
+        && let Some(played) = check.members.offered(role)
     {
         let (block, member) = played.key();
         return Ok(Some((block, member.index() as u32)));
@@ -1395,8 +1395,10 @@ fn entered_scope(
     check: &mut Asking<'_>,
     aside: &luminus_checker_state::kept::Aside,
 ) -> Stopping<()> {
-    let run = &mut check.below.state;
-    let mut kept = run.indexed_standing(&check.logs.hypotheses.indexed, |indexed| indexed.binder);
+    let run = &mut check.below;
+    let mut kept = run
+        .scope
+        .indexed_standing(&check.logs.hypotheses.indexed, |indexed| indexed.binder);
     // A binder whose reading read what a refinement no longer in force
     // gave read what a branch learned that does not hold here: entered
     // again, with each binder after it. One that read none holds in
@@ -1445,8 +1447,8 @@ fn entered_scope(
     let hypotheses = &mut check.logs.hypotheses;
     hypotheses.stuck.retain(|&place| (place as usize) < kept);
     check.logs.hypotheses.left(kept);
-    for position in kept..check.state.scope().len() {
-        let entry = &check.state.scope()[position];
+    for position in kept..check.scope.entries().len() {
+        let entry = &check.scope.entries()[position];
         let (local, binder) = (entry.local, entry.binder);
         let value = Value::from(local);
         let entered = check.logs.hypotheses.enter(aside, binder, refined);
@@ -1464,7 +1466,7 @@ fn entered_scope(
         // measure, whose type holds the unknowns of the order, solved
         // only once the bodies of its part are walked, so a decision
         // that read it would wait past every meeting in them.
-        if check.state.is_own(local) {
+        if check.scope.is_own(local) {
             continue;
         }
         let start = check.converting().reading_starts();
@@ -1977,9 +1979,9 @@ pub fn live_held_of(
     let mut live = Vec::new();
     let mut by_path = Vec::new();
     for token in found {
-        let origin = check.state.origin_of(token.local);
+        let origin = check.scope.origin_of(token.local);
         let innermost = check
-            .state
+            .scope
             .standing_for(origin)
             .is_none_or(|(_, standing)| standing == token.local);
         if !innermost || !kept(check, token.position as usize, token.type_)? {
@@ -2093,11 +2095,12 @@ pub fn private_constructor(check: &mut Asking<'_>, type_: Value) -> Stopping<boo
     else {
         return Ok(false);
     };
-    let run = &check.state;
+    let run = &*check;
     let hidden = run
+        .members
         .constructors(mentioned.block, mentioned.member)
         .is_some_and(|constructors| constructors.iter().any(|constructor| !constructor.public));
-    Ok(hidden && run.home(mentioned.block).is_some())
+    Ok(hidden && run.members.home(mentioned.block).is_some())
 }
 
 /// The head a side of an equation is kept under: a variable, the member
@@ -2354,7 +2357,7 @@ pub fn cannot_infer(check: &mut Asking<'_>, unknown: Unknown) -> Stop {
         return Wrong::malformed().into();
     };
     let message = open_message(&entry.role);
-    check.state.error_found_by(
+    check.error_found_by(
         Code::CannotInfer,
         open_section(&entry.role),
         entry.place,
@@ -2396,11 +2399,11 @@ pub fn in_own_scope<'s, L: crate::layer::ReachesAsking<'s>, T>(
     let own = Own { unknown };
     let standing = luminus_checker_state::checker::standing_of(check.asking(), unknown);
     let environment = check.asking().writer().environment_now();
-    let run = &check.asking().state;
-    let here = run.standing(environment);
+    let run = &check.asking();
+    let here = run.scope.standing(environment);
     if here.scope == standing.scope
         && here.environment == standing.environment
-        && run.selves_at(here.surrounding) == run.selves_at(standing.surrounding)
+        && run.scope.selves_at(here.surrounding) == run.scope.selves_at(standing.surrounding)
     {
         // The writer stands there already: the rules put the unknown's
         // refinement in force, and the parts in work are its own.
@@ -2467,7 +2470,7 @@ pub fn found_at(
 /// Notes what an unknown is for and where it was made.
 fn noted(check: &mut Asking<'_>, unknown: Unknown, at: impl Where, role: Purpose) {
     let computed = check.count_kept().position_here().computed();
-    let place = at.place(&check.state);
+    let place = at.place(&check.here);
     let entry = luminus_checker_state::checker::unknowns(check).entry_mut(unknown);
     (entry.role, entry.place, entry.computed) = (role, place, computed);
 }
@@ -2480,7 +2483,7 @@ fn noted(check: &mut Asking<'_>, unknown: Unknown, at: impl Where, role: Purpose
 /// kept by the head of its result (`unify.rs`, `Hypotheses`). O(the steps
 /// of the head).
 pub fn answers(check: &mut Asking<'_>, type_: Value, opens: bool) -> Stopping<bool> {
-    let decided = check.state.decided();
+    let decided = check.members.decided();
     let read = check.read_goal_head(
         type_,
         &mut |check, function| {

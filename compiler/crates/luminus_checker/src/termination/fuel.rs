@@ -43,7 +43,7 @@ use luminus_rules::{BinderPart, DefaultPart, DefaultShape, Typed, Value};
 /// and its loops go down by a list or are refused.
 pub(crate) fn available(check: &mut Walking<'_>) -> bool {
     check
-        .state
+        .members
         .offered(Role::EveryNaturalIsAccessible)
         .is_some()
 }
@@ -62,9 +62,7 @@ pub(crate) fn binder<'s>(
     measured: usize,
 ) -> Stopping<(Typed, Made)> {
     let tests = tests_of(check, node);
-    let accessible = check
-        .state
-        .needed(Role::Accessible, at_node(node), MEASURE)?;
+    let accessible = check.needed(Role::Accessible, at_node(node), MEASURE)?;
     let subject = check.counting().subject();
     let function = luminus_checker_asking::library::mentioned(check, accessible)?;
     let type_ = luminus_checker_tokens::checked::called(
@@ -131,7 +129,7 @@ pub(crate) fn fueled_type<'s>(
         .converting()
         .telescope_kind(&telescope)
         .refused_as_none()?;
-    let depth = check.state.scope().len();
+    let depth = check.scope.entries().len();
     let telescope = std::cell::RefCell::new(telescope);
     let mut made = None;
     let typed = luminus_checker_asking::function_drivers::function_type_driven(
@@ -141,7 +139,7 @@ pub(crate) fn fueled_type<'s>(
         (None, None),
         |check, position, _| {
             if position == count {
-                let binders: Vec<(Option<&str>, luminus_rules::Local)> = check.state.scope()
+                let binders: Vec<(Option<&str>, luminus_rules::Local)> = check.scope.entries()
                     [depth..]
                     .iter()
                     .map(|entry| (entry.name, entry.local))
@@ -190,7 +188,7 @@ pub(crate) fn fueled_type<'s>(
             // reads it and not a local of the same name around the
             // function; its type is read off the function's type at it.
             let name = names.get(position).copied().flatten();
-            check.state.enter_marked(name, local, None);
+            check.scope.enter_marked(name, local, None);
             // Read by the rule again, which refuses or waits where it does
             // not fit.
             #[expect(clippy::let_underscore_must_use, reason = "the rule reads it again")]
@@ -224,7 +222,7 @@ fn tests_of(
     node: luminus_reduced::Node,
 ) -> Vec<(luminus_reduced::Node, luminus_reduced::Node)> {
     use luminus_reduced::{Binding, FunctionWritten, Naming, PartWithEnds};
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     let stands_for = &check
         .statement_walk
         .uses
@@ -347,7 +345,7 @@ fn gap(
     below: luminus_reduced::Node,
     above: luminus_reduced::Node,
 ) -> Stopping<Option<Candidate>> {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     let text =
         |node: luminus_reduced::Node| luminus_checker_report::written::spaced(statement, node);
     let (a_text, b_text) = (text(below), text(above));
@@ -504,7 +502,7 @@ fn candidate(
             // `nodes` is offered: where the run plays none, it is no
             // candidate.
             if !check.converting().counts_nodes(type_)?
-                || check.state.offered(Role::Nodes).is_none()
+                || check.members.offered(Role::Nodes).is_none()
             {
                 return Ok(None);
             }
@@ -527,6 +525,6 @@ fn measured(
     role: Role,
     arguments: &[Value],
 ) -> Stopping<Value> {
-    let played = check.state.needed(role, at_node(node), MEASURE)?;
+    let played = check.needed(role, at_node(node), MEASURE)?;
     luminus_checker_asking::library::applied(check, played, arguments)
 }

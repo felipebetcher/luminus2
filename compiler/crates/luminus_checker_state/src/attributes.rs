@@ -332,12 +332,12 @@ impl Ahead {
 /// unfolds only on closed arguments.
 pub fn carried(check: &mut Checker<'_>, ahead: Ahead) {
     if let Some(factor) = ahead.budget {
-        check.state.statement_facts.budget = Some(factor);
-        let limits = check.state.admissions.limits().times(factor.get());
+        check.here.set_budget(factor);
+        let limits = check.members.admissions().limits().times(factor.get());
         check.within(limits);
     }
     if ahead.only_when_closed {
-        check.state.statement_facts.only_when_closed = true;
+        check.here.set_only_when_closed();
     }
 }
 
@@ -378,7 +378,7 @@ pub fn read(
     target: Target,
     before: Ahead,
 ) -> Stopping<Attributes> {
-    let statement = check.state.statement;
+    let statement = check.here.statement();
     let mut read = Attributes::default();
     let mut seen: Vec<AttributeName> = Vec::new();
     for node in attributes.into_iter().flatten() {
@@ -388,7 +388,7 @@ pub fn read(
         };
         let entry = &TABLE[row];
         if before.has(row) {
-            return Err(check.state.error_found_by(
+            return Err(check.error_found_by(
                 Code::AttributeDoesNotFit,
                 "syntax.md#definitions",
                 at_node(node),
@@ -399,7 +399,7 @@ pub fn read(
         }
         read.ahead.written |= 1 << row;
         if seen.contains(&entry.name) {
-            return Err(check.state.error_found_by(
+            return Err(check.error_found_by(
                 Code::AttributeDoesNotFit,
                 "syntax.md#definitions",
                 at_node(node),
@@ -411,7 +411,7 @@ pub fn read(
         let Some(argument) = shaped(statement, entry.arguments, &arguments) else {
             return Err(misplaced(check, entry, node));
         };
-        let library = check.state.names.header().library;
+        let library = check.members.names().header().library;
         let stands = match (entry.place, target) {
             (Place::RunningFunction | Place::Function, Target::Definition { function, .. }) => {
                 function
@@ -455,7 +455,7 @@ pub fn read(
                 read.depth = Some((node, binder));
             }
             Reading::OnlyWhenClosed => {
-                check.state.statement_facts.only_when_closed = true;
+                check.here.set_only_when_closed();
                 read.ahead.only_when_closed = true;
             }
             Reading::Tag => {
@@ -473,7 +473,7 @@ pub fn read(
                     unreachable!("the argument of `role` is a name")
                 };
                 let Some(role) = Role::of_name(text) else {
-                    return Err(check.state.error_found_by(
+                    return Err(check.error_found_by(
                         Code::AttributeDoesNotFit,
                         "library.md#roles",
                         at_node(node),
@@ -481,16 +481,18 @@ pub fn read(
                             .with("name", Named::Text(text.to_owned())),
                     ));
                 };
-                let run = &check.state;
+                let run = &*check;
                 let here = run
-                    .names
+                    .members
+                    .names()
                     .header()
                     .role_module
-                    .map(|module| (module, run.statement_index));
-                let first = run.program.roles.declaration(role);
+                    .map(|module| (module, run.here.statement_index()));
+                let first = run.members.program().roles.declaration(role);
                 if first != here {
-                    let module = first.map_or("", |(module, _)| run.program.roles.name(module));
-                    return Err(check.state.error_found_by(
+                    let module =
+                        first.map_or("", |(module, _)| run.members.program().roles.name(module));
+                    return Err(check.error_found_by(
                         Code::NameDefinedTwice,
                         "library.md#roles",
                         at_node(node),
@@ -527,8 +529,8 @@ pub fn read(
                 let Argument::Number(factor) = argument else {
                     unreachable!("the argument of `budget` is a number")
                 };
-                check.state.statement_facts.budget = Some(factor);
-                let limits = check.state.admissions.limits().times(factor.get());
+                check.here.set_budget(factor);
+                let limits = check.members.admissions().limits().times(factor.get());
                 check.within(limits);
                 read.ahead.budget = Some(factor);
             }
@@ -570,7 +572,7 @@ pub fn stated_of_external(
     attributes: &Attributes,
     type_: luminus_rules::Value,
 ) -> Stopping<luminus_rules::ExternalStated> {
-    let statement = check.state.statement;
+    let statement = check.here.statement();
     let polarities: Vec<(&str, Polarity)> = attributes
         .polarity
         .iter()
@@ -654,7 +656,7 @@ fn shaped<'s>(statement: Statement<'s>, shape: Shape, arguments: &[Node]) -> Opt
 
 /// The row of the attribute at `node`.
 fn entry_of(check: &Checker<'_>, node: Node) -> &'static Entry {
-    let statement = check.state.statement;
+    let statement = check.here.statement();
     let name = AttributeName::named(statement.text(statement.attribute(node).name));
     &TABLE[row_of(name.expect("an attribute read is in the table"))]
 }
@@ -665,7 +667,7 @@ fn unknown(check: &mut Checker<'_>, name: Name) -> Stop {
         .iter()
         .map(|entry| format!("`{}`", entry.name.written()))
         .collect();
-    check.state.error(
+    check.error(
         Code::UnknownAttribute,
         at_name(name),
         Message::new("this is no attribute: the attributes are {names}")
@@ -675,7 +677,7 @@ fn unknown(check: &mut Checker<'_>, name: Name) -> Stop {
 
 /// LUS1015 at an attribute: where it stands and what it takes.
 fn misplaced(check: &mut Checker<'_>, entry: &Entry, node: Node) -> Stop {
-    check.state.error_found_by(
+    check.error_found_by(
         Code::AttributeDoesNotFit,
         "syntax.md#definitions",
         at_node(node),

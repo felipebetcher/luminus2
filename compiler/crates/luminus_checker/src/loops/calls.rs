@@ -11,7 +11,8 @@ use crate::loops::in_work::InWork;
 use crate::walk::layer::Walking;
 use luminus_checker_asking::heads::{Handed, standing};
 use luminus_checker_asking::operands::Operand;
-use luminus_checker_state::checker::{CheckAsked, Stopping, node as at_node};
+use luminus_checker_state::checker::{Stopping, node as at_node};
+use luminus_checker_state::here::CheckAsked;
 use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Children, Node};
 use luminus_rules::HoldsConverting;
@@ -63,7 +64,7 @@ pub(super) fn call_join<'s>(
     // The loop asks that what each call hands its head be of the type
     // there (`language/values.md`, `loop`): a mismatch said at the call
     // names it, and so does the proof of a cast written for it.
-    let place = check.state.place(at_node(node));
+    let place = check.here.place(at_node(node));
     let asked = CheckAsked(Some((place, "values.md#loop")));
     luminus_structures::setting::with(check, asked, |check| {
         join_called(
@@ -87,7 +88,7 @@ fn join_called<'s>(
     ),
     entries: Option<Children<'s>>,
 ) -> Stopping<Typed> {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     let given = written.len() + usize::from(opened.is_some());
     // A turn of a server loop gives the `Effects` it carries through
     // `progressed` (`servers.rs`).
@@ -110,7 +111,7 @@ fn join_called<'s>(
     for entry in entries.into_iter().flatten() {
         let entry = statement.entry(entry);
         if entry.name.is_none() {
-            return Err(check.state.error(
+            return Err(check.error(
                 Code::WrongNumberOfArguments,
                 at_node(entry.value),
                 Message::new(
@@ -158,7 +159,7 @@ pub(super) fn at_the_turn(
         return Ok(None);
     };
     // The written variables, then the opened parts, then what is carried.
-    let Some(entry) = check.state.scope().get(depth + written + 1 + carried) else {
+    let Some(entry) = check.scope.entries().get(depth + written + 1 + carried) else {
         return Ok(None);
     };
     let type_ = check.local_type(entry.local);

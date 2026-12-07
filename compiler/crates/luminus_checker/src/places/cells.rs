@@ -90,7 +90,7 @@ pub(crate) fn bind<'s>(
     name: Name,
     initial: Local,
 ) -> Stopping<()> {
-    let written = check.state.statement().text(name);
+    let written = check.here.statement().text(name);
     let held = check.local_type(initial);
     made(
         check,
@@ -111,7 +111,7 @@ pub(super) fn bind_empty<'s>(
     name: Name,
     held: Value,
 ) -> Stopping<Local> {
-    let written = check.state.statement().text(name);
+    let written = check.here.statement().text(name);
     made(check, item, Some(written), (None, held), false)
 }
 
@@ -179,7 +179,7 @@ pub(crate) fn called_frame_array<'s>(
         luminus_reduced::Children<'s>,
     )>,
 > {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     let Some((primary, postfixes)) = statement.expression(value).operand() else {
         return Ok(None);
     };
@@ -204,7 +204,7 @@ pub(crate) fn called_frame_array<'s>(
     let callee = match fields.is_empty() {
         true => {
             let written = statement.text(head);
-            luminus_checker_state::resolve::member_named(&mut check.below.state, written)
+            luminus_checker_state::resolve::member_named(&check.below, written)
         }
         false => match luminus_checker_state::resolve::path(check, head, &fields)? {
             Some((luminus_names::names::Stands::Member(block, member), taken))
@@ -417,7 +417,7 @@ pub(crate) fn read(
     if check.count_kept().position_here().erased() {
         let Some(held) = luminus_checker_tokens::address::held_at(check, node, Value::Local(at))?
         else {
-            return Err(check.state.error_found_by(
+            return Err(check.error_found_by(
                 Code::NoAccessHere,
                 "memory.md",
                 at_node(node),
@@ -426,7 +426,7 @@ pub(crate) fn read(
         };
         let Some(value) = luminus_checker_asking::heads::full_value(check, node, cell.held, held)?
         else {
-            return Err(check.state.error_found_by(
+            return Err(check.error_found_by(
                 Code::ReadOfCellNotFull,
                 "memory.md",
                 at_node(node),
@@ -522,9 +522,7 @@ pub(super) fn written_statement<'s>(
 /// The member that plays a role a local with an address reads; LUS1004,
 /// naming the form, where the run has none.
 pub(super) fn role<'s>(check: &mut Walking<'s>, node: Node, name: Role) -> Stopping<Played<'s>> {
-    check
-        .state
-        .needed(name, at_node(node), "a local with an address")
+    check.needed(name, at_node(node), "a local with an address")
 }
 
 /// The member that plays a role a local with an address reads, mentioned
@@ -551,7 +549,7 @@ pub(super) fn field_address(
 ) -> Stopping<luminus_rules::Typed> {
     match field(check, node, at, name)? {
         Field::Cell(address) => Ok(address),
-        Field::Content(..) => Err(check.state.error(
+        Field::Content(..) => Err(check.error(
             Code::NotAPlace,
             luminus_checker_state::checker::name(name),
             Message::new("an erased or `tracked` field has no cell, and so no address"),
@@ -589,12 +587,12 @@ pub(super) fn field_of(
     name: Name,
     known: Option<luminus_rules::terms::ConstructorNumber>,
 ) -> Stopping<Field> {
-    let written = check.state.statement().text(name);
+    let written = check.here.statement().text(name);
     let Some(of) = check.typing().pointed(at.type_())? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let no_such_field = |check: &mut Walking<'_>| {
-        check.state.error_found_by(
+        check.error_found_by(
             Code::NoSuchField,
             "memory.md",
             luminus_checker_state::checker::name(name),
@@ -634,7 +632,7 @@ pub(super) fn field_of(
     };
     let Some((fields, signs)) = found else {
         return Err(match !stated && check.typing().has_constructors(of)? {
-            true => check.state.error_found_by(
+            true => check.error_found_by(
                 Code::NoSuchField,
                 "memory.md",
                 luminus_checker_state::checker::name(name),
@@ -662,7 +660,7 @@ pub(super) fn field_of(
     };
     let _ = node;
     // The cell's address type is read as the known `Address`.
-    let pointer = check.state.proved(Role::Pointer, Role::Pointer)?;
+    let pointer = check.members.proved(Role::Pointer, Role::Pointer)?;
     let pointer = luminus_checker_asking::library::applied(check, pointer, &[cell])?;
     let step = check.typing().field_address(Fresh::NEW, at, field)?;
     let address = luminus_checker_asking::parts::driven(check, step, |check, _, _| {
@@ -689,7 +687,7 @@ pub(super) fn content_field(
     };
     let address = check.typing().value(&address)?;
     let no_access = |check: &mut Walking<'_>| {
-        check.state.error_found_by(
+        check.error_found_by(
             Code::NoAccessHere,
             "memory.md",
             at_node(node),
@@ -703,7 +701,7 @@ pub(super) fn content_field(
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let Some(value) = luminus_checker_asking::heads::full_value(check, node, of, content)? else {
-        return Err(check.state.error_found_by(
+        return Err(check.error_found_by(
             Code::ReadOfCellNotFull,
             "memory.md",
             at_node(node),
@@ -760,7 +758,7 @@ pub(super) fn read_at(
         _ => None,
     };
     let Some(held) = pointer else {
-        return Err(check.state.error_found_by(
+        return Err(check.error_found_by(
             Code::NoSuchField,
             "memory.md",
             at_node(node),
@@ -771,11 +769,9 @@ pub(super) fn read_at(
     };
     let free = matches!(check.converting().class_of(held?)?, class if class.in_program == luminus_rules::Answer::Yes && class.used_once == luminus_rules::Answer::No);
     let name = if free { Role::Read } else { Role::MoveOut };
-    let read = check
-        .state
-        .needed(name, at_node(node), "a read of a cell")?;
+    let read = check.needed(name, at_node(node), "a read of a cell")?;
     let function = luminus_checker_asking::library::mentioned(check, read)?;
-    let depth = check.state.scope().len();
+    let depth = check.scope.entries().len();
     let made = luminus_checker_state::checker::unknowns(check).made();
     let read = call_written(check, node, function, vec![(Some("at"), at)])?;
     crate::places::place::known_read(check, node, (began, depth, made), read)
@@ -803,14 +799,14 @@ pub(crate) fn initialized(
     if arguments.count() != 1 {
         return Ok(None);
     }
-    let Some(content) = check.state.offered(Role::Content) else {
+    let Some(content) = check.members.offered(Role::Content) else {
         return Ok(None);
     };
     let is_content = |of: luminus_rules::Mentioned<'_>| content.is(of.block, of.member);
     if !is_content(asked) {
         return Ok(None);
     }
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     // A name and a call have a type of their own: a value of the
     // `Content` expected stands as it is. Any other form, as a `match`
     // or a block, is checked against the `Content`, and what gives its

@@ -1,5 +1,5 @@
 //! A member of the library read and applied by its role: the one
-//! lookup is `CheckerState::played` (`luminus_checker_state`, `roles.rs`),
+//! lookup is `Members::played` (`luminus_checker_state`, `roles.rs`),
 //! read as needed, offered or proved; here the member found is applied
 //! to values (`applied`), mentioned for a form that names it (`library`,
 //! `mentioned`),
@@ -58,7 +58,7 @@ pub fn offered_applied(
     role: Role,
     arguments: &[Value],
 ) -> Stopping<Option<Value>> {
-    match check.state.offered(role) {
+    match check.members.offered(role) {
         Some(played) => Ok(Some(applied(check, played, arguments)?)),
         None => Ok(None),
     }
@@ -67,7 +67,7 @@ pub fn offered_applied(
 /// A role offered, as a value (`value`): none where the run plays none,
 /// which the caller reads as its own answer.
 pub fn offered_value(check: &mut Asking<'_>, role: Role) -> Stopping<Option<Value>> {
-    match check.state.offered(role) {
+    match check.members.offered(role) {
         Some(played) => Ok(Some(value(check, played)?)),
         None => Ok(None),
     }
@@ -81,7 +81,7 @@ pub fn library(
     role: Role,
     form: &'static str,
 ) -> Stopping<Typed> {
-    let played = check.state.needed(role, at_node(node), form)?;
+    let played = check.needed(role, at_node(node), form)?;
     mentioned(check, played)
 }
 
@@ -106,9 +106,7 @@ pub fn equal_of_role(
     at: impl luminus_checker_state::checker::Where,
     sides: [Value; 3],
 ) -> Stopping<Value> {
-    let equal = check
-        .state
-        .needed(Role::Equal, at, "an equation the checker states")?;
+    let equal = check.needed(Role::Equal, at, "an equation the checker states")?;
     let former = value(check, equal)?;
     Ok(crate::unify::applied(check, luminus_rules::Callee::Value(former), &sides)?.0)
 }
@@ -238,10 +236,10 @@ pub fn library_call(
 }
 
 /// `Array(Byte, count)`, written where the caller holds a member of the
-/// role `by`, whose row names `Array` and `Byte` (`CheckerState::proved`).
+/// role `by`, whose row names `Array` and `Byte` (`Members::proved`).
 pub fn bytes_type(check: &mut Asking<'_>, count: Value, by: Role) -> Stopping<Value> {
-    let byte = check.state.proved(Role::Byte, by)?;
-    let array = check.state.proved(Role::Array, by)?;
+    let byte = check.members.proved(Role::Byte, by)?;
+    let array = check.members.proved(Role::Array, by)?;
     let byte = applied(check, byte, &[])?;
     applied(check, array, &[byte, count])
 }
@@ -255,7 +253,7 @@ pub fn empty_cells<'s>(
     count: Value,
     replicate: Played<'s>,
 ) -> Stopping<Value> {
-    let content = check.state.proved(Role::Content, Role::Array)?;
+    let content = check.members.proved(Role::Content, Role::Array)?;
     let content = applied(check, content, &[element])?;
     let Some(empty) =
         crate::unify::constructor_fields(check, content, ContentForm::Uninitialized.number(), &[])?

@@ -75,7 +75,7 @@
 //! that gives it at the two values and the proof that they are related, or
 //! else the hole the checker decides under them (`respected`).
 //!
-//! A constructor a row names is written through `CheckerState::may_write`
+//! A constructor a row names is written through `Checker::may_write`
 //! (`arms`, and `opens` for a pattern that opens a record), which
 //! or-patterns and patterns inside patterns come down to.
 //!
@@ -494,7 +494,7 @@ impl Rows {
         // A proof is opened where its sequence reads its type, which a
         // meeting of the ends gives once decided (`meetings.rs`).
         if writing.ends.is_some() && check.typing().reads_motive(value.type_())? {
-            let node = check.state.statement().root();
+            let node = check.here.statement().root();
             crate::meetings::decided_early::decided_before(check, node, writing.ends)?;
         }
         let bindings =
@@ -630,7 +630,7 @@ impl Rows {
         kind: &Kind,
     ) -> Stopping<()> {
         let Place { at, value, .. } = self.places[0];
-        let local = matches!(value.as_it_stands().local(), Some(local) if check.state.locals().contains_key(&local));
+        let local = matches!(value.as_it_stands().local(), Some(local) if check.scope.locals().contains_key(&local));
         // A `match` of the core hands its default branch the scrutinee
         // back (`branch`), so there a row after the first that names it
         // takes it from the rule; an opening hands nothing back.
@@ -647,7 +647,7 @@ impl Rows {
         let bound = self.bind_place(check, 0, None)?;
         if let Some(level) = bound {
             self.untaken = false;
-            let bound = check.state.scope()[level as usize].local;
+            let bound = check.scope.entries()[level as usize].local;
             self.places[0].at = Stands::Level(level);
             self.places[0].value = bound.into();
         }
@@ -670,7 +670,7 @@ impl Rows {
         Ok(check
             .converting()
             .path_of(forced)
-            .filter(|(local, _)| check.state.locals().contains_key(local)))
+            .filter(|(local, _)| check.scope.locals().contains_key(local)))
     }
 
     /// The scrutinee where a split or a name takes it. A scrutinee that
@@ -705,7 +705,7 @@ impl Rows {
         pattern: Node,
     ) -> Stopping<Kind> {
         let type_ = self.places[place].type_;
-        let statement = check.state.statement();
+        let statement = check.here.statement();
         let form = statement.pattern(pattern);
         let tuple = form.apart().is_some_and(|(head, _)| head.is_tuple());
         if !tuple && let Some(count) = luminus_checker_tokens::pieces::fields(check, type_)? {
@@ -727,7 +727,7 @@ impl Rows {
             Some(variant) => Ok(variant),
             None => {
                 let blamed = self.blamed(place, pattern);
-                Err(check.state.error(
+                Err(check.error(
                     Code::MatchOnTypeWithoutConstructors,
                     at_node(blamed),
                     Message::new(""),
@@ -746,7 +746,7 @@ impl Rows {
             (Shape::Rigid(mentioned, _), _) => {
                 of = luminus_checker_state::checker::address(mentioned.block);
                 check
-                    .state
+                    .members
                     .constructors(mentioned.block, mentioned.member)
                     .map(<[Constructor]>::to_vec)
             }
@@ -771,7 +771,7 @@ impl Rows {
     /// place. An or-pattern is a row for each of its sides, in order.
     // tidy(ends): the patterns of the rows, each row taken past one head of its pattern, a tree
     pub(super) fn read(&self, check: &mut Walking<'_>, rows: Vec<Row>) -> Stopping<Vec<Row>> {
-        let statement = check.state.statement();
+        let statement = check.here.statement();
         let mut read = Vec::with_capacity(rows.len());
         let mut work: Vec<Row> = rows.into_iter().rev().collect();
         'rows: while let Some(mut row) = work.pop() {
@@ -822,7 +822,7 @@ impl Rows {
         signs: &[luminus_rules::Sign],
         fields: usize,
     ) -> Stopping<Vec<Test>> {
-        let statement = check.state.statement();
+        let statement = check.here.statement();
         let (entries, one): (Option<Children<'_>>, One) = match statement.pattern(pattern) {
             Pattern::Apart {
                 head: Head::Tuple,
@@ -890,7 +890,7 @@ impl Rows {
         fields: usize,
         count: usize,
     ) -> Vec<Option<Name>> {
-        let statement = check.state.statement();
+        let statement = check.here.statement();
         (fields..fields + count)
             .map(|field| {
                 rows.iter().find_map(|row| {
@@ -1030,14 +1030,14 @@ impl Rows {
                     .map(|test| test.pattern)
             });
             if let Some(pattern) = written {
-                let run = &mut check.below.state;
-                let place = run.place(at_node(pattern));
+                let run = &mut check.below;
+                let place = run.here.place(at_node(pattern));
                 check
                     .counting()
                     .field_stands_at(position as u32, place.spot());
             }
         }
-        let statement = check.state.statement();
+        let statement = check.here.statement();
         let mut bound = Vec::with_capacity(fields.len());
         for (position, (field, name)) in fields.iter().zip(names).enumerate() {
             self.from.insert(
@@ -1047,11 +1047,12 @@ impl Rows {
                     signs.get(position).and_then(|sign| sign.name.clone()),
                 ),
             );
-            let (run, writer) = check.below.state_and_rules();
-            let level = run.scope().len() as u32;
+            let run: &mut luminus_checker_state::checker::Checker<'_> = &mut check.below;
+            let writer = &mut run.rules;
+            let level = run.scope.entries().len() as u32;
             let written = name.map(|name| statement.text(name));
             bound.push(written.map(|written| writer.name(written)));
-            run.enter(written, *field);
+            run.scope.enter(written, *field);
             let type_ = check.local_type(*field);
             self.places.push(Place {
                 at: Stands::Level(level),
@@ -1071,7 +1072,7 @@ pub(super) fn opens(
     pattern: Node,
     of_tuple: bool,
 ) -> Stopping<()> {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     let written = match statement.pattern(pattern) {
         Pattern::Apart {
             head: Head::Tuple, ..
@@ -1079,7 +1080,7 @@ pub(super) fn opens(
         Pattern::Apart {
             head: Head::Tuple, ..
         } => {
-            return Err(check.state.error_found_by(
+            return Err(check.error_found_by(
                 Code::TypeMismatch,
                 "syntax.md#application",
                 at_node(pattern),
@@ -1100,7 +1101,7 @@ pub(super) fn opens(
         Some((mentioned, _)) if !of_tuple => (
             luminus_checker_state::checker::address(mentioned.block),
             check
-                .state
+                .members
                 .constructors(mentioned.block, mentioned.member)
                 .map(<[Constructor]>::to_vec)
                 .unwrap_or_default(),
@@ -1111,7 +1112,7 @@ pub(super) fn opens(
         .iter()
         .find(|constructor| constructor.name.as_deref() == written)
     {
-        return check.state.may_write(of, constructor, at_node(pattern));
+        return check.may_write(of, constructor, at_node(pattern));
     }
     Err(unknown_constructor(check, pattern, written, &known, type_))
 }

@@ -41,7 +41,7 @@
 //! Visibility is checked here and nowhere else: a name of another module
 //! is found through `Module::field`, which answers LUS1005 for one that
 //! is not `public` and LUS2011 for one the module has not, and a
-//! constructor through `CheckerState::may_write`.
+//! constructor through `Checker::may_write`.
 
 use std::sync::{Arc, OnceLock};
 

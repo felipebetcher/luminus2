@@ -126,7 +126,7 @@ pub(crate) fn read_entries(
     kind: Entries,
     one: One,
 ) -> Stopping<Vec<Option<Node>>> {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     let entries: Vec<Node> = entries.collect();
     let by_name: Option<Map<&str, usize>> = (signs.len() > SCANNED).then(|| {
         let mut map = Map::with_capacity(signs.len());
@@ -158,7 +158,7 @@ pub(crate) fn read_entries(
                 }
                 // A field with no name is taken by its place.
                 None if one == One::FieldOnly && signs.iter().any(|sign| sign.name.is_some()) => {
-                    return Err(check.state.error_found_by(
+                    return Err(check.error_found_by(
                         Code::NoSuchField,
                         "syntax.md#tuple-types",
                         at_name(name),
@@ -179,7 +179,7 @@ pub(crate) fn read_entries(
             let written = statement.text(name);
             match find(written) {
                 None => {
-                    return Err(check.state.error_found_by(
+                    return Err(check.error_found_by(
                         Code::NoBinderOfThatName,
                         kind.section(),
                         at_name(name),
@@ -188,7 +188,7 @@ pub(crate) fn read_entries(
                     ));
                 }
                 Some(position) if filled[position].is_some() => {
-                    return Err(check.state.error(
+                    return Err(check.error(
                         Code::EntryMissingOrGivenTwice,
                         at_name(name),
                         Message::new("`{name}` is given twice")
@@ -217,7 +217,7 @@ pub(crate) fn read_entries(
                         .iter()
                         .filter(|sign| sign.asked == Asked::Written)
                         .count();
-                    return Err(check.state.error(
+                    return Err(check.error(
                         Code::WrongNumberOfArguments,
                         at_node(node),
                         Message::new(
@@ -247,7 +247,7 @@ fn unnamed(
     by_place: &[(Node, usize)],
     find: impl Fn(&str) -> Option<usize>,
 ) -> Stopping<()> {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     let mut reported = false;
     for &(entry, position) in by_place {
         // A binder with no name is given by its place alone.
@@ -260,8 +260,8 @@ fn unnamed(
             Some(written) => find(statement.text(written)).is_some(),
             None => false,
         };
-        let run = &mut check.below.state;
-        let place = run.place(at_node(value));
+        let run = &mut check.below;
+        let place = run.here.place(at_node(value));
         let mut diagnostic = Diagnostic::new(
             Code::EntryWithoutName,
             place,
@@ -272,11 +272,11 @@ fn unnamed(
         if !other {
             let text = luminus_checker_report::written::first(statement, value);
             diagnostic = diagnostic.with_edit(
-                run.place(luminus_names::At::First(value)),
+                run.here.place(luminus_names::At::First(value)),
                 format!("{name} = {text}"),
             );
         }
-        run.say(diagnostic);
+        run.said.say(diagnostic);
         reported = true;
     }
     if reported {
@@ -297,7 +297,7 @@ fn out_of_order(
     at: Node,
     find: impl Fn(&str) -> Option<usize>,
 ) -> luminus_checker_state::checker::Stop {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     let named: Vec<Option<usize>> = entries
         .iter()
         .map(|&entry| {
@@ -317,27 +317,27 @@ fn out_of_order(
         .enumerate()
         .map(|(index, named)| named.or_else(|| open.next()).map(|binder| (binder, index)))
         .collect();
-    let run = &mut check.below.state;
+    let run = &mut check.below;
     let mut diagnostic = Diagnostic::new(
         Code::EntryOutOfOrder,
-        run.place(at_node(at)),
+        run.here.place(at_node(at)),
         Message::new("the entries go in the order of the declaration"),
     )
     .found_by(kind.section());
     if let Some(mut meant) = meant {
         meant.sort_unstable();
         if meant.windows(2).any(|pair| pair[0].0 == pair[1].0) {
-            run.say(diagnostic);
+            run.said.say(diagnostic);
             return luminus_checker_state::checker::Stop::Reported;
         }
         for (index, &(_, from)) in meant.iter().enumerate() {
             if from != index {
                 let text = luminus_checker_report::written::text(statement, entries[from]);
-                diagnostic = diagnostic.with_edit(run.place(at_node(entries[index])), text);
+                diagnostic = diagnostic.with_edit(run.here.place(at_node(entries[index])), text);
             }
         }
     }
-    run.say(diagnostic);
+    run.said.say(diagnostic);
     luminus_checker_state::checker::Stop::Reported
 }
 

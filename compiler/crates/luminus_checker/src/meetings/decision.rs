@@ -226,7 +226,7 @@ fn result_type(check: &mut Walking<'_>, meeting: usize) -> Stopping<Typed> {
     fields.push((Some("value"), value, None));
     for &one in &handed {
         let local = luminus_checker_asking::heads::standing(check, one)?;
-        let mark = check.state.mark_of_local(local);
+        let mark = check.scope.mark_of_local(local);
         fields.push((one.name, check.local_type(local), mark));
     }
     for members in &shared {
@@ -238,7 +238,7 @@ fn result_type(check: &mut Walking<'_>, meeting: usize) -> Stopping<Typed> {
     }
     if unreached {
         let node = check.meetings[meeting].node;
-        let empty = check.state.needed(
+        let empty = check.needed(
             luminus_names::role_table::Role::Empty,
             luminus_checker_state::checker::node(node),
             "a meeting no value reaches",
@@ -247,7 +247,7 @@ fn result_type(check: &mut Walking<'_>, meeting: usize) -> Stopping<Typed> {
         fields.push((None, empty, Some(luminus_rules::terms::Class::Ghost)));
     }
     let first = fields.len();
-    let depth = check.state.scope().len();
+    let depth = check.scope.entries().len();
     // The fields are named by their levels in the writer
     // (`writes::WriterLevel`).
     let level = luminus_checker_asking::heads::WriterLevel::now(check);
@@ -268,7 +268,7 @@ fn result_type(check: &mut Walking<'_>, meeting: usize) -> Stopping<Typed> {
                     for (group, members) in shared.iter().enumerate() {
                         for (of, part) in members {
                             if *of == at {
-                                let value = check.state.scope()[opened_from + group].local.into();
+                                let value = check.scope.entries()[opened_from + group].local.into();
                                 replacing.push((part, value));
                             }
                         }
@@ -290,7 +290,7 @@ fn result_type(check: &mut Walking<'_>, meeting: usize) -> Stopping<Typed> {
                             let held = &answers[at];
                             held.path
                                 .is_empty()
-                                .then(|| check.state.mark_of_local(held.local))?
+                                .then(|| check.scope.mark_of_local(held.local))?
                         });
                     (None, type_, mark)
                 }
@@ -306,7 +306,7 @@ fn result_type(check: &mut Walking<'_>, meeting: usize) -> Stopping<Typed> {
             })
         },
         |_, _, _, _| Ok(DefaultPart::Written),
-        |check, _, local| check.state.enter(None, local),
+        |check, _, local| check.scope.enter(None, local),
     )
 }
 
@@ -459,7 +459,7 @@ pub(crate) fn opened_fields<'s>(
     check: &Walking<'s>,
     meeting: usize,
 ) -> Vec<Option<luminus_checker_asking::heads::Handed<'s>>> {
-    let run = &check.below.state;
+    let run = &check.below;
     let meeting = &check.meetings[meeting];
     let Some(decided) = meeting.decided.as_ref() else {
         return Vec::new();
@@ -479,14 +479,15 @@ pub(crate) fn opened_fields<'s>(
         fields.push(match outside {
             Some(local) => {
                 let local = &local;
-                let origin = run.origin_of(*local);
+                let origin = run.scope.origin_of(*local);
                 let name = run
+                    .scope
                     .locals()
                     .get(local)
-                    .map(|&binder| run.binders()[binder as usize].level as usize)
+                    .map(|&binder| run.scope.binders()[binder as usize].level as usize)
                     .and_then(|level| {
-                        let name = run.scope().get(level)?.name?;
-                        (run.find_depth(name) == Some(level)).then_some(name)
+                        let name = run.scope.entries().get(level)?.name?;
+                        (run.scope.find_depth(name) == Some(level)).then_some(name)
                     });
                 Some(luminus_checker_asking::heads::Handed {
                     origin,

@@ -118,11 +118,11 @@ pub fn instance_of<'s>(
     asked: &Asked,
     applied: Applied,
 ) -> Stopping<Option<Instance<'s>>> {
-    let Some(trait_) = check.state.offered(trait_) else {
+    let Some(trait_) = check.members.offered(trait_) else {
         return Ok(None);
     };
     let of = match (&asked.head, asked.function) {
-        (Head::Former(former), _) => match check.state.instance_told((trait_.key(), *former))? {
+        (Head::Former(former), _) => match check.instance_told((trait_.key(), *former))? {
             Some((Some(block), member)) => InstanceOf::Member(block, member),
             Some((None, _)) | None => return Ok(None),
         },
@@ -184,7 +184,7 @@ fn fractional_or_refused<'s>(
         Some(instance) => Ok(instance),
         None => {
             let token = luminus_checker_report::printer::printed(check, held.type_);
-            Err(check.state.error_found_by(
+            Err(check.error_found_by(
                 Code::AccessNotWhole,
                 "proofs.md#splits",
                 at_node(node),
@@ -291,9 +291,7 @@ pub(crate) fn part_taken(
         Parts::Same => return Ok(Taken::Held(cast_to(check, node, held, asked, &[position])?)),
         Parts::Below(below) => below,
     };
-    let rest = check
-        .state
-        .needed(Role::PartRest, at_node(node), "a part taken from a token")?;
+    let rest = check.needed(Role::PartRest, at_node(node), "a part taken from a token")?;
     let rest = luminus_checker_asking::library::applied(check, rest, &[has, wanted, below])?;
     // Of two closed parts the rest is written as the closed part it
     // computes to, which converts with it.
@@ -360,10 +358,7 @@ fn part_compared(
         Err(stop) => return Err(stop),
     };
     let below = luminus_rules::Typing::aside(check, |check| {
-        let less =
-            check
-                .state
-                .needed(Role::PartLess, at_node(node), "a part taken from a token")?;
+        let less = check.needed(Role::PartLess, at_node(node), "a part taken from a token")?;
         let goal = luminus_checker_asking::library::applied(check, less, &[wanted, has])?;
         Ok(match prove(check, node, goal)? {
             Proved::Yes(proof) => Parts::Below(proof),
@@ -401,7 +396,7 @@ fn closed_rest(
         return Ok(None);
     };
     // A rest is asked: `part_rest`'s row names `part_fraction`.
-    let fraction = check.state.proved(Role::PartFraction, Role::PartRest)?;
+    let fraction = check.members.proved(Role::PartFraction, Role::PartRest)?;
     Ok(Some(luminus_checker_asking::library::applied(
         check,
         fraction,
@@ -413,10 +408,8 @@ fn closed_rest(
 /// whole access a contradiction answers with reads.
 pub fn whole_part(check: &mut Tokens<'_>, node: Node) -> Stopping<Value> {
     const WHOLE: &str = "the whole access a contradiction answers with";
-    let fraction = check
-        .state
-        .needed(Role::PartFraction, at_node(node), WHOLE)?;
-    let natural = check.state.needed(Role::Natural, at_node(node), WHOLE)?;
+    let fraction = check.needed(Role::PartFraction, at_node(node), WHOLE)?;
+    let natural = check.needed(Role::Natural, at_node(node), WHOLE)?;
     let one = closed_natural(check, natural, &[1])?;
     luminus_checker_asking::library::applied(check, fraction, &[one, one])
 }
@@ -443,7 +436,7 @@ fn closed_part(check: &mut Tokens<'_>, part: Value) -> Stopping<Option<(Vec<u32>
 /// A closed `Natural` as a value.
 fn natural(check: &mut Tokens<'_>, node: Node, words: &[u32]) -> Stopping<Option<Value>> {
     let _ = node;
-    let Some(natural) = check.state.offered(Role::Natural) else {
+    let Some(natural) = check.members.offered(Role::Natural) else {
         return Ok(None);
     };
     Ok(Some(closed_natural(check, natural, words)?))
@@ -629,7 +622,7 @@ pub(crate) fn forgotten(
 
 /// LUS4006: an empty cell is asked of one whose value is used once.
 fn cannot_die(check: &mut Tokens<'_>, node: Node) -> Stop {
-    check.state.error_found_by(
+    check.error_found_by(
         Code::CellCannotDie,
         "memory.md",
         at_node(node),
@@ -698,7 +691,7 @@ fn cells_asked_empty(check: &mut Tokens<'_>, token: Value, content: Value) -> St
     };
     // Where the run plays no `replicate`, no content is written
     // `[.Uninitialized; n]`.
-    let Some(replicate) = check.state.offered(Role::Replicate) else {
+    let Some(replicate) = check.members.offered(Role::Replicate) else {
         return Ok(false);
     };
     let empty =
@@ -985,7 +978,7 @@ fn part_short(
         .with("held", Named::Text(has));
     let mut diagnostic = luminus_diagnostics::Diagnostic::new(
         Code::AccessNotWhole,
-        check.state.place(at_node(node)),
+        check.here.place(at_node(node)),
         message,
     )
     .found_by("tokens.md#the-search-for-tokens");
@@ -1007,6 +1000,6 @@ fn part_short(
             Message::new("part {part} went here").with("part", Named::Text(part)),
         );
     }
-    check.state.say(diagnostic);
+    check.said.say(diagnostic);
     Stop::Reported
 }

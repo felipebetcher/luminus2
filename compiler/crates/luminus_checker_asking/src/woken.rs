@@ -10,7 +10,8 @@
 use crate::layer::Asking;
 use crate::unify::{at_an_end, compare, owed_compared};
 use luminus_checker_report::blame::blame;
-use luminus_checker_state::checker::{CheckAsked, Stopping};
+use luminus_checker_state::checker::Stopping;
+use luminus_checker_state::here::CheckAsked;
 use luminus_checker_state::unknowns::{TakenUpBy, Waits};
 use luminus_rules::HoldsCounting;
 use luminus_rules::Value;
@@ -24,7 +25,7 @@ pub fn fits(
     expected: Value,
     at: impl luminus_checker_state::checker::Where,
 ) -> Stopping<()> {
-    let place = at.place(&check.state);
+    let place = at.place(&check.here);
     compare(check, found, expected, place)
 }
 

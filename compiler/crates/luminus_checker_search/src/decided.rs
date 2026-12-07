@@ -510,8 +510,8 @@ fn read_locals(
     // The locals of the scope, then the binders the goal opened, then
     // those of the branches of a proof by cases it stands in.
     let mut scope: Vec<luminus_rules::Local> = check
-        .state
-        .scope()
+        .scope
+        .entries()
         .iter()
         .map(|entry| entry.local)
         .collect();
@@ -823,7 +823,7 @@ fn asked_by(check: &mut Searching<'_>, unknown: Unknown) -> String {
         return "the checker".to_owned();
     };
     // The place of a hole is read in its own statement.
-    let written = check.state.written(entry.place);
+    let written = check.here.written(entry.place);
     let operator = match written.at {
         At::Node(node) => written.statement.expression(node).operation().is_some(),
         At::Text(_) | At::First(_) | At::Before(_) => false,
@@ -856,7 +856,7 @@ fn asked_by(check: &mut Searching<'_>, unknown: Unknown) -> String {
 /// The search refuted the problem of every hypothesis but not that of
 /// those its certificate named: a fault of the compiler.
 pub(crate) fn fault(check: &mut Searching<'_>, at: impl Where) -> Stop {
-    check.state.error(
+    check.error(
         Code::CompilerFault,
         at,
         Message::new("the hypotheses a decided goal used do not decide it alone"),
@@ -883,7 +883,7 @@ fn through_goal(
     // `number(a) == number(b)`, at the number system.
     let left = luminus_checker_asking::views::number(check, view, found.left)?;
     let right = luminus_checker_asking::views::number(check, view, found.right)?;
-    let Some(equal) = check.state.offered(Role::Equal) else {
+    let Some(equal) = check.members.offered(Role::Equal) else {
         return Ok(None);
     };
     let equal = equal.target(check);

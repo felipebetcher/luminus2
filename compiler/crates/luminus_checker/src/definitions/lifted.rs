@@ -23,7 +23,7 @@ use luminus_rules::{AwaitedBody, AwaitedSignature, Expected, Fresh, Typed, Value
 /// (`language/theory.md`, rule 6 of Rules): the field holds the name of
 /// the member, which is an action or none by its own body.
 pub(crate) fn lifts(check: &Walking<'_>) -> bool {
-    check.state.scope().is_empty() && check.count_kept().given_whole()
+    check.scope.entries().is_empty() && check.count_kept().given_whole()
 }
 
 /// Writes a function as a member of the block: `walk` answers the type of

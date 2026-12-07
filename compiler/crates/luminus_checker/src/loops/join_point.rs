@@ -47,7 +47,7 @@ pub(crate) fn loop_<'s>(
     expected: Option<Expected>,
 ) -> Stopping<Typed> {
     let subject = check.counting().subject();
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     let text = statement.text(name);
     // The written variables are the locals around it the body writes.
     let written = written_locals(check, node)?;
@@ -68,7 +68,7 @@ pub(crate) fn loop_<'s>(
     let entry = entry_invariants(check, node, &written, &invariants, found_owed.as_ref())?;
     // An invariant's name hides the local of that name around the loop.
     let mut bound = written.clone();
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     for item in &invariants {
         if let Some((name, _)) = statement.binder(item.node()).bound() {
             bound.push(statement.text(name));
@@ -140,7 +140,7 @@ pub(crate) fn loop_<'s>(
                 (handed.0.clone(), named.clone()),
                 (value, crate::meetings::meeting::Begins::Here),
             )?;
-            let depth = check.state.scope().len();
+            let depth = check.scope.entries().len();
             let own_ends = crate::writes::ends_begun(
                 check,
                 Ends {
@@ -299,12 +299,12 @@ fn join_in<'s>(
     });
     // The join point is a name of the sequence with no name of the
     // source: the loop's name is in scope in its body alone.
-    check.state.enter(None, binding.name());
+    check.scope.enter(None, binding.name());
     let in_work = InWork {
         name,
         node,
         join: binding.name(),
-        depth: check.state.scope().len(),
+        depth: check.scope.entries().len(),
         ends,
         written: written.to_vec(),
         carried: carried.to_vec(),
@@ -316,7 +316,7 @@ fn join_in<'s>(
         crate::termination::measure::begins(check, binding.name(), layout.fuel_at(), made)
     });
     let (in_work, function) = crate::walk::layer::framed(check, in_work, |check, _| {
-        let inside = check.state.scope().len();
+        let inside = check.scope.entries().len();
         let level = WriterLevel::now(check);
         let source = SourceBinders::new(check, invariants);
         let expected = binding.expected();
@@ -339,24 +339,24 @@ fn join_in<'s>(
                 // its own that a loop within could carry.
                 Place::Written(at) => match rebinding.stood_for(at) {
                     Some(outside) => {
-                        let origin = check.state.origin_of(outside);
+                        let origin = check.scope.origin_of(outside);
                         check
-                            .state
+                            .scope
                             .enter_standing_for(Some(written[at]), local, mark, origin);
                     }
-                    None => check.state.enter_marked(Some(written[at]), local, mark),
+                    None => check.scope.enter_marked(Some(written[at]), local, mark),
                 },
                 Place::Carried(at) if !carried[at].cell => {
                     let origin = carried[at].origin;
                     check
-                        .state
+                        .scope
                         .enter_standing_for(carried[at].name, local, mark, origin);
                 }
-                Place::Carried(at) => check.state.enter_marked(carried[at].name, local, mark),
-                Place::Opened => check.state.enter_own(local, mark),
+                Place::Carried(at) => check.scope.enter_marked(carried[at].name, local, mark),
+                Place::Opened => check.scope.enter_own(local, mark),
                 Place::Fuel => {
                     crate::termination::measure::binder_entered(check, local);
-                    check.state.enter_own(local, mark);
+                    check.scope.enter_own(local, mark);
                 }
                 // An invariant stands for what the entry found, which the
                 // search inside does not offer.
@@ -371,7 +371,7 @@ fn join_in<'s>(
             |check, _, asked| {
                 hand_on(check, body, ends);
                 if let Some(head) = head {
-                    let binders: Vec<luminus_rules::Local> = check.state.scope()
+                    let binders: Vec<luminus_rules::Local> = check.scope.entries()
                         [inside..=inside + layout.written]
                         .iter()
                         .map(|entry| entry.local)
@@ -401,7 +401,7 @@ fn join_in<'s>(
         }
     };
     let calls = check.typing().join_calls()?;
-    let place = check.state.place(at_node(node));
+    let place = check.here.place(at_node(node));
     let mut waits = false;
     let order = match (unbounded, fuel) {
         (_, Some(fuel)) => {
@@ -414,7 +414,7 @@ fn join_in<'s>(
         (true, None) => Ok(None),
         (false, None) => match luminus_checker_state::termination::join_order(&calls, place) {
             Some(order) => Ok(Some(order)),
-            None => Err(check.state.error_found_by(
+            None => Err(check.error_found_by(
                 Code::CannotProveItEnds,
                 "values.md#loop",
                 at_node(node),
@@ -453,7 +453,7 @@ fn join_in<'s>(
                     luminus_rules::Refusal::Wrong(luminus_rules::Wrong::Recursion)
                 ) =>
         {
-            return Err(check.state.error_found_by(
+            return Err(check.error_found_by(
                 Code::CannotProveItEnds,
                 "values.md#loop",
                 at_node(node),

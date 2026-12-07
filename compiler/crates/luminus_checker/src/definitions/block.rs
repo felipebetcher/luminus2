@@ -34,7 +34,7 @@ use crate::definitions::types::field_place;
 use crate::statement_end::members_owed::statement_ends;
 use crate::walk::layer::Walking;
 use luminus_checker_report::blame::said;
-use luminus_checker_state::checker::{Answered as _, Checker, CheckerState, Stop, node as at_node};
+use luminus_checker_state::checker::{Answered as _, Checker, Stop, node as at_node};
 use luminus_checker_state::layer::CheckerLayer;
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_names::blocks::BlockSource;
@@ -85,15 +85,13 @@ pub fn check_block<'s>(
         .expect("a check made now has lent nothing");
     let mut check = Walking::new(luminus_checker_tokens::layer::Tokens::new(
         luminus_checker_search::layer::Searching::new(luminus_checker_asking::layer::Asking::new(
-            Checker {
-                rules: rules_check,
-                state: CheckerState::new(
-                    (statements, first),
-                    (names, program),
-                    (admissions, errors_said),
-                    &luminus_checker_search::deciders::DECIDED,
-                ),
-            },
+            Checker::new(
+                rules_check,
+                (statements, first),
+                (names, program),
+                (admissions, errors_said),
+                &luminus_checker_search::deciders::DECIDED,
+            ),
         )),
     ));
     // The operations of numbers the block stands on, before anything is
@@ -106,10 +104,10 @@ pub fn check_block<'s>(
         check.converting().forget_met();
         // Each statement spends within the budgets of the run, and its
         // `budget(n)` raises them from the attribute on.
-        let run = check.state.admissions().limits();
+        let run = check.members.admissions().limits();
         check.within(run);
-        let diagnostics = check.state.said().len();
-        let declared = check.state.places().len();
+        let diagnostics = check.said.said().len();
+        let declared = check.members.places().len();
         let outcome = statement(&mut check, &mut exports);
         statement_ends(&mut check, outcome, diagnostics, declared);
         // A definition alone in its cycle with no list is walked again,
@@ -123,24 +121,15 @@ pub fn check_block<'s>(
     luminus_checker_state::termination::block_ends(&mut check);
     luminus_checker_asking::actions::settle(&mut check);
     luminus_checker_state::roles::rows_told(&mut check);
-    let (
-        Checker {
-            rules: block_check,
-            state,
-        },
-        mut walked,
-    ) = check.into_parts();
-    let mut ended = Checker {
-        rules: block_check.block_ends(),
-        state,
-    };
+    let (block_check, mut walked) = check.into_parts();
+    let mut ended = block_check.with_rules(Check::block_ends);
     block_end_said(&mut ended, &mut walked, statements);
     // Where the block said an error, or a definition mentions a name with
     // no type, what the admission refuses was said already: the rules
     // refuse it, and nothing more is said of it.
     let reported =
         !walked.logs.not_checked.is_empty()
-            || ended.state.said().iter().any(|diagnostic| {
+            || ended.said.said().iter().any(|diagnostic| {
                 diagnostic.code.severity() == luminus_diagnostics::Severity::Error
             });
     let shapes = std::mem::take(&mut walked.shapes);
@@ -170,11 +159,7 @@ pub fn check_block<'s>(
         file_blocks: names.order(),
         elsewhere,
     };
-    let Checker {
-        rules: judged,
-        state,
-    } = ended;
-    let mut run = state.into_ended();
+    let (judged, mut run) = ended.into_ended();
     let (frozen, region) = judged.admit(run.admissions, &shapes, run.errors_said, &lemmas);
     let set_apart: Vec<(Arc<Block>, Vec<Member>)> = frozen
         .as_ref()
@@ -494,7 +479,7 @@ fn block_end_said<'s>(
     statements: &'s [Statement<'s>],
 ) {
     let end = check.end().clone();
-    let root = check.state.statement().root();
+    let root = check.here.statement().root();
     luminus_checker_report::usage::said(check, end.owed.clone(), at_node(root));
     for (former, refusal) in &end.formers {
         let written = walked
@@ -505,7 +490,7 @@ fn block_end_said<'s>(
             .map(|&(_, index, name)| (index, name));
         if let Some((index, name)) = written {
             check
-                .state
+                .here
                 .stand_in_statement(statements[index as usize], index);
             match Stop::from(*refusal) {
                 // What its former waits on was said where it was written.
@@ -519,7 +504,7 @@ fn block_end_said<'s>(
         // What a field waits on was said where it was written.
         Stop::Waits(_) | Stop::Reported => {}
         Stop::Refusal(refused) => {
-            let at = check.state.statement().root();
+            let at = check.here.statement().root();
             said(check, refused.wrong(), at_node(at));
         }
     };
@@ -531,7 +516,7 @@ fn block_end_said<'s>(
                 None => "the type being defined stands in an index",
             };
             let place = field_place(check, &walked.fields, *constructor, *field);
-            check.state.say(Diagnostic::new(
+            check.said.say(Diagnostic::new(
                 Code::NotStrictlyPositive,
                 place,
                 Message::new(message),
@@ -543,7 +528,7 @@ fn block_end_said<'s>(
         Err(refusal) => stuck(check, refusal),
         Ok(Some((constructor, field))) => {
             let place = field_place(check, &walked.fields, *constructor, Some(*field));
-            check.state.say(Diagnostic::new(
+            check.said.say(Diagnostic::new(
                 Code::OfItsThreadStored,
                 place,
                 Message::new(
@@ -560,7 +545,7 @@ fn block_end_said<'s>(
     for &spot in &end.leaned {
         let place = Place::of_spot(spot)
             .unwrap_or_else(|| luminus_checker_state::checker::standing_place(check));
-        check.state.say(
+        check.said.say(
             Diagnostic::new(
                 Code::CallIsNoTerm,
                 place,
@@ -575,15 +560,16 @@ fn block_end_said<'s>(
     // where the block ends: said where it was asked, unless the block
     // said an error already, which a statement that failed leaves.
     let said = check
-        .state
+        .said
         .said()
         .iter()
         .any(|diagnostic| diagnostic.code.severity() == luminus_diagnostics::Severity::Error);
     if let (Err(unmet), false) = (&end.comparisons, said) {
         let place = Place::of_spot(unmet.spot)
             .unwrap_or_else(|| luminus_checker_state::checker::standing_place(check));
-        let run = &mut check.state;
-        run.stand_in_statement(statements[place.statement() as usize], place.statement());
+        let run = &mut *check;
+        run.here
+            .stand_in_statement(statements[place.statement() as usize], place.statement());
         #[expect(
             clippy::wildcard_enum_match_arm,
             reason = "every other refusal is said by `blame`, which names each"

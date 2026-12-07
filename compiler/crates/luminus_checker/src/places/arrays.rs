@@ -49,8 +49,8 @@ fn erased_here(check: &Walking<'_>) -> bool {
 /// `List(Content(held))`, the type of the cells of an array of `held`.
 fn cells_type(check: &mut Walking<'_>, node: Node, held: Value) -> Stopping<Value> {
     let at = luminus_checker_state::checker::node(node);
-    let content = check.state.needed(Role::Content, at, "an array")?;
-    let list = check.state.needed(Role::List, at, "an array")?;
+    let content = check.needed(Role::Content, at, "an array")?;
+    let list = check.needed(Role::List, at, "an array")?;
     let content = luminus_checker_asking::library::applied(check, content, &[held])?;
     luminus_checker_asking::library::applied(check, list, &[content])
 }

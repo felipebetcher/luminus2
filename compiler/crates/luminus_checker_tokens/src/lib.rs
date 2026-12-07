@@ -241,7 +241,7 @@ pub(crate) use request::{Proved, prove};
 /// The head of the former that plays a role of the library.
 /// A role offered: none where the run plays none, and no token is of it.
 fn role_head(check: &mut Tokens<'_>, role: Role) -> Option<Head> {
-    let played = check.state.offered(role)?;
+    let played = check.members.offered(role)?;
     Some(Head::former(played.block(), played.member()))
 }
 
@@ -1071,7 +1071,7 @@ pub(crate) fn halved(check: &mut Tokens<'_>, node: Node, held: Held) -> Stopping
         return Err(several(check, node, true, std::iter::once(&held)));
     };
     let has = asked.arguments[part];
-    let half = check.state.needed(
+    let half = check.needed(
         Role::PartHalf,
         at_node(node),
         "several open requests at one token",
@@ -1417,7 +1417,7 @@ fn chosen(
         // visible: it is its module's to open (`language/tokens.md`,
         // Opening).
         Found::Missing(_) if moves && held_where_hidden(check, &asked.head)? => {
-            return Err(check.state.error_found_by(
+            return Err(check.error_found_by(
                 Code::TokensOpenedOutsideModule,
                 "tokens.md#the-search-for-tokens",
                 at_node(node),
@@ -1711,8 +1711,8 @@ pub(crate) fn opened_alone(check: &mut Tokens<'_>, node: Node, head: &Head) -> S
 /// formers met).
 fn held_where_hidden(check: &mut Tokens<'_>, head: &Head) -> Stopping<bool> {
     let locals: Vec<Local> = check
-        .state
-        .scope()
+        .scope
+        .entries()
         .iter()
         .map(|entry| entry.local)
         .collect();

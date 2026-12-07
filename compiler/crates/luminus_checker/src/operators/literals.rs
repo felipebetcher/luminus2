@@ -247,7 +247,7 @@ pub(crate) fn number(
         // No integer type is the default: where nothing runs the
         // number is of the numbers the checker reasons with.
         if !check.count_kept().position_here().erased() {
-            return Err(check.state.error_found_by(
+            return Err(check.error_found_by(
                 Code::CannotInfer,
                 "values.md#literals",
                 at_node(node),
@@ -257,7 +257,7 @@ pub(crate) fn number(
             ));
         }
         if check.converting().waits_on(expected.type_())?.is_none() {
-            return Err(check.state.error_found_by(
+            return Err(check.error_found_by(
                 Code::CannotInfer,
                 "values.md#literals",
                 at_node(node),
@@ -339,7 +339,7 @@ fn float(
         | Numeric::Fixed { .. }
         | Numeric::Part
         | Numeric::Rational
-        | Numeric::Other => Err(check.state.error_found_by(
+        | Numeric::Other => Err(check.error_found_by(
             Code::TypeMismatch,
             "values.md#literals",
             at_node(node),
@@ -361,7 +361,7 @@ fn float_at(
     double: Option<bool>,
 ) -> Stopping<Typed> {
     let text: String = check
-        .state
+        .here
         .statement()
         .digits(literal)
         .chars()
@@ -553,7 +553,7 @@ pub(crate) fn vector(
                 None => match luminus_checker_asking::unify::converted(check, length, counted)? {
                     luminus_rules::Conversion::Equal => None,
                     luminus_rules::Conversion::Apart(_) | luminus_rules::Conversion::Blocked(_) => {
-                        return Err(check.state.error_found_by(
+                        return Err(check.error_found_by(
                             Code::TypeMismatch,
                             "memory.md#vectors",
                             at_node(count),
@@ -651,7 +651,7 @@ pub(crate) fn vector(
 
 /// LUS2001: a vector literal of a count no lanes have.
 fn no_lanes(check: &mut Walking<'_>, node: Node, count: &[u32]) -> Stop {
-    check.state.error_found_by(
+    check.error_found_by(
         Code::TypeMismatch,
         "memory.md#vectors",
         at_node(node),
@@ -667,7 +667,7 @@ fn no_lanes(check: &mut Walking<'_>, node: Node, count: &[u32]) -> Stop {
 /// `Text` itself, where nothing does. The search reads its `Frozen` by its
 /// address (`luminus_checker_tokens`).
 fn string<'s>(check: &mut Walking<'s>, node: Node, literal: Literal) -> Stopping<Typed> {
-    let bytes = check.state.statement().bytes(literal);
+    let bytes = check.here.statement().bytes(literal);
     let name = if check.count_kept().position_here().erased() {
         Role::TextOf
     } else {

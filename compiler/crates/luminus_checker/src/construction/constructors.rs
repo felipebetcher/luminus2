@@ -1,7 +1,7 @@
 //! A constructor applied to its fields, with or without its type before
 //! the dot (`language/syntax.md`, Inductive types).
 //!
-//! A constructor is written through `CheckerState::may_write` where a value
+//! A constructor is written through `Checker::may_write` where a value
 //! is built (`constructing`), and a record of a type from its fields
 //! walked apart (`record_of`).
 //!
@@ -282,7 +282,7 @@ pub(crate) fn record_of(
 /// The mark, whether it is `constant`, and the type of a type written
 /// at the head of a binder or of a statement (`luminus_names`, `marks.rs`).
 pub(crate) fn marked_type(check: &Walking<'_>, declared_type: Node) -> (Option<Class>, bool, Node) {
-    marking(check.state.statement(), declared_type).of_binder(declared_type)
+    marking(check.here.statement(), declared_type).of_binder(declared_type)
 }
 
 /// A constructor called on its entries, against the type expected: an
@@ -294,7 +294,7 @@ pub(crate) fn construct_called<'s>(
     (primary, mut postfixes): (Node, Children<'s>),
     expected: Expected,
 ) -> Stopping<Typed> {
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     let name = statement
         .expression(primary)
         .constructor()
@@ -309,7 +309,7 @@ pub(crate) fn construct_called<'s>(
         // What follows reads the constructor's value, which takes its type
         // from nothing around it (`language/syntax.md`, Application,
         // Constructors).
-        _ => Err(check.state.error(
+        _ => Err(check.error(
             Code::ConstructorWithoutType,
             at_node(node),
             Message::new(""),

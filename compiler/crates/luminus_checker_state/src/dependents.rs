@@ -106,8 +106,8 @@ pub fn dependents_of(
 
 fn index<'c>(check: &'c mut Checker<'_>, read: Read) -> &'c mut ByLocalNamed {
     match read {
-        Read::Type => &mut check.state.dependents.types,
-        Read::Value => &mut check.state.dependents.values,
+        Read::Type => &mut check.dependents.types,
+        Read::Value => &mut check.dependents.values,
     }
 }
 
@@ -167,15 +167,15 @@ fn asked(
 
 /// Enters the binders of the scope past those the index entered.
 fn enter(check: &mut Checker<'_>, read: Read) -> Stopping<()> {
-    let run = &check.state;
+    let run = &*check;
     let indexed = match read {
         Read::Type => &run.dependents.types.indexed,
         Read::Value => &run.dependents.values.indexed,
     };
-    let kept = run.indexed_standing(indexed, |&binder| binder);
+    let kept = run.scope.indexed_standing(indexed, |&binder| binder);
     index(check, read).indexed.truncate(kept);
-    for position in kept..check.state.scope.len() {
-        let entry = &check.state.scope[position];
+    for position in kept..check.scope.entries().len() {
+        let entry = &check.scope.entries()[position];
         let (local, binder) = (entry.local, entry.binder);
         index(check, read).indexed.push(binder);
         let dependent = Dependent {

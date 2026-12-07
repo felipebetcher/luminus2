@@ -36,7 +36,7 @@ pub fn declared(
         Some(layout) => check.crossing(layout, type_, variadic, None)?,
         None => None,
     };
-    let statement = check.state.statement();
+    let statement = check.here.statement();
     let refusals = crossing
         .as_ref()
         .map(|crossing| crossing.prototype.refusals())
@@ -65,8 +65,8 @@ pub fn declared(
                 "pass a `Pointer` to it, or vectors of 8 or 16 bytes, which every target passes in its vector registers"
             }
         };
-        let place = check.state.place(at);
-        check.state.say(luminus_diagnostics::Diagnostic::new(
+        let place = check.here.place(at);
+        check.said.say(luminus_diagnostics::Diagnostic::new(
             refused_code(refused),
             place,
             Message::new(message),
@@ -76,9 +76,11 @@ pub fn declared(
         Some(symbol) => statement.bytes(symbol),
         None => statement.text(name).as_bytes().to_vec(),
     };
-    let run = &mut check.state;
-    let place = run.place(At::Text(symbol.map_or(name.text(), Literal::text)));
-    run.keep_symbol(ExternalSymbol {
+    let run = &mut *check;
+    let place = run
+        .here
+        .place(At::Text(symbol.map_or(name.text(), Literal::text)));
+    run.members.keep_symbol(ExternalSymbol {
         symbol: written,
         prototype: crossing.map(|crossing| crossing.prototype),
         member: Some(member),
