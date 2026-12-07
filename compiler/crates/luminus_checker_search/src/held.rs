@@ -384,25 +384,27 @@ impl Held {
     }
 
     /// Whether the problem refutes a goal, which is read as `ask` reads
-    /// it.
+    /// it. A search that spends the operations of the question, or one
+    /// asked with none left, is the bound passed and no answer
+    /// (`language/errors.md`, Limits).
     pub(crate) fn refutes(
         &mut self,
         check: &mut Searching<'_>,
         goal: &Goal<'_>,
         type_: Value,
     ) -> Stopping<bool> {
-        // With no operation left to the question a search stops where it
-        // begins, and refutes nothing: none is made.
+        let passed = || luminus_rules::Wrong::Bound(Budget::Operations).into();
         if crate::deciders::budget(check, goal)?.operations == 0 {
-            return Ok(false);
+            return Err(passed());
         }
         let Some(opened) = self.terms(check, goal, type_, None)? else {
             return Ok(false);
         };
-        Ok(matches!(
-            self.ask(check, goal, &opened)?,
-            Some(Asked::Refuted(_))
-        ))
+        match self.ask(check, goal, &opened)? {
+            Some(Asked::Refuted(_)) => Ok(true),
+            Some(Asked::Stopped) => Err(passed()),
+            Some(Asked::Holds(_)) | None => Ok(false),
+        }
     }
 
     /// A solution of the problem with no goal, found again only where the

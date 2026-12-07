@@ -1531,17 +1531,24 @@ fn contradiction_in_front(
 /// what is done: no token answers, one is in doubt, an address is proved
 /// the same by no more than decided equality (`address.rs`), or a token
 /// is at stake at the end of a meeting (`luminus_checker`, `meetings.rs`, `reached`).
+/// A budget passed deciding it is LUS9002, and no answer: a larger one may
+/// prove the contradiction (`language/errors.md`, Limits).
 pub fn contradicts(check: &mut Tokens<'_>, node: Node) -> Stopping<bool> {
-    luminus_rules::Typing::aside(check, |check| {
+    let proved = luminus_rules::Typing::aside(check, |check| {
         let Some(empty) =
             luminus_checker_asking::library::offered_applied(check, Role::Empty, &[])?
         else {
-            return Ok::<_, Stop>(false);
+            return Ok::<_, Stop>(None);
         };
         // A contradiction not known yet waits: where it is asked, whether
         // one holds changes what is done.
-        Ok(matches!(prove(check, node, empty)?, Proved::Yes(_)))
-    })
+        prove(check, node, empty).map(Some)
+    })?;
+    match proved {
+        Some(Proved::Yes(_)) => Ok(true),
+        Some(Proved::Stopped(spent)) => Err(crate::errors::budget(check, node, spent)),
+        Some(Proved::No(_)) | None => Ok(false),
+    }
 }
 
 /// `contradicts` where paths meet, read there (`language/syntax.md`,
