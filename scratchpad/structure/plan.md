@@ -111,14 +111,22 @@ No task, because the verification of the designs refuted them: an order
 enforced between the folders of the walk, typing in four crates,
 conversion split by concept.
 
-### Open before the crates of step 4 are cut
+### How what only the rules call is held
 
-What only the rules may call is held by traits a driver cannot name
-(`*ForRules`): 64 traits of 216 methods now, 9 traits before step 3. They
-stand because the rules are six crates and Rust has no visibility for a
-set of crates. Each method is written twice, in the trait and in its
-`impl`. Each crate step 4 cuts adds to them. Whether that is the right
-way to hold it is decided before the search and the layout are cut.
+By traits a driver cannot name (`*ForRules`): 64 traits of 216 methods,
+62 of them with one implementor, the view. This stays. It is the
+extension trait rustc uses (`#[extension]`, 39 uses in
+`reference/repos/rustc`), and here the compiler refuses a driver that
+calls one, where rustc keeps the like by a lint
+(`DIRECT_USE_OF_RUSTC_TYPE_IR`) or leaves the method `pub`. A method's
+signature is written in the trait and in its `impl`; the compiler checks
+the two agree, so they cannot drift. A crate step 4 cuts adds its own.
+
+A function takes a view, a struct of borrows of the parts it reads, and
+not a trait with a getter for each part: two parts taken through two
+getters of one `&mut` do not borrow apart (E0499). A trait lends the
+whole view in one call (`HoldsConverting::converting`), which is how a
+driver, generic or not, reaches the rules.
 
 ## The numbers that say the organising worked
 
