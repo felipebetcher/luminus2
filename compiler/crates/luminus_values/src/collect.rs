@@ -70,6 +70,7 @@
 
 use luminus_structures::{Id, Marks};
 
+use crate::answers::YoungAnswers;
 use crate::value::{
     Ap, ApNode, Arguments, Cast, CastNode, Cell, Closure, ClosureNode, Constructed,
     ConstructedNode, Elimination, Environment, Flexible, FlexibleNode, Frame, FrameNode, Head,
@@ -96,8 +97,7 @@ pub(crate) struct Young {
     frames: usize,
     pub(crate) values: usize,
     rows: usize,
-    through: usize,
-    stuck: usize,
+    answers: YoungAnswers,
     mentions: usize,
     suspended: usize,
     trail: usize,
@@ -598,7 +598,7 @@ impl Marker<'_> {
         node.each(self);
         self.region.neutrals[neutral.0] = node;
         if self.through
-            && let Some(mut answer) = self.region.through.holds(neutral)
+            && let Some(mut answer) = self.region.answers.holds_through(neutral)
         {
             self.value(&mut answer);
         }
@@ -875,8 +875,7 @@ impl Region {
             frames: self.frames.len(),
             values: self.values.len(),
             rows: self.rows.len(),
-            through: self.through.len(),
-            stuck: self.stuck.len(),
+            answers: self.answers.young(),
             mentions: self.mentions.len(),
             suspended: self.suspended.len(),
             trail: self.trail.len(),
@@ -929,7 +928,7 @@ impl Region {
             + self.frames.len() * size_of::<FrameNode>()
             + self.values.len() * size_of::<Option<Value>>()
             + self.instances.len() * size_of::<crate::value::InstanceNode>()
-            + (self.through.len() + self.stuck.len()) * 32
+            + self.answers.bytes()
     }
 
     /// Asserts what marking leaves: every root, every cell a run wrote
@@ -1046,7 +1045,7 @@ impl Region {
             followed,
             followed_older,
             way,
-            through: self.through.len() > young.through,
+            through: self.answers.kept_through_since(young.answers),
             region: self,
             marked,
             work,
@@ -1069,8 +1068,8 @@ impl Region {
         older.extend(
             marker
                 .region
-                .through
-                .since(young.through)
+                .answers
+                .through_since(young.answers)
                 .filter(|(neutral, _)| neutral.0.index() < young.neutrals)
                 .map(|(_, answer)| answer),
         );
@@ -1109,8 +1108,9 @@ impl Region {
         // The answers and the trail name a neutral only while it is
         // kept.
         let suspensions = &self.suspensions;
-        self.through
-            .keep_since(young.through, |mut neutral, mut answer| {
+        self.answers.keep_young(
+            young.answers,
+            |mut neutral, mut answer| {
                 if !marked.neutrals.is_marked(neutral.0.index()) {
                     return None;
                 }
@@ -1122,14 +1122,15 @@ impl Region {
                 Visitor::neutral(mover, &mut neutral);
                 mover.value(&mut answer);
                 Some((neutral, answer))
-            });
-        self.stuck.keep_since(young.stuck, |mut neutral, found| {
-            if !marked.neutrals.is_marked(neutral.0.index()) {
-                return None;
-            }
-            Visitor::neutral(mover, &mut neutral);
-            Some((neutral, found))
-        });
+            },
+            |mut neutral| {
+                if !marked.neutrals.is_marked(neutral.0.index()) {
+                    return None;
+                }
+                Visitor::neutral(&mut Mover(&marked), &mut neutral);
+                Some(neutral)
+            },
+        );
         // A suspension the run made moves or goes: it is made again where
         // its term is read again.
         self.suspended.truncate(young.suspended);

@@ -943,7 +943,7 @@ impl<'s> State<'s> {
             Pending::Through { neutral, start } => {
                 if !self.region.keep_read_weak_head(neutral, value, start) {
                     let reads = self.reads_since(work, start);
-                    self.region.through.keep(neutral, value, reads);
+                    self.region.answers.keep_through(neutral, value, reads);
                 }
                 Control::Return(value)
             }

@@ -617,8 +617,7 @@ impl Region {
             refinement,
             trail: self.trail.len(),
         });
-        self.through.enter();
-        self.stuck.enter();
+        self.answers.enter();
         beside.entered();
     }
 
@@ -649,8 +648,7 @@ impl Region {
         if self.checkpoints == 0 {
             self.trail.truncate(in_force.trail);
         }
-        self.through.lift();
-        self.stuck.lift();
+        self.answers.lift();
         beside.lifted();
     }
 
@@ -691,8 +689,7 @@ impl Region {
     /// (`termination.rs`). O(those answers).
     #[inline]
     pub(crate) fn position_moved(&mut self, beside: &mut dyn Follows) {
-        self.through.forget_positional();
-        self.stuck.forget_positional();
+        self.answers.forget_positional();
         beside.position_moved();
     }
 }

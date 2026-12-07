@@ -23,7 +23,7 @@
 //! value it holds
 //! tidy(tests_variant Elimination): the region, which makes and reads the neutrals it holds
 
-use crate::answers::{Answers, AnswersMark, Kept, Stable, Waiting};
+use crate::answers::{Kept, KeptAnswers, KeptAnswersMark};
 use crate::collect::{Collecting, Written, Young};
 use crate::environment::{Arguments, Environment, Mention};
 use crate::levels::{Found, Level, LevelTables, LevelsMark};
@@ -80,10 +80,8 @@ pub struct Region {
     /// The arguments of calls and the values of frames; none where a
     /// telescope has not given the value yet.
     pub(crate) values: Vec<Option<Value>>,
-    /// For a neutral that eliminates an elimination, its elimination on
-    /// the weak head of what it eliminates (`machine.rs`, `Weak`), where
-    /// no cell keeps it: it read what a refinement gave, or is a neutral.
-    pub(crate) through: Answers<Neutral, Value, Stable>,
+    /// What evaluation keeps of the neutrals (`answers.rs`).
+    pub(crate) answers: KeptAnswers,
     /// The value of each member mentioned, by its mention: a member
     /// mentioned twice under one reading, at two sites or by a rule, is
     /// one value, a neutral for a definition, whose body is then opened
@@ -100,13 +98,6 @@ pub struct Region {
     /// each collection, which moves it; no answer, so forgetting changes
     /// nothing but the work.
     pub(crate) suspended: Memo<(Instance, Term, Environment), Suspended>,
-    /// The neutrals found to open no further, so that a spine that waits
-    /// is told to wait in O(1) while nothing it read changed. The answer
-    /// says that no rule that compares opens it either, a cast, a `match`
-    /// on a proof or a rule of computation (`luminus_conversion`, `opened.rs`); a
-    /// neutral kept with no says only that evaluation does not open it
-    /// (`opening.rs`, `towards_weak_head`).
-    pub(crate) stuck: Answers<Neutral, bool, Waiting>,
     /// How many times values were dropped, by a rollback or a clear: a
     /// value kept outside the region since an earlier count may name a
     /// node that is gone (`typed.rs`, `Typed`).
@@ -224,7 +215,7 @@ read_by_handle!(
 pub struct RegionMark {
     lengths: [usize; 19],
     levels: LevelsMark,
-    answers: [AnswersMark; 2],
+    answers: KeptAnswersMark,
     refined_reads: usize,
     trail: usize,
     dependent: u64,
@@ -573,8 +564,7 @@ impl Region {
             instance_keys: Memo::new(),
             levels: LevelTables::new(),
             values: Vec::new(),
-            through: Answers::new(),
-            stuck: Answers::new(),
+            answers: KeptAnswers::new(),
             mentions: Memo::new(),
             suspended: Memo::new(),
             dropped: 0,
@@ -600,8 +590,7 @@ impl Region {
     pub(crate) fn clear(&mut self) {
         self.dropped += 1;
         self.release(&[0; 19]);
-        self.through.clear();
-        self.stuck.clear();
+        self.answers.clear();
         self.levels.clear();
         self.term_reads.clear();
         self.trail.clear();
@@ -666,16 +655,6 @@ impl Region {
         self.constructeds.truncate(lengths[18]);
     }
 
-    fn answers_marks(&self) -> [AnswersMark; 2] {
-        [self.through.mark(), self.stuck.mark()]
-    }
-
-    fn answers_back(&mut self, marks: [AnswersMark; 2]) {
-        let [through, stuck] = marks;
-        self.through.truncate(through);
-        self.stuck.truncate(stuck);
-    }
-
     /// From here to the matching `rollback` or `commit`, each cell
     /// written is noted. O(the refinements in force and what the
     /// bindings in work lean on). Every field is named: what grows is
@@ -686,7 +665,6 @@ impl Region {
     fn checkpoint(&mut self) -> RegionMark {
         self.checkpoints += 1;
         let lengths = self.lengths();
-        let answers = self.answers_marks();
         let Self {
             closures: _,
             rigids: _,
@@ -706,10 +684,9 @@ impl Region {
             instance_keys: _,
             levels,
             values: _,
-            through: _,
+            answers,
             mentions: _,
             suspended: _,
-            stuck: _,
             dropped: _,
             term_reads: _,
             trail,
@@ -730,7 +707,7 @@ impl Region {
         RegionMark {
             lengths,
             levels: levels.mark(),
-            answers,
+            answers: answers.mark(),
             refined_reads: refined_reads.len(),
             trail: trail.len(),
             dependent: *dependent,
@@ -774,7 +751,7 @@ impl Region {
         }
         self.release(&mark.lengths);
         self.levels.back(mark.levels);
-        self.answers_back(mark.answers);
+        self.answers.back(mark.answers);
         self.dependent = mark.dependent;
         self.passed = mark.passed;
         self.passed_cells.truncate(mark.passed_cells);
@@ -1110,7 +1087,7 @@ impl Region {
         neutral: Neutral,
         unsolved: impl Fn(Unknown) -> bool,
     ) -> Option<Value> {
-        let kept = self.through.get(neutral, unsolved)?;
+        let kept = self.answers.through(neutral, unsolved)?;
         Some(self.answer(kept))
     }
 

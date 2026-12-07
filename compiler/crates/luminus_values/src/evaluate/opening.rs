@@ -470,7 +470,7 @@ impl<'s> State<'s> {
 
     /// Whether a neutral is kept as waiting, while what was read when it
     /// was found to still holds: by evaluation, or, where `compared`, by
-    /// every rule that compares too (`Region::stuck`). What it rested on
+    /// every rule that compares too (`KeptAnswers::stuck`). What it rested on
     /// is read again. A neutral whose head is an unknown hangs on it.
     pub fn waits(&mut self, work: &TermBuilder<'s>, neutral: Neutral, compared: bool) -> bool {
         if !self.takes(Shortcut::Stuck) {
@@ -478,8 +478,8 @@ impl<'s> State<'s> {
         }
         let kept = self
             .region
-            .stuck
-            .get(neutral, |unknown| work.solution(unknown).is_none());
+            .answers
+            .stuck(neutral, |unknown| work.solution(unknown).is_none());
         match kept {
             Some(kept) if kept.answer || !compared => {
                 self.region.answer(kept);
@@ -504,8 +504,8 @@ impl<'s> State<'s> {
         if !compared
             && self
                 .region
-                .stuck
-                .get(neutral, unsolved)
+                .answers
+                .stuck(neutral, unsolved)
                 .is_some_and(|kept| kept.answer)
         {
             return;
@@ -516,7 +516,7 @@ impl<'s> State<'s> {
         {
             reads.wait_on(self.region.flexibles[flexible.0].unknown);
         }
-        self.region.stuck.keep(neutral, compared, reads);
+        self.region.answers.keep_stuck(neutral, compared, reads);
     }
 
     /// A neutral opened towards its weak head, for `Opening`. A neutral
@@ -531,7 +531,7 @@ impl<'s> State<'s> {
     /// reads no variable, and what a rule of computation reads on the
     /// way is found through it (`rules_of_computation.rs`). What is found here
     /// may read a variable a branch defined, so it is kept as an answer
-    /// (`Region::through`).
+    /// (`KeptAnswers::through`).
     pub(super) fn towards_weak_head(
         &mut self,
         work: &TermBuilder<'s>,
@@ -550,8 +550,8 @@ impl<'s> State<'s> {
         if self.takes(Shortcut::Through)
             && let Some(kept) = self
                 .region
-                .through
-                .get(neutral, |unknown| work.solution(unknown).is_none())
+                .answers
+                .through(neutral, |unknown| work.solution(unknown).is_none())
         {
             return Control::Return(self.region.answer(kept));
         }

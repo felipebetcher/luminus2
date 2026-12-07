@@ -99,7 +99,7 @@ use std::marker::PhantomData;
 
 use luminus_structures::Map;
 
-use crate::value::Refinement;
+use crate::value::{Neutral, Refinement, Value};
 
 /// What may change matters to an answer by its kind (the top of the
 /// module).
@@ -514,5 +514,159 @@ impl<K: Copy + Eq + Hash, V: Copy, L: Lasting> Answers<K, V, L> {
         for (key, answer, under, read, unknowns) in back {
             self.place(key, answer, under, read, unknowns);
         }
+    }
+}
+
+luminus_structures::parts! {
+    /// The answers evaluation keeps of the neutrals of the region. Both
+    /// follow the refinements in force and the position (`enter`, `lift`,
+    /// `forget_positional`), and name what a run made, so a collection
+    /// asks again about those kept during the run (`keep_young`).
+    pub(crate) struct KeptAnswers, pub(crate) KeptAnswersMark {
+        /// For a neutral that eliminates an elimination, its elimination
+        /// on the weak head of what it eliminates (`machine.rs`, `Weak`),
+        /// where no cell keeps it: it read what a refinement gave, or is a
+        /// neutral.
+        through: Answers<Neutral, Value, Stable>,
+        /// The neutrals found to open no further, so that a spine that
+        /// waits is told to wait in O(1) while nothing it read changed.
+        /// The answer says that no rule that compares opens it either, a
+        /// cast, a `match` on a proof or a rule of computation
+        /// (`luminus_conversion`, `opened.rs`); a neutral kept with no
+        /// says only that evaluation does not open it (`opening.rs`,
+        /// `towards_weak_head`).
+        stuck: Answers<Neutral, bool, Waiting>,
+    }
+}
+
+/// How many answers of each kind were kept when the run of the machine
+/// in work began (`collect.rs`, `Young`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct YoungAnswers {
+    through: usize,
+    stuck: usize,
+}
+
+impl KeptAnswers {
+    pub(crate) fn new() -> Self {
+        Self {
+            through: Answers::new(),
+            stuck: Answers::new(),
+        }
+    }
+
+    /// Drops every answer. O(what was kept).
+    pub(crate) fn clear(&mut self) {
+        let Self { through, stuck } = self;
+        through.clear();
+        stuck.clear();
+    }
+
+    /// What an elimination gives through a spine, where it is kept and
+    /// read nothing that changed since. O(1) expected.
+    #[inline]
+    pub(crate) fn through(
+        &mut self,
+        neutral: Neutral,
+        unsolved: impl Fn(Unknown) -> bool,
+    ) -> Option<Kept<Value>> {
+        self.through.get(neutral, unsolved)
+    }
+
+    /// Keeps what an elimination gives through a spine, with what it
+    /// read. O(1) expected.
+    #[inline]
+    pub(crate) fn keep_through(&mut self, neutral: Neutral, value: Value, reads: Option<Reads>) {
+        self.through.keep(neutral, value, reads);
+    }
+
+    /// Whether a neutral is kept as waiting, and whether every rule that
+    /// compares found it so. O(1) expected.
+    #[inline]
+    pub(crate) fn stuck(
+        &mut self,
+        neutral: Neutral,
+        unsolved: impl Fn(Unknown) -> bool,
+    ) -> Option<Kept<bool>> {
+        self.stuck.get(neutral, unsolved)
+    }
+
+    /// Keeps that a neutral waits, with what it read. O(1) expected.
+    #[inline]
+    pub(crate) fn keep_stuck(&mut self, neutral: Neutral, compared: bool, reads: Option<Reads>) {
+        self.stuck.keep(neutral, compared, reads);
+    }
+
+    /// A refinement came into force.
+    #[inline]
+    pub(crate) fn enter(&mut self) {
+        let Self { through, stuck } = self;
+        through.enter();
+        stuck.enter();
+    }
+
+    /// The innermost refinement in force ended: the answers that live in
+    /// it go.
+    #[inline]
+    pub(crate) fn lift(&mut self) {
+        let Self { through, stuck } = self;
+        through.lift();
+        stuck.lift();
+    }
+
+    /// The position moved: the answers that read it go.
+    #[inline]
+    pub(crate) fn forget_positional(&mut self) {
+        let Self { through, stuck } = self;
+        through.forget_positional();
+        stuck.forget_positional();
+    }
+
+    /// The bytes the answers hold, about. O(1).
+    pub(crate) fn bytes(&self) -> usize {
+        (self.through.len() + self.stuck.len()) * 32
+    }
+
+    /// Where the answers stand as a run of the machine begins.
+    pub(crate) fn young(&self) -> YoungAnswers {
+        YoungAnswers {
+            through: self.through.len(),
+            stuck: self.stuck.len(),
+        }
+    }
+
+    /// Whether an answer was kept through a neutral since the run began.
+    pub(crate) fn kept_through_since(&self, young: YoungAnswers) -> bool {
+        self.through.len() > young.through
+    }
+
+    /// The answer kept through a neutral, whatever it rests on: for a
+    /// collection, which is told what a kept answer names.
+    #[inline]
+    pub(crate) fn holds_through(&self, neutral: Neutral) -> Option<Value> {
+        self.through.holds(neutral)
+    }
+
+    /// The answers kept through a neutral since the run began, with
+    /// the neutral.
+    pub(crate) fn through_since(
+        &self,
+        young: YoungAnswers,
+    ) -> impl Iterator<Item = (Neutral, Value)> + '_ {
+        self.through.since(young.through)
+    }
+
+    /// Asks again about every answer kept since the run began, as a
+    /// collection renames or drops the neutrals they name (`keep_since`).
+    pub(crate) fn keep_young(
+        &mut self,
+        young: YoungAnswers,
+        through: impl FnMut(Neutral, Value) -> Option<(Neutral, Value)>,
+        mut stuck: impl FnMut(Neutral) -> Option<Neutral>,
+    ) {
+        self.through.keep_since(young.through, through);
+        self.stuck.keep_since(young.stuck, |neutral, found| {
+            stuck(neutral).map(|neutral| (neutral, found))
+        });
     }
 }
