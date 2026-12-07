@@ -21,6 +21,8 @@
 //! rules do not discharge is given up, with every unknown it solved.
 //! What those wake is taken up, and the comparisons it makes are asked
 //! so in turn, until a round makes none.
+//! A step woken that nothing took up then is a fault of the compiler,
+//! said where the step stands (`unknowns::woken_left`).
 //! What waits after that is "cannot infer" for the oldest unknown left;
 //! a comparison owed past it is asked once more where the block ends,
 //! by the rules (`Check::block_ends`). A definition that holds a part
@@ -104,7 +106,7 @@ use luminus_checker_tokens::view::HoldsTokens;
 use luminus_checker_tokens::waits::stages::{
     Boundary, Ending, Over, ask_at_last, propositions_with_unknowns, stages,
 };
-use luminus_diagnostics::{Code, Message};
+use luminus_diagnostics::{Code, Diagnostic, Message};
 use luminus_names::names::{At, Place};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
@@ -365,6 +367,21 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
         matches!(unknowns.at(index).role, Purpose::Failed(_))
     });
     if failed {
+        return Err(luminus_checker_state::checker::Stop::Reported);
+    }
+    // A step woken that nothing took up lost its work: a fault of the
+    // compiler, said where the step stands.
+    let left = luminus_checker_state::unknowns::woken_left(&mut check.checker, first);
+    if !left.is_empty() {
+        for place in left {
+            check.checker.said.say(Diagnostic::new(
+                Code::CompilerFault,
+                place,
+                Message::new(
+                    "this step woke and nothing took it up, so its work was lost: a fault of the compiler",
+                ),
+            ));
+        }
         return Err(luminus_checker_state::checker::Stop::Reported);
     }
     let unsolved = (first..count).find(|&index| {
