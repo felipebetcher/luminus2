@@ -23,6 +23,7 @@
 //! tidy(scope ends): the values the rules evaluate, whose every walk ends
 
 pub mod answers;
+mod cells;
 mod collect;
 pub mod enumerations;
 mod environment;

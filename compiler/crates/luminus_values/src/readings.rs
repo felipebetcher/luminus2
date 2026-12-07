@@ -35,8 +35,9 @@
 //! defined when they end
 
 use crate::answers::{Kept, Reads};
+use crate::cells::Cell;
 use crate::nodes::{Head, Local, Refinement};
-use crate::region::{Cell, Region};
+use crate::region::Region;
 use crate::value::Value;
 use luminus_terms::Unknown;
 
@@ -615,7 +616,7 @@ impl Region {
         }
         self.in_force.push(InForce {
             refinement,
-            trail: self.trail.len(),
+            trail: self.cells.position(),
         });
         self.answers.enter();
         beside.entered();
@@ -632,7 +633,7 @@ impl Region {
             self.locals[local.0].value = None;
             self.locals[local.0].refined = false;
         }
-        for cell in &self.trail[in_force.trail.min(self.trail.len())..] {
+        for cell in self.cells.since(in_force.trail) {
             // Only an unfolding through a variable reads what a variable
             // is defined as: evaluation opens no binding. A value a rule
             // computed under the refinement reads it too.
@@ -645,9 +646,7 @@ impl Region {
                 node.while_refined = false;
             }
         }
-        if self.checkpoints == 0 {
-            self.trail.truncate(in_force.trail);
-        }
+        self.cells.lifted(in_force.trail);
         self.answers.lift();
         beside.lifted();
     }

@@ -71,11 +71,12 @@
 use luminus_structures::{Id, Marks};
 
 use crate::answers::YoungAnswers;
+use crate::cells::Cell;
 use crate::value::{
-    Ap, ApNode, Arguments, Cast, CastNode, Cell, Closure, ClosureNode, Constructed,
-    ConstructedNode, Elimination, Environment, Flexible, FlexibleNode, Frame, FrameNode, Head,
-    ListItems, Literal, LiteralNode, Local, LocalNode, Magnitude, Neutral, NeutralNode, Origin,
-    Region, Rigid, RigidNode, Suspended, SuspensionNode, TupleNode, Value,
+    Ap, ApNode, Arguments, Cast, CastNode, Closure, ClosureNode, Constructed, ConstructedNode,
+    Elimination, Environment, Flexible, FlexibleNode, Frame, FrameNode, Head, ListItems, Literal,
+    LiteralNode, Local, LocalNode, Magnitude, Neutral, NeutralNode, Origin, Region, Rigid,
+    RigidNode, Suspended, SuspensionNode, TupleNode, Value,
 };
 use luminus_structures::Set;
 
@@ -963,7 +964,7 @@ impl Region {
             answers: self.answers.young(),
             mentions: self.mentions.len(),
             suspended: self.suspended.len(),
-            trail: self.trail.len(),
+            trail: self.cells.position(),
             passed_cells: self.passed_cells.len(),
         });
     }
@@ -1222,30 +1223,21 @@ impl Region {
             mover.value(&mut value);
             Some((key, value))
         });
-        let noted = young.trail.min(self.trail.len());
-        let mut kept = noted;
-        for at in noted..self.trail.len() {
-            let cell = match self.trail[at] {
-                Cell::Unfolded(mut neutral) if marked.neutrals.is_marked(neutral.0.index()) => {
-                    Visitor::neutral(mover, &mut neutral);
-                    Cell::Unfolded(neutral)
-                }
-                Cell::Forced(mut suspended)
-                    if marked.suspensions.is_marked(suspended.0.index()) =>
-                {
-                    Visitor::suspended(mover, &mut suspended);
-                    Cell::Forced(suspended)
-                }
-                Cell::Solved(mut flexible) if marked.flexibles.is_marked(flexible.0.index()) => {
-                    Visitor::flexible(mover, &mut flexible);
-                    Cell::Solved(flexible)
-                }
-                Cell::Unfolded(_) | Cell::Forced(_) | Cell::Solved(_) => continue,
-            };
-            self.trail[kept] = cell;
-            kept += 1;
-        }
-        self.trail.truncate(kept);
+        self.cells.keep_since(young.trail, |cell| match cell {
+            Cell::Unfolded(mut neutral) if marked.neutrals.is_marked(neutral.0.index()) => {
+                Visitor::neutral(&mut Mover(&marked), &mut neutral);
+                Some(Cell::Unfolded(neutral))
+            }
+            Cell::Forced(mut suspended) if marked.suspensions.is_marked(suspended.0.index()) => {
+                Visitor::suspended(&mut Mover(&marked), &mut suspended);
+                Some(Cell::Forced(suspended))
+            }
+            Cell::Solved(mut flexible) if marked.flexibles.is_marked(flexible.0.index()) => {
+                Visitor::flexible(&mut Mover(&marked), &mut flexible);
+                Some(Cell::Solved(flexible))
+            }
+            Cell::Unfolded(_) | Cell::Forced(_) | Cell::Solved(_) => None,
+        });
         let noted = young.passed_cells.min(self.passed_cells.len());
         let mut kept = noted;
         for at in noted..self.passed_cells.len() {

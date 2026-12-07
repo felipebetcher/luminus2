@@ -24,6 +24,7 @@
 //! tidy(tests_variant Elimination): the region, which makes and reads the neutrals it holds
 
 use crate::answers::{Kept, KeptAnswers, KeptAnswersMark};
+use crate::cells::{Cell, Cells, CellsMark};
 use crate::collect::{Collection, CollectionMark};
 use crate::environment::{Arguments, Environment, Mention};
 use crate::levels::{Found, Level, LevelTables, LevelsMark};
@@ -43,14 +44,6 @@ use luminus_structures::Part as _;
 use luminus_structures::{Memo, Table};
 use luminus_terms::Unknown;
 use luminus_terms::{Member, Term};
-
-/// A cell of the region that was written after a checkpoint.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Cell {
-    Unfolded(Neutral),
-    Forced(Suspended),
-    Solved(Flexible),
-}
 
 /// The storage of the values of one check. It is handed from one check to
 /// the next, cleared, so that its memory is asked for once.
@@ -104,8 +97,9 @@ pub struct Region {
     dropped: u64,
     /// What each term asked reads of its environment (`reads.rs`).
     pub(crate) term_reads: TermReadsKept,
-    pub(crate) trail: Vec<Cell>,
-    pub(crate) checkpoints: u32,
+    /// The cells written that a mark or a refinement may take back
+    /// (`cells.rs`).
+    pub(crate) cells: Cells,
     /// The run of the machine in work and what it wrote into older
     /// values (`collect.rs`).
     pub(crate) collection: Collection,
@@ -210,7 +204,7 @@ pub struct RegionMark {
     levels: LevelsMark,
     answers: KeptAnswersMark,
     refined_reads: usize,
-    trail: usize,
+    cells: CellsMark,
     dependent: u64,
     passed: u64,
     passed_cells: usize,
@@ -561,8 +555,7 @@ impl Region {
             suspended: Memo::new(),
             dropped: 0,
             term_reads: TermReadsKept::new(),
-            trail: Vec::new(),
-            checkpoints: 0,
+            cells: Cells::new(),
             collection: Collection::new(),
             positional: std::sync::atomic::AtomicU64::new(0),
             dependent: 0,
@@ -583,8 +576,7 @@ impl Region {
         self.answers.clear();
         self.levels.clear();
         self.term_reads.clear();
-        self.trail.clear();
-        self.checkpoints = 0;
+        self.cells.clear();
         self.collection.clear();
         self.positional
             .store(0, std::sync::atomic::Ordering::Relaxed);
@@ -652,7 +644,6 @@ impl Region {
     /// its environment (`term_reads`), which its key alone says, is left
     /// to grow.
     fn checkpoint(&mut self) -> RegionMark {
-        self.checkpoints += 1;
         let lengths = self.lengths();
         let Self {
             closures: _,
@@ -678,8 +669,7 @@ impl Region {
             suspended: _,
             dropped: _,
             term_reads: _,
-            trail,
-            checkpoints: _,
+            cells,
             collection,
             positional: _,
             dependent,
@@ -696,7 +686,7 @@ impl Region {
             levels: levels.mark(),
             answers: answers.mark(),
             refined_reads: refined_reads.len(),
-            trail: trail.len(),
+            cells: cells.mark(),
             dependent: *dependent,
             passed: *passed,
             passed_cells: passed_cells.len(),
@@ -713,7 +703,7 @@ impl Region {
     fn rollback(&mut self, mark: RegionMark, beside: &mut dyn Follows) {
         self.dropped += 1;
         self.restore(mark.refined, beside);
-        for cell in self.trail.drain(mark.trail..) {
+        for cell in self.cells.taken_back(&mark.cells) {
             match cell {
                 Cell::Unfolded(neutral) => {
                     if let Some(node) = self.neutrals.get_mut(neutral.0) {
@@ -753,26 +743,13 @@ impl Region {
         }
         self.refinements.truncate(mark.refinements);
         self.collection.back(mark.collection);
-        self.close();
+        self.cells.end(mark.cells, !self.in_force.is_empty());
     }
 
     /// Keeps what was done since a checkpoint.
     #[inline]
-    fn commit(&mut self, _: RegionMark) {
-        self.close();
-    }
-
-    fn close(&mut self) {
-        self.checkpoints -= 1;
-        if !self.noting() {
-            self.trail.clear();
-        }
-    }
-
-    /// Whether each cell written is noted: for a checkpoint to come back
-    /// to, or for a refinement to end.
-    fn noting(&self) -> bool {
-        self.checkpoints > 0 || !self.in_force.is_empty()
+    fn commit(&mut self, mark: RegionMark) {
+        self.cells.end(mark.cells, !self.in_force.is_empty());
     }
 
     /// Keeps a neutral opened one step, found since `since`, where
@@ -900,9 +877,7 @@ impl Region {
     /// where the node is older than the run in work, for a collection
     /// to find what it holds.
     fn wrote(&mut self, cell: Cell, index: usize) {
-        if self.noting() {
-            self.trail.push(cell);
-        }
+        self.cells.wrote(cell, !self.in_force.is_empty());
         self.collection.wrote_cell(cell, index);
     }
 
