@@ -1843,3 +1843,22 @@ probed; a test needs a `std` with the role taken out, as
   is not walked again where none plays it.
 - `merged` (`luminus_checker_asking/src/addresses.rs`) reads
   `natural_sum` offered, and merges no two ranges where none plays it.
+
+## The marks of an attempt that are still written by hand
+
+No program fails here. Every attempt is a bracket (`luminus_typing`,
+`layer.rs`), and each part of the state marks itself (`Part`). What
+`structure/designs/close-attempts.md` leaves for later is still open:
+
+- The marks of the rules' layers are a chain (`CheckpointPart`: `Work`,
+  `Converting`, `Counting`, and `Typing::mark_whole` over them), and the
+  checker's are a chain through `layer!` (`OwnFields`). Both become one
+  function over the parts side by side with the flat check and the
+  checker's views (close-attempts, §9, moves 5 and 6).
+- `Comparisons` and `Walking` are copied whole at each mark
+  (`Converting::checkpoint_mark`). Whether they can be marked by their
+  lengths is close-attempts §10's experiment.
+- One mark is no bracket: `Judged` keeps the mark of the end of a block
+  across what its driver reads, and takes it back before the block is
+  frozen. Only the rules can make one (`TypingForRules::mark_whole`), and
+  no attempt runs on a `Judged`, which only reports.
