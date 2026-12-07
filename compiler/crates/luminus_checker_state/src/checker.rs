@@ -603,7 +603,7 @@ impl Stops for Wrong {
 
 impl Stops for Escape {
     fn stop(self) -> Stop {
-        escaped(self)
+        self.into()
     }
 }
 
@@ -709,6 +709,14 @@ impl From<Refusal> for Stop {
             Refusal::Stuck(on) => Self::Waits(on),
             refusal @ (Refusal::Wrong(_) | Refusal::Differs(..)) => Self::Refusal(Refused(refusal)),
         }
+    }
+}
+
+/// A writing that escaped, as the rules answer it (`Refusal: From<Escape>`),
+/// a wait among them.
+impl From<Escape> for Stop {
+    fn from(escape: Escape) -> Self {
+        Refusal::from(escape).into()
     }
 }
 
@@ -1186,18 +1194,6 @@ pub fn passed(what: &str, budget: Budget) -> Message {
 /// The address of a block, none for the block in work.
 pub fn address(block: Option<&std::sync::Arc<luminus_rules::terms::Block>>) -> Option<usize> {
     block.map(|block| std::sync::Arc::as_ptr(block) as usize)
-}
-
-// tidy(waits escape_waits): an escape of a solution that waits is a wait
-// tidy(waits stop_waits): an escape of a solution that waits is a wait
-pub fn escaped(escape: Escape) -> Stop {
-    match escape {
-        Escape::Waits(unknown) => Stop::Waits(unknown),
-        Escape::Wrong(wrong) => wrong.into(),
-        // A value a proposer gives at another type than the unknown's.
-        Escape::OtherType => luminus_rules::Wrong::Given(luminus_rules::Given::Type).into(),
-        Escape::OutOfScope | Escape::Occurs => luminus_rules::Wrong::malformed().into(),
-    }
 }
 
 luminus_structures::field_setting!(

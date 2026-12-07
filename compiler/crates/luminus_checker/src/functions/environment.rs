@@ -244,7 +244,7 @@ fn closes(check: &mut Walking<'_>) -> Stopping<()> {
                 .rules
                 .writing()
                 .solve_to(kept, value, None)?
-                .map_err(luminus_checker_state::checker::escaped)?;
+                .map_err(Stop::from)?;
             crate::walk::steps::drain(check)
         }
     }

@@ -8,7 +8,7 @@ use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
 use luminus_rules::{
-    Admissions, Blocked, Check, Conversion, End, Environment, Fault, Fresh, Given, Levels, Limits,
+    Admissions, Blocked, Check, Conversion, End, Environment, Fault, Fresh, Levels, Limits,
     Refusal, Region, Value, Wrong, attempt,
 };
 use luminus_structures::Map;
@@ -18,6 +18,7 @@ use luminus_terms::{
 };
 use luminus_typing::rules_only::CheckedEntriesForRules;
 use luminus_work::layer::ReadsWork;
+use luminus_work::run::Given;
 use std::sync::Arc;
 
 fn frozen(builder: TermBuilder) -> Block {

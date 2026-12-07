@@ -150,6 +150,22 @@ impl From<luminus_values::limits::Wrong> for Escape {
     }
 }
 
+/// A writing that escaped, as a rule answers it: the unknown it waits
+/// on, or why it is refused. The one meaning of an escape: the rule of a
+/// solution (`luminus_writer`, `writes.rs`) and the checker (`Stop`) both
+/// read it here.
+impl From<Escape> for Refusal {
+    fn from(escape: Escape) -> Self {
+        match escape {
+            Escape::Waits(on) => Self::Stuck(on),
+            Escape::Wrong(wrong) => wrong.into(),
+            // A value a proposer gives at another type than the unknown's.
+            Escape::OtherType => Wrong::Given(luminus_work::run::Given::Type).into(),
+            Escape::OutOfScope | Escape::Occurs => Wrong::malformed().into(),
+        }
+    }
+}
+
 impl From<Refusal> for Escape {
     fn from(refusal: Refusal) -> Self {
         match refusal {

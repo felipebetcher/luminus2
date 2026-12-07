@@ -13,7 +13,7 @@ use crate::walk::entries::infer;
 use crate::walk::root::Walking;
 use luminus_checker_asking::function_drivers::of_signature;
 use luminus_checker_state::checker::{
-    Answered as _, Reading as _, Stop, Stopping, escaped, node as at_node,
+    Answered as _, Reading as _, Stop, Stopping, node as at_node,
 };
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::call::checked::checked;
@@ -236,7 +236,7 @@ fn tuple_of<'s>(
                 &naming,
                 &mut named,
             )
-            .map_err(escaped)?;
+            .map_err(Stop::from)?;
             let environment = check.checker.rules.writer().environment_now();
             let typed = check.typing().infer_written(term, environment)?;
             let type_value = check.typing().value(&typed)?;

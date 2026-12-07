@@ -131,17 +131,6 @@ impl ClosedGoal {
     }
 }
 
-/// A writing that escaped, as a rule answers it: the unknown it waits
-/// on, or why it is refused.
-fn escaped(escape: Escape) -> Refusal {
-    match escape {
-        Escape::Waits(on) => Refusal::Stuck(on),
-        Escape::Wrong(wrong) => wrong.into(),
-        Escape::OtherType => Wrong::Given(Given::Type).into(),
-        Escape::OutOfScope | Escape::Occurs => Wrong::malformed().into(),
-    }
-}
-
 impl<'s> Writing<'_, 's> {
     /// The rule of a solution: an unknown is the value a comparison found
     /// it equals, written in the unknown's scope, through `renaming`
@@ -580,7 +569,7 @@ impl<'s> Writing<'_, 's> {
         // the part fits.
         let term = self
             .solution_of(unknown, part.term(), type_)
-            .map_err(escaped)?;
+            .map_err(Refusal::from)?;
         self.working()
             .fill_entry(unknown, term, Showing::of_type(type_))?;
         // What the part holds is taken where the unknown was.
@@ -758,7 +747,7 @@ impl<'s> Writing<'_, 's> {
         closed: &[ClosedBinder],
         signature: AwaitedSignature,
     ) -> Result<Typed, Refusal> {
-        let term = quote_over_locals(&mut self.typing(), type_, closed).map_err(escaped)?;
+        let term = quote_over_locals(&mut self.typing(), type_, closed).map_err(Refusal::from)?;
         self.written_read_back(term, ReadAs::Signature(signature))
     }
 
@@ -1030,7 +1019,7 @@ impl<'s> Writing<'_, 's> {
             Ok(name) => name,
             Err(part) => self
                 .solution_of(reserved.value, part, shown)
-                .map_err(escaped)?,
+                .map_err(Refusal::from)?,
         };
         if verdict == Verdict::Undecided {
             self.typing.lean_binding(local, members);
@@ -1107,7 +1096,7 @@ impl<'s> Writing<'_, 's> {
             }
             false => self
                 .solution_of(late.unknown, late.value, shown)
-                .map_err(escaped)?,
+                .map_err(Refusal::from)?,
         };
         self.working()
             .fill_entry(late.unknown, term, Showing::of_type(shown))

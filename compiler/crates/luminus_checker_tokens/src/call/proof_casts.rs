@@ -53,7 +53,7 @@ use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_asking::woken::fits;
 use luminus_checker_goals::view::HoldsSearching;
-use luminus_checker_state::checker::{Stop, Stopping, Tried, attempt, escaped, node as at_node};
+use luminus_checker_state::checker::{Stop, Stopping, Tried, attempt, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_reduced::Node;
 use luminus_rules::HoldsConverting;
@@ -183,7 +183,7 @@ fn family_of(check: &mut Tokens<'_, '_>, of: Value, whole: Value, leaf: Value) -
                 .ok_or(Wrong::malformed())?;
             let over =
                 luminus_rules::quote_abstracting(&mut check.typing(), whole, leaf, level, &[], &[])
-                    .map_err(escaped)?
+                    .map_err(Stop::from)?
                     .family;
             let typed = check.typing().infer_written(over, inside)?;
             Ok(crate::call::checked::by_rule(check, typed, result)??)
