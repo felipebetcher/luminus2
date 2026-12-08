@@ -91,7 +91,7 @@ impl Writing {
 
     /// A copy declared, its body to be written when the walk reaches it.
     pub(super) fn declare(&mut self, copy: Copy, owner: Owner) -> Id<luminus_copies::Copy> {
-        let id = self.copies.declare_copy(owner);
+        let id = self.copies.declare_copy(Some(owner));
         self.declared.push((copy, id));
         id
     }

@@ -53,7 +53,7 @@ pub struct Magnitude {
     count: u32,
 }
 
-/// What a call calls.
+/// What a call calls, and what a function value is the code of.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Callee {
     Copy(Id<Copy>),
@@ -74,27 +74,81 @@ pub enum Node {
         negative: bool,
         magnitude: Magnitude,
     },
-    /// The items of a list, in order.
+    /// The items of a list or of an array, in order.
     Items(List),
+    /// The items of a list or of an array that repeats one item, taken
+    /// `count` times.
+    Repeated { item: Id<Node>, count: Magnitude },
     /// A tuple, given one node for each field.
     Tuple(List),
     /// A value of the constructor of that number in its type, given one
     /// node for each field.
     Constructed { constructor: u32, fields: List },
+    /// A function value: the code of a copy or of a declared function.
+    Code(Callee),
+    /// The field of that number of a tuple, or of a value of a `type` of
+    /// one constructor.
+    Field { value: Id<Node>, field: u32 },
+    /// The address of the field of that number of the constructor of that
+    /// number, in the cell at `address` (`language/memory.md`, A record
+    /// in a cell).
+    FieldAddress {
+        address: Id<Node>,
+        constructor: u32,
+        field: u32,
+    },
     /// A call, given one node for each binder of the callee, in order.
     Call { callee: Callee, arguments: List },
+    /// A call of a function value, given one node for each binder.
+    CallValue { function: Id<Node>, arguments: List },
+    /// A function that runs written in a body, a value: a node for each
+    /// binder, its slot or erased, and its body. It reads the slots of the
+    /// frame it is written in.
+    Function { parameters: List, body: Id<Node> },
     /// Statements run in order, then the value of the sequence.
     Sequence { statements: List, result: Id<Node> },
-    /// A value that runs bound to a name: to its slot where the name is in
-    /// the program, to none where it is held `ghost` or `tracked`.
+    /// A statement: a value that runs bound to a name, to its slot where
+    /// the name is in the program, to none where it is held `ghost` or
+    /// `tracked`.
     Bind { slot: Option<Slot>, value: Id<Node> },
+    /// A value taken apart by its constructor: each arm, an `Arm`.
+    Match { scrutinee: Id<Node>, arms: List },
+    /// An arm: the number of its constructor, none for every other one; a
+    /// node for each field, its slot or erased; and its body.
+    Arm {
+        constructor: Option<u32>,
+        fields: List,
+        body: Id<Node>,
+    },
+    /// A statement: a value taken apart, the rest of the sequence going on
+    /// where it is of the constructor of that number, with a node for each
+    /// field, its slot or erased; any other constructor takes an arm of
+    /// `others`, each an `Arm`, which ends the sequence.
+    Take {
+        scrutinee: Id<Node>,
+        constructor: u32,
+        fields: List,
+        others: List,
+    },
+    /// A statement: a join point the sequence binds, its value a
+    /// `Function`, called only by a `Jump` (`language/values.md`, `loop`).
+    Join { function: Id<Node> },
+    /// A statement: a label, whose body is the rest of the sequence after
+    /// it, entered by `entry`, its parameters a node each, its slot or
+    /// erased.
+    Label { parameters: List, entry: Id<Node> },
+    /// A call of a join point or a label, the `Join` or `Label` that
+    /// binds it, given one node for each binder.
+    Jump { target: Id<Node>, arguments: List },
 }
 
-/// A copy: its member, how many slots its frame has, of which the first
-/// are its binders in the program, and its body once written.
+/// A copy: its member, none for a function written in a body that a
+/// value the checker computed carries; how many slots its frame has, of
+/// which the first are its binders in the program; and its body once
+/// written.
 #[derive(Clone, Debug)]
 pub struct Copy {
-    owner: Owner,
+    owner: Option<Owner>,
     parameters: u32,
     slots: u32,
     body: Option<Id<Node>>,
@@ -102,8 +156,8 @@ pub struct Copy {
 
 impl Copy {
     #[must_use]
-    pub fn owner(&self) -> &Owner {
-        &self.owner
+    pub fn owner(&self) -> Option<&Owner> {
+        self.owner.as_ref()
     }
 
     /// How many binders of the copy are in the program: the slots from 0.
@@ -145,7 +199,7 @@ pub struct Copies {
 
 impl Copies {
     /// A copy whose body is not written yet.
-    pub fn declare_copy(&mut self, owner: Owner) -> Id<Copy> {
+    pub fn declare_copy(&mut self, owner: Option<Owner>) -> Id<Copy> {
         self.copies.push(Copy {
             owner,
             parameters: 0,
@@ -220,7 +274,9 @@ impl Copies {
     /// block whose end walked them is none in them until it is frozen.
     pub fn rename_owners(&mut self, mut rename: impl FnMut(&mut Owner)) {
         for index in 0..self.copies.len() {
-            rename(&mut self.copies[Id::from_index(index)].owner);
+            if let Some(owner) = &mut self.copies[Id::<Copy>::from_index(index)].owner {
+                rename(owner);
+            }
         }
         for index in 0..self.declared.len() {
             rename(&mut self.declared[Id::<Declared>::from_index(index)].owner);

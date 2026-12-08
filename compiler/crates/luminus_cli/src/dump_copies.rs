@@ -10,7 +10,10 @@
 //! number is its digits, a list is `[ ]`, a tuple `( )`, and a value of a
 //! constructor `.#n( )` by the constructor's number in its type. A copy
 //! called is named with its id, `main#0`, since a member has a copy for
-//! each value of its keys. A form the walk does not write yet is
+//! each value of its keys, and a function written in a body that a value
+//! carries is `function`; a function value is `&` and its code. A join
+//! point or a label is named by the id of its statement, `#n`, which a
+//! `jump #n( )` goes to. A form the walk does not write yet is
 //! `unwritten`.
 //!
 //! Time: O(the nodes of the copies, and the digits of their numbers).
@@ -23,6 +26,7 @@ use luminus_structures::Id;
 enum Work {
     Node(Id<Node>),
     Text(&'static str),
+    Owned(String),
 }
 
 /// The copies and the declared functions, each on its lines, a member
@@ -33,7 +37,7 @@ pub(crate) fn written(copies: &Copies, name: &dyn Fn(&Owner) -> String) -> Strin
         out.push_str(&format!(
             "copy #{} {}: {} slots, of which {} binders\n",
             id.index(),
-            name(copy.owner()),
+            copy_name(copy, name),
             copy.slots(),
             copy.parameters()
         ));
@@ -78,6 +82,19 @@ pub(crate) fn written(copies: &Copies, name: &dyn Fn(&Owner) -> String) -> Strin
     out
 }
 
+/// The name of what a call calls or a function value is the code of.
+fn callee_name(copies: &Copies, name: &dyn Fn(&Owner) -> String, callee: Callee) -> String {
+    match callee {
+        Callee::Copy(copy) => format!("{}#{}", copy_name(copies.copy(copy), name), copy.index()),
+        Callee::Declared(declared) => name(&copies.declared(declared).owner),
+    }
+}
+
+/// A copy by its member, `function` for a function written in a body.
+fn copy_name(copy: &luminus_copies::Copy, name: &dyn Fn(&Owner) -> String) -> String {
+    copy.owner().map_or_else(|| "function".to_owned(), name)
+}
+
 /// Writes a node and the nodes it holds, from a stack of its own.
 fn node(copies: &Copies, name: &dyn Fn(&Owner) -> String, at: Id<Node>, out: &mut String) {
     let mut work = vec![Work::Node(at)];
@@ -87,12 +104,15 @@ fn node(copies: &Copies, name: &dyn Fn(&Owner) -> String, at: Id<Node>, out: &mu
                 out.push_str(text);
                 continue;
             }
+            Work::Owned(text) => {
+                out.push_str(&text);
+                continue;
+            }
             Work::Node(at) => at,
         };
         // The items of a list, in order, between `open` and `close`.
-        let mut items =
-            |list: List, (open, close): (&'static str, &'static str), out: &mut String| {
-                out.push_str(open);
+        let items =
+            |list: List, (open, close): (&'static str, &'static str), work: &mut Vec<Work>| {
                 work.push(Work::Text(close));
                 for (index, &item) in copies.items(list).iter().enumerate().rev() {
                     work.push(Work::Node(item));
@@ -100,6 +120,7 @@ fn node(copies: &Copies, name: &dyn Fn(&Owner) -> String, at: Id<Node>, out: &mu
                         work.push(Work::Text(", "));
                     }
                 }
+                work.push(Work::Text(open));
             };
         match copies.read(at) {
             Node::Unwritten => out.push_str("unwritten"),
@@ -116,26 +137,53 @@ fn node(copies: &Copies, name: &dyn Fn(&Owner) -> String, at: Id<Node>, out: &mu
                     copies.words(magnitude),
                 ));
             }
-            Node::Items(list) => items(list, ("[", "]"), out),
-            Node::Tuple(list) => items(list, ("(", ")"), out),
+            Node::Items(list) => items(list, ("[", "]"), &mut work),
+            Node::Repeated { item, count } => {
+                out.push('[');
+                let count = luminus_structures::natural::to_decimal(copies.words(count));
+                work.push(Work::Text("]"));
+                work.push(Work::Owned(format!("; {count}")));
+                work.push(Work::Node(item));
+            }
+            Node::Tuple(list) => items(list, ("(", ")"), &mut work),
             Node::Constructed {
                 constructor,
                 fields,
             } => {
                 out.push_str(&format!(".#{constructor}"));
-                items(fields, ("(", ")"), out);
+                items(fields, ("(", ")"), &mut work);
+            }
+            Node::Code(callee) => out.push_str(&format!("&{}", callee_name(copies, name, callee))),
+            Node::Field { value, field } => {
+                work.push(Work::Owned(format!(".{field}")));
+                work.push(Work::Node(value));
+            }
+            Node::FieldAddress {
+                address,
+                constructor,
+                field,
+            } => {
+                out.push_str("&(");
+                work.push(Work::Owned(format!(").#{constructor}.{field}")));
+                work.push(Work::Node(address));
             }
             Node::Call { callee, arguments } => {
-                match callee {
-                    Callee::Copy(copy) => {
-                        let owner = copies.copy(copy).owner();
-                        out.push_str(&format!("{}#{}", name(owner), copy.index()));
-                    }
-                    Callee::Declared(declared) => {
-                        out.push_str(&name(&copies.declared(declared).owner));
-                    }
-                }
-                items(arguments, ("(", ")"), out);
+                out.push_str(&callee_name(copies, name, callee));
+                items(arguments, ("(", ")"), &mut work);
+            }
+            Node::CallValue {
+                function,
+                arguments,
+            } => {
+                items(arguments, ("(", ")"), &mut work);
+                work.push(Work::Node(function));
+            }
+            Node::Function { parameters, body } => {
+                out.push_str("function ");
+                work.push(Work::Text(" }"));
+                work.push(Work::Node(body));
+                work.push(Work::Text(" { "));
+                items(parameters, ("(", ")"), &mut work);
             }
             Node::Sequence { statements, result } => {
                 out.push_str("{ ");
@@ -151,6 +199,60 @@ fn node(copies: &Copies, name: &dyn Fn(&Owner) -> String, at: Id<Node>, out: &mu
                     out.push_str(&format!("${} = ", slot.0));
                 }
                 work.push(Work::Node(value));
+            }
+            Node::Match { scrutinee, arms } => {
+                out.push_str("match ");
+                work.push(Work::Text(" }"));
+                for &arm in copies.items(arms).iter().rev() {
+                    work.push(Work::Node(arm));
+                    work.push(Work::Text(" "));
+                }
+                work.push(Work::Text(" {"));
+                work.push(Work::Node(scrutinee));
+            }
+            Node::Arm {
+                constructor,
+                fields,
+                body,
+            } => {
+                out.push_str(
+                    &constructor.map_or_else(|| "_".to_owned(), |number| format!(".#{number}")),
+                );
+                work.push(Work::Text(" }"));
+                work.push(Work::Node(body));
+                work.push(Work::Text(" { "));
+                items(fields, ("(", ")"), &mut work);
+            }
+            Node::Take {
+                scrutinee,
+                constructor,
+                fields,
+                others,
+            } => {
+                out.push_str(&format!(".#{constructor}"));
+                work.push(Work::Text(" }"));
+                for &arm in copies.items(others).iter().rev() {
+                    work.push(Work::Node(arm));
+                    work.push(Work::Text(" "));
+                }
+                work.push(Work::Text(" else {"));
+                work.push(Work::Node(scrutinee));
+                work.push(Work::Text(" = "));
+                items(fields, ("(", ")"), &mut work);
+            }
+            Node::Join { function } => {
+                out.push_str(&format!("join #{} = ", at.index()));
+                work.push(Work::Node(function));
+            }
+            Node::Label { parameters, entry } => {
+                out.push_str(&format!("label #{}", at.index()));
+                work.push(Work::Node(entry));
+                work.push(Work::Text(" from "));
+                items(parameters, ("(", ")"), &mut work);
+            }
+            Node::Jump { target, arguments } => {
+                out.push_str(&format!("jump #{}", target.index()));
+                items(arguments, ("(", ")"), &mut work);
             }
         }
     }
