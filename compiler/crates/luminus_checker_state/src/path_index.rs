@@ -145,3 +145,19 @@ luminus_structures::field_setting!(
     pub StandingAt(Option<u32>) for ['s, L: crate::holder::HoldsChecker<'s>] L,
     |check| &mut check.checker().standing_at
 );
+
+/// The local a path gives, where it is named before the path closes the
+/// scope it leaves: the close comes before the value is given
+/// (`language/memory.md`, A local with an address), so what the value
+/// holds is no candidate of the searches the close makes, as a cell's
+/// end (`luminus_checker`, `path_end.rs`, `closed`).
+pub fn giving(check: &Checker<'_>) -> Option<Local> {
+    check.giving
+}
+
+luminus_structures::field_setting!(
+    /// The local a path gives, for the extent of the close of the scope
+    /// it leaves (`giving`); none where the path gives no local.
+    pub Giving(Option<Local>) for ['s, L: crate::holder::HoldsChecker<'s>] L,
+    |check| &mut check.checker().giving
+);

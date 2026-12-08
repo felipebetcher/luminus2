@@ -2071,8 +2071,9 @@ pub fn live_held(
 
 /// As `live_held`, of the tokens `kept` keeps, by their place in the
 /// scope and their type: the path is asked of those alone, as each
-/// answer it gives may be rested on. O(the tokens of the scope, and
-/// `kept` of each).
+/// answer it gives may be rested on. What a path gives is none while
+/// its close runs (`path_index.rs`, `giving`). O(the tokens of the
+/// scope, and `kept` of each).
 pub fn live_held_of(
     check: &mut Asking<'_, '_>,
     mut kept: impl FnMut(&mut Asking<'_, '_>, usize, Value) -> Stopping<bool>,
@@ -2090,6 +2091,7 @@ pub fn live_held_of(
         .cloned()
         .collect();
     found.sort_by_key(|token| (token.position, token.path.clone()));
+    let giving = luminus_checker_state::path_index::giving(check.checker);
     let mut live = Vec::new();
     let mut by_path = Vec::new();
     for token in found {
@@ -2099,7 +2101,10 @@ pub fn live_held_of(
             .scope
             .standing_for(origin)
             .is_none_or(|(_, standing)| standing == token.local);
-        if !innermost || !kept(check, token.position as usize, token.type_)? {
+        if Some(token.local) == giving
+            || !innermost
+            || !kept(check, token.position as usize, token.type_)?
+        {
             continue;
         }
         // A field of a record a statement opened is the name the

@@ -113,6 +113,9 @@ pub struct Checker<'s, C = Check<'s>> {
     /// Where the search stands on the paths (`path_index.rs`,
     /// `StandingAt`), a setting the index alone reads.
     pub(crate) standing_at: Option<u32>,
+    /// The local a path gives while its close runs (`path_index.rs`,
+    /// `Giving`), a setting.
+    pub(crate) giving: Option<luminus_rules::Local>,
 }
 
 /// Where each part stood as an attempt began (`Checker::mark`).
@@ -145,6 +148,7 @@ impl<'s> Checker<'s> {
             unknowns: Unknowns::default(),
             dependents: crate::dependents::Dependents::default(),
             standing_at: None,
+            giving: None,
         }
     }
 
@@ -166,8 +170,9 @@ impl<'s> Checker<'s> {
             cycles: _,
             // An index checked against what it indexes at every question.
             dependents: _,
-            // A setting, put back by whoever set it.
+            // Settings, put back by whoever set them.
             standing_at: _,
+            giving: _,
         } = self;
         Mark {
             here: here.mark(),
@@ -212,6 +217,7 @@ impl<'s, C> Checker<'s, C> {
             unknowns,
             dependents,
             standing_at,
+            giving,
         } = self;
         Checker {
             rules: rules(check),
@@ -223,6 +229,7 @@ impl<'s, C> Checker<'s, C> {
             unknowns,
             dependents,
             standing_at,
+            giving,
         }
     }
 

@@ -125,7 +125,13 @@ pub(crate) fn sorted(
 ) -> Stopping<(Vec<Held>, Vec<Spent>)> {
     let (mut live, mut spent) = (Vec::new(), Vec::new());
     let mut by_path = Vec::new();
+    let giving = luminus_checker_state::path_index::giving(check.checker);
     for token in tokens {
+        // What a path gives is no candidate while its close runs
+        // (`path_index.rs`, `giving`).
+        if Some(token.local) == giving {
+            continue;
+        }
         // A token a request that waits claimed is that request's
         // (`waiting.rs`).
         if claimed(check, token.local, &token.path).is_some() {

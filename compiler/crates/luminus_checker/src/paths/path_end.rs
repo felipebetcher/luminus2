@@ -250,9 +250,17 @@ pub(crate) fn closed<'s>(
     let closing = closes_anything(check, end.depth)
         || value.is_some_and(|value| crate::places::place::indexes(&check.checker.here, value));
     let given = made(check, closing)?;
-    if !matches!(given, Given::Part(_)) {
-        close(check, end.node, end.depth, end.closing)?;
-    }
+    let giving = match given {
+        Given::Named(local) => Some(local),
+        Given::Part(_) => return Ok(Closed { given }),
+        Given::Nothing => None,
+    };
+    // The close comes before the value is given: what it holds is no
+    // candidate of the searches the close makes (`path_index.rs`, `giving`).
+    let giving = luminus_checker_state::path_index::Giving(giving);
+    luminus_structures::setting::with(check, giving, |check| {
+        close(check, end.node, end.depth, end.closing)
+    })?;
     Ok(Closed { given })
 }
 
