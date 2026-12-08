@@ -553,7 +553,10 @@ fn compared(check: &mut Asking<'_, '_>, one: Value, other: Value) -> Stopping<Ma
 }
 
 /// Whether a member is a former or a constructor: two calls of two such
-/// are never one.
+/// are never one. A former is a `type` or a declared former, an
+/// `external` that gives a sort (`language/theory.md`, A declared
+/// former; `language/tokens.md`, The search: "A candidate whose argument
+/// has another former [...] does not answer").
 fn data_member(
     check: &mut luminus_rules::Check<'_>,
     block: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
@@ -564,14 +567,30 @@ fn data_member(
         Some(block) => block.declaration(member),
         None => check.writer().declaration(member),
     };
-    match declaration.map(luminus_rules::terms::Declaration::giving) {
-        Some(luminus_rules::terms::Giving::Data) => true,
-        Some(
-            luminus_rules::terms::Giving::Body
-            | luminus_rules::terms::Giving::External
-            | luminus_rules::terms::Giving::StaticCell,
-        )
-        | None => false,
+    match declaration {
+        Some(luminus_rules::terms::Declaration::External { type_, .. }) => match block {
+            Some(block) => gives_a_sort(&**block, type_),
+            None => gives_a_sort(check.writer(), type_),
+        },
+        Some(declaration) => matches!(declaration.giving(), luminus_rules::terms::Giving::Data),
+        None => false,
+    }
+}
+
+/// Whether a declared type gives a sort, through each binder of its
+/// function types, as the declaration writes it: a type written through a
+/// definition that computes to a sort is not read, so its calls stay in
+/// doubt and answer. O(the binders).
+fn gives_a_sort<R: luminus_rules::terms::Read + ?Sized>(
+    read: &R,
+    mut type_: luminus_rules::terms::Term,
+) -> bool {
+    loop {
+        match read.form(type_) {
+            luminus_rules::terms::Form::Sort(..) => return true,
+            luminus_rules::terms::Form::FunctionType { result, .. } => type_ = result,
+            _ => return false,
+        }
     }
 }
 

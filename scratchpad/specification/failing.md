@@ -28,7 +28,6 @@ is right at run time and that the text has no proof for.
 | B4 | A token at the name a slice gave, at the end of its cell | LUS2001, the same | probed: the content asked empty is not forgotten; kin to K2 | 1 or 2 files, 30 to 80 lines | needs reading | neither |
 | B5 | A range from an offset that is no 0, filled, then asked whole | LUS2001, the same | probed: the cut writes `truncated_difference(from, 0)` | 1 file, 10 to 30 lines | needs reading | neither |
 | B6 | A range that ends where the token ends only by arithmetic | LUS4001, another error (was LUS4008) | read: `sliced.rs`, `cut_by` leaves a piece of no cell | 2 or 3 files, 100 to 200 lines | needs a design | neither |
-| B7 | A request answered by a token of another declared former | LUS4020; now with a program | read: `token_requests.rs`, `data_member` | 1 file, 5 to 10 lines | the fix is known | neither |
 | B8 | `decide(_)` whose `_` the type expected fixes | LUS2002, the same | read: `walk/entries.rs`, `sort_waits` | 1 or 2 files, 20 to 40 lines | the fix is known | neither |
 | B9 | A turn that ticks a log of the program's own monoid, then `spend` | LUS2001, the same | read in part: `log_entries.rs`, `as_join` | 2 or 3 files, unknown | needs a design | a cache: one term, two values by when it was evaluated |
 | B10 | Y with `h` a parameter of the scope | LUS3001, the same | read: `proof.rs`, `over_variable`, only for a binder the goal opens | 2 or 3 files, about 100 lines | needs a design | neither |
@@ -284,24 +283,6 @@ whole_token = function (n: Natural, at: Pointer(Array(u64, n)), c: ghost Array(u
     consume(at = at_offset(at, 0, count = .Successor(i)));
     .()
 };
-```
-
-### B7. A request answered by a token of another declared former
-
-LUS4020, `b` and `a`. tokens.md, The address: "A candidate whose argument
-has another former [...] does not answer", and theory.md, A declared
-former: "a declared former is an `external` that gives a sort". Read:
-`data_member` (`token_requests.rs`) counts only a member whose declaration
-gives `Data` as a former, so two calls of two declared formers are in
-doubt, and a doubt answers. The fix is known: an `external` that gives a
-sort is a former there.
-
-```
-external F: function (n: Natural) -> free Type;
-external G: function (n: Natural) -> free Type;
-external Tok: function (T: Type) -> tracked Type;
-external take: tracked function (n: Natural = _, t: Tok(F(n)) = _) -> Unit;
-f = tracked function (a: Tok(F(1)), b: Tok(G(1))) -> (b: Tok(G(1))) { take(); (b = b) };   // LUS4020
 ```
 
 ### B8. `decide(_)` whose `_` the type expected fixes

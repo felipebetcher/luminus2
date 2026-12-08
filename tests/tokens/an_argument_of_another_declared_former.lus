@@ -1,0 +1,22 @@
+// tokens.md, The search: a candidate whose argument has another former
+// does not answer. A declared former, an `external` that gives a sort, is
+// a former (theory.md, A declared former), so `Tok(G(1))` does not answer
+// a request for `Tok(F(n))`, and `a` alone does.
+external F: function (n: Natural) -> free Type;
+external G: function (n: Natural) -> free Type;
+external Tok: function (T: Type) -> tracked Type;
+external take: tracked function (n: Natural = _, t: Tok(F(n)) = _) -> Unit;
+one_former = tracked function (a: Tok(F(1)), b: Tok(G(1))) -> (b: Tok(G(1))) { //~ RULE tokens.md#the-search-for-tokens/the-search
+    take();
+    (b = b)
+};
+// A declared member that gives no sort is no former: two calls of two
+// such may be one value, so a token at either answers.
+external f: function (n: Natural) -> Natural;
+external g: function (n: Natural) -> Natural;
+external Seat: function (n: Natural) -> tracked Type;
+external sit: tracked function (n: Natural = _, s: Seat(f(n)) = _) -> Unit;
+in_doubt = tracked function (a: Seat(f(1)), b: Seat(g(1))) -> (b: Seat(g(1))) {
+    sit(); //~ ERROR LUS4020
+    (b = b)
+};
