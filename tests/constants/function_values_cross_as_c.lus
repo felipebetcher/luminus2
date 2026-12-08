@@ -1,0 +1,16 @@
+//~ BUILD
+//~ RULE compilation.md#values
+// Every function used as a value follows the C convention of the target:
+// `kept`, named as a value, is called by the C prototype of its binders
+// in the program and its result, and so is the call through `f` in
+// `applied`.
+(Effects, puts) = std.effects;
+
+kept = function (n: u64) -> u64 { n };
+
+applied = function (f: function (n: u64) -> u64, x: u64) -> u64 { f(n = x) };
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
+    two = applied(f = kept, x = 2);
+    puts(text = "applied");
+};

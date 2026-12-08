@@ -527,6 +527,29 @@ fn dump_copies_says_which_arguments_of_a_declared_call_are_keys() {
 }
 
 #[test]
+fn dump_copies_writes_the_c_prototype_of_a_function_value() {
+    // `kept` named as a value is called by the C prototype of its binder
+    // and its result, and so is the call through `f` in `applied`.
+    let (status, written) = run(
+        &["dump", "copies"],
+        &[],
+        "constants/function_values_cross_as_c.lus",
+    );
+    assert_eq!(status, 0, "{written}");
+    let u64 = "Number { bytes: 8, signed: false }";
+    let by = format!("({u64}) -> {u64}");
+    let kept = written
+        .lines()
+        .find(|line| line.starts_with("copy #") && line.contains(" kept: "))
+        .unwrap_or_default();
+    assert!(kept.ends_with(&format!(", as a value {by}")), "{written}");
+    assert!(
+        written.contains(&format!("  $0($1) as {by}\n")),
+        "{written}"
+    );
+}
+
+#[test]
 fn a_build_walks_each_copy_once_from_every_root() {
     // `main` and the symbol `twice` both reach `kept`: one walk, one set
     // of copies, so `kept` is one copy, walked by `main`, the first root.
