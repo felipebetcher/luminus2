@@ -1,0 +1,20 @@
+// memory.md, Forgetting: at the end of a local's cell, each piece is
+// asked with its cells empty, `.Initialized(take(4, replicate(8,
+// .Uninitialized)))` for the first half of eight. A piece of class `free`
+// that holds values is forgotten first, whatever came back through a
+// call's result.
+//~ RULE memory.md#forgetting
+
+(Pointer, Access, slice) = std.memory;
+
+Half = (values: Pointer(Array(u64, 4)), items: List(u64) = _, long: length(items) == 4 = _, read: Access(values, items) = _);
+Summed = function (state: ghost Half) -> Type { (read: Access(state.values, state.items)) };
+external sum_half: function (state: Half) -> Summed(state);
+
+f = function () -> u64 {
+    data: Array(u64, 8) = [1, 2, 3, 4, 5, 6, 7, 8];
+    (piece = left) = slice(at = data.pointer, from = 0, count = 4);
+    got = sum_half(state = (values = left));
+    (read) = got;
+    0
+};

@@ -559,14 +559,7 @@ pub(crate) fn content_taken(
 ) -> Stopping<Taken> {
     let wanted = asked.arguments[position];
     let mut has = argument_of(check, held.type_, position)?;
-    let free = match check.typing().access_parts(held.type_)? {
-        Some([of, ..]) => match check.typing().forgettable(of) {
-            Ok(()) => true,
-            Err(luminus_rules::Refusal::Wrong(luminus_rules::Wrong::NotForgettable)) => false,
-            Err(refusal) => return Err(refusal.into()),
-        },
-        None => false,
-    };
+    let free = holds_free(check, &held)?;
     // An array asked as its cells each `.Uninitialized`, `[.Uninitialized;
     // n]` as the content asked reads where the step stands, is asked
     // empty (`language/memory.md`, Arrays): a content of class `free` is
@@ -654,6 +647,21 @@ pub(crate) fn content_taken(
         return Ok(Taken::Held(held));
     }
     content_proved(check, node, asked, held, position, has, moves).map(Taken::Held)
+}
+
+/// Whether a token is an access to a cell whose content is of class
+/// `free`, which a request that asks it empty forgets
+/// (`language/memory.md`, Forgetting), as the rules decide the class
+/// (`Typing::forgettable`).
+pub(crate) fn holds_free(check: &mut Tokens<'_, '_>, held: &Held) -> Stopping<bool> {
+    let Some([of, ..]) = check.typing().access_parts(held.type_)? else {
+        return Ok(false);
+    };
+    match check.typing().forgettable(of) {
+        Ok(()) => Ok(true),
+        Err(luminus_rules::Refusal::Wrong(luminus_rules::Wrong::NotForgettable)) => Ok(false),
+        Err(refusal) => Err(refusal.into()),
+    }
 }
 
 /// A token whose cell holds a value, forgotten to `.Uninitialized`
@@ -753,11 +761,9 @@ fn content_proved(
     }
 }
 
-/// Whether a content is `.Uninitialized`, as the rules read a content
-/// (`Check::content_value`).
 /// Whether a content is `.Uninitialized` as it stands, a part of a
 /// loop's head not read (`Check::content_value`).
-fn empty_as_it_stands(check: &mut Asking<'_, '_>, content: Value) -> Stopping<bool> {
+pub(crate) fn empty_as_it_stands(check: &mut Asking<'_, '_>, content: Value) -> Stopping<bool> {
     Ok(matches!(
         luminus_checker_asking::heads::content_value(
             check,
@@ -799,6 +805,8 @@ fn cells_asked_empty(check: &mut Asking<'_, '_>, token: Value, content: Value) -
     check.converts_where_it_stands(asked, empty)
 }
 
+/// Whether a content is `.Uninitialized` where the step stands
+/// (`Check::content_value`).
 fn is_empty(check: &mut Asking<'_, '_>, content: Value) -> Stopping<bool> {
     Ok(matches!(
         luminus_checker_asking::heads::content_value(

@@ -52,8 +52,10 @@
 
 use crate::moves::Applied;
 use crate::moves::Instance;
+use crate::moves::empty_as_it_stands;
 use crate::moves::forgotten;
 use crate::moves::held_local;
+use crate::moves::holds_free;
 use crate::moves::instance_of;
 use crate::moves::mend::mended_at;
 use crate::moves::moved_through;
@@ -537,15 +539,27 @@ pub(crate) fn mended(
         )?,
         None => None,
     };
+    let empty = crate::moves::mend::pieces::content(&mut check.asking(), node, element, None)?;
     let (content, gathered) = match asked_cells {
         Some(Some(cells)) => (cells, false),
-        Some(None) => {
-            let empty =
-                crate::moves::mend::pieces::content(&mut check.asking(), node, element, None)?;
-            (lists.replicate(check, count, empty)?, true)
-        }
+        Some(None) => (lists.replicate(check, count, empty)?, true),
         None => (content_mended(check, &lists, &order)?, false),
     };
+    // Where every cell is asked empty, a piece of class `free` that holds
+    // values is forgotten first, whatever it holds, and spread into its
+    // cells (`language/memory.md`, Forgetting: an array cell by cell, or
+    // whole where its cells are not known one by one).
+    let asked_empty = gathered || {
+        let replicated = lists.replicate(check, count, empty)?;
+        check
+            .asking()
+            .converts_where_it_stands(content, replicated)?
+    };
+    if asked_empty {
+        for piece in &mut order {
+            piece.held = emptied(check, node, &piece.held)?;
+        }
+    }
     // What is left from each piece on: its address, count and content.
     let mut left = Vec::with_capacity(order.len());
     let mut here = (asked.arguments[at], count, content);
@@ -631,6 +645,26 @@ pub(crate) fn mended(
         mended = gather(check, node, &instance, &mended)?;
     }
     Ok(Some(mended))
+}
+
+/// A piece of a mend asked empty: forgotten where it is of class `free`
+/// and not empty as it stands, then spread into its cells where it is a
+/// range (`moves.rs`, `forgotten`; `spread_whole`). Given as it is
+/// otherwise: the move's call then says what it asks.
+fn emptied(check: &mut Tokens<'_, '_>, node: Node, held: &Held) -> Stopping<Held> {
+    if !holds_free(check, held)? {
+        return Ok(held.clone());
+    }
+    let position = content_position(&mut check.asking(), held)?;
+    let content = argument_of(check, held.type_, position)?;
+    if empty_as_it_stands(&mut check.asking(), content)? {
+        return Ok(held.clone());
+    }
+    let forgotten = forgotten(check, node, held.clone(), true)?;
+    if array(&mut check.asking(), &forgotten)?.is_none() {
+        return Ok(forgotten);
+    }
+    Ok(spread_whole(check, node, &forgotten)?.unwrap_or(forgotten))
 }
 
 /// A piece of a mend cast to the cells its move asks of it, `cells`, a
