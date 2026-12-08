@@ -119,6 +119,14 @@ pub(crate) enum Step<'s> {
         given: crate::meetings::meeting::Given,
         expected: Expected,
     },
+    /// An end of a meeting whose press waited on a part of a loop's head
+    /// begun since the meeting began, read where it stood once the head
+    /// is decided (`meetings.rs`, `met`).
+    Leaves {
+        node: Node,
+        leaves: crate::meetings::meeting::Leaves,
+        expected: Expected,
+    },
     /// A call of a loop, a path of its head, which is the call of the
     /// loop's join point once the head is decided (`luminus_checker_asking`, `heads.rs`).
     Turn {
@@ -194,6 +202,18 @@ pub(crate) struct WalksKept<'s> {
 }
 
 impl<'s> WalksKept<'s> {
+    /// Whether the walk kept at `index` is an end of a path that waits on
+    /// a part of a loop's head (`Step::Leaves`). O(1).
+    pub(crate) fn leaves(&self, index: u32) -> bool {
+        matches!(
+            self.kept.get(index as usize),
+            Some(Some(Postponed {
+                step: Step::Leaves { .. },
+                ..
+            }))
+        )
+    }
+
     /// Keeps a walk that waits; its index. O(1).
     fn keep_walk(&mut self, postponed: Postponed<Step<'s>>) -> u32 {
         self.kept.push(Some(postponed));
@@ -254,7 +274,11 @@ pub(crate) fn postpone<'s>(
             Some(*node),
         )),
         Step::Project { name, .. } => Some((format!(".{}", statement.text(*name)), None)),
-        Step::Meet { .. } | Step::Turn { .. } | Step::Jump { .. } | Step::End { .. } => None,
+        Step::Meet { .. }
+        | Step::Leaves { .. }
+        | Step::Turn { .. }
+        | Step::Jump { .. }
+        | Step::End { .. } => None,
     };
     let (typed, postponed) = luminus_checker_tokens::waits::waiting::postponed(
         &mut check.tokens(),
@@ -567,6 +591,7 @@ impl<'s> Taken<'s> {
             Self::Walk(
                 Step::Turn { expected, .. }
                 | Step::Meet { expected, .. }
+                | Step::Leaves { expected, .. }
                 | Step::Jump { expected, .. }
                 | Step::End { expected, .. },
             ) => Some(*expected),
@@ -660,6 +685,7 @@ pub(crate) fn decided(check: &Walking<'_>, kept: u32) -> Option<Chosen> {
         | Step::Call { .. }
         | Step::Match { .. }
         | Step::Meet { .. }
+        | Step::Leaves { .. }
         | Step::Turn { .. } => return None,
     };
     Some(Chosen { kept, choice })

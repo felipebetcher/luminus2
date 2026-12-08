@@ -3,5 +3,6 @@
 //!
 //! tidy(costless): the modules of what waits
 
+pub(crate) mod boundary;
 pub mod stages;
 pub mod waiting;

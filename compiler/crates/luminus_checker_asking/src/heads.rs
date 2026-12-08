@@ -30,7 +30,15 @@
 //! `entry_casts`), and what the turn did is kept with them (`Turned`),
 //! which a turn of a server loop reads.
 //! A call whose index does not hold `t0` so is LUS2001 there. `E` is then
-//! decided as any part.
+//! decided as any part. No step keeps it (`keeps`): one that takes the
+//! index apart reads it with `E` open; a request that compares it waits
+//! on `E`. At an end of a path the request waits for the decision, since
+//! the entry, the calls and the exits are one meeting
+//! (`luminus_checker_tokens`, `stages.rs`, `Boundary::heads_since`), and a
+//! call that opened `E` is named beside what it refuses (`opened_at`).
+//! Elsewhere the rest of its block reads what it took, so the end of its
+//! statement keeps `E` (`kept_where_requests_wait`), as a press where
+//! other paths meet does (`kept_where_pressed`).
 //!
 //! **One walk.** The body is walked once with the parts as unknowns. A
 //! step that compares a part with a value fixes it to that value, as any
@@ -121,16 +129,18 @@ use luminus_checker_state::waited::{Juncture, Unwritten, Waited};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
-use luminus_rules::Nesting;
 use luminus_rules::TypingReads;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{AsItStands, Step, Typed, Value};
 
-use crate::token_requests::Held;
 use crate::view::Asking;
 use luminus_checker_state::checker::{
     Parts, Reading as _, Refused, Stop, Stopping, node as at_node,
 };
+
+mod most;
+pub(crate) use most::keeping_most;
+pub use most::{Most, argument_types, arguments, covering, differing, most};
 
 /// The head of a loop in work or decided, by its place among
 /// `Asking::heads`.
@@ -745,13 +755,82 @@ fn rested_parts(
     Ok((rested, reached))
 }
 
-/// Whether `unknown` is a part of a head that waits.
-pub(crate) fn waiting_part(asking: &AskingKept<'_>, unknown: Unknown) -> bool {
-    asking.heads.iter().any(|head| {
+/// Where a call of a loop opened a part at a log that `type_` names, for
+/// the note of an error said where more is asked of it (`language/values.md`,
+/// `loop`, What is written: "with a note at the call that opened it"): of
+/// the first head whose opened binder `type_` names, the first call whose
+/// turn added to a log of a part, read off what the call's turn did
+/// (`Turned`). A part at a log that a call adds to is opened, since kept
+/// that call would not fit; it is read so as the decision applies its
+/// choices, where what waited on the part is taken up. None where
+/// `type_` names no opened binder. O(the heads, the calls and the
+/// parts), on the way to an error.
+// tidy(decides converts_with_parts_open): what a turn added, read for the note of an error, where
+// no part waits and nothing is kept
+pub fn opened_at(
+    check: &mut Asking<'_, '_>,
+    type_: Value,
+) -> Stopping<Option<luminus_names::names::Place>> {
+    for head in 0..check.asking.heads.len() {
+        let Some(binder) = check.asking.heads[head]
+            .body
+            .as_ref()
+            .and_then(|body| body.opened)
+        else {
+            continue;
+        };
+        if !check
+            .checker
+            .rules
+            .converting()
+            .names_local(type_, binder)?
+        {
+            continue;
+        }
+        for path in 0..check.asking.heads[head].paths.len() {
+            for part in 0..check.asking.heads[head].parts.len() {
+                let at = &check.asking.heads[head];
+                let (Some((log, _)), Some(call)) = (&at.parts[part].log, at.paths[path].at) else {
+                    continue;
+                };
+                let carried = at.parts[part].carried;
+                let unit = log.unit();
+                let Some(did) = at.paths[path]
+                    .answers
+                    .iter()
+                    .find(|answered| answered.carried == carried)
+                    .and_then(|answered| answered.turned.as_ref())
+                    .map(|turned| turned.did)
+                else {
+                    continue;
+                };
+                if !check.converts_with_parts_open(did, unit)? {
+                    let place = luminus_checker_state::checker::unknowns(check.checker)
+                        .entry(call)
+                        .place;
+                    return Ok(Some(place));
+                }
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// Whether `unknown` is a part of a head that waits among the heads from
+/// the `since`-th on, those of the loops that began since: where paths
+/// that began before them meet, as at an exit, such a part is decided
+/// before the paths are, and a step that waits on it waits for that.
+pub fn part_of_a_head_since(asking: &AskingKept<'_>, unknown: Unknown, since: usize) -> bool {
+    asking.heads.iter().skip(since).any(|head| {
         head.opened.is_some()
             && head.decided.is_none()
             && head.parts.iter().any(|part| part.unknown == unknown)
     })
+}
+
+/// Whether `unknown` is a part of a head that waits.
+pub(crate) fn waiting_part(asking: &AskingKept<'_>, unknown: Unknown) -> bool {
+    part_of_a_head_since(asking, unknown, 0)
 }
 
 /// A step that cannot wait met `unknown` (`where_it_stands`): where it is
@@ -764,7 +843,77 @@ pub(crate) fn waiting_part(asking: &AskingKept<'_>, unknown: Unknown) -> bool {
 /// step: it is taken back from what the step met, so a step keeps only
 /// a part it read (`language/values.md`, `loop`: "A part such a step
 /// reads is kept"), and never an index at a log for a type that names it.
+/// A part at a log is kept by no such step: a step that reads the index
+/// reads `t0` under what the turns add, with the part open ("reads `t0`
+/// under what the turns add, and keeps nothing for it"). A step that
+/// waits on it waits for the decision, or for a press (`kept_where_pressed`).
 pub fn keeps(check: &mut Asking<'_, '_>, unknown: Unknown) -> Stopping<bool> {
+    kept(check, unknown, false)
+}
+
+/// A step on the path that waits on `unknown`, pressed where paths meet
+/// or where a statement decides for the rest of its block, and not by
+/// the meeting of the head's own loop (`luminus_checker_tokens`,
+/// `stages.rs`, `Boundary`): the press cannot wait for the decision, so
+/// it keeps the part, as a step that cannot wait keeps what it reads, a
+/// part at a log too. So a request in the body that asks the index at
+/// the entry is answered where no call adds to the log, and where one
+/// does, that call does not fit, LUS2001 there. Whether it was kept.
+pub fn kept_where_pressed(check: &mut Asking<'_, '_>, unknown: Unknown) -> Stopping<bool> {
+    kept(check, unknown, true)
+}
+
+/// Where a statement in the body of a loop ends that is no value of an
+/// end of a path: a request of the search that waits on a part of a head
+/// that waits, at a log, cannot wait past it, since its moves stand in
+/// front of the statement and the rest of the block is read under them;
+/// so the part is kept (`kept_where_pressed`). A value of an end of a path
+/// waits instead for the meeting of the head (`luminus_checker_tokens`,
+/// `stages.rs`, `Boundary::heads_since`), and so does a part an end that
+/// left the statement waits on, a walk for which `ends` holds: the
+/// statement ends after that end, on no path of it. Whether a part was
+/// kept. O(the parts of the heads that wait, and the steps that wait on
+/// them).
+pub fn kept_where_requests_wait(
+    check: &mut Asking<'_, '_>,
+    ends: impl Fn(u32) -> bool,
+) -> Stopping<bool> {
+    let parts: Vec<Unknown> = check
+        .asking
+        .heads
+        .iter()
+        .filter(|head| head.opened.is_some() && head.decided.is_none() && head.body.is_some())
+        .flat_map(|head| head.parts.iter())
+        .filter(|part| part.log.is_some())
+        .map(|part| part.unknown)
+        .collect();
+    let mut kept = false;
+    for part in parts {
+        use luminus_checker_state::unknowns::Waits;
+        let unknowns = luminus_checker_state::checker::unknowns(check.checker);
+        let mut next = unknowns.first_waiting(part);
+        let (mut requested, mut ended) = (false, false);
+        while let Some(step) = next {
+            match unknowns.step(step).what {
+                Waits::Tokens(_) => requested = true,
+                Waits::Walk(walk) if ends(walk) => ended = true,
+                Waits::Owed(..)
+                | Waits::Walk(_)
+                | Waits::Kind(_)
+                | Waits::Stages { .. }
+                | Waits::Done => {}
+            }
+            next = unknowns.next_waiting(step);
+        }
+        if requested && !ended {
+            kept |= kept_where_pressed(check, part)?;
+        }
+    }
+    Ok(kept)
+}
+
+/// `keeps`, and where `logs` asks it, a part at a log too.
+fn kept(check: &mut Asking<'_, '_>, unknown: Unknown, logs: bool) -> Stopping<bool> {
     let found = check
         .asking
         .heads
@@ -772,7 +921,10 @@ pub fn keeps(check: &mut Asking<'_, '_>, unknown: Unknown) -> Stopping<bool> {
         .enumerate()
         .find_map(|(head, at)| {
             let waits = at.opened.is_some() && at.decided.is_none() && at.body.is_some();
-            let part = at.parts.iter().position(|part| part.unknown == unknown)?;
+            let part = at
+                .parts
+                .iter()
+                .position(|part| part.unknown == unknown && (logs || part.log.is_none()))?;
             waits.then_some((head, part))
         });
     match found {
@@ -1079,177 +1231,6 @@ pub fn opened_values(
         .collect()
 }
 
-/// The token of the former of `type_` that keeps the most of it where the
-/// walk stands, none where none does or two keep as much: a loop's head
-/// reads it at a call, and the call says what is wrong when it is made.
-fn keeping_most(
-    check: &mut Asking<'_, '_>,
-    type_: Value,
-    answered: &[Held],
-) -> Stopping<Option<Held>> {
-    Ok(match most(check, (type_, &[]), (answered, None))? {
-        Most::One(held) => Some(held),
-        Most::None | Most::Several => None,
-    })
-}
-
-/// The live token of the former of `type_`, not answered already and not
-/// the value given, whose parts that differ from `type_` with `opened`
-/// open are among those of every other.
-pub fn most(
-    check: &mut Asking<'_, '_>,
-    (type_, opened): (Value, &[Vec<u32>]),
-    (answered, given): (&[Held], Option<luminus_rules::Local>),
-) -> Stopping<Most> {
-    let Some(former) = crate::token_requests::token_head(check, type_)? else {
-        return Ok(Most::None);
-    };
-    let mut candidates: Vec<(Held, Vec<Vec<u32>>)> = Vec::new();
-    for (_, held) in crate::unify::live_held(check)? {
-        if Some(held.local) == given
-            || answered
-                .iter()
-                .any(|answer| answer.local == held.local && answer.path == held.path)
-            || crate::token_requests::token_head(check, held.type_)?.as_ref() != Some(&former)
-        {
-            continue;
-        }
-        let differ = differing(check, type_, opened, held.type_)?;
-        candidates.push((held, differ));
-    }
-    let none = candidates.is_empty();
-    let mut best = covering(candidates);
-    Ok(match best.len() {
-        1 => Most::One(best.swap_remove(0)),
-        0 if none => Most::None,
-        _ => Most::Several,
-    })
-}
-
-/// The candidates whose parts that differ are among those of every
-/// other: those that keep the most.
-pub fn covering<T>(candidates: Vec<(T, Vec<Vec<u32>>)>) -> Vec<T> {
-    let covers = |small: &[Vec<u32>], large: &[Vec<u32>]| {
-        small
-            .iter()
-            .all(|path| large.iter().any(|other| path.starts_with(other)))
-    };
-    let best: Vec<bool> = (0..candidates.len())
-        .map(|one| {
-            (0..candidates.len()).all(|other| covers(&candidates[one].1, &candidates[other].1))
-        })
-        .collect();
-    candidates
-        .into_iter()
-        .zip(best)
-        .filter_map(|((candidate, _), best)| best.then_some(candidate))
-        .collect()
-}
-
-/// The parts at which `other` differs from `type_` with `opened` open,
-/// compared from the top: the former is the same, each argument is kept
-/// where it converts, compared in turn where both are one head called on
-/// arguments, and opened otherwise.
-pub fn differing(
-    check: &mut Asking<'_, '_>,
-    type_: Value,
-    opened: &[Vec<u32>],
-    other: Value,
-) -> Stopping<Vec<Vec<u32>>> {
-    let mut found = Vec::new();
-    let (Some(mine), Some(theirs)) = (arguments(check, type_)?, arguments(check, other)?) else {
-        return Ok(found);
-    };
-    for (at, (mine, theirs)) in mine.into_iter().zip(theirs).enumerate() {
-        differ(check, (mine, theirs), vec![at as u32], opened, &mut found)?;
-    }
-    Ok(found)
-}
-
-// tidy(decides converts_with_parts_open): the parts that differ where paths meet open
-fn differ(
-    check: &mut Asking<'_, '_>,
-    (mine, theirs): (Value, Value),
-    path: Vec<u32>,
-    opened: &[Vec<u32>],
-    found: &mut Vec<Vec<u32>>,
-) -> Stopping<()> {
-    if opened.iter().any(|open| path.starts_with(open)) {
-        return Ok(());
-    }
-    if check.converts_with_parts_open(mine, theirs)? {
-        return Ok(());
-    }
-    if same_head(check, mine, theirs)?
-        && let (Some(left), Some(right)) = (arguments(check, mine)?, arguments(check, theirs)?)
-    {
-        for (at, pair) in left.into_iter().zip(right).enumerate() {
-            let mut deeper = path.clone();
-            deeper.push(at as u32);
-            check.nested(|check| differ(check, pair, deeper, opened, found))?;
-        }
-        return Ok(());
-    }
-    found.push(path);
-    Ok(())
-}
-
-/// The arguments of a former, a constructor or a declared member called
-/// on them, read before any definition in it is unfolded; none for any
-/// other value.
-// tidy(decides shape): where paths meet a type is read before any definition in it unfolds
-pub fn arguments(check: &mut Asking<'_, '_>, value: Value) -> Stopping<Option<Vec<Value>>> {
-    let Some((_, Some(arguments))) = check.typing().shape(value)?.0.member_applied() else {
-        return Ok(None);
-    };
-    let mut values = Vec::with_capacity(arguments.count() as usize);
-    for position in 0..arguments.count() {
-        values.push(
-            check
-                .checker
-                .rules
-                .converting()
-                .argument_at(arguments, position)?,
-        );
-    }
-    Ok(Some(values))
-}
-
-/// Whether two values are one former, constructor or declared member.
-// tidy(decides shape): where paths meet a type is read before any definition in it unfolds
-fn same_head(check: &mut Asking<'_, '_>, one: Value, other: Value) -> Stopping<bool> {
-    let Some((left, _)) = check.typing().shape(one)?.0.member_applied() else {
-        return Ok(false);
-    };
-    let Some((right, _)) = check.typing().shape(other)?.0.member_applied() else {
-        return Ok(false);
-    };
-    Ok(crate::shapes::same_member(&left, &right))
-}
-
-/// The types of the binders of the head of a value called on `values`,
-/// each under the values before it.
-pub fn argument_types(
-    check: &mut Asking<'_, '_>,
-    value: Value,
-    values: &[Value],
-) -> Stopping<Vec<Value>> {
-    let forced = check.checker.rules.converting().force(value)?;
-    let Some(declared) = check.checker.rules.writing().head_type(forced)? else {
-        return Err(luminus_rules::Wrong::malformed().into());
-    };
-    let mut telescope = check.checker.rules.converting().telescope(declared)?;
-    let mut types = Vec::with_capacity(values.len());
-    for &value in values {
-        if telescope.given() >= telescope.count() {
-            break;
-        }
-        types.push(check.checker.rules.converting().parameter(&telescope)?);
-        crate::unify::give_fitted(check, &mut telescope, value)?;
-    }
-    Ok(types)
-}
-
 /// The local that stands for one handed on where the walk is.
 pub fn standing(check: &Checker<'_>, handed: Handed<'_>) -> Stopping<luminus_rules::Local> {
     standing_for(check, handed.origin)
@@ -1294,13 +1275,6 @@ pub struct Handed<'s> {
     /// writes: an erased binder with no name, which the access to the
     /// cell, handed on after it, holds (`with_cells`).
     pub cell: bool,
-}
-
-/// Which token keeps the most of a type.
-pub enum Most {
-    One(Held),
-    None,
-    Several,
 }
 
 /// The local a name is bound to where the walk stands, and how many

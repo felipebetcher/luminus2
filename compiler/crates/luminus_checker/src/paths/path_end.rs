@@ -474,8 +474,11 @@ fn name(check: &mut Walking<'_>, value: Option<Node>, type_: Option<Value>) -> S
     };
     // What the value's statement leaves open is answered before the
     // scope it reads closes.
-    let named = crate::statement_end::ends::ended(check, |check| {
-        crate::blocks::binding::bind_unnamed(check, value, type_)
+    let end = crate::walk::statement::ValueOfAnEnd(true);
+    let named = luminus_structures::setting::with(check, end, |check| {
+        crate::statement_end::ends::ended(check, |check| {
+            crate::blocks::binding::bind_unnamed(check, value, type_)
+        })
     })?;
     Ok(Given::Named(named))
 }

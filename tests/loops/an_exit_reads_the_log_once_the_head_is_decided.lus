@@ -1,0 +1,43 @@
+// values.md, `loop`, The carried type: the entry, each call and each exit
+// are one meeting, read once the body is walked. An index at a log is
+// `join(t0, entry)` from the head on, and a step that reads it keeps
+// nothing for it. So an exit that gives the trace as it was at the entry,
+// walked before the call, waits for the head's decision. Where no call adds
+// to the trace, the part is kept and the exit fits. Where a call adds, the
+// part is opened, and the exit asks more than it holds: the error stands at
+// the exit, with a note at the call that opened it (What is written).
+(Effects, Event, puts) = std.effects;
+quiet = function (done: List(Event) = _, effects: Effects(done) = _, limit: u64) //~ RULE values.md#loop/the-carried-type
+    -> (effects: Effects(done) = _) {
+    counted: u64 = 0;
+    loop again {
+        .Yes = counted < limit else { .No { again.break((effects = _)) } };
+        mutable counted = counted + 1;
+        again()
+    }
+};
+loud = function (done: List(Event) = _, effects: Effects(done) = _, limit: u64) //~ RULE values.md#loop/what-is-written
+    -> (effects: Effects(done) = _) {
+    counted: u64 = 0;
+    loop again {
+        .Yes = counted < limit else { .No { again.break((effects = _)) } }; //~ ERROR LUS4018
+        puts(text = "a");
+        mutable counted = counted + 1;
+        again()
+    }
+};
+// A call in the body that asks the trace at the entry cannot wait past its
+// statement, since the rest of the block reads what it took: it keeps the
+// part, and a call of the loop that adds does not fit.
+external needs: function (done: List(Event) = _, effects: Effects(done) = _) -> (effects: Effects(done));
+asked_in_the_body = function (done: List(Event) = _, effects: Effects(done) = _, limit: u64)
+    -> (effects: Effects(append(_, done)) = _) {
+    counted: u64 = 0;
+    loop again {
+        .Yes = counted < limit else { .No { } };
+        needs(done = done);
+        mutable counted = counted + 1;
+        again()
+    };
+    (effects = _)
+};

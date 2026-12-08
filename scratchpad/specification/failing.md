@@ -27,6 +27,7 @@ would touch, a guess from the reading, not a fix tried.
 | C1 | What reads the value of a definition that failed | LUS2001 said beside the failure | read: a failed definition is written as an `external` | 21 files, more than a day | needs a design | neither |
 | C5 | A value whose type waits, a token in scope at its meeting, and a later statement that asks the token | LUS4018 there, where the text says LUS2025 or LUS2002 of the value first | probed: the token waits at the meeting of the value until its type is known | unknown | needs reading | neither |
 | C6 | A `match` on a comparison of two numbers with no type, given to a `break` | LUS9003, "this reads what is not known yet", where the text says LUS2002 | not read | unknown | needs reading | neither |
+| C7 | A request in a loop's body that asks the index at a log as it was at the entry, where a call of the loop adds to the log | LUS2001 at the call that adds | read: the end of the request's statement keeps the part (`kept_where_requests_wait`); a request left to wait breaks the reading of the next call's path (probed) | 3 files or more | needs a design | neither |
 | D1 | `Gate(k)`, a type empty only by cases | LUS4023 | read: rule 5 of `g` waits on the entry `n` of `stop`, which only the last step of unification fixes; the meeting reads a rule 5 that waits as "reached" (`meeting.rs`, `ended_since`) | `meeting.rs`, `decision.rs` | the meeting's decision must wait on an end's reach, inside the decision; pressing the unknown at the end was built and refused other programs | neither |
 | D4 | A shell that crosses a meeting, its `taken` naming a token that crosses before it | LUS4018 at the mend after it | the text decided (syntax.md, Where paths meet, Parts that differ): the part is the token as it leaves, what leaves a telescope | `crossing.rs` and `decision.rs`, the tuple of the meeting a telescope over what crosses | needs a design | neither |
 | E1 | `examples/lanes.lus` and `examples/tagged.lus` under the plain tuning | LUS9002, the budget `steps` | the shortcuts carry the count | unknown | needs a design | a cache: a budget passed depends on the work a shortcut saves |
@@ -400,6 +401,41 @@ the text does. Not read.
 kept = function (at: Pointer(u64), v: ghost u64, whole: Access(at, v)) -> (whole: Access(at, v)) {
     u: Unit = loop outer { outer.break(match 1 < 2 { .Yes { .() } .No { .() } }) };   // LUS9003
     (whole = _)
+};
+```
+### C7. A request in the body that asks the index at a log at the entry
+
+LUS2001 at the call of the loop that adds to the log. The text gives two
+sentences. values.md, `loop`, The carried type: "A step that reads the
+index reads `t0` under what the turns add, and keeps nothing for it", and
+"What the body asks at a call waits on what the call gives". By those,
+the request waits for the decision, and where a call opens the part,
+What is written puts the error at the request, "with a note at the call
+that opened it". The same section says "A step that takes a value apart
+where it stands cannot wait [...] A part such a step reads is kept [...]
+a call that gives it another value is LUS2001 at the call". The
+compiler reads the request as such a step past its statement: the rest
+of its block is read under its moves, and the end of the statement keeps
+the part (`heads::kept_where_requests_wait`). Left to wait, the request
+keeps a place whose second name leaves tokens of no type yet, and the
+next call of the loop reads its path through it: the count then breaks
+(probed, `loop_heads.rs`, `path`). An exit waits and is refused at the
+exit (`tests/loops/an_exit_reads_the_log_once_the_head_is_decided.lus`).
+
+```
+(Effects, Event, puts) = std.effects;
+external needs: function (done: List(Event) = _, effects: Effects(done) = _) -> (effects: Effects(done));
+loud = function (done: List(Event) = _, effects: Effects(done) = _, limit: u64)
+    -> (effects: Effects(append(_, done)) = _) {
+    counted: u64 = 0;
+    loop again {
+        .Yes = counted < limit else { .No { } };
+        needs(done = done);
+        puts(text = "a");
+        mutable counted = counted + 1;
+        again()     // LUS2001
+    };
+    (effects = _)
 };
 ```
 ### D1. A type empty only by cases

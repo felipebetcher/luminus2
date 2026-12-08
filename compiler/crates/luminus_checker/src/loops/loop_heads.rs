@@ -28,7 +28,7 @@ use luminus_rules::terms::{Read as _, Unknown};
 pub(super) fn path(check: &mut Walking<'_>, node: Node, head: usize) -> Stopping<usize> {
     // What the path leaves is read here, so a request on it that waits
     // is answered first (`meeting.rs`, `pressed`).
-    crate::meetings::meeting::pressed(check)?;
+    crate::meetings::meeting::pressed(check, None)?;
     // Each value with parts, and each a part kept would read in its
     // value at the entry, before it.
     let mut seen: Vec<usize> = Vec::new();

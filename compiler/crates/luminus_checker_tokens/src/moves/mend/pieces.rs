@@ -901,7 +901,7 @@ fn record_of_cell(
                         &mut check.asking(),
                         node,
                         None,
-                        None,
+                        (None, None),
                     ));
                 };
                 let value = crate::moves::mend::held_value(&mut check.asking(), &held)?;

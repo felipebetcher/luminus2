@@ -719,58 +719,8 @@ pub fn ask_at_last(check: &mut Tokens<'_, '_>, kept: Vec<usize>, blames: bool) -
     Ok(())
 }
 
-/// A place the text names where what a step reads must be known where it
-/// stands, so what it waits on is forced: the comparisons that wait on it
-/// asked at last and its defaults given, as where its statement ends.
-/// Only these places make one, each by its maker, and forcing takes one
-/// (`press`, `pressed`), so a step that has none of them cannot force: it
-/// waits (`luminus_checker_state`, `Stop`). Who makes each is listed in
-/// `luminus_tidy`, `forces_wait`.
-#[derive(Clone, Copy)]
-pub struct Boundary(Juncture);
-
-impl Boundary {
-    /// The end of a statement: a read bound in front, a statement of its
-    /// own (`language/syntax.md`, Blocks), and a binding by a pattern,
-    /// whose block reads what it takes apart where it stands.
-    pub fn statement_ends() -> Self {
-        Self(Juncture::StatementEnds)
-    }
-
-    /// The end of a definition, where nothing more will be solved
-    /// (`language/syntax.md`, Unification): the measure of a definition
-    /// that calls itself, decided once its cycle is walked.
-    pub fn definition_ends() -> Self {
-        Self(Juncture::DefinitionEnds)
-    }
-
-    /// Where paths meet, what each path leaves is read there
-    /// (`language/syntax.md`, Where paths meet; `language/tokens.md`, A
-    /// request that waits): an end of a `match`, the entry, a call and an
-    /// exit of a loop, an exit of the body of `main`, and the measure of a
-    /// loop, read over its calls.
-    pub fn paths_meet() -> Self {
-        Self(Juncture::PathsMeet)
-    }
-
-    /// A later request reads what an earlier one that waits takes
-    /// (`language/tokens.md`, A request that waits): it presses that one,
-    /// and waits for it only where that fixes nothing. The search for
-    /// tokens alone reads a claim, so only this crate makes it.
-    pub(crate) fn claim_read() -> Self {
-        Self(Juncture::ClaimRead)
-    }
-
-    /// Whether what is still open once pressed is said where it was left
-    /// out, LUS2002, as where the definition ends; elsewhere the step
-    /// waits on it.
-    fn says_what_is_open(self) -> bool {
-        matches!(
-            self.0,
-            Juncture::DefinitionEnds | Juncture::PathsMeet | Juncture::ForTheBlock
-        )
-    }
-}
+pub use crate::waits::boundary::Boundary;
+use crate::waits::boundary::Left;
 
 /// What a statement decides for the rest of its block, read where the
 /// statement ends (`language/syntax.md`, Application, Unification):
@@ -789,7 +739,7 @@ pub fn decided_for_the_block<'s, L: crate::view::HoldsTokens<'s>, T>(
     check: &mut L,
     read: impl FnMut(&mut L) -> Stopping<T>,
 ) -> Stopping<T> {
-    pressed(check, Boundary(Juncture::ForTheBlock), read)
+    pressed(check, Boundary::for_the_block(), read)
 }
 
 /// The rows of a `match`, and of a binding by a pattern, take the
@@ -949,13 +899,16 @@ pub fn pressed<'s, L: crate::view::HoldsTokens<'s>, T>(
         asked.push(on);
         press(&mut check.tokens(), at, &[on])?;
         if open(check) {
-            return match at.says_what_is_open() {
-                true => Err(luminus_checker_asking::unify::cannot_infer(
-                    check.asking().checker,
-                    on,
-                )),
-                false => Err(luminus_checker_state::checker::waits(on)),
-            };
+            match at.left_open(&mut check.asking(), on)? {
+                Left::Kept => {}
+                Left::Said => {
+                    return Err(luminus_checker_asking::unify::cannot_infer(
+                        check.asking().checker,
+                        on,
+                    ));
+                }
+                Left::PassedUp => return Err(luminus_checker_state::checker::waits(on)),
+            }
         }
     }
 }

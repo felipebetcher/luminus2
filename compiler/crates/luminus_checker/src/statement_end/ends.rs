@@ -129,13 +129,17 @@ pub(crate) fn settled<'s, T>(
 
 /// As `settled`, where no step asks what was walked as its statement
 /// left it: what it walked, once the statement ended.
+/// A statement inside it is no value of an end, whatever this one is.
 pub(crate) fn ended<'s, T>(
     check: &mut Walking<'s>,
     walk: impl FnOnce(&mut Walking<'s>) -> Stopping<T>,
 ) -> Stopping<T> {
     let unsettled = Unsettled::begin(&mut check.asking());
-    let walked = walk(check)?;
-    unsettled.end(check)?;
+    let value_of_an_end = check.statement_walk.value_of_an_end();
+    let inside = crate::walk::statement::ValueOfAnEnd(false);
+    let walked = luminus_structures::setting::with(check, inside, walk)?;
+    let this = crate::walk::statement::ValueOfAnEnd(value_of_an_end);
+    luminus_structures::setting::with(check, this, |check| unsettled.end(check))?;
     Ok(walked)
 }
 
@@ -273,6 +277,20 @@ fn settled_statement(check: &mut Walking<'_>, since: Since) -> Stopping<()> {
         stages(&mut check.tokens(), over, Ending::Statement)?;
         propositions_with_unknowns(&mut check.tokens(), over)
     })?;
+    // A request that waits on a part of a loop's head at a log cannot
+    // wait past its statement, unless nothing after it reads it, as in
+    // the value of an end of a path (`heads::kept_where_requests_wait`).
+    if !check.statement_walk.value_of_an_end()
+        && luminus_checker_asking::heads::kept_where_requests_wait(
+            &mut crate::walk::root::lend!(check, Asking),
+            |walk| check.kept.leaves(walk),
+        )?
+    {
+        stages_and_woken(check, Over::unsettled(since.unknowns), |check, over| {
+            stages(&mut check.tokens(), over, Ending::Statement)?;
+            propositions_with_unknowns(&mut check.tokens(), over)
+        })?;
+    }
     let mut next = since.walks;
     let mut chose = false;
     while let Some(kept) =

@@ -27,12 +27,17 @@ use luminus_checker_state::checker::{Stop, node as at_node};
 
 /// The error of a request no token answers: LUS4018, naming the request
 /// and the tokens of its former in scope, the candidates the search read,
-/// with where the token at that address went, where a use spent one.
+/// with where the token at that address went, where a use spent one, and
+/// the call of a loop that opened a part a candidate's type names, where
+/// one does (`heads::opened_at`).
 pub(crate) fn missing(
     check: &mut Asking<'_, '_>,
     node: Node,
     request: Option<(String, Vec<Named>, Head)>,
-    went: Option<luminus_names::names::Place>,
+    (went, opened): (
+        Option<luminus_names::names::Place>,
+        Option<luminus_names::names::Place>,
+    ),
 ) -> Stop {
     if rests_on_a_failure(check.checker) {
         return Stop::Reported;
@@ -66,6 +71,12 @@ pub(crate) fn missing(
     .found_by("tokens.md#the-search-for-tokens");
     if let Some(went) = went {
         diagnostic = diagnostic.with_note(went, Message::new("the token went here"));
+    }
+    if let Some(opened) = opened {
+        diagnostic = diagnostic.with_note(
+            opened,
+            Message::new("this call of the loop opened what the token's type holds"),
+        );
     }
     check.checker.said.say(diagnostic);
     Stop::Reported

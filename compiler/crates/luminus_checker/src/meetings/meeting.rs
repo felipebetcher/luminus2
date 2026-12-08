@@ -51,6 +51,7 @@ use luminus_checker_asking::token_requests::Held;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Reading as _, Stopping, Tried, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
+use luminus_checker_state::waited::{AnswerOrWait, Waited};
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_checker_tokens::view::Tokens;
 use luminus_rules::HoldsConverting;
@@ -112,6 +113,10 @@ pub(crate) struct Meeting<'s> {
     /// (`decided_if_read`): an end then reads it at the motive at the
     /// constructor of its branch, which no refinement gives.
     pub(super) abstracted: bool,
+    /// How many heads of loops had begun where it began: a part of one
+    /// begun since, which waits, is decided before it, so an end that
+    /// waits on such a part waits for it (`met`).
+    pub(super) heads_before: usize,
 }
 
 /// The meetings of the definition in work, in work or decided, each
@@ -344,6 +349,7 @@ pub(crate) fn begin<'s>(
         node,
         over: None,
         abstracted: false,
+        heads_before: check.asking.heads().len(),
     });
     let meeting = check.meetings.len() - 1;
     if begins == Begins::Here {
@@ -666,13 +672,20 @@ fn ended_since(check: &mut Tokens<'_, '_>, reach: Reach) -> Stopping<Reach> {
 /// `pressed`). Each round takes up what woke, held or not, the moves of a
 /// request among it, and presses what the claims that reserved moves on
 /// the path wait on (`waiting.rs`, `claims_wait`). A request that still
-/// waits is LUS2002 for what it waits on.
+/// waits is LUS2002 for what it waits on, but on a part of a loop's head,
+/// which is kept, and on a part of a head begun since `heads_since`, the
+/// heads begun before the paths that meet here, which it waits on, passed
+/// up (`stages.rs`, `Boundary::heads_since`).
 /// Time: a round for each request that waits again once taken up, each
 /// the comparisons that wait on what it waits on.
 // tidy(forces_wait paths_meet): what a path leaves is read where paths meet (`language/tokens.md`,
 // A request that waits)
-pub(crate) fn pressed(check: &mut Walking<'_>) -> Stopping<()> {
+pub(crate) fn pressed(check: &mut Walking<'_>, heads_since: Option<usize>) -> Stopping<()> {
     let at = luminus_checker_tokens::waits::stages::Boundary::paths_meet();
+    let at = match heads_since {
+        Some(since) => at.heads_since(since),
+        None => at,
+    };
     luminus_checker_tokens::waits::stages::pressed(check, at, |check| {
         luminus_checker_asking::unify::at_an_end(check, crate::walk::steps::drain)?;
         luminus_checker_tokens::waits::waiting::claims_wait(&mut check.tokens(), true)
@@ -695,7 +708,7 @@ pub(crate) fn pressed_where_claimed(
         luminus_checker_tokens::waits::waiting::claim_holds_in(&mut check.tokens(), *local, path)
     });
     if claimed {
-        pressed(check)?;
+        pressed(check, None)?;
     }
     Ok(claimed)
 }
@@ -713,8 +726,29 @@ fn met<'s>(
     expected: Expected,
 ) -> Stopping<Typed> {
     // What the end leaves is read here, so a request on its path that
-    // waits is answered first (`pressed`).
-    crate::meetings::meeting::pressed(check)?;
+    // waits is answered first (`pressed`). One that waits on a part of a
+    // loop's head begun since the meeting began, as a request at an exit
+    // on the index at a log the loop carries, waits for that head's
+    // decision, which comes before the meeting's: the entry, each call
+    // and each exit of a loop are one meeting, read once the body is
+    // walked (`language/values.md`, `loop`, The carried type). The end is
+    // then read where it stood.
+    let since = check.meetings[meeting].heads_before;
+    if let AnswerOrWait::Waits(on) =
+        Waited::keeping(crate::meetings::meeting::pressed(check, Some(since)))?
+    {
+        let leaves = Leaves {
+            meeting,
+            reach,
+            value,
+        };
+        let step = crate::walk::steps::Step::Leaves {
+            node,
+            leaves,
+            expected,
+        };
+        return crate::walk::steps::postpone(check, step, Some(expected), on, at_node(node));
+    }
     let reach = ended_since(&mut check.tokens(), reach)?;
     // An end in a branch no value reaches fixes nothing and is asked
     // nothing: it need not leave what the others leave.
@@ -789,6 +823,30 @@ fn met<'s>(
     given_once_decided(check, node, given, expected)
 }
 
+/// An end whose press waited on a part of a loop's head begun since its
+/// meeting began (`met`), read where it stood once that head is decided.
+pub(crate) struct Leaves {
+    meeting: usize,
+    reach: Reach,
+    value: EndValue,
+}
+
+/// An end that waited on a part of a loop's head, taken up where it stood
+/// once the head is decided: it is met as it would have been.
+pub(crate) fn left<'s>(
+    check: &mut Walking<'s>,
+    node: Node,
+    leaves: Leaves,
+    expected: Expected,
+) -> Stopping<Typed> {
+    let Leaves {
+        meeting,
+        reach,
+        value,
+    } = leaves;
+    met(check, node, (meeting, reach), value, expected)
+}
+
 /// An end that gives once its meeting is decided: a step that waits on
 /// what the result still waits on (`steps.rs`, `Step::Meet`). Taken up
 /// before the meeting is decided, as where a loop's head is decided first
@@ -833,11 +891,14 @@ fn named_value(
     value: Option<Node>,
     asked: Expected,
 ) -> Stopping<crate::paths::path_end::Given> {
-    let named = crate::statement_end::ends::ended(check, |check| match value {
-        Some(value) => crate::blocks::binding::bind_unnamed(check, value, Some(asked.type_())),
-        None => crate::blocks::binding::bind_walked_value(check, node, &mut |check| {
-            crate::blocks::block::block_value(check, node, None, Some(asked))
-        }),
+    let end = crate::walk::statement::ValueOfAnEnd(true);
+    let named = luminus_structures::setting::with(check, end, |check| {
+        crate::statement_end::ends::ended(check, |check| match value {
+            Some(value) => crate::blocks::binding::bind_unnamed(check, value, Some(asked.type_())),
+            None => crate::blocks::binding::bind_walked_value(check, node, &mut |check| {
+                crate::blocks::block::block_value(check, node, None, Some(asked))
+            }),
+        })
     })?;
     Ok(crate::paths::path_end::Given::Named(named))
 }

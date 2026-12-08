@@ -100,14 +100,16 @@ PINS = [
     ("item_knot", "luminus_backend", 4,
      "the leaves of a layout (`lower/laid.rs`): a record's fields and a variant's constructors "
      "are laid by the same reading, and each names the shape it holds"),
-    ("item_knot", "luminus_checker", 284,
+    ("item_knot", "luminus_checker", 285,
      "a cycle of items not cut yet; the organising steps cut the knots. A `match` checked against a "
      "binder not fixed yet waits for it (`matches.rs`, `match_checked`), a door of the walk. A press "
      "of the requests that wait takes up the walks they hold (`meeting.rs`, `pressed`), so each "
      "reading that presses, an end, a loop's call, a join point and a meeting's start, is in the "
-     "walk's cycle"),
-    ("item_knot", "luminus_checker_asking", 22,
-     "a cycle of items not cut yet; the organising steps cut the knots"),
+     "walk's cycle. An end that waits on a part of a loop's head is taken up by the walk's dispatch "
+     "and met again (`meeting.rs`, `left`)"),
+    ("item_knot", "luminus_checker_asking", 23,
+     "a cycle of items not cut yet; the organising steps cut the knots. A press, or the end of a "
+     "statement, keeps a part of a loop's head (`heads.rs`, `kept`), as the door does"),
     ("item_knot", "luminus_checker_goals", 3,
      "the door and the part: the part (`SearchKept`) holds the door (`DriverAbove`), whose "
      "functions take the view (`Searching`) that holds the part"),
@@ -155,8 +157,10 @@ PINS = [
     ("modules_in_cycles", "luminus_checker", 76,
      "cycles of modules not cut yet; the move of the walk into folders by concept and the split "
      "of its long files put their modules in the cycle they were in"),
-    ("modules_in_cycles", "luminus_checker_asking", 12,
-     "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
+    ("modules_in_cycles", "luminus_checker_asking", 13,
+     "cycles of modules not cut yet; the designs make the modules of a crate a DAG. The token that "
+     "keeps the most (`heads/most.rs`) reads the live tokens through `unify.rs`, which reads the "
+     "heads"),
     ("modules_in_cycles", "luminus_checker_report", 3,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
     ("modules_in_cycles", "luminus_checker_goals", 4,
@@ -224,7 +228,7 @@ PINS = [
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
     ("pub_items_only_own_crate", "luminus_cache", 26,
      "the interface of a crate no crate uses yet, which its root re-exports"),
-    ("pub_items_only_own_crate", "luminus_checker", 8,
+    ("pub_items_only_own_crate", "luminus_checker", 9,
      "fields the field_setting! macro of luminus_structures writes for each call"),
     ("pub_items_only_own_crate", "luminus_checker_asking", 2,
      "what rustc asks to be public: a type or a trait in the interface of a public item"),

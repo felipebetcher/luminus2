@@ -177,6 +177,11 @@ impl<'s> Step<'s> {
                 given,
                 expected,
             } => crate::meetings::decision::give(check, node, given, expected),
+            Self::Leaves {
+                node,
+                leaves,
+                expected,
+            } => crate::meetings::meeting::left(check, node, leaves, expected),
             Self::Turn {
                 node,
                 head,

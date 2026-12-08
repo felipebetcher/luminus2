@@ -756,7 +756,7 @@ pub(crate) fn find_among(
     };
     if is_fact(&mut check.asking(), type_)? {
         return match fact_found(check, node, &asked, moves)? {
-            Found::Missing(_) => Err(missing(&mut check.asking(), node, None, None)),
+            Found::Missing(_) => Err(missing(&mut check.asking(), node, None, (None, None))),
             found @ (Found::Token(_)
             | Found::Fact(_)
             | Found::AtItsStatementEnd
@@ -858,6 +858,16 @@ fn chosen(
         }
         Found::Missing(went) => {
             let (live, _) = candidates(check, asked.key())?;
+            // A candidate whose type holds a part a call of a loop opened,
+            // where a step waited on that part (`language/values.md`,
+            // `loop`, What is written).
+            let mut opened = None;
+            for held in &live {
+                opened = luminus_checker_asking::heads::opened_at(&mut check.asking(), held.type_)?;
+                if opened.is_some() {
+                    break;
+                }
+            }
             let request = luminus_checker_report::printer::printed(check.checker, type_);
             let read: Vec<Named> = live
                 .iter()
@@ -874,7 +884,7 @@ fn chosen(
                 &mut check.asking(),
                 node,
                 Some((request, read, asked.head.clone())),
-                went,
+                (went, opened),
             ));
         }
         found @ (Found::Token(_)

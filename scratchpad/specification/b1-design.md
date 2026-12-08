@@ -229,14 +229,36 @@ invariant written by hand, and a log's part is always the existential,
 never fixed by a step. Viper is set aside: its loop rule is the `LoopInv`
 form, and it adds nothing for a log.
 
-**What is left of the rule.** Cases 2 and 3 as the text says them. For
-case 3, `keeps` answers no for a part with a log. For case 2, the search,
-at the end of a path, posts the comparison of an index as one that waits
-on `E`, in place of keeping. This changes where an error is said, and by
-the reading no answer. Sized: `heads.rs` and the search's comparison of
-an index (`luminus_checker_tokens`, `search`), 2 or 3 files, 100 to 200
-lines, with a program in `tests/loops/` of an exit that gives `t0` after
-a turn that adds, refused at the exit.
+**The rest of the rule, built.** No step keeps a part at a log
+(`heads::keeps`). A step that takes the index apart reads it with `E`
+open. A request that compares the index waits on `E`. What becomes of it
+depends on where it stands:
+
+- At an end of a path, the request waits for the decision. The press of
+  the end stops on a part of a head begun since its meeting began, and
+  the end waits on that part as a step that ends its path
+  (`Step::Leaves`). It is taken up where it stood once the head is
+  decided, which comes before the exits' meeting is decided (`meeting.rs`,
+  `met`; `stages.rs`, `Boundary::heads_since`). Where `E` is kept, the exit
+  fits. Where it is opened, the error is LUS4018 at the exit, with a note
+  at the call whose turn added to the log (`heads::opened_at`).
+- In the body, the rest of its block reads what it took, so it cannot
+  wait past its statement. The end of a statement keeps `E` where a
+  request waits on it (`heads::kept_where_requests_wait`), unless the
+  statement is the value of an end of a path (`ValueOfAnEnd`), or an end
+  that left the statement waits on `E`. A press where other paths meet,
+  or where a statement decides for its block, keeps it too
+  (`kept_where_pressed`). There a call that adds is LUS2001 at the call,
+  as before.
+
+A request in the body that waits until the decision would let a program
+accepted now say more: by values.md, "What the body asks at a call waits
+on what the call gives", the error would stand at the request with a
+note at the call. It does not wait today. A call of the loop reads what
+its path leaves, and the place a waiting request keeps leaves tokens of
+no type yet: reading the path then breaks the count (probed). This is
+C7 in `failing.md`. The program is
+`tests/loops/an_exit_reads_the_log_once_the_head_is_decided.lus`.
 
 **A range carried through two loops**, which `through-loop` showed
 beside B1, was no part of a loop's head. Its smallest program carried no

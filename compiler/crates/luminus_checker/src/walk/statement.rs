@@ -68,6 +68,10 @@ pub(crate) struct StatementWalk<'s> {
     name_places: Option<crate::writes::NamePlaces<'s>>,
     /// The member whose body the statement in work gives.
     defining: Option<Member>,
+    /// Whether the statement ended next is the value of an end of a path
+    /// whose ends meet (`meeting.rs`, `named_value`; `path_end.rs`,
+    /// `name`): nothing after it reads what it waits on.
+    value_of_an_end: bool,
 }
 
 type Items = Vec<luminus_checker_asking::function_drivers::Item>;
@@ -108,6 +112,10 @@ impl<'s> StatementWalk<'s> {
 
     pub(crate) fn body(&self) -> Option<Node> {
         self.body
+    }
+
+    pub(crate) fn value_of_an_end(&self) -> bool {
+        self.value_of_an_end
     }
 
     /// What `self` and its label name in the definition the statement in
@@ -237,6 +245,7 @@ impl luminus_structures::Part for StatementWalk<'_> {
             self_value_closed: _,
             uses: _,
             name_places: _,
+            value_of_an_end: _,
         } = self;
         StatementWalkMark {
             result_parameters: *result_parameters,
@@ -307,6 +316,11 @@ statement_setting!(
     /// The body of the function in work.
     Body(Option<Node>),
     body
+);
+statement_setting!(
+    /// The statement ended next is the value of an end of a path.
+    ValueOfAnEnd(bool),
+    value_of_an_end
 );
 luminus_structures::field_setting!(
     /// All the walk holds for the statement in work, new for a statement

@@ -363,7 +363,9 @@ fn windows_mended(
         match mended_at(check, node, (None, former), &window)? {
             Mended::Token(mended) => pieces.push(mended),
             Mended::NoShell => {}
-            Mended::Uncovered => return Err(missing(&mut check.asking(), node, None, None)),
+            Mended::Uncovered => {
+                return Err(missing(&mut check.asking(), node, None, (None, None)));
+            }
         }
         windows.push(window);
     }
@@ -1267,7 +1269,7 @@ pub(crate) fn forgotten_at(
     // cut from with the cell empty, `update(cells, index, .Uninitialized)`.
     match mended_below(check, node, &asked, at)? {
         Some(mended) => Ok(Some(mended)),
-        None => Err(missing(&mut check.asking(), node, None, None)),
+        None => Err(missing(&mut check.asking(), node, None, (None, None))),
     }
 }
 

@@ -334,7 +334,7 @@ fn narrower_mended(
                 &mut check.asking(),
                 node,
                 Some((printed, Vec::new(), request.head.clone())),
-                None,
+                (None, None),
             ))
         }
     }
