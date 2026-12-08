@@ -57,7 +57,7 @@ handle_or_end = function (value: ghost u64 = _, second: Option(Arc(value)), done
     .Ok(value = (handle))
 };
 
-main = function (effects: Effects(.Nil)) -> Exited {
+main = function (effects: Effects(.Nil)) -> Exited { //~ RUN status=28
     open_heap();
     // With no memory the program ends there, as it does where a count is
     // full.

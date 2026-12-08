@@ -74,24 +74,16 @@ impl<'s> Check<'s> {
         written
     }
 
-    /// The environment of a branch whose fields are not known: a new
-    /// variable for each name, of its field's type where the type of
-    /// the scrutinee gives it.
-    fn under_new_fields(
+    /// The type of each of the first `fields` fields of a constructor of
+    /// the scrutinee's type, as far as its type gives them: none past
+    /// where it does not.
+    fn field_types(
         &mut self,
-        instance: Instance,
-        environment: Environment,
-        branch: luminus_terms::Branch,
         scrutinee_type: Option<Value>,
         constructor: Option<luminus_terms::ConstructorNumber>,
-    ) -> Rule<Environment> {
-        let form = self.machine.branch_form(&self.writer, instance, branch);
-        let names = form.names.len();
-        let fields = names - form.hypotheses.len();
-        if names == 0 {
-            return Ok(environment);
-        }
-        let mut types = Vec::with_capacity(names);
+        fields: usize,
+    ) -> Rule<Vec<Value>> {
+        let mut types = Vec::with_capacity(fields);
         if let (Some(type_), Some(number)) = (scrutinee_type, constructor)
             && let Some(former) = self
                 .converting()
@@ -110,6 +102,27 @@ impl<'s> Check<'s> {
                 }
             }
         }
+        Ok(types)
+    }
+
+    /// The environment of a branch whose fields are not known: a new
+    /// variable for each name, of its field's type where the type of
+    /// the scrutinee gives it.
+    fn under_new_fields(
+        &mut self,
+        instance: Instance,
+        environment: Environment,
+        branch: luminus_terms::Branch,
+        scrutinee_type: Option<Value>,
+        constructor: Option<luminus_terms::ConstructorNumber>,
+    ) -> Rule<Environment> {
+        let form = self.machine.branch_form(&self.writer, instance, branch);
+        let names = form.names.len();
+        let fields = names - form.hypotheses.len();
+        if names == 0 {
+            return Ok(environment);
+        }
+        let types = self.field_types(scrutinee_type, constructor, fields)?;
         let frame = self.state_mut().values().frame(environment, names);
         for slot in 0..names {
             let type_ = types.get(slot).copied().unwrap_or(Value::sort(None));
@@ -692,8 +705,15 @@ impl<'s> Check<'s> {
                     });
                     return Ok(CaseWalked::Ends(None, value));
                 };
+                // Each name at its field's type, as an arm's are, so
+                // that the rest reads the cell an address field points to.
+                let types = self.field_types(type_, Some(rest), (names - hypotheses) as usize)?;
                 for slot in 0..names {
-                    let local = self.state_mut().values().local(Value::sort(None));
+                    let type_ = types
+                        .get(slot as usize)
+                        .copied()
+                        .unwrap_or(Value::sort(None));
+                    let local = self.state_mut().values().local(type_);
                     self.state_mut()
                         .values()
                         .give_in_frame(frame, given + slot, local);
