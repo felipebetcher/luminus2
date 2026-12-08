@@ -14,11 +14,11 @@
 //! tidy(costless): the modules of the form
 
 mod builder;
-mod declarations;
-mod function;
+pub(crate) mod declarations;
+pub(crate) mod function;
 mod print;
-mod program;
-mod types;
+pub(crate) mod program;
+pub(crate) mod types;
 mod verify;
 
 pub use builder::{FunctionBuilder, Unwritten};

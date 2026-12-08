@@ -279,6 +279,7 @@ name = "luminus_cli"
 version = "0.0.0"
 dependencies = [
  "luminus_abstract_syntax",
+ "luminus_backend",
  "luminus_checker",
  "luminus_copies",
  "luminus_diagnostics",

@@ -26,6 +26,7 @@ luminus_syntax = { workspace = true }
 luminus_abstract_syntax = { workspace = true }
 luminus_diagnostics = { workspace = true }
 luminus_checker = { workspace = true }
+luminus_backend = { workspace = true }
 
 [dev-dependencies]
 luminus_copies = { workspace = true }

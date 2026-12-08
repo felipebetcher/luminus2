@@ -12,66 +12,31 @@
 //! `rustc` takes the triple it was built with and Go its `runtime.GOOS`:
 //! a machine that is no target has none, and a run there names one.
 //!
+//! The targets and what LLVM is told of each are the backend's
+//! (`luminus_backend`, `target.rs`); this writes the module.
+//!
 //! Time and space: O(1).
 
-/// A machine a run checks and builds for.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Target {
-    Arm64Apple,
-    X86_64Linux,
+use luminus_backend::Target;
+
+/// The name of the constructor of a target in the module.
+fn constructor(target: Target) -> &'static str {
+    match target {
+        Target::Arm64Apple => "Arm64Apple",
+        Target::X86_64Linux => "X86_64Linux",
+    }
 }
 
-impl Target {
-    /// Every target, in the order of the constructors of `Target` in the
-    /// module the compiler writes.
-    const ALL: [Self; 2] = [Self::Arm64Apple, Self::X86_64Linux];
-
-    /// The name the command reads it by: `--target arm64-apple`.
-    #[must_use]
-    fn name(self) -> &'static str {
-        match self {
-            Self::Arm64Apple => "arm64-apple",
-            Self::X86_64Linux => "x86_64-linux",
-        }
-    }
-
-    /// The target of a name, where it names one.
-    #[must_use]
-    pub(crate) fn named(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|target| target.name() == name)
-    }
-
-    /// The machine the compiler was built for, where it is a target.
-    #[must_use]
-    pub(crate) fn host() -> Option<Self> {
-        if cfg!(all(target_arch = "aarch64", target_vendor = "apple")) {
-            Some(Self::Arm64Apple)
-        } else if cfg!(all(target_arch = "x86_64", target_os = "linux")) {
-            Some(Self::X86_64Linux)
-        } else {
-            None
-        }
-    }
-
-    /// The name of its constructor in the module.
-    fn constructor(self) -> &'static str {
-        match self {
-            Self::Arm64Apple => "Arm64Apple",
-            Self::X86_64Linux => "X86_64Linux",
-        }
-    }
-
-    /// The text of the module `std.target` for it.
-    #[must_use]
-    pub(crate) fn module(self) -> String {
-        let constructors: Vec<String> = Self::ALL
-            .iter()
-            .map(|target| format!("public {}", target.constructor()))
-            .collect();
-        format!(
-            "public Target = free type {{ {} }};\n\npublic target: Target = .{};\n",
-            constructors.join(", "),
-            self.constructor()
-        )
-    }
+/// The text of the module `std.target` for a target.
+#[must_use]
+pub(crate) fn module(target: Target) -> String {
+    let constructors: Vec<String> = Target::ALL
+        .iter()
+        .map(|&each| format!("public {}", constructor(each)))
+        .collect();
+    format!(
+        "public Target = free type {{ {} }};\n\npublic target: Target = .{};\n",
+        constructors.join(", "),
+        constructor(target)
+    )
 }

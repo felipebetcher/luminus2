@@ -54,7 +54,8 @@ use luminus_names::At;
 use luminus_names::{Reached, Role, Roles, reaches, roles_declared};
 use luminus_structures::Lines;
 
-use crate::{Target, in_parallel};
+use crate::in_parallel;
+use luminus_backend::Target;
 use luminus_structures::{Map, Set};
 
 /// The root whose `prelude` and `fixed_integers` are in scope in every
@@ -830,7 +831,7 @@ impl Loader<'_> {
                 Some(file) => file,
                 None => {
                     let text = if wanted.written {
-                        target.module()
+                        crate::target::module(target)
                     } else {
                         read_text(texts, &wanted.shown, &wanted.real)?
                     };

@@ -1234,7 +1234,7 @@ fn check_file(
 mod tests {
     use super::{Base, run};
     use crate::Sources;
-    use crate::target::Target;
+    use luminus_backend::Target;
     use luminus_copies::{Implementation, Row};
     use luminus_names::names::Stands;
     use luminus_names::outside::implementation;

@@ -25,7 +25,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use luminus_cli::{Base, Report, Sources, Target, available_threads, check_syntax};
+use luminus_backend::Target;
+use luminus_cli::{Base, Report, Sources, available_threads, check_syntax};
 use luminus_diagnostics::{Code, Diagnostic, Location, Severity, Sources as _, write_text};
 use luminus_rules::{Collection, Events, Limits, Replayed, Shortcuts, Stacks, Tuning, Woken};
 use luminus_structures::Map;

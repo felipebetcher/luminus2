@@ -42,8 +42,8 @@ its count. The tidy reads this table against the manifests.
 | `luminus_checker_tokens` | checker | the search for tokens and the stages, what they keep and their view | checker_search, checker_propositions, checker_goals, checker_asking, checker_report, checker_state, names, abstract_syntax, rules, diagnostics, structures |
 | `luminus_checker` | checker, facade | the source into terms: the walk over the source, the top of the checker | checker_tokens, checker_search, checker_goals, checker_asking, checker_report, checker_state, names, abstract_syntax, universe_levels, rules, diagnostics, structures |
 | `luminus_cache` | base | bytes under the hash of a question, which no crate uses yet | nothing |
-| `luminus_backend` | base | erasure and code: the code form | structures |
-| `luminus_cli` | run | the program `luminus` | checker, names, rules, abstract_syntax, syntax, diagnostics, structures |
+| `luminus_backend` | base | erasure and code: the code form, the targets, and LLVM text | structures |
+| `luminus_cli` | run | the program `luminus`, and the driver of `clang` | checker, names, rules, backend, abstract_syntax, syntax, diagnostics, structures |
 
 The checker checks: it turns the source into terms, searches and
 proposes. The rules decide: each is written once, in `luminus_rules`,

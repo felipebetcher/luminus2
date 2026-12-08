@@ -5,6 +5,7 @@
 
 mod arguments;
 mod check;
+mod clang;
 mod command;
 mod fix;
 mod order;
@@ -13,10 +14,10 @@ mod sources;
 mod target;
 
 pub use check::{Base, Frozen, NotChecked, Report, check, check_syntax, check_with};
+pub use clang::{ClangFailed, Linked, Output, clang};
 pub use command::run;
 pub(crate) use fix::Ended;
 pub(crate) use fix::fix;
 pub use fix::{Checked, Judged, Round, round};
 pub use parallel::{available_threads, in_parallel};
 pub use sources::{ReadError, Sources};
-pub use target::Target;
