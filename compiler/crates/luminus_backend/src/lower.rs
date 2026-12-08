@@ -9,9 +9,9 @@
 //! slot, in order, and is the leaves of its result. A call of a declared
 //! function is its row of the backend's table or a call of its C symbol,
 //! given the leaves of its arguments in the program in order, each
-//! number at the width of the C parameter it fills. `main` gives the C
-//! status 0 where it returns: the text says no status for a `main` that
-//! returns (`language/library.md`, `main`), and 0 is the status C gives.
+//! number at the width of the C parameter it fills. "`main` is the C
+//! `main` of the program: it receives nothing and returns 0"
+//! (`language/compilation.md`, Instances).
 //!
 //! **The address of a text is a function of its bytes.** `text_address`
 //! lays one object of read-only data for each distinct list of bytes of a
