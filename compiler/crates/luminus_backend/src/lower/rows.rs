@@ -4,7 +4,9 @@
 //! carries (`luminus_copies`, `Prototype`); and those of `bytes.lus` and
 //! `memory.lus` over a scalar. `number` and `value` are the same bits
 //! between a byte and a `u8` ("It runs, and it is nothing at runtime"),
-//! and `address` is the number of an address.
+//! and `address` is the number of an address; `==` and `!=` of two
+//! addresses are "one comparison of their numbers", `icmp` of two
+//! pointers.
 //!
 //! Each fact an instruction carries is a sentence of the library's text
 //! of its row, and no other is written:
@@ -358,6 +360,8 @@ pub(super) fn instruction(
         (Row::DecideBeforeOrSame, _) => return ordered(writer, FloatComparison::BeforeOrSame),
         (Row::DecideSame, _) => return ordered(writer, FloatComparison::Same),
         (Row::DecideNotSame, _) => return ordered(writer, FloatComparison::NotSame),
+        (Row::DecideAddressEqual, _) => return compared(writer, Comparison::Equal),
+        (Row::DecideAddressNotEqual, _) => return compared(writer, Comparison::NotEqual),
         (Row::IsNan, _) => return classed(writer, FloatClass::Nan),
         (Row::IsInfinite, _) => return classed(writer, FloatClass::Infinite),
         (Row::IsZero, _) => return classed(writer, FloatClass::Zero),

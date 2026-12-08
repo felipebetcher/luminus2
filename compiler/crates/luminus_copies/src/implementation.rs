@@ -68,8 +68,11 @@ pub enum Row {
     /// The byte that is a `u8`, and the `u8` of a byte: the same bits.
     ByteOfNumber,
     NumberOfByte,
-    /// The number of an address.
+    /// The number of an address, and `==` and `!=` of two: `.Yes` where
+    /// their numbers are equal, or are not.
     NumberOfAddress,
+    DecideAddressEqual,
+    DecideAddressNotEqual,
     /// The decisions of the comparisons of `fixed_integers.lus`: `.Yes`
     /// where the comparison holds.
     DecideLess,

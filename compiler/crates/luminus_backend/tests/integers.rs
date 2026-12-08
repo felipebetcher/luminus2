@@ -727,8 +727,9 @@ fn a_row_planted_wrong_is_seen() {
     }
 }
 
-/// `number` and `value` of `bytes.lus` keep the bits of each `u8`, and
-/// `address` of `memory.lus` is the number C reads of an address.
+/// `number` and `value` of `bytes.lus` keep the bits of each `u8`;
+/// `address` of `memory.lus` is the number C reads of an address, and
+/// its `==` and `!=` of two are C's.
 #[test]
 fn a_byte_keeps_its_number_and_an_address_gives_its_number() {
     let mut written = Written::new();
@@ -790,6 +791,33 @@ fn a_byte_keeps_its_number_and_an_address_gives_its_number() {
             None,
         )),
     );
+    let other_address = written.declared(
+        symbol("other_address"),
+        Some(Prototype::new(vec![], None, Some(CType::Address))),
+    );
+    let decided = [Row::DecideAddressEqual, Row::DecideAddressNotEqual].map(|ran| {
+        written.declared(
+            row(ran),
+            Some(Prototype::new(
+                vec![CType::Address; 2],
+                None,
+                Some(decision()),
+            )),
+        )
+    });
+    let check_decided = written.declared(
+        symbol("check_decided"),
+        Some(Prototype::new(
+            vec![
+                int(1, false),
+                CType::Address,
+                CType::Address,
+                CType::Record(vec![int(1, false)]),
+            ],
+            None,
+            None,
+        )),
+    );
     let mut statements = Vec::new();
     let local = |written: &mut Written, slot| written.copies.node(Node::Local(Slot(slot)));
     let edges = Type {
@@ -815,19 +843,40 @@ fn a_byte_keeps_its_number_and_an_address_gives_its_number() {
     statements.push((Some(Slot(3)), written.call(address, &[held])));
     let arguments = [local(&mut written, 2), local(&mut written, 3)];
     statements.push((None, written.call(check_address, &arguments)));
-    let program = written.main(&statements, 4).expect("lowered");
+    statements.push((Some(Slot(4)), written.call(other_address, &[])));
+    // Each decision of two addresses, of one and the same and of two.
+    for (which, &declared) in decided.iter().enumerate() {
+        for other in [2, 4] {
+            let arguments = [local(&mut written, 2), local(&mut written, other)];
+            statements.push((Some(Slot(5)), written.call(declared, &arguments)));
+            let held = local(&mut written, 5);
+            let arguments = [
+                integer(&mut written, which as i128),
+                local(&mut written, 2),
+                local(&mut written, other),
+                tag(&mut written, held),
+            ];
+            statements.push((None, written.call(check_decided, &arguments)));
+        }
+    }
+    let program = written.main(&statements, 6).expect("lowered");
     let c = "#include <stdint.h>\n#include <stdio.h>\n\
              static int checked, failed;\n\
              static int cell;\n\
              __attribute__((noinline)) uint8_t given_byte(uint8_t n) { return n; }\n\
+             static int other;\n\
              __attribute__((noinline)) void *some_address(void) { return &cell; }\n\
+             __attribute__((noinline)) void *other_address(void) { return &other; }\n\
+             struct tag { uint8_t tag; };\n\
+             void check_decided(uint8_t not_equal, void *a, void *b, struct tag t) { checked++; \
+             if (t.tag != ((not_equal ? a != b : a == b) ? 0 : 1)) { failed++; printf(\"%u %p %p: %u\\n\", not_equal, a, b, t.tag); } }\n\
              void check_byte(uint8_t n, unsigned char byte, uint8_t value) { checked++; \
              if (byte != n || value != n) { failed++; printf(\"%u: %u, %u\\n\", n, byte, value); } }\n\
              void check_address(void *at, uint64_t number) { checked++; \
              if (number != (uint64_t)(uintptr_t)at) { failed++; printf(\"%p: %llx\\n\", at, (unsigned long long)number); } }\n\
              __attribute__((destructor)) static void counted(void) { printf(\"%d checked, %d failed\\n\", checked, failed); }\n";
     for printed in printed("scalars", &program, c, &["-O0", "-O2"], true) {
-        assert_eq!(printed, format!("{} checked, 0 failed\n", edges.len() + 1));
+        assert_eq!(printed, format!("{} checked, 0 failed\n", edges.len() + 5));
     }
 }
 

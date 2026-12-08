@@ -431,8 +431,10 @@ roles! {
     // The number of an address, and `==` and `!=` on two.
     AddressOf = "address": "function (T: Type = _, at: Pointer(T)) -> FixedInteger(.Unsigned, .Bits64)"
         row(Row::NumberOfAddress),
-    DecideAddressEqual = "decide_address_equal": "function (T: Type, a: Pointer(T), b: Pointer(T)) -> Decision(address(at = a) == address(at = b))",
-    DecideAddressNotEqual = "decide_address_not_equal": "function (T: Type, a: Pointer(T), b: Pointer(T)) -> Decision(address(at = a) != address(at = b))",
+    DecideAddressEqual = "decide_address_equal": "function (T: Type, a: Pointer(T), b: Pointer(T)) -> Decision(address(at = a) == address(at = b))"
+        row(Row::DecideAddressEqual),
+    DecideAddressNotEqual = "decide_address_not_equal": "function (T: Type, a: Pointer(T), b: Pointer(T)) -> Decision(address(at = a) != address(at = b))"
+        row(Row::DecideAddressNotEqual),
     // What the checker knows of the tokens it holds (`luminus_checker_theories`, `token_facts.rs`),
     // each a look at the tokens it takes (`luminus_rules`, `looks.rs`).
     TokenBounded = "bounded": "tracked function (T: Type, at: Pointer(T), content: ghost Content(T), part: Part, sized: _, access: Access(at, content, part = part)) -> (access, fact: _)",
