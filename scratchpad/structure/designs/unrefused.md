@@ -222,6 +222,58 @@ The 17 not reached by the probe that keep their mark:
   callers, no result), `termination/holds.rs:758` (drops its errors
   whole, so a fault would read as "no").
 
+**The 33 read against the text** (Left 4.7, 8 December). Each reader and
+its callers were read in the code. The programs that reach each were
+found with a probe of my own at the two doors, which named each caller
+once for each program of `tests/`, `library/` and `examples/` (802), not
+landed. The prelude alone reaches 21 of the 33, so those are read by
+their receivers and not by the programs that reach them.
+`use_count/constant.rs:545` reads through `.map(Value::as_it_stands)`,
+whose caller the probe does not see. "Holds" with a program: the
+program, written both ways, says the same. "Argued": no program was
+found either way, and the reason is the code's and the text's.
+
+| Reader | Verdict | The receiver, the sentence or the program |
+|---|---|---|
+| `kernel/types.rs:375` | holds | any pair but two sorts goes to `fit_or_waits`, whose comparison answers blocked where its reading met an unknown (`different_after`), and the step waits (`Compared::Waits`); `same(a = T, b = u64)` with `T: free Type` is accepted written either way |
+| `types/class.rs:525` | holds | `class_of`: the walk's `leaf` of `Shape::Unknown` is `Refusal::Stuck` |
+| `types/class.rs:684` | holds | the same walk (`counted_class`) |
+| `arithmetic/numbers.rs:19` | false "no", fixed | `numeric_waits` was asked only by a number written. `read_as_number` read a sign not fixed as signed: `w = word(); natural_only(n = w); v: u64 = w;` was LUS2001, and accepted with the last two statements the other way. The word now waits on its sign (`Step::Word`). `tests/operators/sign_fixed_later.lus`, `574276220` |
+| `writer/applied.rs:442` | holds | an unknown's type is its entry's (`type_of_value`), fitted by `has_type_or_waits` |
+| `types/class.rs:434` | holds | `class_of`, `Stuck`; its one caller that reads `Stuck` as "no proposition", the `leaf` of a function type, claims the least |
+| `kernel/typed.rs:1022` | holds | its entry's type, then `is_sort`, whose `settled_head` is `Stuck` on an unknown sort |
+| `types/class.rs:1075` | holds | `counted_class`, the walk; reached by `inductive/declared_types.lus` and 3 more |
+| `forms/declarations.rs:427` | holds | the unknown is the hole of a declared type, compared whole by `has_type_or_waits`, which fills it with the former's own type (`inductive/declared_types.lus`, `Filled: _`) |
+| `readback/writes.rs:416` | argued | the entry is given the unknown itself as its type, so it is of whatever solves it; only a sort written at the lowest level is raised. 1 reach, `memory/variant_cells.lus` |
+| `reduction/weak_head.rs:45` | holds | the opening answers nothing of an unknown: it gives it back, a rule reads the head through `Settled` (`Stuck`), and every other reader is one of these marks |
+| `readback/writes.rs:120` | holds | an unknown is answered by its entry's type (`type_of_value`, its arm `Unknown`), never by the form read for an application |
+| `kernel/typed.rs:731` | holds | it asks whether the value kept is still its term's suspension; an unknown is none, and the term is evaluated again to the same value |
+| `equality/reading.rs:436` | holds | a goal that holds an unknown a reading reads waits before the closure reads it (`closure`, `unknown_read`), and arithmetic's `Waits` answers first (`equal`); what is left is an unknown whose solution changes no answer |
+| `types/mentions.rs:393` | holds | it answers `Mentions::Waits(unknown)`, not "no": `positive.rs` and `matching.rs` make it `Stuck`, `names_local` and `arguments.rs` count it a mention, `is_closed` asks `unknown_left` first |
+| `types/goals.rs:117` | holds | `read_through` answers nothing: it gives the unknown back to its reader |
+| `types/walk.rs:923` | holds | it asks whether a value is a variable the walk made; the rules solve no unknown, and those variables are taken back where the walk ends, so no solution is one |
+| `types/calls.rs:28` | argued | memory.md, The record of a field: "The call is typed as a `Pointer` of that record", of a call of `outer`. The unknown callee is a key the table fills. A role member given `outer` is a binder in a generic body, typed by the member's declared type whatever the instance, and no body writes a key left to the table at a direct projection |
+| `comparison/questions.rs:322` | holds | syntax.md, Refinement: "An unknown inside the expected type holds no occurrence of the scrutinee." |
+| `asking/unify.rs:1843` | holds | the hypothesis is read first by `equal_sides` through `stuck_on`: one whose type waits is stuck and entered again once the unknown is solved, so the link is read again |
+| `asking/unify.rs:880` | argued | syntax.md, Unification: "an unknown applied to distinct bound variables is solved, and any other equation waits", and an unknown "is solved only by what holds where it stands". An argument's unknown of the head's scope or an outer one is solved to what that scope holds, which `inverse` refuses (`of_scope`), so no solution makes the equation a pattern. One made deeper than the head could be solved to a variable out of the head's scope, and the pair, which waits on the head alone (`Solving::Waits(unknown)`), would not be asked again. Agda blocks a problem on every meta it holds, and Lean asks a postponed equation again at each pass (both recalled). The move: an argument that is an unknown is what the pair waits on, about 10 lines in `spine` and `inverse` |
+| `asking/unify.rs:822` | argued | the same, for `spine`. Tried: `later(p = a, q = b)` with `p: P(n)`, `q: Is(n)` is LUS2002 written either way, since `k` is of `P`'s scope; no program made an argument's unknown deeper than the head. Reached by `library/arc.lus` |
+| `use_count/constant.rs:545` | argued | a local whose value is an unknown is bound to `_` or to a binder left out, which stands only where the value is not in the program (syntax.md, Holes); a variable held at `ghost` is no variable of the program (values.md, What is closed), so its being a constant closes nothing |
+| `readback/quote.rs:2327` | argued | the unknown is written as its entry, which stands in its statement's environment: a call its solution holds is read where the locals stand, which is what the lift gives a call. 8 reaches, `concurrency/` |
+| `types/walk.rs:1374` | argued | it decides only how a walk goes on into a type met again inside itself; the answer of a walk that met an unknown is not final (`take_not_final`). 1 reach, `meetings/quotients.lus` |
+| `tokens/moves.rs:873` | holds | an unknown is written as a part at its own type, a function or a tuple at the binder's: the same value, only the term written differs |
+| `termination/arguments.rs:45` | holds | read where every entry of the statement is found (`take_mentions`); `r = self(); s: Same(p, p) = r;`, the argument fixed by the next statement, is accepted as `r: Same(p, p) = self()` is, and reaches the reader no more often than the prelude |
+| `reduction/checked.rs:212` | holds | values.md, What is chosen at compile time: "a `Type` binder or a binder of a family of types". `later(f = function (t) { .() }, s = u64)`, `S` fixed by the later entry, is accepted, as with `S = Type` written and with the entries the other way |
+| `forms/declarations.rs:252` | holds | syntax.md, Read where it stands: the `type` is read against its declared type `_` as it stands, and its own type fixes it. `Holed: _ = type { …, Node(inner: Box(Self)) }` at `Box(T: free Type)` is LUS2019, as the same `type` with no declared type is; `Written: free Type = …` is accepted |
+| `state/roles.rs:583` | holds | syntax.md, Read where it stands (r1, Order 9): `call_read` reads in the order written, and a wait met out of turn is LUS9003 |
+| `use_count/action.rs:347` | argued | theory.md, rule 6 of Rules: a call of "a function value that is not known" is no term. Tried: a `_` callee a later statement fixes is LUS2002 at its own statement, written either way, since a hole is fixed by its statement. 1 reach, `usage/kinds.lus` |
+| `functions/function.rs:876` | holds | syntax.md, Read where it stands; its reaches are a definition `held: _ = function …` and a binding (`elaboration/unknowns.lus`), no entry: a lambda given as an entry waits (syntax.md, Lambdas) |
+| `asking/token_requests.rs:220` | argued | tokens.md, The address: "Where the former of a request has a binder of type `Pointer(_)`". Read as the former declares it, no unknown changes the roles; the code reads the binder at the request's arguments, so `x: T` at `T = Pointer(u64)` is an address. That reading is the finding, and it is the text's to settle. 1 reach, `loops/type_changes.lus` |
+
+The count: 33 read, 0 left. 1 false "no", fixed. 23 hold: 5 by a
+sentence of the text, the others by their receiver or their reading, and
+4 tried with a program written both ways. 9 are argued, with no program
+found either way.
+
 ## 5. The walk read in another sequence than the text
 
 **The defect.** 9 of the 17 fixes of the order (`designs/order.md`, §2):
