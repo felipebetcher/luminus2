@@ -19,9 +19,9 @@
 //!   reads a wait says why by a way of `Waited` (`luminus_checker_state`,
 //!   `waited.rs`), and the few that still name it are the wait itself:
 //!   its readers there, its maker, and the attempt and the blame that hand
-//!   it on (`waits`). A reader that answers now, where a later solution
-//!   could answer otherwise and nothing checks it later, says by its mark
-//!   which solution that is (`waits answered_now`). An enum that carries
+//!   it on (`waits`). No way answers now with nothing to check it later:
+//!   one written again is refused (`waits answered_now`, counted 0). An
+//!   enum that carries
 //!   a wait of its own (`waits.rs`, `keeps_wait`) is read the same way:
 //!   each reader of its wait variant says by its mark whether it keeps
 //!   the wait, passes it up, or answers past it, and why
@@ -362,9 +362,9 @@ pub(crate) const QUESTIONS: &[Question] = &[
     Question { rule: "waits", name: "refusal_stuck", texts: &["Refusal::Stuck"], scope: &[Group::Checker] },
     Question { rule: "waits", name: "escape_waits", texts: &["Escape::Waits"], scope: &[Group::Checker] },
     // A reader that answers past a wait where a later solution could
-    // answer otherwise, and nothing checks it later
-    // (`luminus_checker_state`, `waited.rs`): its mark names that
-    // solution.
+    // answer otherwise, and nothing checks it later: the way is gone
+    // (`luminus_checker_state`, `waited.rs`), and its count is 0, so one
+    // written again is refused.
     Question { rule: "waits", name: "answered_now", texts: &[".answered_now(", "Waited::answered_now("], scope: &[Group::Checker] },
     // A reader that answers by the order written (`waited.rs`): its mark
     // names the sentence of the text it answers by.

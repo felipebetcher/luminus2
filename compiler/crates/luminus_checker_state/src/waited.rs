@@ -22,9 +22,10 @@
 //!   out of its turn, where the answer would follow the order of the work,
 //!   the wait is a fault of the compiler (`unknowns.rs`, `out_of_turn`).
 //! - `owed`: answered now, and checked later by what is named (`Later`).
-//! - `answered_now`: answered now, and nothing checks it later. Each call
-//!   says, by its mark `tidy(waits answered_now)`, the later solution that
-//!   could answer otherwise (`luminus_tidy`, `waits`).
+//!
+//! No way answers now with nothing to check it later: a wait read as an
+//! answer has one of these reasons, or is pressed at a boundary
+//! (`luminus_checker_tokens`, `stages.rs`, `pressed`).
 //!
 //! Each way is over a `Result` whose error may wait, and over such an
 //! error alone, whose answer is none (`Infallible`). What is left of the
@@ -214,10 +215,6 @@ pub trait Waited: Sized {
             }
             AnswerOrWait::Waits(_) => Ok(None),
         }
-    }
-
-    fn answered_now(self) -> Result<Option<Self::Answer>, Self::Otherwise> {
-        none_where_waits(self.keeping())
     }
 }
 
