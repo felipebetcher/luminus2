@@ -76,7 +76,11 @@ Opened by the owner on 8 December, with the costliest program first.
 
 | Task | Size | Ends when |
 |---|---|---|
-| F.1: the fixes that are known (`failing.md` A2, B7, B8, C3) and `Plain` (D2) | Not started. 60 to 140 lines | each has its program in `tests/` and leaves `failing.md` |
-| F.2: a carried token whose address has steps, inside a loop (B1) | Not started. A design, then 50 to 150 lines | the meetings of `pairs/memory.txt`: 38, then 0 |
-| F.3: ranges of an array (B4, B5, B6) | Not started. 140 to 310 lines; B6 needs a design | the three programs pass, each in `tests/` |
-| The rest of `failing.md` | Not sized | sized after F.3, from what is left |
+| F.1: the fixes that are known (`failing.md` A2, B7, B8, C3) | Done: A2 `cd0ab0b64`, B7 `8d3c3878a` and `e005a427a` (17 meetings it broke), B8 `188611e53`, C3 `7b41ece71`. `Plain` (D2) was read to two causes, each a design: row F.7 | each has its program in `tests/` and leaves `failing.md` |
+| F.2: a carried token whose address has steps, inside a loop (B1), the first cause | Done: `11473e068`, 41 lines in, 5 out (`scratchpad/specification/b1-design.md`): an address is read again where the search kept a part of the head | the meetings of `pairs/memory.txt`: 38, then 20, all of `mend_named_by_a_field` |
+| F.3: ranges of an array, B4 | Done: `1fbb96a5c`, 78 lines in, 16 out. B5 and B6 are rows F.5 and F.4 | `memory/a_slice_given_back_at_the_end_of_its_cell` passes |
+| F.4: a range equal to the token only by arithmetic (B6), built from `scratchpad/specification/b6-design.md` | Not started. About 200 lines; the family over a pair is a form the checker writes nowhere yet, so it may be low | the program of B6 passes, in `tests/`, and B6 leaves `failing.md` |
+| F.5: the rest after a range, spelled one way by the cut and another by the row of the mend (B5, the second cause, with its first of 3 lines) | Not started. A reading of `memory.md` and of the cut, then the fix, sized by the reading | the program of B5 passes, in `tests/`, and B5 leaves `failing.md` |
+| F.6: a part of a field's type made under the fields before it (B1, the second cause; a range carried through two loops beside it) | Not started. A design with its size; likely past 300 lines | the meetings of `pairs/memory.txt`: 20, then 0 |
+| F.7: `Plain` (D2): the index, which reaches `bytes.lus`, three lemmas and `model/`; the array, one reader of an instance for a goal that is a judgment | Not started. Each half a design | `Plain(Sized(0))` holds and `Plain(Array(Tok, 3))` says LUS3005 |
+| The rest of `failing.md` | Not sized | sized after F.6, from what is left |
