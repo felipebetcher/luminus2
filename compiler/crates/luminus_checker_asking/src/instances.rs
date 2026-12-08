@@ -15,7 +15,9 @@
 //! At the end of a statement, an unknown whose type is at a slot the
 //! table fills is solved with the instance, its binders left out
 //! (`from_table`, from `unify.rs`), and again at the end of the
-//! definition where the head was open then. Each binder the result type
+//! definition where the head was open then. A goal that is a judgment
+//! is not: its walk reads the instance (`luminus_rules_conversion`,
+//! `judgment.rs`), so one instance has one reader and one code. Each binder the result type
 //! does not fix is a premise, filled the same way. Resolution is one path
 //! of goals, so a goal met again on it loops for certain and is LUS2001;
 //! a path that grows stops at the budget of steps.
@@ -150,6 +152,20 @@ pub fn from_table(
     unknown: Unknown,
     type_: Value,
 ) -> Stopping<bool> {
+    // A goal that is a judgment is read by its walk, which reads the
+    // instance of a declared former it meets and fails at the first
+    // premise that fails with the judgment's code
+    // (`luminus_rules_conversion`, `judgment.rs`): one reader of an
+    // instance (`language/proofs.md`, Objective).
+    if check
+        .checker
+        .rules
+        .converting()
+        .judgment_goal(type_)?
+        .is_some()
+    {
+        return Ok(false);
+    }
     // A slot not known yet waits, and no stage after this one answers
     // before it; where its statement has ended (`ended`), each stage
     // reads its question as it stands, and the table answers nothing

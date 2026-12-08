@@ -9,6 +9,10 @@ byte = function () -> Plain(Byte) { _ };
 premise = function (T: Type, h: Plain(T)) -> Plain(T) { _ };
 address = function () -> Plain(Pointer(u8)) { _ }; //~ ERROR LUS3005
 tagged = function () -> Plain(Choice) { _ }; //~ ERROR LUS3005
+// The instance of an array asks its cells to have a byte; a premise of an
+// instance that fails is the judgment's code (proofs.md, `Objective`).
+Tok = linear type { Tok };
+no_byte_cells = function () -> Plain(Array(Tok, 3)) { _ }; //~ ERROR LUS3005
 // One constructor that can be built is laid out alone, and is plain by its
 // fields (proofs.md, `Plain`).
 Alone = type { Some(x: u8), None(e: Empty) };

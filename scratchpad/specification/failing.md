@@ -29,7 +29,7 @@ would touch, a guess from the reading, not a fix tried.
 | C5 | A value whose type waits, a token in scope at its meeting, and a later statement that asks the token | LUS4018 there, where the text says LUS2025 or LUS2002 of the value first | probed: the token waits at the meeting of the value until its type is known | unknown | needs reading | neither |
 | C6 | A `match` on a comparison of two numbers with no type, given to a `break` | LUS9003, "this reads what is not known yet", where the text says LUS2002 | not read | unknown | needs reading | neither |
 | D1 | `Gate(k)`, a type empty only by cases | LUS4023 | the text decided (theory.md, Rules, rule 5): a `match` that waits has no constructor that can be built where no branch has; `built.rs` reads it so (`across`), whoever asks at the meeting does not | unknown | needs reading | neither |
-| D2 | `Plain` of a `type` whose index leaves one constructor | LUS3005; one case LUS3001 | read: `whole` and `apart_in` of `bytes.lus`, the table of instances (`instances.rs`, `from_table`) | the index: `bytes.lus`, three lemmas, `model/`; the array: unknown | the owner decided the index; each half needs a design | neither |
+| D2 | `Plain` of a `type` whose index leaves one constructor | LUS3005 | read: `whole` and `apart_in` of `bytes.lus` | `bytes.lus`, three lemmas, `model/`, the walk of `Plain` | the owner decided; designed in the entry; two sentences of proofs.md refuse it as written | neither |
 | D4 | A shell that crosses a meeting, its `taken` naming a token that crosses before it | LUS4018 at the mend after it | the text decided (syntax.md, Where paths meet, Parts that differ): the part is the token as it leaves, what leaves a telescope | `crossing.rs` and `decision.rs`, the tuple of the meeting a telescope over what crosses | needs a design | neither |
 | E1 | `examples/lanes.lus` and `examples/tagged.lus` under the plain tuning | LUS9002, the budget `steps` | the shortcuts carry the count | unknown | needs a design | a cache: a budget passed depends on the work a shortcut saves |
 | E2 | `region_operations.lus` and `an_address_moved_back...` cost the most | 4.3G and 64.6G as written | read in part: a neutral opened again at each comparison | unknown | needs a design | a cache, as E1 |
@@ -480,13 +480,10 @@ proofs.md, `Plain`: "a `type` of which exactly one constructor can be
 built [...], of plain fields" is plain, and "a type with no tag whose
 indices tell its constructors apart" is not. `Sized(0)` is both: its index
 leaves `Small` alone. The compiler says LUS3005. The owner decided that
-`Plain(Sized(0))` holds. Beside it, `Plain(Array(Tok, 3))`, cells of no
-byte, is LUS3001 at the hole, where the text gives LUS3005.
+`Plain(Sized(0))` holds.
 
 ```
 (Plain) = std.bytes;
-Tok = linear type { Tok };
-no_byte_cells = function () -> Plain(Array(Tok, 3)) { _ };           // LUS3001
 Sized = type (n: Natural) { Small(x: u8): Self(0), Large(y: u16): Self(1) };
 indexed = function () -> Plain(Sized(0)) { _ };                      // LUS3005
 ```
@@ -508,17 +505,6 @@ reaches the sentence of `whole`, `whole` and `apart_in`, the three
 lemmas, the proof of `layout_apart` in `model/`, and the walk of `Plain`
 (`judgment.rs`, `former`), which would read the one constructor that
 fits the arguments.
-
-**The array.** The hole is filled by the table of instances
-(`instances.rs`, `from_table`) before the walk of `Plain` reads it:
-`array_of_plain_is_plain` with `each` and `sized: 0 < size(T)` left out.
-`each` is decided as `Plain(Tok)`, which holds. `sized` is decided by
-arithmetic, which fails with its own code, LUS3001. The walk reads the
-same instance (`judgment.rs`, `declared`, `premises_hold`) and fails the
-judgment at the first premise that fails, LUS3005, as proofs.md,
-Objective, says of a premise of an instance. Two readers of one instance
-give two codes. The fix is one reader, the walk, for a goal that is a
-judgment. Its size is unknown.
 
 ### D4. A shell that crosses a meeting, its `taken` naming a token that crosses before it
 
