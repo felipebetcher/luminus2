@@ -445,36 +445,12 @@ keeps one set of the copies it walked.
 
 ### The code form
 
-Its design is B.5 of `scratchpad/plan.md`, and is not made here. What
-the lowering needs of it: first order, monomorphic, SSA with block
-parameters. A value is its scalars: a record is its leaves, and a
-variant is its tag and its leaves. A value of more than 4,096 leaves is
-held in a slot and passed by its address (`luminus_backend` `lib.rs`).
-Each function has its blocks; the first is its entry. MLton's SSA has
-gotos with arguments (read: `mlton/ssa`, `mlton/backend/rssa.sig`
-listed), Cranelift's blocks have parameters, and LLVM's phis are written
-from them.
-
-The lowering ends at a verified code form. A program the verifier
-refuses is a fault of the compiler, LUS9003. These rules of the
-lowering are from the prototype (section 4):
-
-- **A turn of a loop ends in one block.** The calls of the loop and the
-  ways out of its body meet there, with a flag of which, and from there
-  either jump to the top or leave. This is the shape `clang` gives a C
-  `while` whose body returns. It is the old backend's "meet in one block
-  first, so the loop has one back edge" (`docs/compiler.md`, `lower/body`),
-  extended to the exits.
-- **A matched callee is put in place.** Take a call whose result only a
-  `match` reads, of a small callee that is in no cycle and returns a
-  constructor on each path. The callee's blocks stand at the call, and
-  each return jumps to the arm of its constructor with its fields, so no
-  tag is made. This is GHC's case of a known constructor and rustc's MIR
-  inliner with jump threading (recalled). The old backend's
-  `lower/inline` did it (read: `docs/compiler.md` 3.6). The library counts on it:
-  `decide_order_of_fixed_integer` says "A `match` on the result runs
-  them in this order, with no tag made between". The size bound changes
-  speed, never meaning.
+Designed in `code_form.md` (B.5 of `scratchpad/plan.md`): first order,
+monomorphic, SSA with block parameters over scalars; a record is its
+leaves and a variant the scalars of its layout, with no layout in the
+form. It also holds the two rules of the lowering from the prototype
+(section 4), a matched callee in place and one end of a turn, the
+verifier, the LLVM text of each construct and the moves after B.4.
 
 ### LLVM text
 

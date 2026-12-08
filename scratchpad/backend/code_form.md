@@ -1,0 +1,470 @@
+# The code form
+
+The form between the erased copies and LLVM text (`design.md`, 3). Row
+B.5 of `scratchpad/plan.md`. Nothing of it is built. Each decision says
+its reason and where it was read; "recalled" marks what was not read in
+this round.
+
+## Bottom line
+
+- **The hypothesis holds, with five changes.** The form is first order,
+  monomorphic, SSA with block parameters over scalars, and a record is its
+  leaves. The changes: a variant is the scalars of its layout, with no
+  variant type; the form holds no layout and no struct; a conditional
+  branch carries arguments and a switch's targets take none; a comparison
+  gives a condition that is never a leaf; each block names a dominator, a
+  certificate the verifier checks in linear time.
+- **One layout.** The lowering reads every offset, alignment and scalar
+  from the rules' `Layout` in the erased copies and writes them into
+  instructions as numbers. The form has no type of memory to get wrong.
+  Seven of the old backend's target fixes came from its second layout and
+  its variant type (section 7). Neither exists here.
+- **Ours, because LLVM cannot recover them:** the matched callee in place,
+  one end of a turn, the tail calls of a cycle, the facts of the proofs,
+  and later the copies of held values elided. Everything else is LLVM's.
+- **The erased copies can feed the form.** Two things go beside them, from
+  the run and not from the walk: the row of the backend's table of each
+  library external a copy calls, and the C symbol of each other one. Two
+  rows of B.4 must say more (section 6).
+- **The moves:** ten rows, B.6 to B.15: about 8,000 to 13,000 lines
+  without the benchmarks, and B.15 a design first. `hello.lus` runs at
+  the end of B.8, `binary_search.lus` at the end of B.10, as fast as its
+  C at the end of B.12.
+
+## 1. What the form is
+
+**A program** is its functions, its C symbols, its data and its
+signatures. The lowering makes one function for each copy of the erased
+copies, one for each function written in a body that is called other than
+in tail position, and one C entry for `main`, for each symbol of the root
+module and for each function used as a value.
+
+**Types.** A value has one machine type: an integer of 8, 16, 32 or 64
+bits, a float of 32 or 64, a vector (lanes and their width), a byte, an
+address, a code address, or a condition. An integer has no sign: the
+operation says it, as in LLVM and the old IR (read: `rir.rs`, `Ty`).
+`Byte` stays apart from an 8-bit integer: a byte may be a piece of an
+address or undefined, and a cell of `u8` holds a number, never a piece of
+an address (`memory.md`, line 920). Both are `i8` in LLVM. A
+condition is what a comparison gives and what a branch and a `select`
+read. It is never a leaf, so it is never a parameter of a block or a
+function, nor a result. A decision held across a join is its type's tag,
+an integer of the layout's width. Reason: the old backend held a
+two-constructor tag as `i1`, and LLVM took the comparison for the tag and
+set it on every turn of the search (read: fix `1861cc0f2`).
+
+**A record is its leaves.** A value of a record type is its scalars in the
+order of their offsets, each its own SSA value. A projection is no
+instruction. MLton's SSA selects from tuples and flattens them (read:
+`ssa-tree.sig`, `Select`; `deep-flatten.fun` and `local-flatten.fun` by
+name only). A value of more leaves than the bound of
+`luminus_backend/src/lib.rs` (4,096) is held in a slot and passed by its
+address. The lowering reads that bound in one place.
+
+**A variant is the scalars of its layout.** There is no variant type and
+no `make` instruction. The lowering reads the shape the rules chose:
+
+- *Tag shape:* the tag, an integer of its bytes, then the payload slots.
+  Two leaves of two constructors share a slot where they have the same
+  offset and the same machine type. A slot the constructor in hand does not
+  write is `undefined`, LLVM's `poison`.
+- *Niche shape:* the scalars of the held constructor. Each other
+  constructor is a value of the niche scalar, and every other scalar is
+  `undefined`. A `match` is a switch on the niche scalar, one case for each
+  other constructor and the default for the held one. No arithmetic.
+- *No tag:* the indices leave one constructor at each copy, so the value
+  is that constructor's record.
+
+This is rustc's choice for a `ScalarPair` enum, carried to any number of
+scalars: the scalars come from the layout, and a scalar some variant
+leaves undefined is a `Union` scalar, which never gets `noundef` (read:
+`rustc_abi/src/lib.rs`, `BackendRepr`, `Scalar::Union`). Zig puts every
+aggregate in memory and leaves it to SROA (read: `codegen/llvm.zig`,
+`isByRef`, `max_fields_byval = 0`); so does clang. We keep scalars for two
+reasons: a tail call of a cycle may not take the address of the caller's
+frame (LangRef, `musttail`, read in `design.md`), and the matched callee
+in place reads constructors as values. The prototype shows the result at
+1.00 of C (`design.md`, 4).
+
+**Blocks and joins.** A function is its blocks; the first is the entry and
+its parameters are the function's. No block jumps to the entry, as in
+LLVM and Cranelift (read: Cranelift `verifier/mod.rs` header). A block is
+its parameters, its instructions and one end:
+
+- `jump(block, arguments)`;
+- `branch(condition, then: block and arguments, else: block and
+  arguments)`, the two blocks different;
+- `switch(value, cases, default)`, where each target takes no argument
+  and a missing default is unreachable;
+- `return(values)`, `tail_call(function, arguments)`, `unreachable`.
+
+The arguments of a jump or a branch are the one join: a block parameter
+is a phi (Appel, "SSA is functional programming", read: a phi is a
+formal parameter and each operand an actual one). This is Cranelift's rule:
+`brif` carries block arguments and a jump table's blocks take none (read:
+`ir/instructions.rs`, `BlockCall`; `verifier/mod.rs`, "All blocks in a
+jump table must take no arguments"). LLVM needs one phi entry for each
+predecessor, and a switch may reach one block from two cases, so its
+targets read the values they need from the scrutinee, which is in scope.
+Lean's `case` binds nothing either and fields are projections (read:
+`IR/Basic.lean`, `FnBody.case`; Ullrich and de Moura, section 3).
+
+**No SSA construction.** The source is already functional. A write to a
+local is a new binding (`architecture.md`, A sequence), and a loop, a
+label and a function in a body are join points whose parameters are the
+written variables (`join.rs`; Maurer et al., read in
+`reference/papers/compiling-without-continuations.md`). So every join
+point is a block and every call of one a jump with arguments, with no
+search for where a phi goes. Braun et al. is for imperative input: it
+looks a variable up backwards through the graph (read: sections 1 and 2).
+We have no variable to look up.
+
+**Functions and calls.** A call of a function of the program is an
+instruction with any number of results. A call of a C symbol carries, for
+each C parameter, its C type (the rules' `CType`) and the scalars of its
+value; the LLVM emitter turns that into the target's ABI. A call through
+a code address carries a signature. Each function has a convention:
+
+- *internal* (`fastcc`): every copy outside a cycle of tail calls;
+- *cycle* (`tailcc`): every function of a strongly connected part of the
+  calls whose functions call each other in tail position;
+- *C*: the entries. An entry calls its internal function and LLVM inlines
+  it. So no copy ever has two conventions.
+
+A tail call is a call followed by a return of exactly its results, to a
+function of the same cycle. The builder writes it where the return is
+written, so the rule reads the form after erasure, with every cast and
+ghost field gone. The old lowering missed a call whose result the checker
+had bound and given back field by field (read: fix `88426d776`); on the
+form that call is a call and a return of its results, and is found.
+
+**Memory.** An address is computed by `offset(base, bytes)`, a constant,
+and `element(base, index, size, facts)`. `load` and `store` move one
+scalar, with its alignment and whether it is volatile or atomic at an
+order. A read of a record is one load for each leaf, and a write of a
+variant stores its tag and its constructor's leaves and no other byte
+(`compilation.md`, Values), under a switch where the constructor is not
+known. `slot(size, alignment)` is a cell of the frame, written in the
+entry block. `copy(to, from, bytes)` moves a held value. Atomics, fences,
+`expose` and `from_exposed`, `freeze` of a byte and the stack of `alloca`
+are instructions of the table (B.14).
+
+**Operations on values** are the rows of the backend's table: one
+operation for each row, with its keys (sign, width, order) as immediate
+fields. A constant is an instruction, one value for each shape in a
+function, defined in the entry block; the LLVM emitter writes it in place.
+
+**Data.** Read-only constants and string literals, each object once by
+its bytes and the addresses inside it; cells of static memory; declared
+values, which are data symbols. A constant that holds a function value or
+the address of another constant holds a relocation, not bytes.
+
+**Where a layout stands:** in the erased copies only. The form keeps the
+numbers the lowering read from it, and the `CType` of each C parameter,
+which is the rules' too (`luminus_rules_layout`, `layout.rs`, `CType`).
+
+## 2. How it is held
+
+Flat arrays with `u32` indices, one set per function, written once in
+order and frozen when its verifier says yes. Cranelift keeps the same
+tables but links instructions in lists, because its passes edit in place
+(read: `ir/layout.rs`, `ir/dfg.rs`). Ours never edits a function after it
+is written, so a block's instructions are a contiguous range:
+
+- `blocks`: parameters (a range of values), instructions (a range), the
+  end, and the claimed dominator (a block of smaller index);
+- `instructions`: an operation of at most 16 bytes (two operands, or a
+  range in `operands`, and immediates), and the first of its results;
+- `values`: one machine type each. Where a value is defined is not
+  stored: the verifier derives it in one pass;
+- `operands`: the pool of every list of values (call arguments, jump
+  arguments, cases), as Cranelift's `ValueListPool` (read: `dfg.rs`).
+
+The lowering is one loop over a stack of work, as the walk of copies is.
+A block is opened, written to its end and closed, so only one is open at
+a time and its instructions stay contiguous. A block that jumps name
+before it is written (the join after a `match`, a loop's head and its
+end of a turn, a label) is reserved with its parameters where its
+construct begins, and the block open there is its claimed dominator.
+That is lexical scope: what a scope binds dominates what is written
+inside it (Appel, read). Every jump to it comes from inside the
+construct, so from a descendant of that block. Nothing recurses on the thread's stack, so a body of a hundred
+thousand statements is a hundred thousand iterations.
+
+**Equal by shape is one object.** A machine type is a small `Copy` value
+and is its own shape. Signatures, C types and data objects are interned
+in tables of the program, by shape. A function is one per copy, which the
+rules already made one per instance (E4). Names and places stand beside:
+the name of each function in a table the printer and the emitter read,
+and later a place for each instruction, for debug information. A C symbol
+is no name of ours: the linker reads it, so it is in the program's table
+of symbols.
+
+**Cost.** Building a function is O(the nodes of its erased copy + the
+instructions of each callee put in place). Space is about 24 bytes an
+instruction, 4 a value, 4 an operand and 32 a block. Callees are lowered
+before their callers, in the order of the strongly connected parts of the
+calls, so a callee put in place is already finished.
+
+## 3. As fast as C
+
+**Ours**, each because LLVM cannot know it:
+
+1. **A matched callee in place.** LLVM inlines `decide` but keeps the tag
+   it makes: 1.46 of C straight, 1.10 in place (`design.md`, 4). The
+   lowering copies the finished callee's arrays to the call, and each
+   return jumps to the arm of its constructor with that constructor's
+   leaves as arguments. An arm no return reaches is not written, which is
+   the old fix `a76862756` made a rule of construction. The callee's
+   parameter facts that are facts of a value (nonnull, range) are stated
+   on the arguments where it is put, in that one function (the old fix
+   `3d3284cbf`). Only a callee in no cycle and under a size bound; the
+   bound changes speed, never meaning.
+2. **One end of a turn.** Every turn and every way out of a loop body
+   meets in one block, with a flag, and that block goes to the top or out.
+   1.10 to 1.00 (`design.md`, 4). It is how the lowering writes a loop.
+3. **The tail calls of a cycle** are `musttail` under `tailcc`: the
+   language promises constant stack, so no optimization may decide it. A
+   function's tail call of itself is written the same way: LLVM turns it
+   into a loop and vectorizes it (`self_tail_call.ll`, this round).
+4. **The facts of the proofs** (table below).
+5. **Copies of held values elided** (B.14): a moved linear value is never
+   read again, which LLVM's `memcpyopt` cannot know.
+
+**LLVM's**: inlining, SROA, value numbering, hoisting, unrolling,
+vectorization, CFG simplification, constant folding, instruction
+selection and registers. The form folds nothing: the erased copies hold
+only what runs, and the rules already decided every `match` on a key.
+
+**The facts.** Each is a field of what it qualifies, written into the
+form by the lowering from a row of the table or from the layout. The
+emitter writes them through one function, which `--no-attributes`
+turns off.
+
+| Fact | From | LLVM | Sound because |
+|---|---|---|---|
+| no unsigned or signed wrap | the row: its declaration takes `fits` | `nuw`, `nsw` on `add`, `sub`, `mul`, `shl`, `trunc` | the operation is defined only where the proof holds, and the checker checked it |
+| element in bounds | the row of `index`: it takes `inside` | `getelementptr inbounds nuw` | the access token says the cells exist |
+| field offset in bounds | a field step of a cell | `getelementptr inbounds` | the field is inside the cell its token holds |
+| the scalar's values | the niche of its layout leaf: a tag, a `Pointer`, a field bounded by ghost facts | `!range` on a load, `range(...)` on a parameter, `nonnull` | a load at a type reads a value of that type: the token says the content is one |
+| defined | every leaf but a `Byte` and a shared slot some constructor leaves out | `noundef` | a value that runs is initialized; a byte may not be (`freeze`) |
+| a constructor that cannot be built | rule 5, at the copy | a switch with no default, `unreachable` | the rules proved the path empty |
+| makes progress | `Termination` of the member, not `unbounded` | `mustprogress` | checked per definition |
+| returns | that, and every call it makes returns: a copy that does, or a row known to return; no C call, and not `exit` | `willreturn` | a C function may loop or end the process; found bottom-up over the cycles, once |
+| does not unwind | the language has no unwinding | `nounwind` | as clang writes it on every C function |
+| a power of two | a ghost fact of a parameter whose type plays that role | `llvm.assume(ctpop(x) == 1)` | the proof; the old `buckets` was 8.2 times faster with it |
+| no alias, read only, dereferenceable | B.15 | `noalias`, `readonly`, `dereferenceable` | not settled (`design.md`, 7) |
+
+C has `nsw` only for signed types, `inbounds` for `a[k]`, and none of the
+rest without a hand annotation (`design.md`, 4).
+
+## 4. The verifier
+
+It runs on every function in every build. A refusal is a fault of the
+compiler, LUS9003, naming the function and the check. It checks:
+
+1. The claimed dominators: each block's is of smaller index, so the
+   claim is a tree; and for each edge `u -> v`, the claim of `v` is an
+   ancestor of `u` or `u` itself. With that, every claimed ancestor of a
+   block dominates it. (Proof: take a path from the entry to `v` that
+   avoids an ancestor `a`. Let `x_j` be the first of the path's last run
+   of descendants of `a`. Its claimed parent descends from `a`, and the
+   edge `x_(j-1) -> x_j` makes `x_(j-1)` a descendant too, which
+   contradicts the choice of `j`.) So the lowering hands in a certificate
+   and no dominator tree is computed. Georgiadis and Tarjan certify the
+   whole dominator tree this way (recalled); we need only the sound half.
+2. Every block other than the entry is reached, and none jumps to the
+   entry.
+3. Each use is of a value defined in a claimed ancestor, or earlier in
+   the same block: O(1) with preorder intervals of the claimed tree.
+4. Types: each operation's operands and results; the arguments of each
+   jump and branch against the target's parameters; the cases of a switch
+   distinct and inside the width; each return against the function's
+   results; each call against its callee's signature. A condition is never
+   a parameter or a result.
+5. A tail call targets a function of the same cycle and convention, with
+   the same results.
+6. Facts against types: a range inside its width, `in bounds` only on an
+   element, `defined` never on a byte.
+7. Data: each relocation names an object or a function that exists.
+
+Cost: O(blocks + edges + instructions + operands + c log c for c cases)
+for a function, O(functions + calls) for the program. Space: two numbers
+a block for the intervals and one a value for its place.
+
+## 5. LLVM text
+
+The emitter is one loop over each function's blocks, and writes:
+
+| Form | LLVM |
+|---|---|
+| program | `target triple` and `target datalayout` from the backend's table of targets |
+| integer, float, vector, byte, address, code, condition | `iN`, `float`/`double`, `<n x iW>`, `i8`, `ptr`, `ptr`, `i1` |
+| function | `define internal fastcc` or `tailcc`; an entry `define` with the C convention; no result `void`, one its type, several a literal struct |
+| block parameters | a `phi` at the head, one entry for each jump or branch that reaches it, collected in one pass over the ends |
+| jump, branch, switch | `br label`, `br i1`, `switch iN ... [ ... ]`; a missing default is one shared block that is `unreachable` |
+| return, tail call | `ret`, with `insertvalue` for several; `musttail call tailcc` then `ret` |
+| call | `call fastcc` and `extractvalue`; a C call written by the ABI of the target |
+| constant, undefined | the literal in place; `poison` |
+| offset, element | `getelementptr inbounds i8, ptr %b, i64 c`; `getelementptr inbounds nuw [s x i8], ptr %b, i64 %i` |
+| load, store | `load`/`store` with `align`, `volatile`, or `atomic` and the order |
+| data | `private unnamed_addr constant` of a packed struct of byte runs and pointers |
+
+`clang -O2 -ffp-contract=off` reads it (`design.md`, 2 and 3).
+
+**LLVM's alone**, in the emitter and nowhere else: the C ABI of each
+target (which struct is coerced to registers, which goes `byval` or
+`sret`, as `clang -S -emit-llvm` writes it; LLVM leaves this to whoever
+emits, read in `design.md`, 2); the conventions' names; a function of a
+cycle with more than three result scalars gives them through an address
+(the old fix `ac55137d0`); the phis; the shared `unreachable` block; the
+names of facts; the arm64 barriers.
+
+**A second emitter** reads the same form. Of it, C needs: labels and
+`goto`, block parameters as variables assigned before each jump, `0` for
+each `undefined` (C may not read an uninitialized local), each cycle of
+tail calls as one function with a `switch` (Lean's C does only a
+function's call of itself, read: `EmitC.lean`, `isTailCall`), and the
+`CType`s, which the form keeps, so the C compiler does the ABI. QBE needs
+phis from block parameters, the `CType`s for its aggregate types, and a
+cycle as one function, since it promises no tail call (recalled). Cranelift has block parameters, `return_call` and
+its own ABI (recalled for `return_call`). So the form keeps the cycles,
+the `CType`s, the explicit `undefined` and facts by meaning, not by LLVM
+name. Nothing is built for any of them.
+
+## 6. What it needs of the erased copies
+
+| Needed | Why | In B.3 and B.4 |
+|---|---|---|
+| each copy's body, only what runs, as flat nodes; its member | the lowering walks it once | yes: B.3.2, B.3.4 |
+| sequence, bind, local, constant, call, erased part | the forms of `hello.lus` | yes: B.3.2 |
+| `match` with each arm's constructor; loops, labels and each turn and break with its join point and arguments; tuples and projections; casts; functions in a body; function values | blocks, joins, tail calls, lifted functions | yes: B.4.1 |
+| at a call, the copy called, or the declared function and its prototype, and the arguments that run in the callee's order | calls and signatures | yes: B.3.4 |
+| the key arguments of a declared function as value forms | the keys of a row (sign, width, order) | yes: B.3.4, "a constant's value" |
+| the layout of each binder, parameter and result, as data | leaves, offsets, the variant's slots | yes: B.4.2 |
+| **each scalar's machine kind: integer width and sign, float precision, vector lanes and width, byte, address, code** | `Layout` writes a float as an unsigned integer (`design.md`, 5.4) | B.4.2 says "the kind of each scalar"; it must say floats and vectors |
+| **each layout once by its shape, named by an index** | the leaves and slots of a layout are computed once | B.4.2 does not say it |
+| the niche of each leaf | `!range`, `range`, the niche shape | in `Layout` (`Niche`) and `Laid` |
+| **a constant's addresses: a function value or the address of another constant inside its value** | relocations; bytes cannot hold an address | B.3.2 says bytes; B.4.1 must say the addresses |
+| cells: which binders have an address, with their layout | slots | B.4.1, "the primitives of memory" |
+| `main` and the symbols of the root module with their prototypes | entries | yes: B.3.3, B.4.3 |
+| one copy for each instance | one function each | yes: B.4.4 |
+
+Derived by the backend, not needed from the walk: tail position (the
+structure of the nodes), the cycles (the strongly connected parts of the
+calls, an iterative Tarjan over the copies), termination (`Termination`
+on the member, in `luminus_terms`, a base crate), and the size of each
+callee.
+
+Not needed: classes (what is erased is absent), proofs and tokens (the
+row says what a proof gave), types beyond layouts.
+
+**Beside the copies, from the run.** Two answers are not the rules':
+which row of the backend's table a library external is, and the C symbol
+of any other declared function. Both live in `luminus_names` (the roles,
+`role_table.rs`; the symbols, `outside.rs`, `symbol`), which the rules
+and the backend cannot read. So `luminus_cli`, which reads both, hands
+the backend a table from each declared member the copies call to its row
+or its symbol. Nothing changes in what B.3 and B.4 write. The rows need
+a row of their own (B.6): of 295 `external`s in the library files of
+the table, 85 play a role today (counted by `grep` over `#[role` before
+each). `puts`, which `hello.lus` calls, and `exit` play none.
+
+## 7. What the old backend met, made impossible
+
+Read: `git log` of `lus_backend` by area, the subjects and bodies of its
+fixes.
+
+| Fix | What went wrong | Here |
+|---|---|---|
+| `a03a48d99` | a constructor laid out as a flat list of leaves: a field after a padded record too early | no layout in the backend: every offset is read from the rules' |
+| `a00968ddd` | a vector aligned wrongly | the same |
+| `a8d39dcfb` | a float in a variant moved as a word, and LLVM refused the module | a slot has the machine type of its leaf; no "word" payload exists |
+| `1861cc0f2` | an `i1` tag, set on every turn | a condition is never a leaf; a tag is the layout's integer |
+| `c854ebcf6` | `noundef` on a slot a constructor leaves undefined: a miscompiled program | `defined` comes from the leaf, by the same reading that makes the slot |
+| `822c046b2`, `801567dde` | two limits of nesting, a variant of many scalars refused | no nesting in the form and no variant type; one bound of leaves, in the lowering |
+| `e355b5b3d`, `693166a1b` | the verifier followed stack addresses into tail calls | a cell's token ends before the path gives its value (`architecture.md`, A sequence), so no address of a live cell reaches a tail call; nothing to follow |
+| `88426d776` | a tail call missed behind a bind | the rule reads the form after erasure (section 1) |
+| `a76862756` | unreached arms after a callee put in place | an arm is written only when a return reaches it |
+| `3a7d7fb7c`, `b73642281`, `05c360044` | three fixes of `rir`'s text form and its reader | no parser: a test is a program (`tests/CLAUDE.md`) |
+
+Kept as a rule, in one place: `ac55137d0` (results of a cycle past three
+scalars, in the emitter) and `3d3284cbf` (facts at a callee put in place,
+in the one function that puts it). The other fixes of `lower` were
+erasure, instances and layout, now the rules' (`design.md`, 1).
+
+## 8. The moves
+
+Rows B.6 to B.15 of `scratchpad/plan.md`, each with what it holds and
+where it ends. Each is sized from the parts of this design and from our
+code: `copies.rs` (1,239 lines) is a walk of this kind with our density
+of comments; `layout.rs` (1,066) is a reading of `Layout`; rustc's C ABI
+of our two targets is 547 lines (`aarch64.rs`, `x86_64.rs`), and its
+shared part comes on top.
+
+| Row | Holds | Lines |
+|---|---|--:|
+| B.6 | the rows of the table, by role; the run's table of rows and symbols beside the copies | 250 to 450 |
+| B.7 | the form, its builder, verifier and printer; the lowering of `hello.lus`'s forms | 1,500 to 2,250 |
+| B.8 | the LLVM emitter, the driver of `clang`, `build` and `run`, the runner's mark | 900 to 1,450 |
+| B.9 | values and control | 1,650 to 2,650 |
+| B.10 | memory | 1,100 to 1,800 |
+| B.11 | the C ABI of structs and vectors | 700 to 1,100 |
+| B.12 | as fast as C | 700 to 1,200 |
+| B.13 | the benchmarks, written again | 1,700 to 4,000 |
+| B.14 | the rest of `compilation.md` | 1,350 to 2,300 |
+| B.15 | the facts of accesses | a design first |
+
+## 9. What I am not sure of
+
+- **Sharing payload slots by offset and type.** It is rustc's rule for
+  two scalars and the old backend's for any number. Whether LLVM cares
+  whether two constructors share a register is not measured. It changes
+  speed, never meaning, and it is one function.
+- **`!range` on every load.** It is sound only if no load at a type reads
+  a cell whose token says something else. The old backend wrote no range
+  on a bounded field, because its language let a field be written before
+  its proof was checked again. Ours reads at a type only where the token
+  says the content is a value of it; the row of B.12 must check that
+  against `retype` and `value_at`, which are no instruction.
+- **The size of B.6.** Up to 210 library externals need a row, fewer
+  where an `external` is a lemma that does not run. Whether a
+  row can cover a family (each `fixed_integer_*` at its keys) or each
+  needs its own is decided there.
+
+## Sources
+
+Read in this round:
+
+- The erased copies: `design.md` whole; `luminus_rules/src/copies.rs`
+  header; `luminus_rules_layout/src/layout.rs` header, `Laid`, `CType`;
+  `luminus_terms/src/known.rs` (`Known`, `Table`, `Instruction`);
+  `luminus_names/src/role_table.rs` header, `outside.rs` (`symbol`);
+  `luminus_checker_report/src/copies.rs`; `library/prelude.lus`
+  (`Scalar`, `Layout`); `language/compilation.md`; `language/values.md`,
+  `loop`; `architecture.md` (the table, A sequence, Depth).
+- The old backend: `rir.rs` (types, `Op`, `End`, `Function`), and the
+  fixes named in section 7.
+- Cranelift (cloned here, sparse): `ir/dfg.rs`, `ir/layout.rs`,
+  `ir/instructions.rs` (`BlockCall`), `verifier/mod.rs` header,
+  `dominator_tree.rs` header.
+- MLton: `ssa/ssa-tree.sig` (`Exp`, `Transfer`, `Block`), the list of
+  `ssa/` and `backend/`, `backend/rssa-tree.sig` (`Operand`, `Statement`,
+  `Transfer`).
+- rustc: `rustc_abi/src/lib.rs` (`BackendRepr`, `Scalar`),
+  `rustc_codegen_ssa/src/mir/operand.rs` (`OperandValue`),
+  `mir/analyze.rs` (`non_ssa_locals`), `rustc_middle/src/mir/syntax.rs`
+  (`TerminatorKind`).
+- Lean 4: `Compiler/IR/Basic.lean` (`IRType`, `FnBody`).
+- Zig: `src/Air.zig` (the head and `block`), `codegen/llvm.zig`
+  (`isByRef`).
+- Papers: Appel, "SSA is functional programming", 1998, whole; Braun et
+  al., "Simple and efficient construction of SSA form", CC 2013, pages 1
+  to 4; Ullrich and de Moura, "Counting immutable beans", IFL 2019, pages
+  1 to 3; Maurer et al., "Compiling without continuations", through the
+  note of `reference/papers`.
+
+Recalled, not read: Kennedy, "Compiling with continuations, continued"
+(three addresses tried: Microsoft Research gave a 502 page, the other two
+no PDF); Georgiadis and Tarjan on certifying dominators; Cranelift's
+`return_call`; QBE's IL and its tail calls.
