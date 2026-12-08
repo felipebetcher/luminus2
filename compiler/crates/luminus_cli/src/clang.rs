@@ -9,7 +9,10 @@
 //! (`-Wno-override-module`).
 //!
 //! A build with no `clang` fails and says so: nothing else writes a
-//! program.
+//! program. So does a build with a `clang` older than `OLDEST`, the
+//! first that reads every construct the emitter writes. LLVM reads its
+//! text strictly, so an older `clang` refuses what it does not know and
+//! never misreads it: its version is read only where `clang` refused.
 //!
 //! Time: one run of `clang`. Space: what it says on its standard error.
 
@@ -19,6 +22,16 @@ use std::fmt;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+
+/// The oldest LLVM that reads every construct the emitter writes
+/// (`luminus_backend`, `llvm`): 19, which added the flag `nuw` of
+/// `getelementptr` and of `trunc` and the attribute `range`. Apple
+/// numbers its clang apart, and its first on LLVM 19 is 17.0.0 (Xcode
+/// 16.3).
+// tidy(constant): a mark: the version of LLVM the emitter's text needs
+const OLDEST: u32 = 19;
+// tidy(constant): a mark: the same version as Apple numbers its clang
+const OLDEST_APPLE: u32 = 17;
 
 /// What `clang` writes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -48,6 +61,9 @@ pub enum ClangFailed {
     Missing(std::io::Error),
     /// `clang` ran and refused, with what it said.
     Refused(String),
+    /// `clang` refused, and is older than `OLDEST`: the line it gives of
+    /// its version.
+    Old(String),
 }
 
 impl fmt::Display for ClangFailed {
@@ -58,6 +74,11 @@ impl fmt::Display for ClangFailed {
                 "no `clang` could be run ({error}): a build needs `clang` on the path"
             ),
             Self::Refused(said) => write!(out, "`clang` refused the program:\n{said}"),
+            Self::Old(found) => write!(
+                out,
+                "this build needs clang {OLDEST} or later, or Apple clang {OLDEST_APPLE} or later \
+                 (LLVM {OLDEST}); found {found}"
+            ),
         }
     }
 }
@@ -113,10 +134,60 @@ pub fn clang(
         .wait_with_output()
         .map_err(|error| ClangFailed::Refused(error.to_string()))?;
     if finished.status.success() {
-        Ok(())
+        return Ok(());
+    }
+    if let Some(found) = version()
+        && older(&found)
+    {
+        return Err(ClangFailed::Old(found));
+    }
+    Err(ClangFailed::Refused(
+        String::from_utf8_lossy(&finished.stderr).into_owned(),
+    ))
+}
+
+/// The first line `clang --version` writes, where it runs.
+fn version() -> Option<String> {
+    let said = Command::new("clang")
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    let said = String::from_utf8_lossy(&said.stdout);
+    said.lines().next().map(str::to_owned)
+}
+
+/// Whether a line of `clang --version` names a clang older than
+/// `OLDEST`: `clang version 18.1.3`, as each distribution prefixes it, or
+/// `Apple clang version 16.0.0`. A line read as no version is not.
+fn older(line: &str) -> bool {
+    let Some((_, after)) = line.split_once("clang version ") else {
+        return false;
+    };
+    let major: String = after.chars().take_while(char::is_ascii_digit).collect();
+    let Ok(major) = major.parse::<u32>() else {
+        return false;
+    };
+    let oldest = if line.starts_with("Apple ") {
+        OLDEST_APPLE
     } else {
-        Err(ClangFailed::Refused(
-            String::from_utf8_lossy(&finished.stderr).into_owned(),
-        ))
+        OLDEST
+    };
+    major < oldest
+}
+
+#[cfg(test)]
+mod tests {
+    use super::older;
+
+    #[test]
+    fn a_clang_before_llvm_19_is_older() {
+        assert!(older("Ubuntu clang version 18.1.3 (1ubuntu1)"));
+        assert!(older("Apple clang version 16.0.0 (clang-1600.0.26.6)"));
+        assert!(!older("clang version 19.1.7"));
+        assert!(!older("Homebrew clang version 21.1.0"));
+        assert!(!older("Apple clang version 17.0.0 (clang-1700.0.13.3)"));
+        assert!(!older("no version here"));
     }
 }

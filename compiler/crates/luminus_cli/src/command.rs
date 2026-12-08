@@ -209,7 +209,7 @@ fn not_built(
             }
             FAILED
         }
-        NotBuilt::Clang(failed @ ClangFailed::Missing(_)) => {
+        NotBuilt::Clang(failed @ (ClangFailed::Missing(_) | ClangFailed::Old(_))) => {
             let _ = writeln!(errors, "luminus: {failed}");
             WRONG_USE
         }
