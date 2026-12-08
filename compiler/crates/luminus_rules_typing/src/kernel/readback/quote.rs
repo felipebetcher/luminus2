@@ -52,8 +52,8 @@
 //! from, and is written with the proof: `ap` of a family the quote writes,
 //! the field's type as a function of the tuple of the fields before it,
 //! along the tuple of their equalities (`cast_of_row`). No rule made that
-//! term, so the writer reads it by the rules of `cast` and of `ap`
-//! (`stated_value`).
+//! term, so the quote asks of the family it wrote the premises of `ap`
+//! and of `cast`.
 //!
 //! A value written where the rules infer, as what an elimination takes
 //! apart, is of the class of a term that infers (`luminus_terms`,
@@ -265,19 +265,6 @@ struct Quote {
     /// key of a copy, whose code does not read universe levels
     /// (`quote_over_variables`).
     unsited: bool,
-    /// The casts of fields of rows written with their proofs, where the
-    /// quote may write them (`quote_stated`); none elsewhere, where such
-    /// a cast escapes.
-    casts: Option<Vec<RowCast>>,
-}
-
-/// A cast of a field of a row the quote wrote with its proof
-/// (`cast_of_row`), which no rule made: whoever writes the term reads it
-/// by the rules, at the type it casts to, in the environment beside it.
-pub(super) struct RowCast {
-    pub(super) term: Term,
-    pub(super) to: Value,
-    pub(super) environment: Environment,
 }
 
 /// The calls a decided goal writes as binders of its own, each judged
@@ -358,7 +345,6 @@ pub fn quote_settled<'s>(
         lifted: None,
         running: 0,
         unsited: false,
-        casts: None,
     };
     let computing = check
         .machine
@@ -381,36 +367,6 @@ pub fn quote_naming<'s>(
     naming: &[(Local, BinderLevel)],
     named: &mut Vec<Local>,
 ) -> Result<Term, Escape> {
-    quote_with_casts(check, value, (target, naming), named, None).map(|(term, _)| term)
-}
-
-/// A value written as a term of the scope now, where each of the locals
-/// of `naming` is written as the binder at the level beside it, as
-/// `quote_naming` writes it, and a cast of a field of a row with its
-/// proof: those casts come back with the term, for the writer to read
-/// (`stated_value`).
-pub(super) fn quote_stated<'s>(
-    check: &mut Typing<'_, 's>,
-    value: Value,
-    naming: &[(Local, BinderLevel)],
-) -> Result<(Term, Vec<RowCast>), Escape> {
-    let named = &mut Vec::new();
-    quote_with_casts(
-        check,
-        value,
-        (Target::Here, naming),
-        named,
-        Some(Vec::new()),
-    )
-}
-
-fn quote_with_casts<'s>(
-    check: &mut Typing<'_, 's>,
-    value: Value,
-    (target, naming): (Target, &[(Local, BinderLevel)]),
-    named: &mut Vec<Local>,
-    casts: Option<Vec<RowCast>>,
-) -> Result<(Term, Vec<RowCast>), Escape> {
     let mut state = Quote {
         target,
         hidden: Vec::new(),
@@ -430,11 +386,10 @@ fn quote_with_casts<'s>(
         lifted: None,
         running: 0,
         unsited: false,
-        casts,
     };
     let term = state.write(check, value);
     named.append(&mut state.named);
-    Ok((term?, state.casts.unwrap_or_default()))
+    term
 }
 
 /// Writes a value as a term of the scope of an unknown, where the builder
@@ -467,7 +422,6 @@ pub fn quote_within<'s>(
         lifted: None,
         running: 0,
         unsited: false,
-        casts: None,
     }
     .write(check, value)
 }
@@ -507,7 +461,6 @@ pub fn quote_closed<'s>(
         lifted: Some(std::mem::take(lifted)),
         running: 0,
         unsited: false,
-        casts: None,
     };
     let written = quote.write(check, value);
     if let Some(back) = quote.lifted {
@@ -544,7 +497,6 @@ pub fn quote_renamed<'s>(
         lifted: None,
         running: 0,
         unsited: false,
-        casts: None,
     }
     .write(check, value)
 }
@@ -588,7 +540,6 @@ pub fn quote_over_spine<'s>(
         lifted: None,
         running: 0,
         unsited: false,
-        casts: None,
     };
     let builder = Quote::builder(check);
     let depth = builder.unknown_depth(unknown);
@@ -648,7 +599,6 @@ pub fn quote_over_locals<'s>(
         lifted: None,
         running: 0,
         unsited: false,
-        casts: None,
     };
     let depth = Quote::builder(check).depth();
     let term = state.binders_after(check, type_, Binders::FunctionType, closed);
@@ -696,7 +646,6 @@ pub fn quote_over_variables<'s>(
         lifted: None,
         running: 0,
         unsited: true,
-        casts: None,
     };
     let depth = Quote::builder(check).depth();
     let term = state.over_variables(check, values, variables);
@@ -759,7 +708,6 @@ pub fn quote_abstracting<'s>(
         lifted: None,
         running: 0,
         unsited: false,
-        casts: None,
     };
     state.through = through.iter().copied().collect();
     let family = state.write(check, type_)?;
@@ -1781,11 +1729,12 @@ impl Quote {
     /// the family, a function of the tuple of the fields before the field
     /// to the field's type there, at the tuples of the two sides' fields
     /// before it, along the tuple of the equalities given for them. No
-    /// rule made the term: it is kept for the writer to read by the rules
-    /// of `cast` and of `ap` (`RowCast`), and written only where the
-    /// quote keeps such casts, in the scope now: elsewhere it escapes, as
-    /// a cast with no proof does. O(the fields before the field, each
-    /// written).
+    /// rule made the term, so the quote asks the premises of `ap` and of
+    /// `cast` of the family it wrote, evaluated: the equalities prove the
+    /// two tuples equal, and the family at each is the type cast from and
+    /// the type cast to. It is written in the scope now: in the scope of
+    /// an unknown it escapes, as a cast with no proof does. O(the fields
+    /// before the field, each written, and two comparisons).
     // tidy(decides bound_with_type): the family of the `ap` of a cast of a row, at its function type,
     // and the tuple of the equalities before the field, at their `Equal`
     fn cast_of_row<'s>(
@@ -1794,11 +1743,7 @@ impl Quote {
         (from, to, value): (Value, Value, Value),
         (row, fields, given): (crate::value::Over, crate::value::Closure, Arguments),
     ) -> Result<Term, Escape> {
-        if self.casts.is_none()
-            || !matches!(self.target, Target::Here)
-            || self.defines
-            || self.read.is_some()
-        {
+        if !matches!(self.target, Target::Here) || self.defines || self.read.is_some() {
             return Err(Escape::OutOfScope);
         }
         let Some((former, sides, parameters)) = check.machine.region()[row].sides() else {
@@ -1882,6 +1827,8 @@ impl Quote {
         };
         let (variable, body) = over_tuple(check, field_type)?;
         let family = Self::builder(check).function(erased, &[(variable, binder(before))], body);
+        let family_value = check.working().evaluate(family, environment)?;
+        let sort_value = sort;
         let (variable, sort) = over_tuple(check, sort)?;
         let builder = Self::builder(check);
         let family_type = builder.function_type(erased, &[(variable, binder(before))], sort);
@@ -1901,6 +1848,20 @@ impl Quote {
         let proved = check
             .converting()
             .equal_at(former, before_type, left, right)?;
+        // The premises of `ap` and of `cast` (`forms/equality.rs`), asked
+        // of the family written: the tuple of the equalities proves the
+        // two tuples equal, and the family at each is the type cast from
+        // and the type cast to.
+        check.converting().proves_equal(proved, left, right)?;
+        let at = |check: &mut Typing<'_, 's>, side| {
+            let given = check.converting().values(&[side]);
+            check.machine.applied(check.writer, family_value, given)
+        };
+        let (at_left, at_right) = (at(check, left)?, at(check, right)?);
+        let along = check
+            .converting()
+            .equal_at(former, sort_value, at_left, at_right)?;
+        check.converting().proves_equal(along, from, to)?;
         let mut part =
             |check: &mut Typing<'_, 's>, value| check.nested(|check| self.value(check, value));
         let (left, right) = (part(check, left)?, part(check, right)?);
@@ -1910,15 +1871,7 @@ impl Quote {
         let builder = Self::builder(check);
         let proof = builder.bound_with_type(equalities, proved);
         let proof = builder.ap(family, left, right, proof);
-        let cast = builder.cast(from, to_written, proof, value).term();
-        let environment = check.environment_naming(&self.bound)?;
-        let written = RowCast {
-            term: cast,
-            to,
-            environment,
-        };
-        self.casts.get_or_insert_default().push(written);
-        Ok(cast)
+        Ok(builder.cast(from, to_written, proof, value).term())
     }
 
     fn unknown<'s>(

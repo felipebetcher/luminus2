@@ -19,6 +19,8 @@ would touch, a guess from the reading, not a fix tried.
 |---|---|---|---|---|---|---|
 | B19 | A loop given as an argument of a call | LUS9003, "the checker gave a rule a part walked in another place" | read: the rows that open the loop's tuple in front take its part twice (`rows.rs`, `root`), one rule with B20 | unknown | needs a design | neither |
 | B20 | A loop bound with no type inside a block or a loop, its type fixed by what follows | LUS9003 at `decision.rs:407` in a block; LUS4018 in a loop | read: an end gives its value as a part before what crosses is known, then B19's rule | `meeting.rs`, `decision.rs`, `typed.rs`, then B19's | needs a design | neither |
+| B21 | A part of the equality of two types of one shape, past a binder whose two types differ as written | LUS9003 at `writes.rs:512` where the part is bound | read: the binder is cast with no proof (`equality.rs`, `give_cast`); the parts are a tuple whose later part does not see the earlier | `equality.rs`, `telescope.rs`, the rows of parts | needs a design | neither |
+| B22 | The cast of a field of a row of two sides, quoted as the solution of an unknown | LUS2002 of the unknown | read: the quote writes it in the scope now only (`quote.rs`, `cast_of_row`), since its premises are asked of the family evaluated there | `quote.rs`, `writes.rs` | needs a design | neither |
 | B3 | R: a record opened into names before a loop that reads it whole | LUS4018, the same | read: `loops/handed.rs`, `handed_locals` | 2 files, about 100 lines | needs a design | neither |
 | B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | read: `sliced.rs`, `cut_by`, and `request.rs`, `decided`: no equation of two addresses of two types | 4 or 5 files, past 400 lines by the reading | the design of `b6-design.md` gives another reason than the text's; needs a design | neither |
 | B9 | A turn that ticks a log of the program's own monoid, then `spend` | LUS2001, the same | read in part: `log_entries.rs`, `as_join` | 2 or 3 files, unknown | needs a design | a cache: one term, two values by when it was evaluated |
@@ -221,6 +223,52 @@ in_a_block = function (at: Pointer(u64), v: ghost u64, whole: Access(at, v)) -> 
 in_a_loop = function (at: Pointer(u64), v: ghost u64, whole: Access(at, v)) -> (whole: Access(at, v)) {
     u: Unit = loop outer { x = loop inner { inner.break(.()) }; outer.break(x) };
     (whole = _)   // LUS4018
+};
+```
+
+### B21. A part of two types of one shape past a binder cast
+
+theory.md, Equality: the part of a later binder is under the binders
+before it, `function (x: A) -> Equal(B(x), B'(cast(A, A', _, x)))`, and
+the cast says its proof (Cast: only the checker writes it). The
+compiler casts the binder with no proof (`equality.rs`, `give_cast`):
+the parts are a tuple of types made each alone (`RowNode::Fields`), so
+the part of `b` does not see the part of `a`, whose value applied to the
+binders before it is the proof. Where the part is bound, the writer
+reads its type back and meets the cast it cannot write: LUS9003. Where
+it is only given on, nothing writes it and the program passes. The
+design: the parts a telescope, each over the parts before it, as the
+row of two sides is (`RowNode::Sides`), the cast of a binder along the
+part of that binder.
+
+```
+shaped = function (A: Type, B: Type, P: function (a: A) -> Type, Q: function (b: B) -> Type,
+    same: Equal((a: A, b: P(a)), (a: B, b: Q(a))), x: A) -> Unit {
+    (first, second) = same;
+    kept = second(x);   // LUS9003, writes.rs:512
+    .()
+};
+```
+
+### B22. The cast of a field of a row, quoted as a solution
+
+The equality of two tuples written out gives, past the first field, the
+`Equal` of the left field cast and the right field. Given where an
+unknown takes its side, the unknown is solved to the cast (Application,
+Unification). The quote writes that cast with `ap` of a family it makes,
+and asks the premises of `ap` and `cast` of the family evaluated in the
+scope now (`quote.rs`, `cast_of_row`). In the scope of an unknown it
+cannot evaluate it, and the cast escapes: LUS2002. Bound with no
+unknown, `held = v`, it passes. The design: the premises asked of values
+that do not hang on the scope the term is written in, or the
+environment of the unknown's scope to evaluate the family in.
+
+```
+look = function (T: Type = _, a: T = _, b: T = _, p: Equal(a, b)) -> Unit { .() };
+solved = function (P: function (n: Natural) -> Type, r: Natural, m: Natural, x: P(r), y: P(m),
+    w: Equal(T = (k: Natural, v: P(k)), (k = r, v = x), (k = m, v = y))) -> Unit {
+    (k, v) = w;
+    look(p = v)   // LUS2002, `a`
 };
 ```
 
