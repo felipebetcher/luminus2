@@ -176,4 +176,7 @@ budgets in its source by the attribute `budget`
 ([Definitions](syntax.md#definitions)). No answer depends on a budget: a
 larger one may turn LUS9002 into acceptance or into an error of the program,
 and never changes what an accepted program means or refuses what a smaller
-one accepted.
+one accepted. A budget counts the work a check does, and a check does the same
+work each time it is run. An answer a check takes from another one, kept on
+the disk or by an editor, is charged what it cost where it was made, so a
+budget is passed or not whatever was kept.
