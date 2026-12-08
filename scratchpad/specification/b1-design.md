@@ -137,14 +137,15 @@ No other reader changes: `Rebinding` already writes a value of the scope
 outside over every binder a call gives (`given`), and a call of the join
 point is checked against its telescope by the rules.
 
-**Size**, counted from the readers: `part_unknowns` and the shared
-writer of a carried type, 60 to 80 lines, half of them moved; the
-application in `signature`, 5; `enters`, 5; `Body` and `solve`, 20 to
-30; `mended_at`, 10 to 15; the headers of `signature.rs` and `heads.rs`,
-20; a program of a real loop carrying such a record, in `tests/memory/`,
-20. About 150 to 200 lines, under the 300 that was feared.
+**Built** on the branch `f6/parts-over-carried-values` (`8e980ec0c`),
+with a sixth reader: `holds` (`loop_heads.rs`), where a call answers each
+value carried before a part that the part's value at the entry names, and
+a part kept is compared with that value read over the tokens the call
+gives, since a turn gives the binder of `key` back. Not landed: a part
+typed over the values carried before it lets a step that cannot wait meet
+the part at a log through their types and keep it (`failing.md`, B1).
 
-**A range carried through two loops** (`failing.md`, B1) is not this
+**A range carried through two loops** (`failing.md`, B17) is not this
 cause. No part there names a value carried before it. The cut inside the
 inner loop is a step that cannot wait, so it keeps the token's address
 part at its value at the entry; the path out holds only the rest after
