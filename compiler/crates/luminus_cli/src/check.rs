@@ -1229,3 +1229,69 @@ fn check_file(
     let own = admissions.own();
     (found, names.finish(), own)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Base, run};
+    use crate::Sources;
+    use crate::target::Target;
+    use luminus_copies::{Implementation, Row};
+    use luminus_names::names::Stands;
+    use luminus_names::outside::implementation;
+    use luminus_rules::Limits;
+    use luminus_structures::Map;
+    use std::path::PathBuf;
+
+    /// How each declared function `hello.lus` reaches runs, as the run
+    /// hands it to the backend beside the copies: `puts` and `exit` as
+    /// the rows their roles play, and a declared function of the program
+    /// as its C symbol.
+    #[test]
+    fn the_declared_functions_of_hello_run_as_rows_and_symbols() {
+        let repository = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../..")
+            .canonicalize()
+            .expect("the repository");
+        let declares = repository.join("compiler/target/declares_close.lus");
+        std::fs::write(
+            &declares,
+            "public external close: function (handle: u32) -> u32;\n",
+        )
+        .expect("the file is written");
+        let sources = Sources::load(
+            &[("std".to_owned(), repository.join("library"))],
+            &[repository.join("examples/hello.lus"), declares],
+            &Map::default(),
+            Target::Arm64Apple,
+            1,
+        )
+        .expect("the files are read");
+        let base = Base::none(Limits::default());
+        let run = run(&sources, &base.admissions(), &base);
+        assert!(run.diagnostics.is_empty(), "{:?}", run.diagnostics);
+        let implementation_of = |module: &str, name: &str| {
+            let module = run
+                .modules
+                .iter()
+                .flatten()
+                .find(|checked| checked.name().ends_with(module))
+                .expect("the module is checked");
+            let (_, Some(Stands::Member(block, member))) = module.field(name) else {
+                panic!("`{name}` is no member of the module");
+            };
+            implementation(module.names(), &run.program, block, *member)
+        };
+        assert_eq!(
+            implementation_of("std.effects", "puts"),
+            Some(Implementation::Row(Row::Puts))
+        );
+        assert_eq!(
+            implementation_of("std.effects", "exit"),
+            Some(Implementation::Row(Row::Exit))
+        );
+        assert_eq!(
+            implementation_of("declares_close.lus", "close"),
+            Some(Implementation::Symbol(b"close".to_vec()))
+        );
+    }
+}

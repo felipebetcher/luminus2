@@ -47,6 +47,7 @@ public external Effects: function (done: List(Event)) -> tracked Type;
 // literal the Frozen of the literal answers, so `puts(text = "hello");` names
 // no access (lang.md 4.6). Its type writes its event, so it stands where a
 // function of that trace is asked, and where one whose trace is found is.
+#[role(puts)]
 public external puts: function (
     done: List(Event) = _,
     effects: Effects(done) = _,
@@ -159,4 +160,5 @@ public external progressed: tracked function (
 #[role(Exited)]
 public Exited = tracked type { };
 
+#[role(exit)]
 public external exit: function (done: List(Event) = _, effects: Effects(done) = _, status: u64) -> Exited;

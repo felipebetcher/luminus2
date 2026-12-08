@@ -7,7 +7,8 @@
 //! checker asks the table, the constructors of a `type` of another
 //! block as its module holds them, the C symbol of a declared function
 //! of another block, and whether a shape the block writes is held where
-//! the file sees it, by an earlier block or a module below.
+//! the file sees it, by an earlier block or a module below; and, for a
+//! build, how a declared function runs.
 //!
 //! Each question has one function that answers it from the names of the
 //! file and the modules of the run. So a table the run keeps is read by
@@ -23,6 +24,7 @@ use luminus_rules::terms::{Block, Member};
 
 use crate::names::{Constructor, Names, Program, Reached, Slot, Stands};
 use crate::role_table::Role;
+use luminus_copies::Implementation;
 
 /// What a name of the file stands for to a statement: brought by a
 /// statement before it.
@@ -181,4 +183,27 @@ pub fn symbol<'a>(
             .and_then(|module| module.names.external_symbols.get(&(address, member)))
             .map(Vec::as_slice),
     }
+}
+
+/// How a declared function of a block runs (`language/compilation.md`,
+/// Declared functions): the row of the backend's table of the role it
+/// plays, or else its C symbol. None for a declared function of the
+/// library that plays no row, which a build that calls it refuses as a
+/// fault of the compiler (LUS9003). O(1) expected.
+#[must_use]
+pub fn implementation(
+    names: &Names,
+    program: &Program,
+    block: &Arc<Block>,
+    member: Member,
+) -> Option<Implementation> {
+    let role = names.role_of(block, member).or_else(|| {
+        program
+            .home(Arc::as_ptr(block) as usize)
+            .and_then(|module| module.names.role_of(block, member))
+    });
+    if let Some(row) = role.and_then(Role::row) {
+        return Some(Implementation::Row(row));
+    }
+    symbol(names, program, block, member).map(|symbol| Implementation::Symbol(symbol.to_vec()))
 }

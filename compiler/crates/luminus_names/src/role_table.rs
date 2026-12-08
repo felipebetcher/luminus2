@@ -29,7 +29,10 @@
 //! - `constructors(table)` or `constructors(one)`: how the rules read the
 //!   constructors of its type (`ConstructorsRead`);
 //! - `operator("/")`: the operator a call of it is written as in a
-//!   message, where no instance says one.
+//!   message, where no instance says one;
+//! - `row(Row::Puts)`: the instruction of the backend's table a declared
+//!   function that plays it is (`luminus_copies`, `Row`), checked by its
+//!   type where it is declared.
 //!
 //! A row that leaves one out has none of it. A rule may read less than a
 //! call is written by, as an instruction is read by its kind alone, so a
@@ -51,6 +54,7 @@
 //! number
 
 use luminus_abstract_syntax::Statement;
+use luminus_copies::Row;
 use luminus_rules::enumerations;
 use luminus_rules::terms::{
     FractionLaw, Instruction, Judgment, Known, Memory, NumberOf, Operation, RepWord, Table, Target,
@@ -111,6 +115,12 @@ macro_rules! roles {
     (@operator $operator:literal) => {
         Some($operator)
     };
+    (@row) => {
+        None
+    };
+    (@row $row:expr) => {
+        Some($row)
+    };
     (@written) => {
         false
     };
@@ -121,7 +131,8 @@ macro_rules! roles {
         $(: $type_:literal $({ $($number:literal : $constructor:literal),* $(,)? })?)?
         $(known($($known:tt)*))?
         $(constructors($($constructors:tt)*))?
-        $(operator($operator:literal))?,)*) => {
+        $(operator($operator:literal))?
+        $(row($row:expr))?,)*) => {
         /// A role the compiler reads.
         #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
         pub enum Role {
@@ -187,6 +198,14 @@ macro_rules! roles {
             pub fn constructors_read(self) -> Option<ConstructorsRead> {
                 match self {
                     $(Self::$variant => roles!(@constructors $($($constructors)*)?),)*
+                }
+            }
+
+            /// The instruction of the backend's table a declared function
+            /// that plays the role is.
+            pub(crate) fn row(self) -> Option<Row> {
+                match self {
+                    $(Self::$variant => roles!(@row $($row)?),)*
                 }
             }
 
@@ -324,6 +343,13 @@ roles! {
     Effects = "Effects": "function (done: List(Event)) -> tracked Type" known(Known::Effects),
     Event = "Event": "ghost Type" known(Known::Event),
     Exited = "Exited": "tracked Type" known(Known::Exited),
+    // The declared functions of `main`'s effects that are instructions of
+    // the backend's table and call the C functions of their names
+    // (`language/compilation.md`, Declared functions).
+    Puts = "puts": "function (done: List(Event) = _, effects: Effects(done) = _, text: Pointer(Text), bytes: ghost Text = _, part: Part = _, read: Access(text, bytes, part = part) = _) -> _"
+        row(Row::Puts),
+    Exit = "exit": "function (done: List(Event) = _, effects: Effects(done) = _, status: FixedInteger(.Unsigned, .Bits64)) -> Exited"
+        row(Row::Exit),
     Result = "Result": "ghost function (T: Type, E: Type) -> Type"
         known(Known::Result)
         constructors(enumerations::ResultSide::NAMES),

@@ -1,15 +1,19 @@
 //! The erased copies of a build (`language/compilation.md`): each copy
 //! that runs, with only what runs left in its body, the declared
 //! functions it calls with their C prototypes, and the constants it
-//! holds. The walk of copies writes them (`luminus_rules`, `copies/`), and
-//! the backend reads them by lookups and decides nothing of what runs.
+//! holds. The walk of copies writes them (`luminus_rules`, `copies/`),
+//! the run hands beside them how each declared function runs
+//! (`implementation.rs`), and the backend reads them by lookups and
+//! decides nothing of what runs.
 //!
 //! tidy(costless): the modules of the crate
 
 mod c_type;
 mod copies;
+mod implementation;
 mod prototype;
 
 pub use c_type::CType;
 pub use copies::{Callee, Constant, Copies, Copy, Declared, List, Node, Owner, Slot};
+pub use implementation::{Implementation, Row};
 pub use prototype::Prototype;

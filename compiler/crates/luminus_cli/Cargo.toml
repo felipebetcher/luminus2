@@ -27,6 +27,9 @@ luminus_abstract_syntax = { workspace = true }
 luminus_diagnostics = { workspace = true }
 luminus_checker = { workspace = true }
 
+[dev-dependencies]
+luminus_copies = { workspace = true }
+
 [[test]]
 name = "programs"
 path = "tests/programs.rs"
