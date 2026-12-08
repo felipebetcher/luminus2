@@ -152,9 +152,9 @@ term equal by its shape is typed once.
 
 | Row | Size | Ends at |
 |---|---|---|
-| K.2: a closed term whose walk began lambdas and captured nothing keeps its type. In `luminus_rules_use_count`, a walk says whether it logged what a reader reads: an event, a capture, or a lambda still open to a later walk (`Later`, a hole inside it that waits); a lambda closed by the walk's end with no capture is not one. With a program in `tests/judgments/` beside `hole_in_a_lambda`, of a hole solved late inside a lambda of a closed term met twice | 30 to 60 lines, and the program | `tagged.lus` from 189.3 G to about 57 G; the quick run from 936.3 G to about 780 G; the whole run and the closing run say what they say now |
-| K.3: a decided term of the block is one object. The quote writes a decided closure of the block in work as the term its rule made, not its goal quoted again; where a closed term cannot stand at another depth of the builder (a variable is written by its level), the block holds each closed goal once, as a member mentioned by name, as Lean's `mkAuxLemma` does | A design first, then 100 to 250 lines in `quote.rs` and `luminus_terms` | the runs of the rule of `decided` in `tagged.lus` equal its distinct goals (1,834 runs, 415 terms, now), and the quick run measured |
-| K.4: `library/stream.lus` and `constants/key_copy_of_a_library_call.lus` read to what repeats | A reading, with a probe of the conditions asked by shape | a document as this one, with counts asked and distinct |
+| K.2: a closed term whose walk began lambdas and captured nothing keeps its type | Stopped: no program tells a lambda begun from one a later walk stands in, since the finished walk makes neither a later walk nor an entry; `plan.md`, K.2 | the owner's decision |
+| K.3: a decided term of the block is one object | Judged under a tenth once K.2 is in: quoting is 5.2% of the samples, and 162 runs of the rule of `decided` over its 415 distinct goals | — |
+| K.4: `library/stream.lus` and `constants/key_copy_of_a_library_call.lus` read to what repeats | Done: `conditions.md` | — |
 
 ## The other two programs
 
