@@ -586,10 +586,11 @@ fn gives_a_sort<R: luminus_rules::terms::Read + ?Sized>(
     mut type_: luminus_rules::terms::Term,
 ) -> bool {
     loop {
-        match read.form(type_) {
-            luminus_rules::terms::Form::Sort(..) => return true,
-            luminus_rules::terms::Form::FunctionType { result, .. } => type_ = result,
-            _ => return false,
+        let form = read.form(type_);
+        if let Some((_, _, result)) = form.function_type() {
+            type_ = result;
+        } else {
+            return form.sort().is_some();
         }
     }
 }
