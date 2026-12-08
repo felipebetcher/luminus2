@@ -8,12 +8,12 @@
 
 use crate::calls::call::call;
 use crate::construction::tuples::tuple_of_its_fields;
-use crate::patterns::matches::match_on;
+use crate::patterns::matches::{match_against, match_on};
 use crate::places::operand::project;
 use crate::walk::entries::check_against;
 use crate::walk::root::Walking;
 use crate::walk::steps::{Choice, Step, Taken, drain};
-use luminus_abstract_syntax::{FunctionWritten, LiteralKind, Node};
+use luminus_abstract_syntax::{FunctionWritten, LiteralKind, Node, PartWithEnds};
 use luminus_checker_state::checker::Stopping;
 use luminus_checker_tokens::call::checked::checked;
 use luminus_checker_tokens::view::HoldsTokens;
@@ -108,6 +108,18 @@ impl<'s> Step<'s> {
                     check, node, spelling, operated, operands, true,
                 )?;
                 checked(&mut check.tokens(), node, typed, expected)
+            }
+            (Self::Check { node, expected }, Choice::Motive) => {
+                let (scrutinee, branches) = match statement.expression(node).part_with_ends() {
+                    Some(PartWithEnds::Match {
+                        scrutinee,
+                        branches,
+                    }) => (scrutinee, branches),
+                    Some(PartWithEnds::Block { .. } | PartWithEnds::Loop { .. }) | None => {
+                        return Err(luminus_rules::Wrong::malformed().into());
+                    }
+                };
+                match_against(check, node, (scrutinee, branches), expected)
             }
             _ => Err(luminus_rules::Wrong::malformed().into()),
         }

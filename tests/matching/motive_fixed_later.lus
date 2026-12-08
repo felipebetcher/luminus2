@@ -1,0 +1,39 @@
+//~ RULE syntax.md#match/refinement
+// Where the type expected of a `match` is an unknown, the `match` waits
+// for it. Here a later entry of the same call fixes it, and the `match`
+// is checked against it as its motive, refined in each branch: read at
+// once, its first branch would have to give `Natural`, which its second
+// fixes. Where its statement ends with the unknown still open, that
+// unknown is the motive, as where none is given.
+
+Natural = type { Zero, Successor(predecessor: Self) };
+Single = type { () };
+Holder = ghost type (T: ghost Type) { (value: T) };
+
+Pick = function (n: Natural) -> ghost Type {
+    match n {
+        .Zero { Single }
+        .Successor(p) { Natural }
+    }
+};
+
+external kept: ghost function (T: ghost Type = _, first: T, holder: Holder(T)) -> T;
+external one: ghost function (T: ghost Type = _, value: T) -> T;
+
+// `T` is `Pick(n)`, which the branches read as `Single` and as `Natural`.
+fixed_by_a_later_entry = ghost function (n: Natural, given: Holder(Pick(n))) -> Pick(n) {
+    r = kept(match n {
+        .Zero { .() }
+        .Successor(p) { p }
+    }, given);
+    r
+};
+
+// Nothing fixes `T` before the statement ends: the first branch does.
+open_where_its_statement_ends = ghost function (n: Natural) -> Natural {
+    y = one(match n {
+        .Zero { .Zero }
+        .Successor(p) { p }
+    });
+    y
+};

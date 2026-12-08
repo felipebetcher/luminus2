@@ -7,9 +7,14 @@
 //! `match` on the last name, so a path is refined as it stands
 //! (`refined_path`; `language/syntax.md`, Refinement).
 //!
+//! A `match` checked against a binder not fixed yet waits for it, and one
+//! whose statement ends with it open takes it as its motive
+//! (`match_checked`).
+//!
 //! Time: the walk of the scrutinee and of the rows, beside one statement
 //! in front for each record a refined path opens.
 
+use crate::meetings::meeting::Begins;
 use crate::patterns::casts::transport;
 use crate::statement_end::ends::Settled;
 use crate::walk::entries::infer;
@@ -27,9 +32,63 @@ use luminus_rules::HoldsTyping;
 use luminus_rules::TypingReads;
 use luminus_rules::{Expected, Fresh, Typed, Value};
 
+/// A `match` checked against the type expected of it. Where the head of
+/// that type is an unknown of the source, a binder a call leaves out, the
+/// `match` waits for it, kept with nothing walked, and is entered again
+/// from its start once the unknown has a value (`language/syntax.md`,
+/// Refinement): its motive is that type. Where its statement ends with
+/// the unknown still open, that unknown is its motive (`steps.rs`,
+/// `Choice::Motive`). An unknown the checker made where the source gives
+/// no type, the value of a loop or what the ends of a `match` give, is
+/// the motive at once, as where none is given (The motive). O(1) beside
+/// `match_against`.
+pub(crate) fn match_checked<'s>(
+    check: &mut Walking<'s>,
+    node: Node,
+    written: (Node, Children<'s>),
+    expected: Expected,
+) -> Stopping<Typed> {
+    if let Some(on) = check
+        .checker
+        .rules
+        .converting()
+        .waits_on(expected.type_())?
+        && let Some(entry) = luminus_checker_state::checker::unknowns(&mut check.checker).get(on)
+        && let luminus_checker_state::unknowns::Purpose::Binder { .. } = entry.role
+    {
+        let step = Step::Check { node, expected };
+        return postpone(check, step, Some(expected), on, at_node(node));
+    }
+    match_against(check, node, written, expected)
+}
+
+/// A `match` whose motive is `motive` as it stands, an unknown too: an
+/// inferred `match`, or one whose statement ended with the type expected
+/// of it open. Where its ends write or meet, it is a part bound in front
+/// (`writes.rs`, `writing_part`), which asks the type its rows are
+/// checked against.
+pub(crate) fn match_against<'s>(
+    check: &mut Walking<'s>,
+    node: Node,
+    (scrutinee, branches): (Node, Children<'s>),
+    motive: Expected,
+) -> Stopping<Typed> {
+    let writes = crate::writes::writing_part(
+        check,
+        node,
+        (Some(motive), Some(Begins::WhereTheRowsTake)),
+        |check| scrutinee_of_match(check, scrutinee, branches),
+        |check, walked, asked| match_on(check, node, scrutinee, branches, walked, asked),
+    )?;
+    match writes {
+        Some(typed) => Ok(typed),
+        None => match_(check, node, scrutinee, branches, motive),
+    }
+}
+
 /// The rule of a `match` over the branches of the source. The motive is
 /// the type expected, whatever the scrutinee.
-pub(crate) fn match_<'s>(
+fn match_<'s>(
     check: &mut Walking<'s>,
     node: Node,
     scrutinee: Node,

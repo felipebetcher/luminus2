@@ -25,7 +25,7 @@ use crate::front::bound_in_front;
 use crate::functions::function::{Awaited, Before, expected_kind, function, kind_asked};
 use crate::meetings::meeting::Begins;
 use crate::names::{mention, named_member, self_with_closed, unapplied};
-use crate::patterns::matches::{match_, match_on, scrutinee_of_match};
+use crate::patterns::matches::{match_against, match_checked};
 use crate::places::cells::initialized;
 use crate::places::operand::operand;
 use crate::walk::entries::{
@@ -230,17 +230,7 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
             branches,
         } => {
             let motive = unknown_expected(check.checker(), node)?;
-            let writes = crate::writes::writing_part(
-                check,
-                node,
-                (Some(motive), Some(Begins::WhereTheRowsTake)),
-                |check| scrutinee_of_match(check, scrutinee, branches),
-                |check, walked, asked| match_on(check, node, scrutinee, branches, walked, asked),
-            )?;
-            match writes {
-                Some(typed) => Ok(typed),
-                None => match_(check, node, scrutinee, branches, motive),
-            }
+            match_against(check, node, (scrutinee, branches), motive)
         }
         Expression::Block { items, has_value } => {
             let writes = crate::writes::writing_part(
@@ -416,19 +406,7 @@ pub(crate) fn check_form<'s>(
         Expression::Match {
             scrutinee,
             branches,
-        } => {
-            let writes = crate::writes::writing_part(
-                check,
-                node,
-                (Some(expected), Some(Begins::WhereTheRowsTake)),
-                |check| scrutinee_of_match(check, scrutinee, branches),
-                |check, walked, asked| match_on(check, node, scrutinee, branches, walked, asked),
-            )?;
-            match writes {
-                Some(typed) => Ok(typed),
-                None => match_(check, node, scrutinee, branches, expected),
-            }
-        }
+        } => match_checked(check, node, (scrutinee, branches), expected),
         Expression::Hole => hole(
             &mut lend!(check, Tokens),
             &mut check.statement_walk,

@@ -68,7 +68,7 @@
 
 use crate::dispatch::taken_up::in_its_place;
 use crate::walk::root::Walking;
-use luminus_abstract_syntax::{Children, LiteralKind, Name, Node, TypeSource};
+use luminus_abstract_syntax::{Children, LiteralKind, Name, Node, PartWithEnds, TypeSource};
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::{blame, wait_said};
 use luminus_checker_state::checker::{Stop, Stopping};
@@ -291,6 +291,10 @@ pub(crate) enum Choice {
     /// An operator on operands whose type nothing gave, where its
     /// definition ends: they are numbers.
     Operate,
+    /// A `match` whose statement ends with the type expected of it still
+    /// an unknown: that unknown is its motive (`language/syntax.md`,
+    /// Refinement).
+    Motive,
 }
 
 /// Takes up a walk that chose for itself at an end, and then what that
@@ -566,7 +570,8 @@ impl<'s> Taken<'s> {
 /// statement comes: a tuple whose type nothing gave makes its own, and a
 /// lambda whose type is known at its head by then, a function type,
 /// takes its binders from it with what is left open (`function.rs`).
-/// Any other waits on.
+/// A `match` whose type expected is still an unknown takes it as its
+/// motive (`matches.rs`, `match_checked`). Any other waits on.
 pub(crate) fn chooses(check: &mut Walking<'_>, kept: u32) -> Stopping<Option<Chosen>> {
     let Waits::Walk(index) = luminus_checker_state::checker::step(&check.checker, kept).what else {
         return Ok(None);
@@ -581,9 +586,11 @@ pub(crate) fn chooses(check: &mut Walking<'_>, kept: u32) -> Stopping<Option<Cho
         .converting()
         .waits_on(expected.type_())?
         .is_some();
-    let choice = match check.checker.here.statement().type_source(node) {
+    let statement = check.checker.here.statement();
+    let choice = match statement.type_source(node) {
         TypeSource::Tuple if waits => Choice::OwnTuple,
         TypeSource::Lambda if !waits => Choice::Lambda,
+        TypeSource::EndsIn if waits && takes_a_motive(statement, node) => Choice::Motive,
         TypeSource::Named
         | TypeSource::Own
         | TypeSource::Constructor { .. }
@@ -597,6 +604,15 @@ pub(crate) fn chooses(check: &mut Walking<'_>, kept: u32) -> Stopping<Option<Cho
         | TypeSource::Arithmetic(_) => return Ok(None),
     };
     Ok(Some(Chosen { kept, choice }))
+}
+
+/// Whether a part with ends is a `match`, which takes the type expected of
+/// it as its motive, an unknown too. A block and a loop take no motive.
+fn takes_a_motive(statement: luminus_abstract_syntax::Statement<'_>, node: Node) -> bool {
+    match statement.expression(node).part_with_ends() {
+        Some(PartWithEnds::Match { .. }) => true,
+        Some(PartWithEnds::Block { .. } | PartWithEnds::Loop { .. }) | None => false,
+    }
 }
 
 /// What a part that waits chooses for itself where its definition ends: a

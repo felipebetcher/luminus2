@@ -9,8 +9,8 @@
 //! of the form that asked it.
 //!
 //! A step that reads the head of a type that is not known
-//! yet, a lambda, a constructor or a tuple against the type expected, a
-//! field, a call or a `match` on a value, is kept and taken up when the
+//! yet, a lambda, a constructor, a tuple or a `match` against the type
+//! expected, a field, a call or a `match` on a value, is kept and taken up when the
 //! type is (`steps.rs`): it asks first whether the type waits, so it is
 //! entered again from its start with nothing walked.
 //!
