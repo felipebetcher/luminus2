@@ -155,10 +155,12 @@ fn family_of(check: &mut Tokens<'_, '_>, of: Value, whole: Value, leaf: Value) -
         1,
         Some(Kind::Erased),
         (None, None),
+        // Written `ghost`, as the fix of LUS2057 writes it: the family
+        // takes no value of `of`.
         |check, _, _| {
             Ok::<_, Stop>(BinderPart {
                 name: None,
-                mark: None,
+                mark: Some(luminus_rules::terms::Class::Ghost),
                 constant: false,
                 type_: check.checker.rules.writing().written_typed(of)?,
             })

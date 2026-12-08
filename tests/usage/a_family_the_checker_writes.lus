@@ -1,0 +1,19 @@
+// theory.md, Three kinds of function: in a function written `ghost
+// function`, a binder of a type known to be used once that writes no
+// mark is a warning (LUS2057). The function a cast is along is written
+// by the checker, a type former over a binder of `Small(5)`: no program
+// wrote it, and nothing warns.
+//~ RULE theory.md#where-marks-are-written/three-kinds-of-function
+
+external Any: function (T: Type, value: T) -> ghost Type;
+external Small: function (n: Natural) -> tracked Type;
+
+cast = function (
+    n: Natural,
+    h: n < n,
+    a: ghost Small(5),
+    b: ghost Small(5),
+    y: Any(Small(5), a),
+) -> Any(Small(5), b) {
+    y
+};

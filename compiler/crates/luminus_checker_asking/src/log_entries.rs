@@ -131,9 +131,11 @@ pub fn monoid_type(
                 .name
                 .as_deref()
                 .map(|name| check.checker.rules.name(name));
+            // Written `ghost`, as the fix of LUS2057 writes it: the
+            // monoid takes no value of the former's binders.
             Ok::<_, Stop>(BinderPart {
                 name,
-                mark: None,
+                mark: Some(luminus_rules::terms::Class::Ghost),
                 constant: false,
                 type_: check.checker.rules.writing().written_typed(type_)?,
             })

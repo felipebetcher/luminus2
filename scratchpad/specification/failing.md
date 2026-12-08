@@ -34,7 +34,6 @@ is right at run time and that the text has no proof for.
 | B13 | A call that is no term, read by a hole of its branch | LUS9002, the budget `stack` | not read | unknown | needs reading | a cache: a budget decides |
 | C1 | What reads the value of a definition that failed | LUS2001 said beside the failure | read: a failed definition is written as an `external` | 21 files, more than a day | needs a design | neither |
 | C2 | LUS2057 at a type former declared ahead and defined with its header | warning, the same | not read | unknown | needs reading | neither |
-| C3 | LUS2057 at a value cast along a contradiction | warning, the same | read: the warning reads the family the checker writes | 1 file, 10 to 20 lines | the fix is known | neither |
 | C4 | Two errors on one term of a function the checker runs | LUS2029 and LUS2030 | not read | small | needs reading | neither |
 | D1 | `Gate(k)`, a type empty only by cases | LUS4023 | the text does not say | none until the text says | the text must decide first | neither |
 | D2 | `Plain` of a `type` whose index leaves one constructor | LUS3005; one case LUS3001 | the text says it both ways | 1 file, small | the text must decide first | neither |
@@ -409,22 +408,6 @@ function, warns only in a function written `ghost function`. Not read.
 State = (name: Name = _, stake: Stake(name, 1/2) = _);
 Back: function (state: State) -> Type;
 Back = function (state: State) -> Type { (stake: Stake(state.name, 1/2)) };   // LUS2057
-```
-
-### C3. LUS2057 at a value cast along a contradiction
-
-"a `ghost function` does not take a value used once" at `y`, with the fix
-`ghost y`. The program writes no `ghost function`: the function the
-warning reads is the family of the cast that the checker writes, a type
-former over a binder of `Small(5)`, which theory.md, The class, says
-counts nothing. A binder no program wrote has no mark to fix. The fix is
-known: the warning reads only binders a program wrote.
-
-```
-external Any: function (T: Type, value: T) -> ghost Type;
-external Small: function (n: Natural) -> tracked Type;
-cast = function (n: Natural, h: n < n, a: ghost Small(5), b: ghost Small(5),
-    y: Any(Small(5), a)) -> Any(Small(5), b) { y };         // LUS2057
 ```
 
 ### C4. Two errors on one term of a function the checker runs
