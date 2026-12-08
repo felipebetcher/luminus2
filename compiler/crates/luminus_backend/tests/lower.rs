@@ -64,7 +64,7 @@ fn main_that_says_hello_twice_lays_one_datum() {
          data d0 = \"hello\\x00\", align 1\n\
          data d1 = \"world\\x00\", align 1\n\
          \n\
-         function main() -> (i32) c {\n\
+         function main() -> (i32) symbol {\n\
          b0():\n  \
            v0 = address of d0\n  \
            v1 = call symbol puts(v0)\n  \
@@ -109,7 +109,7 @@ fn a_c_call_takes_its_numbers_at_their_parameters_widths() {
         "symbol mix(i8, i64) -> (i32)\n\
          symbol widen(i32, i16) -> ()\n\
          \n\
-         function main() -> (i32) c {\n\
+         function main() -> (i32) symbol {\n\
          b0():\n  \
            v0 = constant i8 255\n  \
            v1 = constant i64 4294967296\n  \
@@ -252,7 +252,7 @@ fn a_row_takes_its_operands_and_carries_the_facts_of_its_text() {
     assert_eq!(
         text,
         "\n\
-         function main() -> (i32) c {\n\
+         function main() -> (i32) symbol {\n\
          b0():\n  \
            v0 = constant i8 1\n  \
            v1 = constant i8 2\n  \

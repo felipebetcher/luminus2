@@ -48,8 +48,11 @@ pub enum Convention {
     /// A function of a cycle: LLVM's `tailcc`, and its tail calls
     /// `musttail`.
     Cycle(Cycle),
-    /// An entry C calls: `main`, a symbol of the root module, a function
-    /// used as a value.
+    /// An entry C calls by its name, of external linkage: `main` and a
+    /// symbol of the root module.
+    Symbol,
+    /// An entry C calls through its code address, reached by no name: a
+    /// function used as a value, one written in a body, a thread's.
     C,
 }
 

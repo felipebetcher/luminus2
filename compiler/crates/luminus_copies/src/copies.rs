@@ -32,6 +32,10 @@
 //! (`language/compilation.md`, Values): its name is its address, which the
 //! linker resolves (`language/values.md`, Keys).
 //!
+//! **A symbol of the root module** is a copy C calls by the name of a
+//! `public` definition (`language/compilation.md`, Symbols), at the
+//! copy's C prototype.
+//!
 //! Time: O(1) to add or read an entry, O(its length) to add a list.
 //! Space: one entry for each copy, node, declared function and data
 //! symbol, one id
@@ -292,6 +296,15 @@ pub struct Data {
     pub value: Option<Id<Node>>,
 }
 
+/// A symbol of the root module: the `public` definition whose name it
+/// is, which the driver reads it by, and the copy C calls by it, which
+/// has a prototype.
+#[derive(Clone, Debug)]
+pub struct RootSymbol {
+    pub owner: Owner,
+    pub copy: Id<Copy>,
+}
+
 /// The erased copies of a build.
 #[derive(Default)]
 pub struct Copies {
@@ -305,6 +318,7 @@ pub struct Copies {
     layouts: Layouts,
     /// The layout of each slot of each frame, a run for each copy.
     frames: Vec<Option<Id<Layout>>>,
+    symbols: Vec<RootSymbol>,
 }
 
 impl Copies {
@@ -379,6 +393,17 @@ impl Copies {
             "a copy has one prototype"
         );
         copy.prototype = Some(prototype);
+    }
+
+    /// A symbol of the root module, whose copy has a prototype written.
+    pub fn add_symbol(&mut self, symbol: RootSymbol) {
+        self.symbols.push(symbol);
+    }
+
+    /// The symbols of the root module, in the order of the roots.
+    #[must_use]
+    pub fn symbols(&self) -> &[RootSymbol] {
+        &self.symbols
     }
 
     /// A C prototype of a function value, a new entry: whoever writes

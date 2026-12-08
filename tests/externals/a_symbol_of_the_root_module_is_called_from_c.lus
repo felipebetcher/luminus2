@@ -1,0 +1,14 @@
+// "Each `public` definition of it that runs is a symbol whose C prototype
+// is read as that of a declared function is", and "a `public` definition
+// whose value names a function of the program is an alias of its
+// symbol": C calls `twice` and `doubled` by their names, from `through_c`
+// in the C file beside this one, which `luminus_cli/tests/command.rs`
+// links and runs.
+//~ RULE compilation.md#symbols
+(Effects, exit, Exited) = std.effects;
+external through_c: function (n: u64) -> u64;
+public twice = function (n: u64) -> u64 { wrapping_sum(a = n, b = n).sum };
+public doubled = twice;
+main = function (effects: Effects(.Nil)) -> Exited { //~ BUILD
+    exit(status = through_c(n = 20))
+};

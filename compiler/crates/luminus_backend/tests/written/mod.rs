@@ -133,7 +133,7 @@ impl Written {
         if let Some(frame) = frame {
             self.copies.write_frame(main, frame, None);
         }
-        lower(&self.copies, main, &self.implementations, &[])
+        lower(&self.copies, main, &self.implementations, &[], &[])
     }
 }
 

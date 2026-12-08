@@ -54,7 +54,7 @@ fn branch_and_join(program: &mut Program) {
         "least",
         &[(WORD, bounded), plain(WORD)],
         &[WORD],
-        Convention::C,
+        Convention::Symbol,
     );
     let (mut builder, entry) = FunctionBuilder::new(program, least).expect("declared");
     let mut writer = builder.open(entry);
@@ -82,7 +82,7 @@ fn comparisons(program: &mut Program) {
         "compare",
         &[plain(INT), plain(MachineType::Address)],
         &[],
-        Convention::C,
+        Convention::Symbol,
     );
     let (mut builder, entry) = FunctionBuilder::new(program, compare).expect("declared");
     let mut writer = builder.open(entry);
@@ -114,7 +114,13 @@ fn cycle_of_tail_calls(program: &mut Program) {
     let cycle = Convention::Cycle(Cycle(0));
     let even = declare(program, "even", &[plain(WORD), plain(WORD)], &[WORD], cycle);
     let odd = declare(program, "odd", &[plain(WORD), plain(WORD)], &[WORD], cycle);
-    let outside = declare(program, "outside", &[plain(WORD)], &[WORD], Convention::C);
+    let outside = declare(
+        program,
+        "outside",
+        &[plain(WORD)],
+        &[WORD],
+        Convention::Symbol,
+    );
     for (function, other) in [(even, odd), (odd, even)] {
         let (mut builder, entry) = FunctionBuilder::new(program, function).expect("declared");
         let mut writer = builder.open(entry);
@@ -158,7 +164,7 @@ fn several_results_and_none(program: &mut Program) {
         "first",
         &[plain(WORD), plain(WORD)],
         &[WORD],
-        Convention::C,
+        Convention::Symbol,
     );
     let (mut builder, entry) = FunctionBuilder::new(program, swap).expect("declared");
     let writer = builder.open(entry);
@@ -197,7 +203,7 @@ fn unreachable_and_never_null(program: &mut Program) {
             plain(MachineType::Address),
         ],
         &[MachineType::Address],
-        Convention::C,
+        Convention::Symbol,
     );
     let (mut builder, entry) = FunctionBuilder::new(program, checked).expect("declared");
     let mut writer = builder.open(entry);
@@ -224,7 +230,7 @@ fn says_hello(program: &mut Program) {
         Prototype::new(vec![CType::Address], None, Some(int)),
     );
     let hello = program.data(b"hello\0", 1);
-    let main = declare(program, "main", &[], &[INT], Convention::C);
+    let main = declare(program, "main", &[], &[INT], Convention::Symbol);
     let (mut builder, entry) = FunctionBuilder::new(program, main).expect("declared");
     let mut writer = builder.open(entry);
     let text = writer.data_address(hello);

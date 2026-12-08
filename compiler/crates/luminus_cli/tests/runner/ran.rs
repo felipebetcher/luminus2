@@ -18,7 +18,7 @@
 
 use std::path::PathBuf;
 
-use luminus_cli::{NotBuilt, Report, Sources, available_threads, executable};
+use luminus_cli::{Linked, NotBuilt, Report, Sources, available_threads, executable};
 use luminus_diagnostics::Severity;
 use luminus_rules::Limits;
 use luminus_structures::Map;
@@ -129,7 +129,7 @@ pub(crate) fn runs_as_marked(checked: &Checked<'_>) -> Result<String, String> {
     let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("runs");
     std::fs::create_dir_all(&folder).map_err(|error| format!("  {error}\n"))?;
     let path = folder.join(program.name.replace(['/', '.'], "_"));
-    if let Err(not) = executable(report, host, &path) {
+    if let Err(not) = executable(report, host, &path, &Linked::default()) {
         return Ok(match not {
             NotBuilt::NoBuild => "  marked `//~ RUN`, and the run holds no build\n".to_owned(),
             NotBuilt::Stopped(diagnostic) => {

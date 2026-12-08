@@ -461,7 +461,7 @@ fn convention_text(convention: Convention) -> &'static str {
     match convention {
         Convention::Internal => "fastcc ",
         Convention::Cycle(_) => "tailcc ",
-        Convention::C => "",
+        Convention::C | Convention::Symbol => "",
     }
 }
 
@@ -517,12 +517,12 @@ fn function_text(
         ),
         None => None,
     };
-    if convention == Convention::C && c_shape.is_none() {
+    if matches!(convention, Convention::C | Convention::Symbol) && c_shape.is_none() {
         crosses_to_c(name, signature.parameters(), signature.results())?;
     }
-    // `main` is the one symbol; an entry of a function value is reached
-    // only through its address.
-    let linkage = if convention == Convention::C && c_shape.is_none() {
+    // A symbol is reached by its name; any other function only from
+    // this module, an entry of a function value through its address.
+    let linkage = if convention == Convention::Symbol {
         ""
     } else {
         "internal "

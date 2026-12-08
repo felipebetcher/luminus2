@@ -566,7 +566,7 @@ fn calls(called: &[(usize, &Prototype)]) -> Program {
             name: format!("t{k}"),
             parameters: Vec::new(),
             results: Vec::new(),
-            convention: Convention::C,
+            convention: Convention::Symbol,
             facts: FunctionFacts::default(),
             c_type: None,
         });
@@ -655,7 +655,7 @@ fn called_entry(
         name: format!("p{k}"),
         parameters: Vec::new(),
         results: vec![MachineType::Code],
-        convention: Convention::C,
+        convention: Convention::Symbol,
         facts: FunctionFacts::default(),
         c_type: None,
     });

@@ -436,7 +436,7 @@ fn dump_code_writes_main_as_the_c_entry_and_its_two_calls_of_puts() {
         "{written}"
     );
     assert!(
-        written.contains("function main() -> (i32) c {"),
+        written.contains("function main() -> (i32) symbol {"),
         "{written}"
     );
     assert_eq!(written.matches("call symbol puts").count(), 2, "{written}");
@@ -494,6 +494,20 @@ fn run_takes_no_other_target_and_no_output() {
     assert_eq!(status, 2, "{written}");
     let (status, written) = run(&["dump", "code"], &["--emit-ir"], program);
     assert_eq!(status, 2, "{written}");
+}
+
+#[test]
+fn c_calls_each_symbol_of_the_root_module_by_its_name() {
+    // The C file linked beside the program calls `twice` and its alias
+    // `doubled` by their names: 20 * 2 + 1 * 2.
+    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests");
+    let c_file = tests.join("externals/a_symbol_of_the_root_module_is_called_from_c.c");
+    let (status, written) = run(
+        &["run"],
+        &[&c_file.display().to_string()],
+        "externals/a_symbol_of_the_root_module_is_called_from_c.lus",
+    );
+    assert_eq!(status, 42, "{written}");
 }
 
 #[test]

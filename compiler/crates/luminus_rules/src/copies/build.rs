@@ -44,7 +44,7 @@ use super::writing::{Waiting, Work, Writing};
 use super::{CopyFails, Crossed};
 use crate::admission::check::Check;
 use crate::value::RigidNode;
-use luminus_copies::Owner;
+use luminus_copies::{Owner, RootSymbol};
 use luminus_rules_block_in_work::run::{Refusal, Wrong};
 use luminus_rules_typing::layer::HoldsTyping;
 use luminus_terms::{Block, Member};
@@ -108,7 +108,25 @@ impl<'s> Check<'s> {
             };
             let mut work = Work::new();
             let mut met = Vec::new();
-            self.copy_written(&mut writing, copy, &mut work)?;
+            let mention = copy.mention;
+            let id = self.copy_written(&mut writing, copy, &mut work)?;
+            // A `public` definition is a symbol at its C prototype, read
+            // as a declared function's is; one with none, as one that
+            // takes or gives an array by value, is no symbol.
+            if !root.main {
+                let type_ = self.machine.declared_type(&self.writer, mention)?;
+                self.copy_as_value((layout, &mut writing), id, (type_, &[]))
+                    .map_err(Refusal::where_nothing_waits)?;
+                if writing.copies.copy(id).prototype().is_some() {
+                    writing.copies.add_symbol(RootSymbol {
+                        owner: Owner {
+                            block: Some(Arc::clone(root.block)),
+                            member: root.member,
+                        },
+                        copy: id,
+                    });
+                }
+            }
             if let Some((fails, copy)) =
                 self.drained((layout, &mut writing), &mut work, &mut met)?
             {

@@ -71,7 +71,8 @@ use runs::declare_symbols;
 /// The program of a build: `main`'s copy as the C entry `main`, and a
 /// function for each copy it reaches, given how each declared function
 /// the copies call runs, and the C symbol of each declared value, each
-/// by its id.
+/// by its id; and an entry C calls by its name for each symbol of the
+/// root module, by its place among the copies' symbols.
 ///
 /// # Errors
 ///
@@ -82,6 +83,7 @@ pub fn lower(
     main: Id<Copy>,
     implementations: &[Option<Implementation>],
     data_symbols: &[Option<Vec<u8>>],
+    symbol_names: &[Option<String>],
 ) -> Result<Program, NotLowered> {
     if copies.copy(main).parameters() > 0 {
         return Err(waits(Form::MainWithValues));
@@ -102,7 +104,7 @@ pub fn lower(
         name: "main".to_owned(),
         parameters: Vec::new(),
         results: vec![int],
-        convention: Convention::C,
+        convention: Convention::Symbol,
         facts: FunctionFacts::default(),
         c_type: None,
     });
@@ -127,8 +129,38 @@ pub fn lower(
         let function = *functions
             .get(&copy)
             .ok_or(NotLowered::Fault("a copy used as a value with no function"))?;
-        let entry = declare_entry(&mut program, copies, &mut laids, (copy, function))?;
+        let name = format!("entry.{}", copy.index());
+        let entry = declare_entry(
+            &mut program,
+            copies,
+            &mut laids,
+            (copy, function),
+            (name, Convention::C),
+        )?;
         entries.insert(copy, entry);
+    }
+    // Each symbol of the root module, an entry C calls by its name
+    // (`language/compilation.md`, Symbols).
+    let mut symbols = Vec::with_capacity(copies.symbols().len());
+    for (index, symbol) in copies.symbols().iter().enumerate() {
+        let name = symbol_names
+            .get(index)
+            .cloned()
+            .flatten()
+            .ok_or(NotLowered::Fault(
+                "a symbol of the root module with no name",
+            ))?;
+        let function = *functions
+            .get(&symbol.copy)
+            .ok_or(NotLowered::Fault("a symbol with no function"))?;
+        let entry = declare_entry(
+            &mut program,
+            copies,
+            &mut laids,
+            (symbol.copy, function),
+            (name, Convention::Symbol),
+        )?;
+        symbols.push((symbol.copy, entry));
     }
     // A function written in a body and used as a value is a top-level
     // function (`language/compilation.md`, Values), an entry of the C type
@@ -291,7 +323,11 @@ pub fn lower(
             .map_err(|_| NotLowered::Fault("a block left unwritten"))?;
         define(&mut program, function, body).map_err(NotLowered::Refused)?;
     }
-    for (&copy, &entry) in entries.iter() {
+    for (copy, entry) in entries
+        .iter()
+        .map(|(&copy, &entry)| (copy, entry))
+        .chain(symbols)
+    {
         let function = *functions
             .get(&copy)
             .ok_or(NotLowered::Fault("a copy used as a value with no function"))?;
@@ -309,14 +345,15 @@ pub fn lower(
     Ok(program)
 }
 
-/// The entry C calls of a copy used as a value, at the C type of its
-/// prototype, whose leaves are the copy's: "An entry calls its internal
-/// function and LLVM inlines it" (`code_form.md`, 1).
+/// The entry C calls of a copy, by its address or by its name, at the C
+/// type of its prototype, whose leaves are the copy's: "An entry calls its
+/// internal function and LLVM inlines it" (`code_form.md`, 1).
 fn declare_entry(
     program: &mut Program,
     copies: &Copies,
     laids: &mut laid::Laids,
     (copy, function): (Id<Copy>, Id<Function>),
+    (name, convention): (String, Convention),
 ) -> Result<Id<Function>, NotLowered> {
     let prototype = copies
         .copy(copy)
@@ -337,16 +374,17 @@ fn declare_entry(
         .map(|declared| declared.parameter_facts().to_vec())
         .unwrap_or_default();
     Ok(program.declare(Declared {
-        name: format!("entry.{}", copy.index()),
+        name,
         parameters: parameters.into_iter().zip(facts).collect(),
         results,
-        convention: Convention::C,
+        convention,
         facts: FunctionFacts::default(),
         c_type: Some(c_type),
     }))
 }
 
-/// The copies `main` reaches, `main` first, each once in the order met,
+/// The copies `main` and the symbols of the root module reach, `main`
+/// first, then each symbol's, each once in the order met,
 /// the calls of each, by their places in that order, the static cells
 /// they read, each once, the copies used as values, each once, and the
 /// functions written in their bodies that stand as values.
@@ -364,6 +402,12 @@ fn reached(copies: &Copies, main: Id<Copy>) -> Result<Reached, NotLowered> {
     let mut order = vec![main];
     let mut place: Map<Id<Copy>, usize> = Map::default();
     place.insert(main, 0);
+    for symbol in copies.symbols() {
+        place.entry(symbol.copy).or_insert_with(|| {
+            order.push(symbol.copy);
+            order.len() - 1
+        });
+    }
     let mut calls: Vec<Vec<usize>> = Vec::new();
     let mut data = Vec::new();
     let mut data_met: Set<Id<luminus_copies::Data>> = Set::default();

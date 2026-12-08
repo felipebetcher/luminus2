@@ -89,6 +89,7 @@ fn write_function(
         Convention::Internal => {}
         Convention::Cycle(cycle) => write!(out, " cycle {}", cycle.0)?,
         Convention::C => write!(out, " c")?,
+        Convention::Symbol => write!(out, " symbol")?,
     }
     let facts = declared.facts();
     if facts.progress {

@@ -2,8 +2,9 @@
 //!
 //! Time and space: O(the arguments).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+use crate::Linked;
 use luminus_rules::{Budget, Limits};
 
 use luminus_target::Target;
@@ -24,8 +25,10 @@ usage: luminus check [--root NAME=DIRECTORY]... [--target TARGET]
        luminus build [--root NAME=DIRECTORY]... [--target TARGET]
                      [--budget NAME=N]... [--format text|json]
                      [--deny-warnings] [-o OUT] [--emit-ir] FILE
+                     [INPUT]... [-l NAME]... [-L DIR]...
        luminus run [--root NAME=DIRECTORY]... [--budget NAME=N]...
                    [--format text|json] [--deny-warnings] FILE
+                   [INPUT]... [-l NAME]... [-L DIR]...
        luminus dump core [--root NAME=DIRECTORY]... [--target TARGET]
                          [--budget NAME=N]... PATH...
        luminus dump code [--root NAME=DIRECTORY]... [--target TARGET]
@@ -48,7 +51,9 @@ build   checks FILE as `check` does, as the root module of a build, the
         file that holds `main`, and makes the program, OUT or else the
         name of FILE without its extension; with --emit-ir, it writes the
         LLVM text of the program, OUT or else that name with .ll; making
-        the program needs `clang`
+        the program needs `clang`, which links it with each INPUT, a C
+        file, an object or a static library, and each library NAME,
+        looked for in each DIR
 run     builds FILE as `build` does, for this machine, and runs the
         program: what it writes and its exit status are the run's
 dump core
@@ -105,6 +110,8 @@ pub(crate) struct Check {
     pub(crate) output: Option<PathBuf>,
     /// Whether `build` writes the LLVM text and not the program.
     pub(crate) emit_ir: bool,
+    /// What `build` and `run` link the program with.
+    pub(crate) linked: Linked,
     pub(crate) paths: Vec<PathBuf>,
 }
 
@@ -171,6 +178,10 @@ fn of_build(command: &str, rest: &[String]) -> Result<Check, WrongUse> {
             "`{command}` takes one file, the root module"
         )));
     }
+    let links = !check.linked.libraries.is_empty() || !check.linked.folders.is_empty();
+    if !matches!(command, "build" | "run") && links {
+        return Err(WrongUse(format!("`{command}` takes no `-l` or `-L`")));
+    }
     if command != "build" && (check.output.is_some() || check.emit_ir) {
         return Err(WrongUse(format!(
             "`{command}` takes no `-o` or `--emit-ir`"
@@ -194,6 +205,7 @@ fn checked(command: &str, rest: &[String]) -> Result<Check, WrongUse> {
         rounds: ROUNDS,
         output: None,
         emit_ir: false,
+        linked: Linked::default(),
         paths: Vec::new(),
     };
     let mut rest = rest.iter();
@@ -202,6 +214,14 @@ fn checked(command: &str, rest: &[String]) -> Result<Check, WrongUse> {
             "--deny-warnings" => check.deny_warnings = true,
             "--fix" => check.fix = true,
             "--emit-ir" => check.emit_ir = true,
+            "-l" => match rest.next() {
+                Some(name) => check.linked.libraries.push(name.clone()),
+                None => return wrong("`-l` takes a name".to_owned()),
+            },
+            "-L" => match rest.next() {
+                Some(folder) => check.linked.folders.push(PathBuf::from(folder)),
+                None => return wrong("`-L` takes a folder".to_owned()),
+            },
             "-o" => match rest.next() {
                 Some(path) => check.output = Some(PathBuf::from(path)),
                 None => return wrong("`-o` takes a path".to_owned()),
@@ -257,6 +277,14 @@ fn checked(command: &str, rest: &[String]) -> Result<Check, WrongUse> {
             }
             option if option.starts_with('-') => {
                 return wrong(format!("unknown option `{option}`"));
+            }
+            // A file of another language is linked beside the program.
+            path if matches!(command, "build" | "run")
+                && Path::new(path)
+                    .extension()
+                    .is_some_and(|extension| extension != "lus") =>
+            {
+                check.linked.inputs.push(PathBuf::from(path));
             }
             path => check.paths.push(PathBuf::from(path)),
         }

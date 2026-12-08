@@ -235,7 +235,7 @@ fn built(
         .map_or_else(|| PathBuf::from("main"), PathBuf::from);
     if !arguments.emit_ir {
         let path = arguments.output.clone().unwrap_or(name);
-        return match crate::executable(report, arguments.target, &path) {
+        return match crate::executable(report, arguments.target, &path, &arguments.linked) {
             Ok(()) => PASSED,
             Err(not) => not_built(not, sources, arguments.format, written, errors),
         };
@@ -268,7 +268,7 @@ fn ran(
     errors: &mut dyn Write,
 ) -> u8 {
     let path = std::env::temp_dir().join(format!("luminus-run-{}", std::process::id()));
-    if let Err(not) = crate::executable(report, arguments.target, &path) {
+    if let Err(not) = crate::executable(report, arguments.target, &path, &arguments.linked) {
         return not_built(not, sources, arguments.format, written, errors);
     }
     let finished = std::process::Command::new(&path).output();

@@ -63,6 +63,7 @@ pub(crate) fn code(report: &Report) -> Result<Program, NotBuilt> {
         main,
         &build.implementations,
         &build.data_symbols,
+        &build.symbol_names,
     )
     .map_err(|not| {
         let said = Value::Text(not.to_string());
@@ -101,13 +102,18 @@ pub(crate) fn text(report: &Report, target: Target) -> Result<String, NotBuilt> 
 }
 
 /// Makes the program of a checked build for a target at `path`, linked
-/// with the C library.
+/// with the C library and with what is `linked`.
 ///
 /// # Errors
 ///
 /// No build in the report, what stops the lowering or the emitter, or
 /// `clang`'s failure.
-pub fn executable(report: &Report, target: Target, path: &Path) -> Result<(), NotBuilt> {
+pub fn executable(
+    report: &Report,
+    target: Target,
+    path: &Path,
+    linked: &Linked,
+) -> Result<(), NotBuilt> {
     let text = text(report, target)?;
-    clang(&text, target, (Output::Program, path), &Linked::default()).map_err(NotBuilt::Clang)
+    clang(&text, target, (Output::Program, path), linked).map_err(NotBuilt::Clang)
 }

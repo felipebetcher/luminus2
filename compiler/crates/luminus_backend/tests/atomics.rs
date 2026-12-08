@@ -208,7 +208,7 @@ fn program(accesses: &[Access]) -> Program {
             name: access.name(),
             parameters,
             results: if gives { vec![WORD] } else { Vec::new() },
-            convention: Convention::C,
+            convention: Convention::Symbol,
             facts: FunctionFacts::default(),
             c_type: None,
         });

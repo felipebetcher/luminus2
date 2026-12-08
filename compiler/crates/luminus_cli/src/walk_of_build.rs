@@ -27,6 +27,9 @@ pub(crate) struct Build {
     /// The C symbol of each declared value the copies hold, by its id:
     /// none for a cell of static memory, which the program holds.
     pub(crate) data_symbols: Vec<Option<Vec<u8>>>,
+    /// The name of each symbol of the root module the copies hold, in
+    /// their order: the name the `public` definition is written by.
+    pub(crate) symbol_names: Vec<Option<String>>,
     pub(crate) file: File,
 }
 
@@ -76,11 +79,24 @@ pub(crate) fn built(copies: Arc<Copies>, root: &Module, program: &Program, file:
             symbol(names, program, owner.block.as_ref()?, owner.member).map(<[u8]>::to_vec)
         })
         .collect();
+    let symbol_names = copies
+        .symbols()
+        .iter()
+        .map(|symbol| {
+            symbol
+                .owner
+                .block
+                .as_ref()
+                .and_then(|block| names.written(block, symbol.owner.member))
+                .map(|(_, name)| name.to_owned())
+        })
+        .collect();
     Build {
         copies,
         main,
         implementations,
         data_symbols,
+        symbol_names,
         file,
     }
 }

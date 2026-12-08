@@ -209,7 +209,7 @@ fn a_program_is_printed_with_its_symbols_data_and_functions() {
         name: "main".to_owned(),
         parameters: vec![],
         results: vec![int],
-        convention: Convention::C,
+        convention: Convention::Symbol,
         facts: FunctionFacts::default(),
         c_type: None,
     });
@@ -226,7 +226,7 @@ fn a_program_is_printed_with_its_symbols_data_and_functions() {
         "symbol puts(address) -> (i32)\n\
          data d0 = \"hi\\x00\", align 1\n\
          \n\
-         function main() -> (i32) c {\n\
+         function main() -> (i32) symbol {\n\
          b0():\n  v0 = address of d0\n  v1 = call symbol puts(v0)\n  v2 = constant i32 0\n  return v2\n}\n"
     );
 }
@@ -260,7 +260,7 @@ fn a_call_of_a_symbol_a_variant_crosses_to_is_refused() {
         name: "main".to_owned(),
         parameters: vec![],
         results: vec![],
-        convention: Convention::C,
+        convention: Convention::Symbol,
         facts: FunctionFacts::default(),
         c_type: None,
     });
@@ -288,7 +288,7 @@ fn a_float_crosses_to_c_as_itself() {
         name: "root".to_owned(),
         parameters: vec![(single, ScalarFacts::default())],
         results: vec![single],
-        convention: Convention::C,
+        convention: Convention::Symbol,
         facts: FunctionFacts::default(),
         c_type: None,
     });
@@ -303,7 +303,7 @@ fn a_float_crosses_to_c_as_itself() {
         text_of_program(&program),
         "symbol sqrtf(f32) -> (f32)\n\
          \n\
-         function root(f32) -> (f32) c {\n\
+         function root(f32) -> (f32) symbol {\n\
          b0(v0: f32):\n  v1 = call symbol sqrtf(v0)\n  return v1\n}\n"
     );
 }
