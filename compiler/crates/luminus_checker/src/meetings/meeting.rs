@@ -355,32 +355,44 @@ pub(crate) fn begin<'s>(
 /// The paths of a meeting begin where the walk stands, once: what each
 /// log of a token that crosses starts from is read there, of the tokens
 /// live whose former declares a log (`language/syntax.md`, Where paths
-/// meet, Logs). O(the tokens of the scope).
+/// meet, Logs). A request on the path that waits and claims one of them
+/// is pressed first (`pressed_where_claimed`), so its moves, which stand
+/// in front of its statement, are taken before the start is read. Kept
+/// for the first end, which reads it: no request waits on these tokens
+/// after the press, so nothing walked later is placed before this point.
+/// Asked again at this point from the first end, the driver of the
+/// search would go back over the path walked since (`luminus_rules_use_count`,
+/// `search.rs`, `stand`), a read that grows with the path and not with
+/// what it reads. O(the tokens of the scope).
 pub(crate) fn paths_begin(check: &mut Walking<'_>, meeting: usize) -> Stopping<()> {
     if check.meetings[meeting].starts.is_some() {
         return Ok(());
     }
-    let mut starts = Vec::new();
-    for (_, held) in
-        luminus_checker_asking::unify::live_held_of(&mut check.asking(), |check, _, type_| {
-            Ok(!luminus_checker_asking::log_entries::log_positions(check, type_)?.is_empty())
-        })?
-    {
-        starts.push(held);
+    let mut starts = logged_live(check)?;
+    let places: Vec<(luminus_rules::Local, Vec<u32>)> = starts
+        .iter()
+        .map(|held| (held.local, held.path.clone()))
+        .collect();
+    if pressed_where_claimed(check, &places)? {
+        starts = logged_live(check)?;
     }
-    // A copy of the live list, read at the first end. A part walked later
-    // that stands before this point and is taken up after it would leave
-    // here a token its use spent: the moves of a request on the path that
-    // waits, taken up where the first end presses it (`pressed`), are such
-    // a part, and its claimed token is in the copy (`failing.md`, A copy
-    // of the live list across a claim). Read again at this point, the
-    // starts were the same at each of 3,163 reads of the quick run and of
-    // the programs `pairs.sh` runs whole.
     check.meetings.change(meeting, |at| {
         at.starts = Some(starts);
         ((), Change::Began)
     });
     Ok(())
+}
+
+/// The tokens live here whose former declares a log.
+fn logged_live(check: &mut Walking<'_>) -> Stopping<Vec<Held>> {
+    Ok(
+        luminus_checker_asking::unify::live_held_of(&mut check.asking(), |check, _, type_| {
+            Ok(!luminus_checker_asking::log_entries::log_positions(check, type_)?.is_empty())
+        })?
+        .into_iter()
+        .map(|(_, held)| held)
+        .collect(),
+    )
 }
 
 /// An end of a `match` whose ends meet: its value made and the scope

@@ -1,0 +1,46 @@
+// A request that waits claims its token, and its moves stand in front of
+// its statement (`language/tokens.md`, A request that waits). At a
+// meeting a log is carried from the index where the paths began, of the
+// token there that the token at the end stands for, the one that keeps
+// the most of its other arguments (`language/syntax.md`, Where paths
+// meet, Logs). The start reads the claimed token where the paths begin,
+// so the claim is pressed there, and the token there holds the part the
+// moves left: the journal at each end, of that part, stands for it, and
+// not for the other journal.
+
+(Part, Fractional) = std.memory;
+Sized = type (size: Natural) { Make };
+add = function (a: Natural, b: Natural) -> Natural {
+    match a { .Zero { b } .Successor(p) { .Successor(self(p, b)) } }
+};
+half_of = function (n: Natural) -> Part { match n { .Zero { 1/2 } .Successor(m) { 1/2 } } };
+external at_most: function (n: Natural, sized: Sized(add(n, 2)), p: Part) -> half_of(n) <= p;
+#[log(done = opposite(list_monoid()))]
+external Journal: function (done: List(u64), part: Part) -> tracked Type;
+external record: function (event: u64, done: List(u64) = _, part: Part = _, journal: Journal(done, part) = _)
+    -> (journal: Journal(.Prepend(event, done), part));
+external split_journal: tracked function (done: List(u64), p: Part, q: Part, whole: Journal(done, p + q))
+    -> (left: Journal(done, p), right: Journal(done, q));
+external join_journal: tracked function (done: List(u64), p: Part, q: Part, left: Journal(done, p), right: Journal(done, q))
+    -> (whole: Journal(done, p + q));
+#[instance]
+fractional_of_journal = tracked function (done: List(u64)) -> Fractional(function (part) { Journal(done, part) }) {
+    .(
+        split = function (p, q, whole) { split_journal(done, p, q, whole) },
+        join = function (p, q, left, right) { join_journal(done, p, q, left, right) },
+    )
+};
+external spend: function (q: Part, done: List(u64) = _, journal: Journal(done, q) = _);
+Choice = free type { Left, Right };
+// `spend` waits for `big`, and splits `journal` then. Taken at once,
+// with `n = k`, the program means the same.
+waits = function (k: Natural, sized: Sized(add(k, 2)), p: Part, done: ghost List(u64), journal: Journal(done, p), q: Part, other_done: ghost List(u64), other: Journal(other_done, q), c: Choice)
+    -> (did: ghost List(u64) = _, journal: Journal(append(did, done), _) = _, other: Journal(other_done, q) = _) {
+    big = at_most(n = _, sized = sized, p = p);
+    spend(q = 1/3, done = done); //~ RULE tokens.md#the-search-for-tokens/a-request-that-waits
+    match c { //~ RULE syntax.md#where-paths-meet/logs
+        .Left { record(event = 1, done = done); }
+        .Right { record(event = 2, done = done); record(event = 3, done = .Prepend(2, done)); }
+    };
+    (did = _, journal = _, other = _)
+};
