@@ -207,6 +207,9 @@ pub enum Asked {
     Class,
     /// Whether a value of the type can be built (`built.rs`).
     Built,
+    /// Whether the type has another former than one asked
+    /// (`another_former.rs`).
+    Former,
 }
 
 /// An answer the memo keeps.

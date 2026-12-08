@@ -1,0 +1,27 @@
+// tokens.md, The search: a candidate whose argument is a `match` that
+// waits, every branch of which has another former, does not answer, read
+// as rule 5 of Rules reads such a `match`: each branch under the refinement
+// of its scrutinee. `Tok(Other(k))` has `G` at every `k`, so `a` alone
+// answers a request for `Tok(F(n))`.
+external F: function (n: Natural) -> free Type;
+external G: function (n: Natural) -> free Type;
+external Tok: function (T: Type) -> tracked Type;
+external take: tracked function (n: Natural = _, t: Tok(F(n)) = _) -> Unit;
+Other = function (k: Natural) -> Type { match k { .Zero { G(0) } .Successor(p) { G(p) } } };
+every_branch_another = tracked function (k: Natural, a: Tok(F(1)), b: Tok(Other(k))) -> (b: Tok(Other(k))) { //~ RULE tokens.md#the-search-for-tokens/the-search
+    take();
+    (b = b)
+};
+// One branch may be the former asked: the candidate answers as before.
+Either = function (k: Natural) -> Type { match k { .Zero { F(1) } .Successor(p) { G(p) } } };
+one_branch_asked = tracked function (k: Natural, a: Tok(F(1)), b: Tok(Either(k))) -> (b: Tok(Either(k))) {
+    take(); //~ ERROR LUS4020
+    (b = b)
+};
+// A branch that is the same `match` again, the code of a recursion, is not
+// followed: what it gives is not known, and the candidate answers.
+Again = function (k: Natural) -> Type { match k { .Zero { G(0) } .Successor(p) { self(p) } } };
+the_same_match_again = tracked function (k: Natural, a: Tok(F(1)), b: Tok(Again(k))) -> (b: Tok(Again(k))) {
+    take(); //~ ERROR LUS4020
+    (b = b)
+};

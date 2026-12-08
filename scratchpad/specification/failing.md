@@ -37,7 +37,6 @@ right at run time: the text has no proof for it.
 | D1 | `Gate(k)`, a type empty only by cases | LUS4023 | the text decided (theory.md, Rules, rule 5): a `match` that waits has no constructor that can be built where no branch has; `built.rs` reads it so (`across`), whoever asks at the meeting does not | unknown | needs reading | neither |
 | D2 | `Plain` of a `type` whose index leaves one constructor | LUS3005; one case LUS3001 | read: `whole` and `apart_in` of `bytes.lus`, the table of instances (`instances.rs`, `from_table`) | the index: `bytes.lus`, three lemmas, `model/`; the array: unknown | the owner decided the index; each half needs a design | neither |
 | D4 | A shell that crosses a meeting, its `taken` naming a token that crosses before it | LUS4018 at the mend after it | the text decided (syntax.md, Where paths meet, Parts that differ): the part is the token as it leaves, what leaves a telescope | `crossing.rs` and `decision.rs`, the tuple of the meeting a telescope over what crosses | needs a design | neither |
-| D3 | A candidate whose argument is a `match` that waits, every branch of another former | answers, LUS4020 | the text decided (tokens.md, The search): such a candidate does not answer | unknown | needs reading | neither |
 | E1 | `examples/lanes.lus` and `examples/tagged.lus` under the plain tuning | LUS9002, the budget `steps` | the shortcuts carry the count | unknown | needs a design | a cache: a budget passed depends on the work a shortcut saves |
 | E2 | `region_operations.lus` and `an_address_moved_back...` cost the most | 4.3G and 64.6G as written | read in part: a neutral opened again at each comparison | unknown | needs a design | a cache, as E1 |
 | E3 | A part asked of several pieces, compared by `q <= p` | `arc.lus` 42.5G | not read | unknown | needs reading | neither |
@@ -636,18 +635,6 @@ judgment at the first premise that fails, LUS3005, as proofs.md,
 Objective, says of a premise of an instance. Two readers of one instance
 give two codes. The fix is one reader, the walk, for a goal that is a
 judgment. Its size is unknown.
-
-### D3. A candidate whose argument is a `match` that waits
-
-`library/arc.lus`, `drop`: `one_less` asks `seen: At(Seen(block.count.pointer,
-id, mine), here)` with `id` open, and two tokens answer, `At(Seen(...))`
-and `At(TurnOf(...))`, whose `TurnOf` is a `match` on `count_rule(after)`
-that waits. tokens.md, The search: "one that unification cannot tell yet,
-as a call that waits, answers as well", so the library names the `Seen` it
-means (`seen = seen_written`). The text now says that a candidate whose
-argument is a `match` that waits, every branch of which has another
-former, does not answer: the one `Seen` answers with no name. Nothing
-fails as written; the test is `drop` with `seen` left out.
 
 ### D4. A shell that crosses a meeting, its `taken` naming a token that crosses before it
 

@@ -444,6 +444,18 @@ fn matched(
             Ok(Matched::No)
         }
         ((_, Some((_, _, one_data))), (Shape::TupleType, _)) if one_data => Ok(Matched::No),
+        // A `match` that waits, every branch of which has another former
+        // than the one asked, has another at every value of what it waits
+        // on (`language/tokens.md`, The search).
+        ((Shape::Rigid(..), Some((_, _, true))), (Shape::Neutral(_), _))
+            if check
+                .checker
+                .rules
+                .converting()
+                .another_former(theirs, asked)? =>
+        {
+            Ok(Matched::No)
+        }
         _ => Ok(Matched::Doubt),
     }
 }

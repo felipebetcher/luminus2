@@ -1245,9 +1245,9 @@ public drop = function (
     atomic.at_introduction(
         P = Mine(block, count_id, invariant_holds, value, mine),
     );
-    // The one atomic instruction. Its Seen is named: its Turn waits on the
-    // phase of the count after it, so either could be the Seen `one_less`
-    // asks (tokens.md, The search).
+    // The one atomic instruction. Its Turn waits on the phase of the count
+    // after it, a `Turn` or a `Unit` and never a `Seen`, so the Seen
+    // `one_less` asks is this one (tokens.md, The search).
     (
         old,
         next = written,
@@ -1273,7 +1273,6 @@ public drop = function (
         above = over,
         grew = grew,
         carries = carried,
-        seen = seen_written,
     );
     invariant.close(handle = fact, inside = (held = fresh));
     match old == 1 {
