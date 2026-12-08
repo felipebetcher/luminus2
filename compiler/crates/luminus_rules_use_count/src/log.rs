@@ -45,21 +45,15 @@
 //! taken nor given up is a fault of the driver, which the replay refuses
 //! in every build (`part_dropped`, `Wrong::PartDropped`).
 //!
-//! **What a path used.** Beside the log, each use is kept by its local,
-//! with the event it stands at, and the `match`es whose branches are being
-//! walked keep where each branch began: a use stands on the path to what
-//! is walked now unless it is in an earlier branch of one of them. So
-//! whoever searches what is left of a value used once asks it in O(the
-//! uses of that local) (`Check::spent`), with no replay. A use the replay
-//! finds erased is taken as one: the answer steers a search, which the
-//! replay checks.
-//!
-//! This index is the search's own account of the statement in work, and
-//! the count is not asked there: the engine reads a part only once its
-//! rule placed it, and a search often stands inside a part not placed
-//! yet, one bound in front of its statement once it is walked, a
-//! scrutinee whose rows choose where it stands, or an operand whose
-//! rule is chosen after it is typed.
+//! **What a path used.** The search asks it inside the statement in
+//! work, often inside a part not placed yet: one bound in front of its
+//! statement once it is walked, a scrutinee whose rows choose where it
+//! stands, or an operand whose rule is chosen after it is typed. The
+//! search's driver answers (`replay/search.rs`): it runs the engine over
+//! the log past what is finished, reading a part not placed yet where
+//! the engine would place it, and goes back on the engine's trail. The
+//! answer steers a search, which the replay checks
+//! (`paths/questions.rs`).
 //!
 //! **What runs.** The log also holds what rule 6 of Rules reads of where
 //! a part stands (`action.rs`): each reason a mention or a call gives the
@@ -1205,9 +1199,10 @@ pub struct CountKept {
     next: Vec<u32>,
     before: Vec<u32>,
     owner: Vec<u32>,
-    /// The search's index of the log (`paths/index.rs`), which it reads
-    /// against the stamps and so cuts with the log itself.
-    paths: crate::paths::index::Index,
+    /// The answers the search's choices rest on, for the replay to check
+    /// (`paths/questions.rs`), which a cut of the log takes back by their
+    /// stamps.
+    answers: crate::paths::questions::Answers,
     /// The records of the log: the first is that of the member, and each
     /// other that of a part walked apart or later, which a `Part` event
     /// places.

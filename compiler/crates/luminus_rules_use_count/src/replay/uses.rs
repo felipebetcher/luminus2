@@ -457,7 +457,7 @@ impl Uses {
     /// Where the slot of a local at a path, a whole above it or a part
     /// below it, is filled on the path to here by a use `logged` says
     /// was logged when an answer was asked: the replay's reading of what
-    /// the search's index answered here (`paths/index.rs`, `Answer`).
+    /// the search's driver answered here (`paths/questions.rs`, `Answer`).
     /// O(the nodes above and under it).
     // tidy(ends): the slots of a local, a tree, as in `earliest_use`
     pub(super) fn spent_by(

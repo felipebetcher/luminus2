@@ -26,8 +26,8 @@
 //! still refused; and at an end whose value is of such a type
 //! (`Event::Unreached`), and after a call of a join point no path of
 //! whose function ends. Where control gets is the count's one fold of it
-//! (`paths/skeleton.rs`), which the engine runs forward and the search's
-//! index runs over a statement in work; the engine says which events
+//! (`paths/skeleton.rs`), which the engine runs forward, for the final
+//! count and for the search's driver alike; the engine says which events
 //! end a path, by rule 5 (`paths.rs`, `binding_ends`) for a binding.
 //!
 //! **An analysis** keeps its own state, and its own join where the
@@ -115,7 +115,7 @@ use luminus_rules_block_in_work::run::{Refusal, Wrong};
 use luminus_rules_conversion::class::Held;
 
 use crate::log::CountKept;
-use crate::paths::index::{Answer, Asked, Point};
+use crate::paths::questions::{Answer, Asked, Point};
 use crate::paths::skeleton::{Skeleton, Step, Undone};
 use closed::Closed;
 use compiled::Compiled;
@@ -2082,7 +2082,7 @@ impl CountKept {
         if before.is_none() {
             engine.ending.remove(&record);
         }
-        // A part placed nowhere holds nothing counted (`record_counted`):
+        // A part placed nowhere holds nothing counted:
         // an answer that read it is checked at its point, as if it held
         // nothing.
         let (now, waiting): (Vec<Answer>, Vec<Answer>) = due.into_iter().partition(|answer| {
@@ -2098,8 +2098,7 @@ impl CountKept {
         self.certify(&engine.replay, now);
     }
 
-    /// Checks answers the search's index left for its choice of a token,
-    /// at their point: at a
+    /// Checks the answers the search's driver gave, at their point: at a
     /// `Part` that marks a part walked later, before what it places, or
     /// where the record being written stood (`Point`). The slot asked is
     /// read as the count of uses holds it there, of the uses logged when
@@ -2137,32 +2136,8 @@ impl CountKept {
                 }
                 Asked::Bound(_) => Asked::Bound(paths.of_local.contains_key(&answer.local)),
             };
-            if let Some(said) = answer.driver
-                && crate::paths::index::prints()
-            {
-                eprintln!(
-                    "ACCOUNT44 C {} {} {} {} {} {}",
-                    answer.asked.kind(),
-                    answer.asked.agrees(read),
-                    said.asked.map_or("none", |said| if said.agrees(read) {
-                        "true"
-                    } else {
-                        "false"
-                    }),
-                    said.waited,
-                    said.past_open,
-                    answer.choice
-                );
-            }
-            // The answer the search used: the driver's where its answers
-            // are used, each checked; else the index's, checked where the
-            // search's choice of a token rests on it.
-            let alone = crate::paths::index::account().1;
-            let used = match answer.driver.and_then(|said| said.asked) {
-                Some(said) if alone => said,
-                _ => answer.asked,
-            };
-            if (alone || answer.choice) && !used.agrees(read) {
+            let used = answer.asked;
+            if !used.agrees(read) {
                 let spent_of = |asked: Asked| match asked {
                     Asked::Spent { spent, .. } => spent,
                     Asked::Opened(_) | Asked::Bound(_) => None,

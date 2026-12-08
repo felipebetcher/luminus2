@@ -727,7 +727,7 @@ fn met<'s>(
     // the result whatever it comes to: its path ends there, in its branch,
     // and nothing it gives waits on the meeting (`language/syntax.md`,
     // `match`, A branch that contradicts). So whoever reads the path
-    // after the `match`, as the search's index, reads the branch ended
+    // after the `match`, as the search's driver, reads the branch ended
     // where it ends.
     if matches!(check.meetings[meeting].ends[end], End::Refuted) {
         return match value {

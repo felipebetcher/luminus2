@@ -1,8 +1,8 @@
-//! The search's driver of the engine, beside the search's index
-//! (`paths/index.rs`), measured and not landed: it reads the log in
-//! placement order, as the final run does (`run_engine`), but past what
-//! is finished, onto the trail of the paths and the uses (`Engine::mark`),
-//! and answers each question the index answers from the engine.
+//! The search's driver of the engine: it reads the log in placement
+//! order, as the final run does (`run_engine`), but past what is
+//! finished, onto the trail of the paths and the uses (`Engine::mark`),
+//! and answers each question of the search from the engine
+//! (`paths/questions.rs`).
 //!
 //! **Where it goes back.** Before each event it reads it marks the engine
 //! (a step). At a question it goes back to the earliest step that no
@@ -35,7 +35,7 @@
 use super::{Engine, EngineMark, Waited};
 use crate::layer::Counting;
 use crate::log::{Event, LogForRules, NONE};
-use crate::paths::index::Asked;
+use crate::paths::questions::Asked;
 use crate::value::Local;
 use luminus_rules_block_in_work::run::Refusal;
 use luminus_rules_conversion::class::Answered;
@@ -67,10 +67,8 @@ pub(crate) struct SearchDriver {
     stopped: Option<u32>,
     /// The records it reads placed nowhere yet, in their order, each
     /// with the record it was opened inside and whether nothing is
-    /// counted there (`CountKept::unplaced`); the records looked at for
-    /// them at the last question, and the records seen.
+    /// counted there (`CountKept::unplaced`), and the records seen.
     unplaced: Vec<(u32, u32, bool)>,
-    looked: u32,
     seen: u32,
     /// The stamp of the last record seen (`CountKept::record_made`).
     seen_made: u32,
@@ -86,8 +84,6 @@ pub(crate) struct SearchDriver {
     /// `EndBranch`, the step of its `match`, and whether its path got to
     /// its end (`on_the_path`).
     branches_ended: Vec<(u32, u32, u32, bool)>,
-    /// What it read, for the account: the events, read again or not.
-    pub(crate) events: u64,
 }
 
 /// Where the engine stood before an event: its mark and its place.
@@ -109,27 +105,6 @@ struct Position {
     /// record each was opened inside (`stands_early_in`).
     early: Vec<u32>,
     open: Vec<(u32, u32)>,
-}
-
-/// What the driver said of a question, beside the index: its answer,
-/// none where it does not stand where the question stands, and what it
-/// read on the way.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Said {
-    pub(crate) asked: Option<Asked>,
-    /// Whether a class it read before the point waited (`Waited`).
-    pub(crate) waited: bool,
-    /// Whether it read past the end of a record still open, or past a
-    /// subject no rule took yet.
-    pub(crate) past_open: bool,
-}
-
-/// What the driver read of a question: an answer where it stood where
-/// the question stands, and whether a class it read before waited, and
-/// whether it read past an open record or a subject not taken.
-enum Read<T> {
-    Stood(T, bool, bool),
-    Short(bool, bool),
 }
 
 /// Where the driver stands for a question: before the `Part` of a part
@@ -154,9 +129,6 @@ pub(crate) enum Question<'p> {
         local: Local,
         path: &'p [u32],
     },
-    Bound {
-        local: Local,
-    },
 }
 
 impl SearchDriver {
@@ -180,10 +152,8 @@ impl SearchDriver {
             open: Vec::new(),
             branches_ended: Vec::new(),
             unplaced: Vec::new(),
-            looked: 0,
             seen: 0,
             seen_made: 0,
-            events: 0,
         }
     }
 
@@ -307,7 +277,6 @@ impl<'s> Counting<'_, 's> {
                 .retain(|&(record, _, _)| read(record).is_some());
             driver.seen
         };
-        let mut looked = driver.unplaced.len() as u32;
         // A record seen before comes on where it got its first event or
         // is written again; the list keeps the order of the records.
         let written = (seen > 1)
@@ -315,7 +284,6 @@ impl<'s> Counting<'_, 's> {
             .into_iter()
             .flatten();
         for record in written.chain(count.writing().iter().copied()) {
-            looked += 1;
             if (1..seen).contains(&record)
                 && let Some(unplaced) = read(record)
                 && let Err(at) = driver
@@ -326,19 +294,18 @@ impl<'s> Counting<'_, 's> {
             }
         }
         for record in seen..records {
-            looked += 1;
             driver.unplaced.extend(read(record));
         }
-        driver.looked = looked;
         driver.seen = records;
         driver.seen_made = count.record_made(records - 1).unwrap_or(0);
     }
 
     /// What the driver says of a question asked where the search stands:
     /// at `standing`, the `Part` of a part walked later, or else where the
-    /// walk stands. Reads the log first (`stand`).
-    pub(crate) fn driver_says(&mut self, question: Question<'_>, standing: Option<u32>) -> Said {
-        let read = self.driver_read(standing, |_, driver, _| {
+    /// walk stands, with what it asked, which the replay asks again to
+    /// check it. Reads the log first (`stand`).
+    pub(crate) fn driver_says(&mut self, question: Question<'_>, standing: Option<u32>) -> Asked {
+        self.driver_read(standing, |driver, _| {
             let engine = &driver.engine;
             let (paths, uses) = (&engine.replay.paths, &engine.replay.uses);
             match question {
@@ -348,53 +315,40 @@ impl<'s> Counting<'_, 's> {
                     whole,
                     before,
                 } => {
-                    let before = before.and_then(|before| uses.born(paths, before));
-                    let spent = uses.spent_by(paths, (local, path), (whole, before), |_| true);
+                    // A local not bound yet is bound after the point:
+                    // every use on the path stands before it.
+                    let born = before.and_then(|before| uses.born(paths, before));
+                    let spent = uses.spent_by(paths, (local, path), (whole, born), |_| true);
                     Asked::Spent {
                         whole,
-                        before: None,
+                        before,
                         spent,
                     }
                 }
                 Question::Opened { local, path } => {
                     Asked::Opened(uses.opened_into(paths, local, path))
                 }
-                Question::Bound { local } => Asked::Bound(paths.of_local.contains_key(&local)),
             }
-        });
-        let (asked, waited, past_open) = match read {
-            Read::Stood(asked, waited, past_open) => (Some(asked), waited, past_open),
-            Read::Short(waited, past_open) => (None, waited, past_open),
-        };
-        Said {
-            asked,
-            waited,
-            past_open,
-        }
+        })
     }
 
     /// Whether the event at `at` stands on the path to where the search
-    /// stands, as the driver reads it (`SearchDriver::on_the_path`); none
-    /// where it does not stand there.
+    /// stands, as the driver reads it (`SearchDriver::on_the_path`).
     pub(crate) fn driver_on_the_path(
         &mut self,
         at: u32,
         claim: bool,
         standing: Option<u32>,
-    ) -> Option<bool> {
-        match self.driver_read(standing, |_, driver, target| {
+    ) -> bool {
+        self.driver_read(standing, |driver, target| {
             driver.on_the_path(at, claim, target)
-        }) {
-            Read::Stood(on, _, _) => Some(on),
-            Read::Short(..) => None,
-        }
+        })
     }
 
     /// Where the driver bound a local where the walk writes: the tick of
-    /// its binding and the event, none where it is not bound; none at all
-    /// where the driver does not stand there.
-    pub(crate) fn driver_bound_at(&mut self, local: Local) -> Option<Option<(u32, u32)>> {
-        match self.driver_read(None, |_, driver, _| {
+    /// its binding and the event, none where it is not bound.
+    pub(crate) fn driver_bound_at(&mut self, local: Local) -> Option<(u32, u32)> {
+        self.driver_read(None, |driver, _| {
             let engine = &driver.engine;
             let (paths, uses) = (&engine.replay.paths, &engine.replay.uses);
             let binder = *paths.of_local.get(&local)?;
@@ -402,20 +356,19 @@ impl<'s> Counting<'_, 's> {
                 uses.born(paths, local)?,
                 paths.binders[binder as usize].event,
             ))
-        }) {
-            Read::Stood(bound, _, _) => Some(bound),
-            Read::Short(..) => None,
-        }
+        })
     }
 
     /// Brings the driver to where the search stands, before the `Part` at
     /// `standing` or at the end of the record being written, and reads
-    /// `answer` of it there.
+    /// `answer` of it there. Where it stops short, at a refusal or at the
+    /// end of what it can read, it answers as it stands: the replay
+    /// checks the answer as any other.
     fn driver_read<T>(
         &mut self,
         standing: Option<u32>,
-        answer: impl FnOnce(&Self, &SearchDriver, Target) -> T,
-    ) -> Read<T> {
+        answer: impl FnOnce(&SearchDriver, Target) -> T,
+    ) -> T {
         let mut driver = self
             .count
             .replayed_mut()
@@ -426,44 +379,15 @@ impl<'s> Counting<'_, 's> {
             Some(at) => Target::Before(at),
             None => Target::EndOf(self.count.record_writing()),
         };
-        let read_before = driver.events;
-        let reached = self.stand(&mut driver, target);
-        if crate::paths::index::prints() {
-            eprintln!(
-                "ACCOUNT44 D {} {} {} {} {} {} {} {}",
-                driver.events - read_before,
-                driver.unplaced.len(),
-                driver.steps.len(),
-                driver.early.len(),
-                driver.ends.len(),
-                driver.looked,
-                driver.branches_ended.len(),
-                driver.engine.returns.len()
-            );
-        }
-        // The records around where the walk writes are open as it writes:
-        // a record read past is one of a part walked later, or apart.
-        let mut around = Vec::new();
-        let mut writing = Some(self.count.record_writing());
-        while let Some(record) = writing {
-            around.push(record);
-            writing = self.count.record_within(record);
-        }
-        let waited = driver.waited.is_some();
-        let past_open =
-            driver.ends.iter().any(|end| !around.contains(&end.1)) || !driver.pending.is_empty();
-        let read = match reached {
-            true => Read::Stood(answer(self, &driver, target), waited, past_open),
-            false => Read::Short(waited, past_open),
-        };
+        self.stand(&mut driver, target);
+        let said = answer(&driver, target);
         self.count.replayed_mut().search = Some(driver);
-        read
+        said
     }
 
     /// Brings the driver to where the search stands: before the `Part`
-    /// at `standing`, or the end of what it can read. Whether it got
-    /// there.
-    fn stand(&mut self, driver: &mut SearchDriver, target: Target) -> bool {
+    /// at `standing`, or the end of what it can read.
+    fn stand(&mut self, driver: &mut SearchDriver, target: Target) {
         let length = self.count.log_length();
         let kept = match driver.read {
             0 => 0,
@@ -471,18 +395,12 @@ impl<'s> Counting<'_, 's> {
         };
         self.unplaced_now(driver, kept < driver.read);
         let mut back = driver.steps.len() as u32;
-        let mut reason = "";
-        let mut earliest = |step: u32, why: &'static str| {
-            if step < back {
-                back = step;
-                reason = why;
-            }
-        };
+        let mut earliest = |step: u32| back = back.min(step);
         for event in kept..driver.read {
             if let Some(&step) = driver.step_of.get(event as usize)
                 && step != NONE
             {
-                earliest(step, "cut");
+                earliest(step);
             }
         }
         for &(step, record, last, unplaced) in &driver.ends {
@@ -494,7 +412,7 @@ impl<'s> Counting<'_, 's> {
                 != Some(last)
                 || driver.unplaced_in(record).count() as u32 != unplaced
             {
-                earliest(step, "take-up");
+                earliest(step);
             }
         }
         for &(step, event) in &driver.pending {
@@ -504,82 +422,55 @@ impl<'s> Counting<'_, 's> {
                 .get(event as usize)
                 .is_some_and(|event| matches!(event, Event::Nothing | Event::Holding))
             {
-                earliest(step, "subject");
+                earliest(step);
             }
         }
         for &(step, record, made) in &driver.entered_early {
             if !driver.unplaced.iter().any(|unplaced| unplaced.0 == record)
                 || self.count.record_made(record) != Some(made)
             {
-                earliest(step, "placed");
+                earliest(step);
             }
         }
         if let Some(step) = driver.stopped {
-            earliest(step, "stopped");
+            earliest(step);
         }
         // What a cut took back goes first: a class asked again reads
         // values a checkpoint may have taken back with its events.
         if (back as usize) < driver.steps.len() {
-            if crate::paths::index::prints() {
-                let events = driver.steps[back as usize..]
-                    .iter()
-                    .filter(|stood| stood.event != NONE)
-                    .count();
-                eprintln!(
-                    "ACCOUNT44 B {reason} {} {events}",
-                    driver.steps.len() as u32 - back
-                );
-            }
             driver.go_back(back);
         }
         let mut back = driver.steps.len() as u32;
-        let mut reason = "";
-        let mut earliest = |step: u32, why: &'static str| {
-            if step < back {
-                back = step;
-                reason = why;
-            }
-        };
+        let mut earliest = |step: u32| back = back.min(step);
         if let Some((step, waited)) = driver.waited
             && self.found(waited)
         {
-            earliest(step, "waited");
+            earliest(step);
         }
         match target {
             Target::Before(at) => {
                 if let Some(&step) = driver.step_of.get(at as usize)
                     && step != NONE
                 {
-                    earliest(step, "before part");
+                    earliest(step);
                 }
             }
             Target::EndOf(record) => {
                 if let Some(&(step, _, _, _)) = driver.ends.iter().rfind(|end| end.1 == record) {
-                    earliest(step, "end of writing");
+                    earliest(step);
                 }
             }
         }
         if (back as usize) < driver.steps.len() {
-            if crate::paths::index::prints() {
-                let events = driver.steps[back as usize..]
-                    .iter()
-                    .filter(|stood| stood.event != NONE)
-                    .count();
-                eprintln!(
-                    "ACCOUNT44 B {reason} {} {events}",
-                    driver.steps.len() as u32 - back
-                );
-            }
             driver.go_back(back);
         }
         driver.stopped = None;
         driver.step_of.resize(length as usize, NONE);
-        let reached = self.read_on(driver, target);
+        self.read_on(driver, target);
         driver.read = length;
         driver.stamp = length
             .checked_sub(1)
             .map_or(0, |last| self.count.log_stamp(last));
-        reached
     }
 
     /// Whether a class that waited is found now, asked aside as the
@@ -628,25 +519,24 @@ impl<'s> Counting<'_, 's> {
 
     /// Reads the log in placement order from where the driver stands, as
     /// `run_engine` does, past the end of a record still open: to the
-    /// target, or as far as it goes. Whether it got to the target. The walk's refinements are in
-    /// force again after, and no fault it found is kept.
-    fn read_on(&mut self, driver: &mut SearchDriver, target: Target) -> bool {
+    /// target, or as far as it goes. The walk's refinements are in force
+    /// again after, and no fault it found is kept.
+    fn read_on(&mut self, driver: &mut SearchDriver, target: Target) {
         let events = self.count.take_events();
         let faults = luminus_structures::Part::mark(self.count.faults_mut());
         let met = self.machine.region().met_mark();
         let read = self.levels_asked(|check| {
             check.answered(|check| check.read_events(driver, &events, target))
         });
-        let reached = match read {
-            Answered::Final(reached) | Answered::NotFinal(reached) => reached,
-        };
+        match read {
+            Answered::Final(()) | Answered::NotFinal(()) => {}
+        }
         self.machine.values().unmet(met);
         luminus_structures::Part::back(self.count.faults_mut(), faults);
         self.count.restore_events(events);
-        reached
     }
 
-    fn read_events(&mut self, driver: &mut SearchDriver, events: &[Event], target: Target) -> bool {
+    fn read_events(&mut self, driver: &mut SearchDriver, events: &[Event], target: Target) {
         loop {
             let engine = &mut driver.engine;
             let at = match engine.last {
@@ -676,7 +566,7 @@ impl<'s> Counting<'_, 's> {
                     pushed = Some(step);
                 }
                 if early.is_none() && target == Target::EndOf(record) {
-                    return true;
+                    return;
                 }
                 if let Some((early, erased)) = early {
                     let step = driver.step(NONE);
@@ -703,15 +593,14 @@ impl<'s> Counting<'_, 's> {
                         if let Some(step) = pushed {
                             driver.go_back(step);
                         }
-                        return false;
+                        return;
                     }
                 }
             }
             if target == Target::Before(at) {
-                return true;
+                return;
             }
             let step = driver.step(at);
-            driver.events += 1;
             let engine = &mut driver.engine;
             engine.last = at;
             let index = at as usize;
@@ -784,7 +673,7 @@ impl<'s> Counting<'_, 's> {
                     // Taken back, and read again at the next question.
                     driver.go_back(step);
                     driver.stopped = Some(step);
-                    return false;
+                    return;
                 }
             }
         }

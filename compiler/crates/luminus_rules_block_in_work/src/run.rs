@@ -780,9 +780,9 @@ pub enum FaultKind {
     DefaultWhereItRuns,
     /// A class waits on an unknown.
     Waits,
-    /// The search's index answered whether a slot was spent at a point
+    /// The search's driver answered whether a slot was spent at a point
     /// otherwise than the replay reads it there (`luminus_rules_use_count`,
-    /// `paths/index.rs`, the certificate): a fault of the compiler.
+    /// `paths/questions.rs`, the certificate): a fault of the compiler.
     PathsParted,
     /// A part the checker computes, the argument of a key or the value of
     /// a constant, mentions a variable of the program

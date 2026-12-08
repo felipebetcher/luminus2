@@ -102,14 +102,15 @@ impl CountKept {
         &mut self.replayed
     }
 
-    /// The search's index of the log (`paths/index.rs`).
-    pub(crate) fn index(&self) -> &crate::paths::index::Index {
-        &self.paths
+    /// The answers the search's choices rest on, for the replay to check
+    /// (`paths/questions.rs`).
+    pub(crate) fn answers(&self) -> &crate::paths::questions::Answers {
+        &self.answers
     }
 
-    /// The search's index of the log, to read the log into it.
-    pub(crate) fn index_mut(&mut self) -> &mut crate::paths::index::Index {
-        &mut self.paths
+    /// The answers the search's choices rest on, to keep one more.
+    pub(crate) fn answers_mut(&mut self) -> &mut crate::paths::questions::Answers {
+        &mut self.answers
     }
 
     /// What the count keeps of the bodies it read (`memos.rs`).
@@ -160,7 +161,7 @@ impl CountKept {
             next: Vec::new(),
             before: Vec::new(),
             owner: Vec::new(),
-            paths: crate::paths::index::Index::default(),
+            answers: crate::paths::questions::Answers::default(),
             records: vec![Record::MEMBER],
             writing: Vec::new(),
             nowhere: Vec::new(),
@@ -406,8 +407,8 @@ impl CountKept {
             next: _,
             before: _,
             owner: _,
-            // Read against the stamps, it takes back what a cut took itself.
-            paths: _,
+            // Read against the stamps: an answer past a cut goes with it.
+            answers: _,
             records,
             writing,
             nowhere,

@@ -1,6 +1,6 @@
 //! Where the search stands on the paths, as the checker keeps it, and
-//! its questions of the count's index of the log (`luminus_rules_use_count`,
-//! `paths/index.rs`), which is the count's reading of a statement in work.
+//! its questions of the count of a statement in work
+//! (`luminus_rules_use_count`, `paths/questions.rs`).
 //!
 //! The checker keeps what is its own: where the search stands
 //! (`StandingAt`, a setting, `luminus_structures`, `setting.rs`), the
@@ -12,7 +12,7 @@
 //! `a_part_failed`); and the mark of a part walked later (`later`).
 //!
 //! The functions here pass the questions on as they are: what they
-//! answer, and why, is the count's (`paths/index.rs`).
+//! answer, and why, is the count's (`paths/questions.rs`).
 //!
 //! Time: each, that of its question of the count. Space: where the
 //! search stands.
@@ -25,28 +25,13 @@ use luminus_rules::{Later, Local, Spot};
 use crate::checker::{Checker, Stopping};
 use crate::said::Point;
 
-use luminus_rules::paths::index::Order;
+use luminus_rules::paths::questions::Order;
 
 /// Where the path to where the search stands used `local`, or a part of
 /// it that holds the field path `path` (`Counting::path_spent`).
 pub fn spent(check: &mut Checker<'_>, local: Local, path: &[u32]) -> Stopping<Option<Spot>> {
     let standing = check.standing_at;
-    Ok(check.rules.counting().path_spent(local, path, standing)?)
-}
-
-/// As `spent`, for the search's choice of a token, which rests on the
-/// answer: the count keeps it for its replay to check
-/// (`Counting::path_spent_for_choice`).
-pub fn spent_for_choice(
-    check: &mut Checker<'_>,
-    local: Local,
-    path: &[u32],
-) -> Stopping<Option<Spot>> {
-    let standing = check.standing_at;
-    Ok(check
-        .rules
-        .counting()
-        .path_spent_for_choice(local, path, standing)?)
+    Ok(check.rules.counting().path_spent(local, path, standing))
 }
 
 /// Where the binding of a local stands (`Counting::path_bound_at`).
@@ -67,7 +52,7 @@ pub fn spent_before(
     Ok(check
         .rules
         .counting()
-        .path_spent_before(local, path, before, standing)?)
+        .path_spent_before(local, path, before, standing))
 }
 
 /// As `spent`, of a use that read a field of the local on the way
@@ -81,7 +66,7 @@ pub fn spent_through_field(
     Ok(check
         .rules
         .counting()
-        .path_spent_through_field(local, path, standing)?)
+        .path_spent_through_field(local, path, standing))
 }
 
 /// Where a statement on the path to where the search stands opened
@@ -145,16 +130,11 @@ impl<'s> OnThePath<'s> for luminus_rules::Judged<'s> {
     }
 }
 
-/// Marks where a part stands that is walked later (`Check::later`), and
-/// has the count keep the `match`es open there, for a search answered
-/// there (`Counting::mark_later`).
-// tidy(decides check_later): the one mark, which the index reads the log at
+/// Marks where a part stands that is walked later (`Check::later`): a
+/// search answered there stands at the mark (`StandingAt`).
+// tidy(decides check_later): the one mark of a part walked later
 pub fn later(check: &mut Checker<'_>) -> Later {
-    let later = check.typing().later();
-    if let Some(at) = later.stands_at() {
-        check.rules.counting().mark_later(at);
-    }
-    later
+    check.typing().later()
 }
 
 luminus_structures::field_setting!(

@@ -163,8 +163,8 @@ pub(crate) const QUESTIONS: &[Question] = &[
     // class read where `ghost function` stated a kind.
     Question { rule: "decides", name: "marked", texts: &[".marked()"], scope: &[Group::Checker] },
     Question { rule: "decides", name: "expression_marked", texts: &["Expression::Marked"], scope: &[Group::Checker] },
-    // A part walked later is marked through the search's index, which
-    // keeps the `match`es open there for a search answered there.
+    // A part walked later is marked in one place, where a search answered
+    // there finds its mark (`path_index.rs`, `later`).
     Question { rule: "decides", name: "check_later", texts: &["check.typing().later()"], scope: &[Group::Checker] },
     // A part the checker computes is walked apart: whoever walks it for
     // its value alone gives it up there (`computed_value`); any other

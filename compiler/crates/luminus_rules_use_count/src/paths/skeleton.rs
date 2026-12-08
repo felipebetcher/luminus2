@@ -1,7 +1,7 @@
 //! Where control gets on a path (`language/syntax.md`, `match`, Usage; A
-//! path that has ended): the one fold of it, which the replay runs
-//! forward over a member (`replay.rs`) and the search's index runs over
-//! each record with a trail (`luminus_checker_state`, `path_index.rs`).
+//! path that has ended): the one fold of it, which the engine runs
+//! forward over a member (`replay.rs`), for the final count and for the
+//! search's driver.
 //!
 //! Control never gets past the end of a path no value reaches, a binding
 //! that ends its path (rule 5, `paths.rs`, `binding_ends`), a call of a
@@ -12,11 +12,11 @@
 //! A branch begins where its `match` began; the `match` ends where control
 //! gets only where a branch returned and control got to the `match`.
 //!
-//! Each step gives back what undoes it (`Undone`), which the replay drops
-//! and the index keeps on its trail: the index reads a log that a
-//! checkpoint taken back cuts, and a trail of undos is exact for a log
-//! that is only grown and cut back to a prefix, as a backtracking solver
-//! keeps its trail.
+//! Each step gives back what undoes it (`Undone`), which the final count
+//! drops and the search's driver keeps on its trail: the driver reads a
+//! log that a checkpoint taken back cuts, and a trail of undos is exact
+//! for a log that is only grown and cut back to a prefix, as a
+//! backtracking solver keeps its trail.
 //!
 //! Time: O(1) for each step and each undo. Space: a flag for each
 //! function and two words for each `match` around the point.

@@ -42,8 +42,8 @@
 //! neither place holds the other, the relation the rules' look asks
 //! (`replay/uses.rs`, `within`). A fact of two tokens is stated where
 //! they were in hand together: no use of either came before the later of
-//! their bindings, the rule read off the search's index of the
-//! log (`luminus_checker_state`, `path_index.rs`, `bound_at`, `spent_before`). A premise, `sized` and `above`, is stated
+//! their bindings, as the count's driver of the search reads it
+//! (`luminus_checker_state`, `path_index.rs`, `bound_at`, `spent_before`). A premise, `sized` and `above`, is stated
 //! only where it computes to a type of one value.
 //!
 //! Time: for each node read, one lookup and the accesses under its key,
