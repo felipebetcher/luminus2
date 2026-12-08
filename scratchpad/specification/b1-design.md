@@ -133,18 +133,22 @@ not opened: the head refuses it as it does today.
   the step stands (`where_it_stands`), so a part the mend rests on is kept
   and solved before `named_tokens` reads it.
 
+- `loop_heads.rs`, `path` and `holds`: a call answers each value carried
+  before a part that the part's value at the entry names, and a part
+  kept is compared there with that value read over the tokens the call
+  gives (`given_before`), as a written variable is read as its current
+  value (`writes::telescoped`). Found in the build: a turn gives the
+  binder of `key` back, not the `key` around the loop.
+
 No other reader changes: `Rebinding` already writes a value of the scope
 outside over every binder a call gives (`given`), and a call of the join
-point is checked against its telescope by the rules.
+point is checked against its telescope by the rules. A shell that crosses
+the exit of the loop is opened there, as at any meeting (`failing.md`,
+D4).
 
-**Size**, counted from the readers: `part_unknowns` and the shared
-writer of a carried type, 60 to 80 lines, half of them moved; the
-application in `signature`, 5; `enters`, 5; `Body` and `solve`, 20 to
-30; `mended_at`, 10 to 15; the headers of `signature.rs` and `heads.rs`,
-20; a program of a real loop carrying such a record, in `tests/memory/`,
-20. About 150 to 200 lines, under the 300 that was feared.
+**Built**: six readers, the five above and `holds`, with the program of a real loop in `tests/memory/`.
 
-**A range carried through two loops** (`failing.md`, B1) is not this
+**A range carried through two loops** (`failing.md`, B17) is not this
 cause. No part there names a value carried before it. The cut inside the
 inner loop is a step that cannot wait, so it keeps the token's address
 part at its value at the entry; the path out holds only the rest after

@@ -7,8 +7,8 @@ meetings with the net, `pairs=all`. Git keeps what was closed.
 
 The quick run passes: `programs: 898 programs, 0 failed, 0 owed`. `OWED`
 is empty, and so is `tests/meetings/waits.txt`. What fails is in two
-places: the closing run (the meetings of B1, and E1 under the plain
-tuning), and the small programs below, which no test holds.
+places: the closing run (E1 under the plain tuning), and the small
+programs below, which no test holds.
 
 "Read" means the function named was read and the claim follows from it.
 "Probed" means small programs were run to narrow it. "Not read" means
@@ -21,7 +21,8 @@ right at run time: the text has no proof for it.
 | # | What | Today | Cause | Size | Difficulty | Matters for |
 |---|---|---|---|---|---|---|
 | A1 | A mend beside a token neither proved the same nor apart | accepted; the text says LUS4008 | read: `address.rs`, `by_address` reports a doubt only where nothing answers | 2 files, 100 to 200 lines | the text must decide first | neither: right at run time |
-| B1 | The 20 meetings of `mend_named_by_a_field` under `through-loop` | LUS4018 in 14, LUS2002 in 6 | probed: a part of the type of a carried token is a function of the written variables and the opened binder only, so `taken = [.(key)]`, the token carried before it, cannot be kept (`b1-design.md`) | 5 files, 150 to 200 lines | designed (`b1-design.md`, The second cause) | neither; the closing run |
+| B16 | A block written as a statement, a range cut inside it | LUS4018 at the use of the rest after it | not read: with the block bound, `u: Unit = { ... };`, it passes | unknown | needs reading | neither |
+| B17 | A loop given as the value of another loop's `break`, with a token around both | LUS4018 after them; LUS9003 where the two loops have one name | probed: the inner loop's result keeps the token in its field `_`, which nothing opens | 2 files, 50 to 150 lines by the reading | needs reading | neither |
 | B2 | M2: an entry that waits for its type and holds a call | LUS4008; now with a program | read before: `reserve_place`, `settle_reserved` | 3 to 5 files, 200 lines or more | needs a design | a cache: the answer follows when an unknown is solved |
 | B3 | R: a record opened into names before a loop that reads it whole | LUS4018, the same | read: `loops/handed.rs`, `handed_locals` | 2 files, about 100 lines | needs a design | neither |
 | B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | read: `sliced.rs`, `cut_by`, and `request.rs`, `decided`: no equation of two addresses of two types | 4 or 5 files, past 400 lines by the reading | designed (`b6-design.md`); waits on B14 and B15 | neither |
@@ -30,12 +31,13 @@ right at run time: the text has no proof for it.
 | B12 | `#[log]` before a forward declaration | LUS9004, then LUS1007 resting on it | not read | unknown | needs reading | neither |
 | B13 | A call that is no term, read by a hole of its branch | LUS9002, the budget `stack` | not read | unknown | needs reading | a cache: a budget decides |
 | B14 | Two tuples of a tuple type whose proof field reads the field before it, the first fields equal | LUS3002, "they differ at their heads" | not read: decided equality, the row of a tuple whose later field's type reads an earlier one | unknown | needs reading | neither |
-| B15 | `(e, .Reflexivity)` given where the equality of two such tuples is asked | LUS9003 at `writes.rs:512` | not read: a quote that escapes in the rule of the entries of a tuple | unknown | needs reading | neither |
+| B15 | `(e, .Reflexivity)` given where the equality of two such tuples is asked | LUS9003 at `writes.rs:512` | read: `fields_row` casts a field with no proof, which `construct` writes back through `written_back` | 3 files, 200 to 300 lines | designed: the row a telescope over the equalities before each field | neither |
 | C1 | What reads the value of a definition that failed | LUS2001 said beside the failure | read: a failed definition is written as an `external` | 21 files, more than a day | needs a design | neither |
 | C2 | LUS2057 at a type former declared ahead and defined with its header | warning, the same | not read | unknown | needs reading | neither |
 | C4 | Two errors on one term of a function the checker runs | LUS2029 and LUS2030 | not read | small | needs reading | neither |
 | D1 | `Gate(k)`, a type empty only by cases | LUS4023 | the text does not say | none until the text says | the text must decide first | neither |
 | D2 | `Plain` of a `type` whose index leaves one constructor | LUS3005; one case LUS3001 | read: `whole` and `apart_in` of `bytes.lus`, the table of instances (`instances.rs`, `from_table`) | the index: `bytes.lus`, three lemmas, `model/`; the array: unknown | the owner decided the index; each half needs a design | neither |
+| D4 | A shell that crosses a meeting, its `taken` naming a token that crosses before it | LUS4018 at the mend after it | the text opens the part (syntax.md, Where paths meet, Parts that differ) | none until the text says; then `crossing.rs` and `decision.rs`, the tuple of the meeting a telescope over what crosses | the text must decide first | neither |
 | D3 | A candidate whose argument is a `match` that waits, every branch of another former | answers, LUS4020 | the text says such a candidate answers | none until the text says | the text must decide first | neither |
 | E1 | `examples/lanes.lus` and `examples/tagged.lus` under the plain tuning | LUS9002, the budget `steps` | the shortcuts carry the count | unknown | needs a design | a cache: a budget passed depends on the work a shortcut saves |
 | E2 | `region_operations.lus` and `an_address_moved_back...` cost the most | 4.3G and 64.6G as written | read in part: a neutral opened again at each comparison | unknown | needs a design | a cache, as E1 |
@@ -91,57 +93,6 @@ step = function (n: Natural, pair: Pointer(Pair), places: ghost Pair, record: Ac
 ```
 
 ## Refused where the text accepts
-
-### B1. The 20 meetings of `mend_named_by_a_field` under `through-loop`
-
-`cargo test -p luminus_cli --test programs -- net=meetings pairs=all
-memory/mend_named_by_a_field` says 20 failed, the 20 of
-`scratchpad/structure/pairs/memory.txt`: LUS4018 in 14, and LUS2002 in 6
-(`through-loop` with `under-waiting-match`, `under-default` or
-`binding-with-else`, in either order). Each meeting is the program with
-the value of a statement passed through a loop that leaves at once.
-
-The cause, probed, and the fix, designed, are in `b1-design.md`, The
-second cause. The program carries a record whose
-field `shell` names the field `key` before it (`taken = [.(key)]`). The
-head makes the part for `taken` outside the record's fields, so the mend,
-which cannot wait, cannot keep it, and finds no token named in `taken`.
-The 6 of LUS2002 are the same request left open to the end of its
-statement: read so, not run.
-
-```
-(Pointer, Access, Shell) = std.memory;
-external Key: tracked Type;
-#[instance]
-external no_mask_of_key: NoMask(Key);
-Locked = type { (count: u64, key: Key) };
-mended = function (at: Pointer(Locked), v: ghost Locked,
-    parts: (count: Access(at.count.pointer, v.count), key: Key, shell: Shell(at, v, taken = [.(key)])))
-    -> (whole: Access(at, v)) {
-    { meeting: (whole: Access(at, v)) = loop meeting_loop { meeting_loop.break((whole = _)) }; meeting } // LUS4018
-};
-```
-
-A range of a token carried through two loops is a further case, which no
-meeting of the folders holds: the program below passes as written, and
-under `through-loop` (18 meetings) the inner loop asks the token whole,
-`Access(at_offset(at, i), .Initialized(c))`, where only the rest after
-its first cell is held (LUS4018). Not read further.
-
-```
-(Pointer, Access, at_offset) = std.memory;
-external consume: function (k: Natural = _, at: ghost Pointer(Array(u64, k)), c: ghost Array(u64, k) = _, held: Access(at, c) = _) -> Unit;
-after_one = function (n: Natural, at: Pointer(Array(u64, n)), i: Natural, inside: i < n,
-    c: ghost Array(u64, truncated_difference(n, i)),
-    tail: Access(at_offset(at, i, count = truncated_difference(n, i)), c)) -> Unit {
-    loop meeting_loop {
-        consume(at = at_offset(at, i, count = 1));
-        meeting_loop.break(.())
-    };
-    consume(at = at_offset(at, .Successor(i), count = truncated_difference(truncated_difference(n, i), 1)));
-    .()
-};
-```
 
 ### B2. M2: an entry that waits for its type and holds a call
 
@@ -348,6 +299,71 @@ by_call = function (token: Token) -> (token: Token, r: u64) {
 };
 ```
 
+### B16. A block written as a statement, a range cut inside it
+
+LUS4018 at the second `consume`: no access is in scope for the rest
+after the first cell. The end of a block is a meeting of one path
+(syntax.md, Where paths meet), and the token the cut left leaves it. With
+the block bound, `u: Unit = { ... };`, it passes, and so it does with the
+block written as a loop that leaves at once. Not read.
+
+```
+(Pointer, Access, at_offset) = std.memory;
+external consume: function (k: Natural = _, at: ghost Pointer(Array(u64, k)), c: ghost Array(u64, k) = _, held: Access(at, c) = _) -> Unit;
+after_one = function (n: Natural, at: Pointer(Array(u64, n)), i: Natural, inside: i < n,
+    c: ghost Array(u64, truncated_difference(n, i)),
+    tail: Access(at_offset(at, i, count = truncated_difference(n, i)), c)) -> Unit {
+    {
+        consume(at = at_offset(at, i, count = 1));
+        .()
+    };
+    consume(at = at_offset(at, .Successor(i), count = truncated_difference(truncated_difference(n, i), 1)));   // LUS4018
+    .()
+};
+```
+
+### B17. A loop given as the value of another loop's `break`
+
+The range of a token carried through two loops, which `through-loop`
+showed in 18 meetings of B1's program (the inner loop asked the token
+whole, `Access(at_offset(at, i), .Initialized(c))`, where only the rest
+after its first cell was held), comes down to no range and no cut. A
+token around two loops, the inner one written as the value of the outer
+one's `break`, is lost after them: LUS4018 at `(whole = _)`. With
+`(whole = whole)` it says why: "`loop inner { inner.break(.()) }._` is
+used once, and a path ends without using it". The inner loop's result is
+the tuple of its value and the tokens that leave it, the token in its
+field `_`, and nothing opens that field. Bound first, `v: Unit = loop
+inner { ... }; outer.break(v)`, it passes, and so does a block or a call
+in the place of the inner loop. Where both loops are named
+`meeting_loop`, as the rewrite writes them, it is LUS9003, "this reads
+what is not known yet".
+
+The text accepts it. values.md, `loop`, The carried type: "The entry of
+a loop, each call of its name and each exit are one meeting", and
+syntax.md, Where paths meet: "A token in scope at a meeting leaves as a
+token of the scope outside, whether a local named it or not, or in the
+value." The token leaves the inner loop at its exit and the outer one at
+its `break`. What values.md says of a step inside the loop, "A part such
+a step reads is kept, its value at the entry, and a call that gives it
+another value is LUS2001 at the call. Where a turn changes it, the loop's
+list states the token as an invariant", is not what fails here: neither
+loop turns.
+
+Probed, not read to the line: a part whose tuple holds what leaves it is
+opened in front of its statement (`writes.rs`), and a `break` hands its
+value to the outer loop's meeting (`jumps.rs`, `jumped`;
+`meetings::meeting::broken`), which asks what is live before anything
+opens the inner tuple. 2 files, 50 to 150 lines by that reading.
+
+```
+(Pointer, Access) = std.memory;
+kept = function (at: Pointer(u64), v: ghost u64, whole: Access(at, v)) -> (whole: Access(at, v)) {
+    u: Unit = loop outer { outer.break(loop inner { inner.break(.()) }) };
+    (whole = _)   // LUS4018
+};
+```
+
 ## Messages and warnings
 
 ### B14. Two tuples whose proof field reads the field before it
@@ -367,12 +383,31 @@ pairs = function (r: Natural, m: Natural, e: r == m) -> Equal(T = (k: Natural, h
 
 LUS9003, "what the compiler reads at
 `luminus_rules_typing/src/kernel/readback/writes.rs:512` is malformed",
-at `.Reflexivity` in `equal = (e, .Reflexivity)`. theory.md, Equality: the
-equality of two values of a tuple type is the tuple of the equalities of
-their fields, the second here of two proofs of one proposition. Not read;
-`writes.rs` there turns a quote that escapes (`OutOfScope`, `Occurs`,
-`OtherType`) into a fault, likely the field's type holding a cast with no
-proof, which no term says.
+at `.Reflexivity` in `equal = (e, .Reflexivity)`. The text accepts it:
+the equality at a tuple type is the tuple of the equalities of the
+fields, "the field of `a` is cast along `ap` of its type over the
+earlier fields" (theory.md, Equality), here a proof of `r == m`, and
+"Two proofs of one proposition convert" (theory.md, Conversion).
+
+Read, with the trace of the fault: `construct`
+(`luminus_checker`, `constructors.rs`) checks `.Reflexivity` against
+the row's second field, `Equal(T = r == m, cast(...), e)`, and takes its
+parameters from that type through `written_back`. The cast there is the
+one `fields_row` (`luminus_rules_conversion`, `equality.rs`) made with no
+proof (`cast_value`), since the row's types are one run of values found
+when the row is opened (`RowNode::Fields`), over no binder. The quote
+refuses a cast with no proof, "no term says it" (`quote.rs`), and
+`stated_value` makes that the fault. `give_cast`, the rows of two types
+of one shape, makes the same cast. Given in the field as `_`, or at the
+top as `e == f`, it passes: nothing is written back.
+
+The fix at the cause: the row of the fields is a telescope over the
+equalities of the fields before each, as the row `Over` is over its
+binders, and each field's cast is along `ap` of its type over those
+fields, at the equalities given, so a term says it. 3 files of
+`luminus_rules_conversion` and `luminus_values` (`equality.rs`,
+`telescope.rs`, `nodes.rs`), 200 to 300 lines by the reading: past the
+bound of this task, not begun.
 
 ```
 (Pointer, at_offset) = std.memory;
@@ -529,6 +564,42 @@ as a call that waits, answers as well", so the library names the `Seen` it
 means (`seen = seen_written`). The text could decide instead that a
 candidate whose argument is a `match` that waits, every branch of which
 has another former, does not answer. Nothing fails as written.
+
+### D4. A shell that crosses a meeting, its `taken` naming a token that crosses before it
+
+LUS4018 at `(whole = _)`. Both branches cut the access, and the three
+pieces cross the meeting. The shell's `taken` is `[.(key)]` on each
+path, the `key` of that path, a local of the `match`, so the meeting
+opens it (`crossing.rs`, `names_inside`), an erased value each path
+gives, and the mend after finds no token named in it. The text opens it:
+"The parts of a token's type that differ between the paths are opened"
+(syntax.md, Where paths meet), and on each path the part names that
+path's token. The text could decide that a part naming a token that
+crosses before it, on every path, is that token as it leaves, the tuple
+of the meeting a telescope as the join point of a loop is (values.md,
+`loop`, The carried type). Then `crossing.rs` would write the part as
+the field before it, and `decision.rs` give it at each end. A loop's
+exits meet so too: a shell carried through a loop and mended after it
+is refused the same way, and mended at the exit inside the loop it
+passes (`tests/memory/a_shell_carried_through_a_loop_names_the_token_before_it.lus`).
+
+```
+(Pointer, Access, Shell) = std.memory;
+external Key: tracked Type;
+#[instance]
+external no_mask_of_key: NoMask(Key);
+Locked = type { (count: u64, key: Key) };
+external cut: function (at: ghost Pointer(Locked), v: ghost Locked, whole: Access(at, v))
+    -> (count: Access(at.count.pointer, v.count), key: Key, shell: Shell(at, v, taken = [.(key)]));
+branched = function (flag: Bool, at: Pointer(Locked), v: ghost Locked, whole: Access(at, v))
+    -> (whole: Access(at, v)) {
+    match flag {
+        .Yes { cut(at = at, v = v, whole = _); }
+        .No { cut(at = at, v = v, whole = _); }
+    };
+    (whole = _)   // LUS4018
+};
+```
 
 ## Costs and budgets
 

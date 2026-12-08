@@ -6,8 +6,12 @@
 //! **The parts.** A value used once that a loop carries, whose type is a
 //! former called on arguments, is typed at the head of a turn as that
 //! former called on one unknown for each argument, made in the join
-//! point's telescope where its binder stands (`luminus_checker`, `signature.rs`, `signature`).
-//! The join point has one more binder, erased, after its written
+//! point's telescope where its binder stands (`luminus_checker`, `signature.rs`, `signature`):
+//! a function of the binders before it, the written variables, the opened
+//! binder and the values carried before it, as a telescope types each
+//! binder over those before it. So a part kept at its value at the entry
+//! may name a token carried before it, as a shell's `taken` names a field
+//! of the record it was cut from. The join point has one more binder, erased, after its written
 //! variables: the opened parts, whose type is an unknown solved, once the
 //! body is walked, to the tuple of their types, as a lambda's environment
 //! is (`luminus_checker`, `environment.rs`).
@@ -32,7 +36,8 @@
 //! step that compares a part with a value fixes it to that value, as any
 //! unknown is fixed; a step that must read a part it cannot fix waits on
 //! it. A call of the loop is a path: it reads which token answers each
-//! part's token there, as an end of a `match` does (`luminus_checker`, `meetings.rs`): the
+//! part's token there, and each value carried before it that a part's
+//! value at the entry names, as an end of a `match` does (`luminus_checker`, `meetings.rs`): the
 //! binder itself where no use on the path spent it, else the live token
 //! of its former that keeps the most of its type. Its arguments are the
 //! path's values of the parts. The call then waits on the type of the
@@ -44,7 +49,9 @@
 //! through the view of its type, in the order of their bindings; else
 //! opened. Each part starts at its first candidate. A round compares, at
 //! every call, each part not opened with what its candidate is there, the
-//! value at the entry or the variable read over the current values, by
+//! value at the entry or the variable read over the current values, and
+//! each value carried before the part that the value at the entry names
+//! read as the token the call gives for it (`named_before`), by
 //! conversion and then decided equality (`meetings::same_part`), with
 //! every part solved to its candidate in an attempt given up after. Every
 //! part that fails at some call moves to its next candidate, all at once,
@@ -205,13 +212,14 @@ pub type LogStart = (crate::log_entries::Log, Value);
 
 /// The body of the loop as the decision reads it: how the scope around
 /// reads over its binders (the binders a call gives, the first at
-/// `level`), and the binders each part is a function of, the written
-/// variables and the opened binder.
+/// `level`), those binders, of which a part is a function of the ones
+/// before its value, and the opened binder among them.
 pub struct Body {
     rebinding: Rebinding,
     level: WriterLevel,
     given: usize,
     spine: Vec<luminus_rules::Local>,
+    opened: Option<luminus_rules::Local>,
 }
 
 /// A call of the loop: where it stood, by the unknown that stands for
@@ -287,7 +295,9 @@ impl<'s> Head<'s> {
 }
 
 /// The body of the loop begins: how it reads the scope around, and the
-/// binders each part is a function of.
+/// binders a call gives, the written variables, the opened binder and
+/// what is carried, of which each part is a function of those before
+/// its value.
 pub fn enters(
     asking: &mut crate::view::AskingKept<'_>,
     head: usize,
@@ -295,11 +305,13 @@ pub fn enters(
     binders: &[luminus_rules::Local],
 ) {
     let spine = binders.to_vec();
+    let opened = spine.get(asking.heads[head].written.len()).copied();
     let body = Body {
         rebinding,
         level,
         given,
         spine,
+        opened,
     };
     asking
         .heads
@@ -417,6 +429,32 @@ pub fn stands(check: &mut AskingKept<'_>, head: usize, path: usize, at: Unknown)
         let before = head.paths[path].at.replace(at);
         ((), Change::PathAt { path, before })
     });
+}
+
+/// The values carried before a part's own whose local outside its value
+/// at the entry names, by their place, with that local: a call gives a
+/// token for each, and the part kept is its value at the entry read over
+/// those tokens (`language/values.md`, `loop`, The carried type).
+/// O(the locals the value names, and the values carried before it).
+pub fn named_before(
+    check: &mut Asking<'_, '_>,
+    head: usize,
+    part: usize,
+) -> Stopping<Vec<(usize, luminus_rules::Local)>> {
+    let entry = check.asking.heads[head].parts[part].entry;
+    let named =
+        luminus_rules::HoldsCounting::counting(&mut check.checker.rules).locals_named(entry)?;
+    let at = &check.asking.heads[head];
+    let Some(body) = at.body.as_ref() else {
+        return Ok(Vec::new());
+    };
+    let first = at.written.len() + usize::from(body.opened.is_some());
+    Ok((0..at.parts[part].carried)
+        .filter_map(|index| {
+            let local = body.rebinding.stood_for(first + index)?;
+            named.contains(&local).then_some((index, local))
+        })
+        .collect())
 }
 
 /// The token that answers a value carried at a call, as at an end of a
@@ -909,12 +947,16 @@ fn solve(check: &mut Asking<'_, '_>, head: usize, part: usize, choice: Choice) -
     let Some(value) = value_of(check, head, part, choice)? else {
         return Ok(false);
     };
+    // The binders before the part's value: the written variables, the
+    // opened binder and what is carried before it.
+    let before =
+        check.asking.heads[head].written.len() + 1 + check.asking.heads[head].parts[part].carried;
     let (Some(type_), Some(spine)) = (
         check.checker.rules.converting().entry_type(unknown),
         check.asking.heads[head]
             .body
             .as_ref()
-            .map(|body| body.spine.clone()),
+            .and_then(|body| body.spine.get(..before).map(<[_]>::to_vec)),
     ) else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
@@ -951,11 +993,10 @@ fn value_of(
         let part = &check.asking.heads[head].parts[part];
         (part.entry, part.type_)
     };
-    let Some((rebinding, level, given, opened)) =
-        check.asking.heads[head].body.as_ref().map(|body| {
-            let opened = body.spine.last().copied();
-            (body.rebinding.clone(), body.level, body.given, opened)
-        })
+    let Some((rebinding, level, given, opened)) = check.asking.heads[head]
+        .body
+        .as_ref()
+        .map(|body| (body.rebinding.clone(), body.level, body.given, body.opened))
     else {
         return Err(luminus_rules::Wrong::malformed().into());
     };

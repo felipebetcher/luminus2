@@ -8,15 +8,15 @@ file says the counts and what remains that no failing program shows.
 
 | What | Count |
 |---|---|
-| The quick run | 898 programs, 0 failed |
+| The quick run | 899 programs, 0 failed |
 | `OWED` (`luminus_cli/tests/runner`) | none, and none kept out |
 | `tests/meetings/waits.txt` | empty |
-| Meetings under `pairs=all` | 20 failed, of 1 program (`failing.md`, B1) |
+| Meetings under `pairs=all` | 0 failed in `memory/` (`scratchpad/structure/pairs.sh memory`), where the 20 of B1 were |
 | The closing run under the plain tuning | 2 programs pass the budget `steps` (`failing.md`, E1) |
 | `RULES_OWED` (`coverage.rs`) | 4 rules, of `compilation.md`: a program that runs |
 | `sections_have_refusals` | passes |
 | Decisions open | none |
-| Entries of `failing.md` | 28 open, 6 of them with no program, and 3 notes of the structure |
+| Entries of `failing.md` | 30 open, 6 of them with no program, and 3 notes of the structure |
 
 ## What remains that no failing program shows
 
