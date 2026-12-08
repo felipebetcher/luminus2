@@ -136,7 +136,14 @@ pub(crate) fn statement_ends(
                 }
                 Err(wrong) => Stop::from(wrong),
             };
-            luminus_checker_report::blame::blame_ended(&mut check.checker, stop, at_node(root));
+            {
+                let ended = luminus_checker_report::blame::wait_said(
+                    &mut check.checker,
+                    stop,
+                    at_node(root),
+                );
+                luminus_checker_report::blame::blame_ended(&mut check.checker, ended, at_node(root))
+            };
             // Or it rests on an error an earlier statement said, as the
             // definition of a name whose declaration failed.
             debug_assert!(
@@ -176,17 +183,38 @@ pub(crate) fn statement_ends(
     // unfolds once its cycle is closed.
     for (owed, member) in check.statement_owed.known_owed.take() {
         if let Err(stop) = role_owed(check, owed, member) {
-            luminus_checker_report::blame::blame_ended(&mut check.checker, stop, at_node(root));
+            {
+                let ended = luminus_checker_report::blame::wait_said(
+                    &mut check.checker,
+                    stop,
+                    at_node(root),
+                );
+                luminus_checker_report::blame::blame_ended(&mut check.checker, ended, at_node(root))
+            };
         }
     }
     for (attribute, member) in check.statement_owed.instances_owed.take() {
         if let Err(stop) = instance_owed(check, attribute, member) {
-            luminus_checker_report::blame::blame_ended(&mut check.checker, stop, at_node(root));
+            {
+                let ended = luminus_checker_report::blame::wait_said(
+                    &mut check.checker,
+                    stop,
+                    at_node(root),
+                );
+                luminus_checker_report::blame::blame_ended(&mut check.checker, ended, at_node(root))
+            };
         }
     }
     for (binders, type_) in check.statement_owed.defaults_owed.take() {
         if let Err(stop) = defaults_owed(check, &binders, type_) {
-            luminus_checker_report::blame::blame_ended(&mut check.checker, stop, at_node(root));
+            {
+                let ended = luminus_checker_report::blame::wait_said(
+                    &mut check.checker,
+                    stop,
+                    at_node(root),
+                );
+                luminus_checker_report::blame::blame_ended(&mut check.checker, ended, at_node(root))
+            };
         }
     }
     walked

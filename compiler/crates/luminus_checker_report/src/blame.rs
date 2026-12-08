@@ -13,48 +13,33 @@ use luminus_checker_state::waited::{AnswerOrWait, Ended, Waited};
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_rules::Wrong;
 
-/// `blame` where a statement ends: a wait that reaches it was kept by no
-/// place, which is a fault of the compiler, whatever step it was: a step
-/// that meets an unknown where the run can wait keeps its work
-/// (`luminus_checker_state`, `Stop`), and only what is still open where
-/// the definition ends cannot be inferred. The one place that says so.
-// tidy(waits stop_waits): the one place a wait no place kept is said: a fault of the compiler where
-// a statement ends
+/// `blame` where a statement ends, of an end that holds no wait: each
+/// walk of the statement said its own at its door (`wait_said`).
 pub fn blame_ended<'s, C: crate::printer::Says<'s>>(
     check: &mut Checker<'s, C>,
-    stop: Stop,
+    ended: Ended,
     at: impl Where,
 ) -> Reported {
-    match blame(check, stop, at) {
-        // A wait where a part of the statement failed may rest on it,
-        // whose error was said.
-        Stop::Waits(_)
-            if luminus_checker_state::unknowns::a_part_failed(
-                check,
-                luminus_checker_state::unknowns::Asked::WherePathsMeet,
-            ) => {}
-        Stop::Waits(_) => {
-            let place = at.place(&check.here);
-            check.said.say(Diagnostic::new(
-                Code::CompilerFault,
-                place,
-                Message::new(
-                    "this reads what is not known yet, and the compiler did not wait for it: a fault of the compiler",
-                ),
-            ));
-        }
-        Stop::Reported => {}
+    match ended {
+        Ended::Reported => {}
         // `blame` says every refusal.
-        Stop::Refusal(refused) => said(check, refused, at),
+        Ended::Refusal(refused) => said(check, refused, at),
     }
     Reported
 }
 
-/// A stop whose wait goes no further: the wait is said at `at`, as where
-/// a statement ends (`blame_ended`), and the rest passes on as it is. A
-/// step taken up where it woke ends here, at its own place
-/// (`luminus_checker_state`, `unknowns.rs`, `drain_since`): passed out
-/// of the drain, its wait would be named at whatever part drained.
+/// A stop whose wait goes no further: the wait is said at `at`, and the
+/// rest passes on as it is. A wait that reaches it was kept by no place,
+/// which is a fault of the compiler, whatever step it was: a step that
+/// meets an unknown where the run can wait keeps its work
+/// (`luminus_checker_state`, `Stop`), and only what is still open where
+/// the definition ends cannot be inferred. A part's door, a form's and a
+/// step taken up where it woke end here, each at its own place
+/// (`luminus_checker_state`, `unknowns.rs`, `drain_since`): passed on,
+/// the wait would be named at whatever drained or ended. The one place
+/// that says so.
+// tidy(waits stop_waits): the one place a wait no place kept is said: a fault of the compiler at the
+// door it reached
 pub fn wait_said<'s, C: crate::printer::Says<'s>>(
     check: &mut Checker<'s, C>,
     stop: Stop,
@@ -63,7 +48,24 @@ pub fn wait_said<'s, C: crate::printer::Says<'s>>(
     match Waited::keeping(stop) {
         Err(ended) => ended,
         Ok(AnswerOrWait::Waits(_)) => {
-            blame_ended(check, stop, at);
+            // Where the definition is finishing, what is open cannot be
+            // inferred (`blame`, LUS2002). Otherwise a wait where a part
+            // of the statement failed may rest on it, whose error was said.
+            if let Stop::Waits(_) = blame(check, stop, at)
+                && !luminus_checker_state::unknowns::a_part_failed(
+                    check,
+                    luminus_checker_state::unknowns::Asked::WherePathsMeet,
+                )
+            {
+                let place = at.place(&check.here);
+                check.said.say(Diagnostic::new(
+                    Code::CompilerFault,
+                    place,
+                    Message::new(
+                        "this reads what is not known yet, and the compiler did not wait for it: a fault of the compiler",
+                    ),
+                ));
+            }
             Ended::Reported
         }
     }

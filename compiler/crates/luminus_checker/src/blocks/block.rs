@@ -170,7 +170,9 @@ fn statements_and_value<'s>(
             crate::places::place::binder_cells(check, node, &owed)
         })
         .map_err(|stop| {
-            luminus_checker_report::blame::blame_ended(&mut check.checker, stop, at_node(node))
+            let ended =
+                luminus_checker_report::blame::wait_said(&mut check.checker, stop, at_node(node));
+            luminus_checker_report::blame::blame_ended(&mut check.checker, ended, at_node(node))
         });
     }
     for item in items {
@@ -187,7 +189,12 @@ fn statements_and_value<'s>(
             .and_then(|()| crate::paths::path_end::close(check, item, first, Closing::Statement))
             .and_then(|()| crate::statement_end::members_owed::members_end(check))
             .map_err(|stop| {
-                luminus_checker_report::blame::blame_ended(&mut check.checker, stop, at_node(item))
+                let ended = luminus_checker_report::blame::wait_said(
+                    &mut check.checker,
+                    stop,
+                    at_node(item),
+                );
+                luminus_checker_report::blame::blame_ended(&mut check.checker, ended, at_node(item))
             });
         if walked.answer().is_none() {
             break;

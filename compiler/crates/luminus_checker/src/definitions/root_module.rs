@@ -72,7 +72,8 @@ pub(crate) fn defined(check: &mut Asking<'_, '_>) {
     };
     let at = luminus_checker_state::checker::name(main.name());
     if let Err(stop) = typed(check, member, at) {
-        luminus_checker_report::blame::blame_ended(check.checker, stop, at);
+        let ended = luminus_checker_report::blame::wait_said(check.checker, stop, at);
+        luminus_checker_report::blame::blame_ended(check.checker, ended, at);
     }
 }
 

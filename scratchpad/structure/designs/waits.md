@@ -566,3 +566,38 @@ a later solution could answer otherwise:
   (`layer.rs:39`). This design does not settle that.
 - **The text.** Rows 7, 13, 26, 61, 62 and 64 wait on a reading of the
   text, not of the code.
+
+## Left 2: a walk of a statement form goes through a door
+
+Counted again on `fb7fb687a`, since the branch of Waits 4's count is
+gone. The two `statement` walks (`blocks/statement.rs`,
+`definitions/statement.rs`) typed to return `Ending`: rustc flags 29
+places, 2 callers that hand the walk to `ended` and 27 inside. Of the
+27, 17 are walks of a form or rules called in one, and 10 hand on an
+error said (`new_name`, `error_found_by`, `not_built`), which is
+`Stop::Reported` and no wait.
+
+**The door.** `form_walked` (`walk/entries.rs`) runs a form's walk with
+its own `Stopping`, and turns what leaves it into `Ended` at the form's
+node: a wait is said there (`wait_said`), a refusal and a report pass on
+to the statement's root as before. So no error changes its line, and a
+wait is said nearer its place. A part's door does more: it opens a
+record of events and drains at its end. A statement form has no record
+of its own and takes nothing woken at its end beyond what its statement
+end takes, so its door is the saying alone.
+
+**The layer under.** Five walks of different kinds through the door:
+`module_bound`, `name_bound`, `bind` (a value alone, a loop among them),
+the binding by a pattern (`scrutinee_walked` to `case_on`) and `write`.
+Each opens 0 places beneath it, since the door keeps the walk's own
+type inside. "Typing one opens the layer under it" was true of typing
+the walk itself; a door at its call is the line, as for a part.
+
+**A statement of a definition** is one form, walked through one door at
+the part it walks first: its value, or its declared type.
+
+**The end of a statement.** `blame_ended` takes `Ended` and has no arm
+for a wait; `wait_said` is the one place a wait no place kept is said.
+The chain that runs after a statement's walk keeps `Stopping` and says
+its wait by `wait_said` at 7 places (`failing.md`, A wait said where a
+statement ends). They are not presses yet.
