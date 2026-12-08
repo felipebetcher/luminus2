@@ -786,6 +786,20 @@ fn met<'s>(
     if check.meetings[meeting].decided.is_some() {
         return give(check, node, given, expected);
     }
+    given_once_decided(check, node, given, expected)
+}
+
+/// An end that gives once its meeting is decided: a step that waits on
+/// what the result still waits on (`steps.rs`, `Step::Meet`). Taken up
+/// before the meeting is decided, as where a loop's head is decided first
+/// and a call of its join point fixes part of the result, it waits again
+/// on what is left open: the decision solves that too.
+pub(crate) fn given_once_decided(
+    check: &mut Walking<'_>,
+    node: Node,
+    given: Given,
+    expected: Expected,
+) -> Stopping<Typed> {
     let Some(on) = check
         .checker
         .rules

@@ -1,0 +1,22 @@
+// values.md, `loop`, The carried type: the entry, each call of its name
+// and each exit are paths, and the exits meet as the ends of a `match`
+// do. Here the loop carries an access whose content a write changes, so
+// its head has a part it decides once the body is walked, and `record`
+// stays outside and crosses the exits. A call of the loop, taken up once
+// the head is decided, fixes part of what the exits give before their
+// meeting is decided; the exit waits on the rest.
+(Pointer, Access) = std.memory;
+Pair = type { (first: u64, second: u64) };
+written = function (n: Natural, pair: Pointer(Pair), places: ghost Pair, record: Access(pair, places), //~ RULE values.md#loop/the-carried-type
+    bytes: Pointer(Array(u8, n)), cells: ghost Array(u8, n), data: Access(bytes, cells),
+    count: u64, same: count == n)
+    -> (record: Access(pair, _) = _, data: Access(bytes, _) = _) {
+    i: u64 = 0;
+    loop turn (i_ok: i <= n, now: ghost Array(u8, n), data: Access(bytes, now)) {
+        .Yes = i < count else { .No { } };
+        mutable bytes[i] = 0;
+        mutable i = i + 1;
+        turn()
+    };
+    (record = _, data = _)
+};

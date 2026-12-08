@@ -354,6 +354,9 @@ pub(crate) fn give<'s>(
     given: Given,
     expected: Expected,
 ) -> Stopping<Typed> {
+    if check.meetings[given.meeting].decided.is_none() {
+        return crate::meetings::meeting::given_once_decided(check, node, given, expected);
+    }
     let Given {
         meeting,
         end,

@@ -22,7 +22,6 @@ is right at run time and that the text has no proof for.
 | # | What | Today | Cause | Size | Difficulty | Matters for |
 |---|---|---|---|---|---|---|
 | A1 | A mend beside a token neither proved the same nor apart | accepted; the text says LUS4008 | read: `address.rs`, `by_address` reports a doubt only where nothing answers | 2 files, 100 to 200 lines | the text must decide first | neither: right at run time |
-| A2 | A loop that carries an access to an array and writes a cell, another token beside | LUS9003 at `meetings/decision.rs:367` | read: `give` runs before the meeting is decided | 1 or 2 files, 20 to 60 lines | the fix is known | a fault; no program of the library has it |
 | B1 | The 38 meetings under `through-loop` | the same 38: LUS4008 in 32, LUS2002 in 6 | probed: a carried token whose address has steps is read at the loop's head as a part with none | 2 or 3 files, 50 to 150 lines | needs a design | neither; the closing run |
 | B2 | M2: an entry that waits for its type and holds a call | LUS4008; now with a program | read before: `reserve_place`, `settle_reserved` | 3 to 5 files, 200 lines or more | needs a design | a cache: the answer follows when an unknown is solved |
 | B3 | R: a record opened into names before a loop that reads it whole | LUS4018, the same | read: `loops/handed.rs`, `handed_locals` | 2 files, about 100 lines | needs a design | neither |
@@ -57,7 +56,7 @@ is right at run time and that the text has no proof for.
 | G2 | The layers of the rules after the ports | no program fails | read | unknown | needs a design | neither |
 | G3 | What an order of the work still reaches | no program fails | read | unknown | needs a design | a cache: an answer read "no" of an unknown |
 
-## Accepted where the text refuses, and faults
+## Accepted where the text refuses
 
 ### A1. A mend beside a token neither proved the same nor apart
 
@@ -92,32 +91,6 @@ step = function (n: Natural, pair: Pointer(Pair), places: ghost Pair, record: Ac
     mutable pair.first = first;
     keep(pair = pair);                                    // accepted
     (data)
-};
-```
-
-### A2. A loop that writes a cell, with another token beside
-
-LUS9003 at the exit, "what the compiler reads at
-`luminus_checker/src/meetings/decision.rs:367` is malformed". Read: `give`
-reads `meeting.decided`, which is not set. The end of the meeting of the
-exits is given (`Step::Meet`) once the type it waits on is solved, and
-here that type is solved before the meeting is decided. Without `record`,
-or without the write, it says what the text says. The fix is known: the
-step is taken up once its meeting is decided, not only once its type is
-solved (`walk/steps.rs`, `meetings/`).
-
-```
-(Pointer, Access) = std.memory;
-Pair = type { (first: u64, second: u64) };
-m = function (n: Natural, pair: Pointer(Pair), places: ghost Pair, record: Access(pair, places),
-    bytes: Pointer(Array(u8, n)), cells: ghost Array(u8, n), data: Access(bytes, cells))
-    -> (record: Access(pair, _) = _, data: Access(bytes, _) = _) {
-    loop turn (now: ghost Array(u8, n), data: Access(bytes, now)) {
-        .Yes = 0 < n else { .No { } };            // LUS9003
-        mutable bytes[0] = 0;
-        turn()
-    };
-    (record = _, data = _)
 };
 ```
 
