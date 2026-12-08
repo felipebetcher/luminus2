@@ -21,12 +21,14 @@
 //! `dmb ish`. On x86-64 a load and a store at an order other than
 //! `seq_cst` are plain moves. Neither emits anything else around them.
 //!
-//! **A read whose order does not acquire never passes a later store**
-//! (`language/compilation.md`, Atomics), which C11 allows of `monotonic`
-//! and which arm64 does with `ldr` then `str` to another address. Such a
-//! read is written at `acquire`, and a read that writes at `.Release` at
-//! `acq_rel`: one instruction (`ldapr`, `ldadda`, `casa`, and their
-//! kin), which LLVM keeps before every later access. Boehm (WG21 P1217R2,
+//! **The text asks more of a read than C11 does**: "A read whose order
+//! does not acquire never passes a later store" (`language/compilation.md`,
+//! Atomics). C11 allows it of `monotonic`: LLVM may move a `monotonic`
+//! load past a later store, and arm64 does with `ldr` then `str` to
+//! another address. So such a read is written at `acquire`, and a read
+//! that writes at `.Release` at `acq_rel`: one instruction (`ldapr`,
+//! `ldadda`, `casa`, and their kin), which LLVM and both targets keep
+//! before every later access. Boehm (WG21 P1217R2,
 //! read, after Ou and Demsky, OOPSLA 2018) keeps only the order of a load
 //! before a later store, by a branch never taken after it, which costs
 //! less than an acquire on arm64; LLVM's text keeps no dependency and no
