@@ -182,9 +182,10 @@ pub(crate) fn on_large_stack<T: Send>(work: impl FnOnce() -> T + Send) -> T {
 /// where the module is the same (`luminus_cli::Base`); a module of the
 /// library beyond those is checked by the first program that reaches
 /// it and kept in the base for the programs after it. A program with a
-/// library of its own takes none.
+/// library of its own takes none. A base whose check panicked fails
+/// every program over it with its message (`made_once`).
 pub(crate) fn base(limits: Limits) -> Arc<Base> {
-    type Bases = Mutex<Vec<(Limits, Arc<OnceLock<Arc<Base>>>)>>;
+    type Bases = Mutex<Vec<(Limits, Arc<OnceLock<Result<Arc<Base>, String>>>)>>;
     static BASES: Bases = Mutex::new(Vec::new());
     let cell = {
         let mut bases = BASES.lock().expect("no base is made under the lock");
@@ -197,7 +198,7 @@ pub(crate) fn base(limits: Limits) -> Arc<Base> {
             }
         }
     };
-    let made = cell.get_or_init(|| {
+    made_once(&cell, || {
         let start = Instant::now();
         let roots = [(LIBRARY.to_owned(), library())];
         let sources = Sources::load(&roots, &[], &Map::default(), TARGET, available_threads())
@@ -213,8 +214,21 @@ pub(crate) fn base(limits: Limits) -> Arc<Base> {
             format!("the base of the library, {said}"),
         );
         base
-    });
-    Arc::clone(made)
+    })
+}
+
+/// What a cell holds, made by the first thread that asks; a thread that
+/// asks while it is made waits for it. Where the making panics, its
+/// message is kept, and every thread that asks after panics with it: the
+/// work is not done again.
+pub(crate) fn made_once<T: Clone>(
+    cell: &OnceLock<Result<T, String>>,
+    make: impl FnOnce() -> T,
+) -> T {
+    match cell.get_or_init(|| caught(make)) {
+        Ok(made) => made.clone(),
+        Err(message) => panic!("the making of what the programs share panicked: {message}"),
+    }
 }
 
 /// The base a check under a tuning runs over. In the run of a commit
@@ -1016,4 +1030,26 @@ pub(crate) fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)
         "where a function computed in binary answers by its definition",
     ));
     tunings
+}
+
+#[cfg(test)]
+mod tests {
+    /// A panic where what the programs share is made fails each program
+    /// that asks for it, and the making is not done again.
+    #[test]
+    fn a_making_that_panicked_is_not_done_again() {
+        use super::{OnceLock, caught, made_once};
+        let cell = OnceLock::new();
+        let made = std::cell::Cell::new(0);
+        for _ in 0..3 {
+            let asked = caught(|| {
+                made_once(&cell, || -> u32 {
+                    made.set(made.get() + 1);
+                    panic!("the making fails")
+                })
+            });
+            assert!(asked.is_err_and(|message| message.contains("the making fails")));
+        }
+        assert_eq!(made.get(), 1);
+    }
 }
