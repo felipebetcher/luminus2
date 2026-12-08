@@ -1,13 +1,23 @@
 //! The walk of one copy (`copies.rs`): its binders and its result each
 //! with a layout where they run, then each part that runs, from a stack
 //! of parts: a call, a function written in a body, a declared function
-//! crossed.
+//! crossed. A build writes each part at the node it carries
+//! (`writing.rs`): a variable at its slot, a value the checker computed
+//! as its value form, a tuple, a call of a copy or of a declared function
+//! with one node for each binder, and a call of a tracked function as
+//! what runs in its arguments.
+//!
+//! tidy(raw_constructor_number): the copies name a constructor by its number in its type, as
+//! data that holds no term of the rules
 //!
 //! Time: each part that runs once, beside what evaluation, `layout` and
 //! the computed parts cost. Space: one entry of the stack for each part
 //! waiting.
 
+use super::writing::{Placed, Work, Writing};
 use super::{CaseWalked, CopyFails, Crossed, Part, Sequence, Stands, Statement};
+use crate::value::{Arguments, ListItems, LiteralNode};
+use luminus_copies::{Callee, Node, Prototype};
 use luminus_rules_block_in_work::layer::HoldsWork;
 use luminus_rules_conversion::checked::{Builds, ComputedArgument};
 use luminus_rules_conversion::layer::HoldsConverting;
@@ -18,6 +28,7 @@ use luminus_rules_conversion::weak_head::SettledHead;
 use luminus_rules_use_count::layer::HoldsCounting;
 use luminus_rules_use_count::rules_only::CompiledForRules;
 use luminus_rules_use_count::rules_only::ConstantForRules;
+use luminus_structures::Id;
 use luminus_terms::{Class, Declaration, Form, Kind, Kinded, Primitive, SequenceStatement, Term};
 use luminus_values::value::ValueForm;
 
@@ -32,13 +43,13 @@ impl<'s> Check<'s> {
     /// The walk of one copy: what stops it, none where nothing does. The
     /// copies it demands go on `work`, and the declared functions it
     /// calls on `crossed`. In the walk of a build, which starts at
-    /// `main`, every definition that runs it reaches is demanded.
-    // tidy(ends): the parts of a body as written, a tree
+    /// `main`, every definition that runs it reaches is demanded, and the
+    /// copy is written at `written`, its id.
     pub(super) fn walk_copy(
         &mut self,
-        (layout, in_build): (Option<RigidNode>, bool),
-        copy: &Copy,
-        work: &mut Vec<Copy>,
+        (layout, mut writing): (Option<RigidNode>, Option<&mut Writing>),
+        (copy, written): (&Copy, Option<Id<luminus_copies::Copy>>),
+        work: &mut Work,
         crossed: &mut Vec<Crossed>,
     ) -> Result<Option<CopyFails>, Refusal> {
         let instance = copy.mention.reading();
@@ -48,7 +59,9 @@ impl<'s> Check<'s> {
             .declaration(&self.writer, copy.mention.global())
             .and_then(Declaration::external)
         {
-            return self.crossed_at(layout, copy.mention, &copy.values, variadic, crossed);
+            let (fails, _) =
+                self.crossed_at(layout, copy.mention, &copy.values, variadic, crossed)?;
+            return Ok(fails);
         }
         let Some(body) = self.counting().runs(copy.mention)? else {
             return Ok(None);
@@ -69,6 +82,11 @@ impl<'s> Check<'s> {
         };
         let mut signature = self.converting().telescope_of(stated)?;
         let mut erased = Vec::new();
+        if let Some(writing) = writing.as_deref_mut() {
+            writing.begin_copy();
+        }
+        // Where each binder is in the copy's frame, for a build.
+        let mut placed = Vec::with_capacity(copy.values.len());
         for value in &copy.values {
             let binder = self.converting().next_binder(&telescope)?;
             let type_ = self.converting().parameter(&telescope)?;
@@ -77,6 +95,7 @@ impl<'s> Check<'s> {
                     self.converting().give(&mut telescope, *value)?;
                     self.converting().give(&mut signature, *value)?;
                     self.converting().bind(&mut declared)?;
+                    placed.push(Placed::Known);
                 }
                 None => {
                     let held = self.converting().held(binder.mark, type_, Held::Linear)?;
@@ -93,11 +112,16 @@ impl<'s> Check<'s> {
                             if matches!(was, Held::Linear | Held::Free) {
                                 erased.push(local);
                             }
+                            placed.push(Placed::Erased);
                         }
                         Held::Linear | Held::Free => {
                             if let Some(fails) = self.laid_out(layout, type_)? {
                                 return Ok(Some(fails));
                             }
+                            placed.push(match writing.as_deref_mut() {
+                                Some(writing) => Placed::Slot(writing.slot()),
+                                None => Placed::Erased,
+                            });
                         }
                     }
                 }
@@ -116,17 +140,35 @@ impl<'s> Check<'s> {
         else {
             return Err(Wrong::malformed().into());
         };
+        let environment = luminus_rules_conversion::layer::Converting::inside(&telescope);
+        let mut body = None;
+        if let Some(writing) = writing.as_deref_mut() {
+            if let Some(frame) = environment.frame() {
+                for (position, placed) in placed.into_iter().enumerate() {
+                    writing.place(frame, position as u32, placed);
+                }
+            }
+            body = Some(writing.copies.reserve());
+        }
+        let parameters = writing.as_deref().map_or(0, Writing::slots);
         let mut parts = vec![Part {
             term: inside,
-            environment: luminus_rules_conversion::layer::Converting::inside(&telescope),
+            environment,
             stands: Stands {
                 type_: Some(result),
                 held,
             },
+            fills: body,
         }];
-        while let Some(part) = parts.pop() {
+        loop {
+            if let Some(writing) = writing.as_deref_mut() {
+                writing.finish(parts.len());
+            }
+            let Some(part) = parts.pop() else {
+                break;
+            };
             if let Some(fails) = self.walk_part(
-                (layout, in_build),
+                (layout, writing.as_deref_mut()),
                 instance,
                 part,
                 &erased,
@@ -137,6 +179,12 @@ impl<'s> Check<'s> {
                 return Ok(Some(fails));
             }
         }
+        if let (Some(writing), Some(written), Some(body)) = (writing, written, body) {
+            let slots = writing.slots();
+            writing
+                .copies
+                .write_body(written, (parameters, slots), body);
+        }
         Ok(None)
     }
 
@@ -145,12 +193,12 @@ impl<'s> Check<'s> {
     #[allow(clippy::too_many_arguments)]
     fn walk_part(
         &mut self,
-        (layout, in_build): (Option<RigidNode>, bool),
+        (layout, writing): (Option<RigidNode>, Option<&mut Writing>),
         instance: Instance,
         part: Part,
         erased: &[crate::value::Local],
         parts: &mut Vec<Part>,
-        work: &mut Vec<Copy>,
+        work: &mut Work,
         crossed: &mut Vec<Crossed>,
     ) -> Result<Option<CopyFails>, Refusal> {
         self.state_mut().step()?;
@@ -158,32 +206,59 @@ impl<'s> Check<'s> {
             term,
             environment,
             stands,
+            fills,
         } = part;
         let at = |term| Part {
             term,
             environment,
             stands: Stands::UNTYPED,
+            fills: None,
         };
         match self.machine.form(&self.writer, instance, term) {
             // A definition named as a value runs where the value is
             // called: a build demands it as a call of it would.
             Form::Mention(..) => {
-                if in_build {
+                if let Some(writing) = writing {
                     let named = self
                         .machine
                         .evaluate(&self.writer, instance, term, environment)?;
                     if let Some(copy) = self.counting().demanded(named, &[], true)? {
-                        work.push(copy);
+                        self.copy_written(writing, copy, work)?;
                     }
                 }
             }
-            Form::Variable(_)
-            | Form::Sort(..)
+            Form::Variable(index) => {
+                if let (Some(writing), Some(node)) = (writing, fills) {
+                    let (frame, position) = self.machine.place_of(environment, index)?;
+                    match (stands.held, writing.placed(frame, position)) {
+                        (Held::Ghost | Held::Tracked, _) | (_, Some(Placed::Erased)) => {
+                            writing.copies.write(node, Node::Erased);
+                        }
+                        (_, Some(Placed::Slot(slot))) => {
+                            writing.copies.write(node, Node::Local(slot));
+                        }
+                        (_, Some(Placed::Known)) => {
+                            let value =
+                                self.machine
+                                    .evaluate(&self.writer, instance, term, environment)?;
+                            self.write_value(writing, value, node)?;
+                        }
+                        (Held::Linear | Held::Free, None) => {}
+                    }
+                }
+            }
+            // A literal is the value the checker reads it as.
+            Form::Number { .. } | Form::Offset { .. } | Form::List { .. } => {
+                if let (Some(writing), Some(node)) = (writing, fills) {
+                    let value = self
+                        .machine
+                        .evaluate(&self.writer, instance, term, environment)?;
+                    self.write_value(writing, value, node)?;
+                }
+            }
+            Form::Sort(..)
             | Form::FunctionType { .. }
             | Form::TupleType { .. }
-            | Form::Number { .. }
-            | Form::Offset { .. }
-            | Form::List { .. }
             | Form::Decided { .. }
             | Form::Ap { .. }
             | Form::Unknown { .. } => {}
@@ -195,9 +270,22 @@ impl<'s> Check<'s> {
             }
             Form::Tuple { fields } => {
                 let fields: Vec<Term> = fields.iter().collect();
-                self.copy_tuple((instance, environment, stands), &fields, parts)?;
+                let writes = writing.zip(fills);
+                self.copy_tuple((instance, environment, stands), &fields, parts, writes)?;
             }
-            Form::Projection { value, .. } => parts.push(at(value.term())),
+            Form::Projection { value, .. } => {
+                let mut subject = at(value.term());
+                // A field not in the program: what runs in what it is
+                // taken from. A field in the program is not written yet.
+                if let (Some(writing), Some(node)) = (writing, fills)
+                    && matches!(stands.held, Held::Ghost | Held::Tracked)
+                {
+                    let fills = writing.copies.reserve();
+                    writing.erased_after(parts.len(), node, &[fills]);
+                    subject.fills = Some(fills);
+                }
+                parts.push(subject);
+            }
             Form::Primitive { primitive, .. } => match primitive {
                 Primitive::FieldAddress { .. }
                 | Primitive::Cut { .. }
@@ -220,7 +308,7 @@ impl<'s> Check<'s> {
             } => {
                 let arguments: Vec<Term> = arguments.iter().collect();
                 return self.copy_call(
-                    (layout, in_build),
+                    (layout, writing, fills),
                     (instance, environment, stands),
                     function.term(),
                     &arguments,
@@ -283,7 +371,7 @@ impl<'s> Check<'s> {
                     result,
                 };
                 return self.copy_sequence(
-                    layout,
+                    (layout, writing.zip(fills)),
                     (instance, environment, stands),
                     &sequence,
                     erased,
@@ -349,6 +437,7 @@ impl<'s> Check<'s> {
             term: body,
             environment: luminus_rules_conversion::layer::Converting::inside(&telescope),
             stands: Stands::UNTYPED,
+            fills: None,
         });
         Ok(None)
     }
@@ -358,17 +447,26 @@ impl<'s> Check<'s> {
     /// field held `ghost` in a tuple in the program is erased, as an
     /// argument for a binder held `ghost` is (`language/theory.md`,
     /// Counting). Where the walk does not know the tuple's type, every
-    /// field is walked.
+    /// field is walked. A build writes it with one node for each field,
+    /// erased where the field is.
     fn copy_tuple(
         &mut self,
         (instance, environment, stands): (Instance, Environment, Stands),
         fields: &[Term],
         parts: &mut Vec<Part>,
+        mut writes: Option<(&mut Writing, Id<Node>)>,
     ) -> Result<(), Refusal> {
-        let at = |term, stands| Part {
-            term,
-            environment,
-            stands,
+        let length = parts.len();
+        let mut nodes = Vec::with_capacity(fields.len());
+        let mut walked = |term, stands, writes: &mut Option<(&mut Writing, Id<Node>)>| {
+            let fills = writes.as_mut().map(|(writing, _)| writing.copies.reserve());
+            parts.push(Part {
+                term,
+                environment,
+                stands,
+                fills,
+            });
+            fills
         };
         let telescope = match stands.type_ {
             Some(type_) => match self.converting().settled_head(type_)?.head() {
@@ -388,7 +486,12 @@ impl<'s> Check<'s> {
             None => None,
         };
         let Some(mut telescope) = telescope else {
-            parts.extend(fields.iter().map(|&field| at(field, Stands::UNTYPED)));
+            for &field in fields {
+                nodes.extend(walked(field, Stands::UNTYPED, &mut writes));
+            }
+            if let Some((writing, node)) = writes {
+                Self::write_tuple(writing, (length, node), stands, &nodes);
+            }
             return Ok(());
         };
         for &field in fields {
@@ -402,14 +505,36 @@ impl<'s> Check<'s> {
                     .held_where_given(stands.held, type_, mark, Given::field())?
             {
                 let type_ = Some(type_);
-                parts.push(at(field, Stands { type_, held }));
+                nodes.extend(walked(field, Stands { type_, held }, &mut writes));
+            } else if let Some((writing, _)) = writes.as_mut() {
+                nodes.push(writing.copies.node(Node::Erased));
             }
             let value = self
                 .machine
                 .argument(&self.writer, instance, field, environment)?;
             self.converting().give(&mut telescope, value)?;
         }
+        if let Some((writing, node)) = writes {
+            Self::write_tuple(writing, (length, node), stands, &nodes);
+        }
         Ok(())
+    }
+
+    /// A tuple written, given the node of each field: in the program, a
+    /// tuple; held where it is not, what runs in its fields.
+    fn write_tuple(
+        writing: &mut Writing,
+        (length, node): (usize, Id<Node>),
+        stands: Stands,
+        fields: &[Id<Node>],
+    ) {
+        match stands.held {
+            Held::Linear | Held::Free => {
+                let fields = writing.copies.list(fields);
+                writing.copies.write(node, Node::Tuple(fields));
+            }
+            Held::Ghost | Held::Tracked => writing.erased_after(length, node, fields),
+        }
     }
 
     /// A call that runs: each argument of an instance binder computes,
@@ -420,22 +545,31 @@ impl<'s> Check<'s> {
     /// given stands where it is held `tracked`: code runs there. A call
     /// that builds a value, standing where `stands` says, holds its
     /// fields inside that value.
-    #[allow(clippy::too_many_arguments)]
+    ///
+    /// A build writes at `fills` a call of a copy or of a declared
+    /// function given one node for each binder: an argument erased, or
+    /// given to a key of a copy, which the copy holds, is erased; a key
+    /// of a declared function is the value the checker computed. A call
+    /// of a tracked function is what runs in its arguments, and a call of
+    /// a function the checker runs is its value.
+    #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
     // tidy(decides type_of_waiting): the type of a callee, for the telescope of its call
     fn copy_call(
         &mut self,
-        (layout, in_build): (Option<RigidNode>, bool),
+        (layout, mut writing, fills): (Option<RigidNode>, Option<&mut Writing>, Option<Id<Node>>),
         (instance, environment, stands): (Instance, Environment, Stands),
         function: Term,
         arguments: &[Term],
         parts: &mut Vec<Part>,
-        work: &mut Vec<Copy>,
+        work: &mut Work,
         crossed: &mut Vec<Crossed>,
     ) -> Result<Option<CopyFails>, Refusal> {
+        let length = parts.len();
         let at = |term| Part {
             term,
             environment,
             stands: Stands::UNTYPED,
+            fills: None,
         };
         if !match self.machine.form(&self.writer, instance, function) {
             Form::Mention(..) | Form::Variable(..) => true,
@@ -525,13 +659,29 @@ impl<'s> Check<'s> {
                         crate::value::Elimination::Apply(arguments),
                     )
                 }?;
-                return Ok(self.counting().stuck_at(call, None)?.map(CopyFails::Stuck));
+                if let Some(stuck) = self.counting().stuck_at(call, None)? {
+                    return Ok(Some(CopyFails::Stuck(stuck)));
+                }
+                if let (Some(writing), Some(node)) = (writing, fills) {
+                    self.write_value(writing, call, node)?;
+                }
+                return Ok(None);
             }
             // A call of an erased function is no code, nor what it is
             // given.
-            Some(Kind::Erased) => return Ok(None),
+            Some(Kind::Erased) => {
+                if let (Some(writing), Some(node)) = (writing, fills) {
+                    writing.copies.write(node, Node::Erased);
+                }
+                return Ok(None);
+            }
         }
         let tracked = kind == Some(Kind::Tracked);
+        let declaration =
+            mention.and_then(|mention| self.machine.declaration(&self.writer, mention.global()));
+        // A key of a declared function is in the call; a key of a copy,
+        // in the copy.
+        let external = declaration.and_then(Declaration::external).is_some();
         // A parameter of the former of a constructor is given where
         // nothing runs, as the rule of the call gives it.
         let builds = match mention {
@@ -544,6 +694,8 @@ impl<'s> Check<'s> {
             None if tracked => (0, Given::tracked_binder()),
             None => (0, Given::binder()),
         };
+        // For a build: one node for each binder given.
+        let mut nodes = Vec::with_capacity(values.len());
         for (position, &value) in values.iter().enumerate() {
             if telescope.given() >= telescope.count() {
                 break;
@@ -565,44 +717,95 @@ impl<'s> Check<'s> {
                     Some(self.counting().stuck_up_to_variables(value, Some(type_))?)
                 }
             };
-            match stuck {
+            let node = match stuck {
                 Some(Some(stuck)) => return Ok(Some(CopyFails::Stuck(stuck))),
-                Some(None) => {}
+                Some(None) => match writing.as_deref_mut() {
+                    Some(writing) if external && computes == ComputedArgument::Closed => {
+                        let node = writing.copies.reserve();
+                        self.write_value(writing, value, node)?;
+                        Some(node)
+                    }
+                    Some(writing) => Some(writing.copies.node(Node::Erased)),
+                    None => None,
+                },
                 None if runs => {
-                    if let Some(held) =
+                    let held =
                         self.counting()
-                            .held_where_given(stands.held, type_, binder.mark, to)?
-                    {
-                        parts.push(Part {
-                            term: arguments[position],
-                            environment,
-                            stands: Stands {
-                                type_: Some(type_),
-                                held,
-                            },
-                        });
+                            .held_where_given(stands.held, type_, binder.mark, to)?;
+                    match (held, writing.as_deref_mut()) {
+                        (Some(held), writing) => {
+                            let fills = writing.map(|writing| writing.copies.reserve());
+                            parts.push(Part {
+                                term: arguments[position],
+                                environment,
+                                stands: Stands {
+                                    type_: Some(type_),
+                                    held,
+                                },
+                                fills,
+                            });
+                            fills
+                        }
+                        (None, Some(writing)) => Some(writing.copies.node(Node::Erased)),
+                        (None, None) => None,
                     }
                 }
-                None => {}
-            }
+                None => writing
+                    .as_deref_mut()
+                    .map(|writing| writing.copies.node(Node::Erased)),
+            };
+            nodes.extend(node);
             self.converting().give(&mut telescope, value)?;
         }
+        // Each binder given, for a call written: a call given fewer, or
+        // given more, is not written yet.
+        let whole = telescope.given() == telescope.count() && nodes.len() == values.len();
         let Some(mention) = mention else {
             return Ok(None);
         };
         if tracked {
+            // What runs in what it is given, then nothing.
+            if let (Some(writing), Some(node)) = (writing, fills) {
+                writing.erased_after(length, node, &nodes);
+            }
             return Ok(None);
         }
-        match self.machine.declaration(&self.writer, mention.global()) {
+        match declaration {
             Some(Declaration::Definition { .. }) => {
-                if let Some(copy) = self.counting().demanded(head, &values, in_build)? {
-                    work.push(copy);
+                if let Some(copy) = self.counting().demanded(head, &values, writing.is_some())? {
+                    match writing {
+                        Some(writing) => {
+                            let id = self.copy_written(writing, copy, work)?;
+                            if let (Some(node), true) = (fills, whole && builds.is_none()) {
+                                let arguments = writing.copies.list(&nodes);
+                                writing.copies.write(
+                                    node,
+                                    Node::Call {
+                                        callee: Callee::Copy(id),
+                                        arguments,
+                                    },
+                                );
+                            }
+                        }
+                        None => work.push((copy, None)),
+                    }
                 }
                 Ok(None)
             }
             Some(Declaration::External { variadic, .. }) => {
-                let values: Vec<_> = values.iter().copied().map(Some).collect();
-                self.crossed_at(layout, mention, &values, variadic, crossed)
+                let given: Vec<_> = values.iter().copied().map(Some).collect();
+                let (fails, prototype) =
+                    self.crossed_at(layout, mention, &given, variadic, crossed)?;
+                if fails.is_none()
+                    && let (Some(writing), Some(node), true) = (writing, fills, whole)
+                {
+                    let global = mention.global();
+                    let owner = self.owner(global);
+                    let callee = writing.function(global, owner, prototype);
+                    let arguments = writing.copies.list(&nodes);
+                    writing.copies.write(node, Node::Call { callee, arguments });
+                }
+                Ok(fails)
             }
             _ => Ok(None),
         }
@@ -610,6 +813,8 @@ impl<'s> Check<'s> {
 
     /// A declared function called at a copy: no binder in the program as
     /// declared is erased there, and its prototype at the copy crosses.
+    /// What stops the copy, and the prototype, none where the run has no
+    /// layout or a part's stays stuck.
     fn crossed_at(
         &mut self,
         layout: Option<RigidNode>,
@@ -617,10 +822,10 @@ impl<'s> Check<'s> {
         values: &[Option<Value>],
         variadic: Option<u32>,
         crossed: &mut Vec<Crossed>,
-    ) -> Result<Option<CopyFails>, Refusal> {
+    ) -> Result<(Option<CopyFails>, Option<Prototype>), Refusal> {
         let type_ = self.machine.declared_type(&self.writer, mention)?;
         let Some(closure) = self.converting().settled_head(type_)?.function_type() else {
-            return Ok(None);
+            return Ok((None, None));
         };
         let mut given = self.converting().telescope_of(closure)?;
         let mut declared = self.converting().telescope_of(closure)?;
@@ -637,7 +842,7 @@ impl<'s> Check<'s> {
                 && self.converting().in_program(at_copy)?
                     == Some(luminus_rules_conversion::class::Answer::No)
             {
-                return Ok(Some(CopyFails::Erases));
+                return Ok((Some(CopyFails::Erases), None));
             }
             match value {
                 Some(value) => self.converting().give(&mut given, value)?,
@@ -648,16 +853,112 @@ impl<'s> Check<'s> {
             self.converting().bind(&mut declared)?;
         }
         let Some(call) = layout else {
-            return Ok(None);
+            return Ok((None, None));
         };
         let layout = self.machine.member_at(&self.writer, call)?;
         let crossing = self.crossing(layout, type_, variadic, Some(values))?;
         let global = mention.global();
+        let prototype = crossing.map(|crossing| crossing.prototype);
         crossed.push(Crossed {
             block: self.machine.block_of(global).cloned(),
             member: global.member(),
-            prototype: crossing.map(|crossing| crossing.prototype),
+            prototype: prototype.clone(),
         });
-        Ok(None)
+        Ok((None, prototype))
+    }
+
+    /// Writes a value the checker computed at `node`, as the nodes of its
+    /// value form; a part that is no number, list, tuple or value of a
+    /// constructor stays unwritten. One loop over a stack of the parts
+    /// waiting.
+    pub(super) fn write_value(
+        &mut self,
+        writing: &mut Writing,
+        value: Value,
+        node: Id<Node>,
+    ) -> Result<(), Refusal> {
+        let mut waiting = vec![(value, node)];
+        while let Some((value, node)) = waiting.pop() {
+            self.state_mut().step()?;
+            let form = self
+                .converting()
+                .weak_head(value)?
+                .as_it_stands_or_fault()?;
+            let mut parts = |writing: &mut Writing, values: &[Value]| {
+                let nodes: Vec<Id<Node>> =
+                    values.iter().map(|_| writing.copies.reserve()).collect();
+                waiting.extend(values.iter().copied().zip(nodes.iter().copied()));
+                writing.copies.list(&nodes)
+            };
+            let written = match form {
+                ValueForm::Literal(literal) => match self.machine.region()[literal] {
+                    LiteralNode::Natural { magnitude, .. } => {
+                        let words = self.machine.region().words(magnitude).to_vec();
+                        let magnitude = writing.copies.magnitude(&words);
+                        Node::Number {
+                            negative: false,
+                            magnitude,
+                        }
+                    }
+                    LiteralNode::Word {
+                        negative,
+                        magnitude,
+                        ..
+                    } => {
+                        let words = self.machine.region().words(magnitude).to_vec();
+                        let magnitude = writing.copies.magnitude(&words);
+                        Node::Number {
+                            negative,
+                            magnitude,
+                        }
+                    }
+                    LiteralNode::List {
+                        items: ListItems::Each(items),
+                        ..
+                    } => {
+                        let values = self.arguments_of(items);
+                        Node::Items(parts(writing, &values))
+                    }
+                    LiteralNode::Offset { .. }
+                    | LiteralNode::List {
+                        items: ListItems::Repeated { .. },
+                        ..
+                    } => continue,
+                },
+                ValueForm::Tuple(tuple) => {
+                    let values = self.arguments_of(self.machine.region()[tuple].fields());
+                    Node::Tuple(parts(writing, &values))
+                }
+                ValueForm::Constructed(_) => {
+                    let Some((number, fields)) = self.machine.taken(&self.writer, value)? else {
+                        continue;
+                    };
+                    let values = self.arguments_of(fields);
+                    Node::Constructed {
+                        constructor: number.raw(),
+                        fields: parts(writing, &values),
+                    }
+                }
+                ValueForm::Sort(..)
+                | ValueForm::FunctionType(_)
+                | ValueForm::Function(_)
+                | ValueForm::Rigid(_)
+                | ValueForm::TupleType(_)
+                | ValueForm::Local(_)
+                | ValueForm::Unknown(_)
+                | ValueForm::Neutral(_)
+                | ValueForm::Suspended(_)
+                | ValueForm::Over(_) => continue,
+            };
+            writing.copies.write(node, written);
+        }
+        Ok(())
+    }
+
+    /// The values of a run, in order.
+    fn arguments_of(&self, run: Arguments) -> Vec<Value> {
+        (0..run.count())
+            .filter_map(|position| self.machine.region().argument(run, position))
+            .collect()
     }
 }

@@ -51,6 +51,9 @@
 //! stopped: rustc notes "the above error was encountered while
 //! instantiating" at the use that chose the arguments.
 //!
+//! The walk of a build writes each copy it walks, in the same loop: each
+//! part carries the node it fills (`writing.rs`).
+//!
 //! What a type needs is read off what is written, never inferred: a
 //! binder's type is on its binder, a field's is its constructor's
 //! telescope at the type of what is taken apart, and a callee's is its
@@ -65,6 +68,7 @@ mod cases;
 mod cycles;
 mod demand;
 mod walk;
+mod writing;
 
 pub use cycles::Cycles;
 
@@ -139,6 +143,9 @@ pub struct CopiesWalked {
     /// Each declared function a copy calls, with the place of the call
     /// that demanded the first copy of its chain.
     pub crossed: Vec<(Crossed, Spot)>,
+    /// The copies a build wrote, from `main`; none in a check that is no
+    /// build.
+    pub written: Option<std::sync::Arc<luminus_copies::Copies>>,
 }
 
 /// The copies a check walked, each once, with what stopped it.
@@ -147,13 +154,15 @@ struct Copies {
     walked: Vec<(Copy, Option<CopyFails>)>,
 }
 
-/// A part of a body to walk where it runs, in its environment, and where
-/// it stands.
+/// A part of a body to walk where it runs, in its environment, where it
+/// stands, and the node a build writes it at: none where nothing reads
+/// it, as in a check that is no build.
 #[derive(Clone, Copy)]
 struct Part {
     term: Term,
     environment: Environment,
     stands: Stands,
+    fills: Option<luminus_structures::Id<luminus_copies::Node>>,
 }
 
 /// Where a part stands, as the count's position says it: the type a

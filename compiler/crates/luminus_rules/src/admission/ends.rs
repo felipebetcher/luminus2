@@ -703,6 +703,7 @@ impl<'s> Check<'s> {
                 Ok(CopiesWalked {
                     stopped: Vec::new(),
                     crossed: Vec::new(),
+                    written: None,
                 })
             }
             false => self.copies_demanded(),

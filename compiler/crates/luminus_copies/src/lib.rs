@@ -14,6 +14,6 @@ mod implementation;
 mod prototype;
 
 pub use c_type::CType;
-pub use copies::{Callee, Constant, Copies, Copy, Declared, List, Node, Owner, Slot};
+pub use copies::{Callee, Copies, Copy, Declared, List, Magnitude, Node, Owner, Slot};
 pub use implementation::{Implementation, Row};
 pub use prototype::Prototype;

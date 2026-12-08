@@ -20,8 +20,8 @@ use crate::evaluate::state::{SourceNode, State};
 use crate::levels::{Found, Level, LevelNode, Parts};
 use crate::limits::Wrong;
 use crate::value::{
-    Arguments, ClosureNode, Elimination, Environment, Global, Instance, InstanceNode, Mention,
-    Source, Value,
+    Arguments, ClosureNode, Elimination, Environment, Frame, Global, Instance, InstanceNode,
+    Mention, Source, Value,
 };
 use luminus_terms::Atom;
 use luminus_terms::Member;
@@ -673,24 +673,27 @@ impl<'s> State<'s> {
         self.declared_type(work, mention)
     }
 
-    pub fn lookup(
+    pub fn lookup(&self, environment: Environment, variable: Index) -> Result<Value, Wrong> {
+        let (frame, position) = self.place_of(environment, variable)?;
+        self.region
+            .frame_value(frame, position)
+            .ok_or(Wrong::malformed())
+    }
+
+    /// Where a variable is: the frame that holds it and its position
+    /// there. O(the frames between it and its binder).
+    pub fn place_of(
         &self,
         mut environment: Environment,
         mut variable: Index,
-    ) -> Result<Value, Wrong> {
+    ) -> Result<(Frame, u32), Wrong> {
         loop {
             let at = environment.frame.ok_or(Wrong::malformed())?;
-            let frame = self.region[at];
             match variable.among(environment.visible) {
-                Among::Binder(position) => {
-                    return self
-                        .region
-                        .frame_value(at, position)
-                        .ok_or(Wrong::malformed());
-                }
+                Among::Binder(position) => return Ok((at, position)),
                 Among::Outside(outside) => variable = outside,
             }
-            environment = frame.parent;
+            environment = self.region[at].parent;
         }
     }
 

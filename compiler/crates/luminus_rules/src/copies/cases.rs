@@ -4,7 +4,9 @@
 //! Time: each statement once, and each arm walked once. Space: a frame
 //! of the sequence's names, and the parts pushed.
 
+use super::writing::{Placed, Writing, Written};
 use super::{CaseWalked, CopyFails, Part, Sequence, Stands, Statement};
+use luminus_copies::Node;
 use luminus_rules_block_in_work::layer::HoldsWork;
 use luminus_rules_conversion::layer::HoldsConverting;
 use luminus_rules_conversion::rules_only::ConstructorsForRules;
@@ -12,6 +14,7 @@ use luminus_rules_use_count::layer::HoldsCounting;
 use luminus_rules_use_count::log::Given;
 use luminus_rules_use_count::rules_only::CompiledForRules;
 use luminus_rules_use_count::rules_only::ConstantForRules;
+use luminus_structures::Id;
 use luminus_terms::Term;
 
 use crate::admission::check::Check;
@@ -77,26 +80,40 @@ impl<'s> Check<'s> {
     /// value the copy knows taken apart goes on with its constructor's
     /// arm alone, the rest of the sequence or a branch; and any other
     /// walks every arm.
+    ///
+    /// A build writes at `writes` each value bound that runs, to a slot
+    /// where its name is in the program, and places each name; a case it
+    /// decides is no statement, and a statement of another kind is not
+    /// written yet. The sequence is finished once its parts are walked
+    /// (`writing.rs`).
     pub(super) fn copy_sequence(
         &mut self,
-        layout: Option<RigidNode>,
+        (layout, mut writes): (Option<RigidNode>, Option<(&mut Writing, Id<Node>)>),
         (instance, environment, stands): (Instance, Environment, Stands),
         sequence: &Sequence<'_>,
         erased: &[crate::value::Local],
         parts: &mut Vec<Part>,
     ) -> Result<Option<CopyFails>, Refusal> {
+        let length = parts.len();
         let frame = self
             .state_mut()
             .values()
             .frame(environment, sequence.slots as usize);
         let mut given = 0;
         let mut others = sequence.others.iter();
+        let mut written = Vec::new();
+        let place = |writes: &mut Option<(&mut Writing, Id<Node>)>, at: u32, placed: Placed| {
+            if let Some((writing, _)) = writes {
+                writing.place(frame, at, placed);
+            }
+        };
         for statement in sequence.statements {
             let inside = Environment::of(environment, frame, given);
             let here = |term| Part {
                 term,
                 environment: inside,
                 stands: Stands::UNTYPED,
+                fills: None,
             };
             match *statement {
                 Statement::Bind {
@@ -111,16 +128,24 @@ impl<'s> Check<'s> {
                         if let Some(stuck) = self.counting().stuck_at(bound, Some(type_))? {
                             return Ok(Some(CopyFails::Stuck(stuck)));
                         }
+                        place(&mut writes, given, Placed::Known);
                     } else if let Some(held) = self.counting().held_where_given(
                         Held::Linear,
                         type_,
                         mark,
                         Given::name(),
                     )? {
-                        if matches!(held, Held::Linear | Held::Free)
-                            && let Some(fails) = self.laid_out(layout, type_)?
-                        {
+                        let in_program = matches!(held, Held::Linear | Held::Free);
+                        if in_program && let Some(fails) = self.laid_out(layout, type_)? {
                             return Ok(Some(fails));
+                        }
+                        let mut fills = None;
+                        if let Some((writing, _)) = writes.as_mut() {
+                            let slot = in_program.then(|| writing.slot());
+                            let node = writing.copies.reserve();
+                            writing.place(frame, given, slot.map_or(Placed::Erased, Placed::Slot));
+                            written.push(Written::Bind(slot, node));
+                            fills = Some(node);
                         }
                         parts.push(Part {
                             term: value,
@@ -129,13 +154,38 @@ impl<'s> Check<'s> {
                                 type_: Some(type_),
                                 held,
                             },
+                            fills,
                         });
+                    } else {
+                        place(&mut writes, given, Placed::Erased);
                     }
                     self.state_mut().values().give_in_frame(frame, given, bound);
                     given += 1;
                 }
                 Statement::Open { value, names } => {
                     parts.push(here(value));
+                    // The names of a value erased are erased; a value in
+                    // the program taken apart is not written yet.
+                    if let Some((writing, _)) = writes.as_mut() {
+                        let opened =
+                            match self.machine.form(&self.writer, instance, value).variable() {
+                                Some(index) => {
+                                    let (at, position) = self.machine.place_of(inside, index)?;
+                                    writing.placed(at, position)
+                                }
+                                None => None,
+                            };
+                        match opened {
+                            Some(Placed::Erased) => {
+                                for field in 0..names {
+                                    writing.place(frame, given + field, Placed::Erased);
+                                }
+                            }
+                            Some(Placed::Slot(_) | Placed::Known) | None => {
+                                written.push(Written::Unwritten);
+                            }
+                        }
+                    }
                     let opened = { self.machine.argument(&self.writer, instance, value, inside) }?;
                     for field in 0..names {
                         let projected = self.machine.project(&self.writer, opened, field)?;
@@ -151,7 +201,14 @@ impl<'s> Check<'s> {
                     let into = Some((frame, given, rest));
                     match self.copy_case((instance, inside, stands), case, into, erased, parts)? {
                         CaseWalked::Past(names) => given += names,
-                        CaseWalked::Ends(fails) => return Ok(fails),
+                        CaseWalked::Ends(fails) => {
+                            if let Some((writing, node)) = writes {
+                                written.push(Written::Unwritten);
+                                let result = writing.copies.reserve();
+                                writing.wait(length, node, written, result);
+                            }
+                            return Ok(fails);
+                        }
                     }
                 }
                 Statement::Join { type_, value, rest } => {
@@ -167,7 +224,11 @@ impl<'s> Check<'s> {
                             type_: Some(type_),
                             held,
                         },
+                        fills: None,
                     });
+                    if writes.is_some() {
+                        written.push(Written::Unwritten);
+                    }
                     // A label: its parameters are names of the rest.
                     if let Some(count) = rest {
                         let mut telescope = match self.converting().telescope(type_) {
@@ -196,10 +257,17 @@ impl<'s> Check<'s> {
                 }
             }
         }
+        let mut fills = None;
+        if let Some((writing, node)) = writes {
+            let result = writing.copies.reserve();
+            writing.wait(length, node, written, result);
+            fills = Some(result);
+        }
         parts.push(Part {
             term: sequence.result,
             environment: Environment::of(environment, frame, sequence.slots),
             stands,
+            fills,
         });
         Ok(None)
     }
@@ -231,6 +299,7 @@ impl<'s> Check<'s> {
             term: scrutinee,
             environment: inside,
             stands: Stands::UNTYPED,
+            fills: None,
         });
         let taken = self
             .machine
@@ -304,6 +373,7 @@ impl<'s> Check<'s> {
                     term: body,
                     environment,
                     stands,
+                    fills: None,
                 });
                 Ok(CaseWalked::Ends(None))
             }
@@ -320,6 +390,7 @@ impl<'s> Check<'s> {
                         term: body,
                         environment,
                         stands,
+                        fills: None,
                     });
                 }
                 if let Some(branch) = default {
@@ -333,6 +404,7 @@ impl<'s> Check<'s> {
                         term: body,
                         environment,
                         stands,
+                        fills: None,
                     });
                 }
                 let Some((frame, given, (_, names, _))) = into else {

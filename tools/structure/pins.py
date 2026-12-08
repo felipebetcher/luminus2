@@ -139,9 +139,8 @@ PINS = [
      "a recursive data type: the forms of a value (`ValueForm`, held by the struct `Value`) and "
      "the nodes that hold values (`value.rs`, `nodes/`)"),
     ("item_knot", "luminus_rules_writer", 7, "a cycle of items not cut yet; the organising steps cut the knots"),
-    ("items_nobody_names", "luminus_copies", 24,
-     "the interface of the erased copies, which the walk of copies writes in B.3.4 and the "
-     "backend reads"),
+    ("items_nobody_names", "luminus_copies", 11,
+     "the readers of the erased copies, which `luminus dump copies` (B.3.5) and the backend read"),
     ("items_nobody_names", "luminus_rules_layout", 1,
      "what the layout_nodes! macro writes for each call, which another call reads"),
     ("items_nobody_names", "luminus_structures", 2,
@@ -218,9 +217,9 @@ PINS = [
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
     ("modules_in_cycles", "luminus_rules_writer", 2,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
-    ("pub_items_only_own_crate", "luminus_copies", 9,
-     "the interface of the erased copies, which the walk of copies writes in B.3.4 and the "
-     "backend reads"),
+    ("pub_items_only_own_crate", "luminus_rules", 1,
+     "the copies a build wrote (`CopiesWalked::written`), which `luminus dump copies` reads in "
+     "B.3.5"),
     ("pub_items_only_own_crate", "luminus_cache", 26,
      "the interface of a crate no crate uses yet, which its root re-exports"),
     ("pub_items_only_own_crate", "luminus_checker", 8,

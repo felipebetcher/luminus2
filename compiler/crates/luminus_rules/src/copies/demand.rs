@@ -3,18 +3,23 @@
 //! `main` of a build, the walk of the build starts at its copy, and
 //! demands every definition that runs it reaches, each once: a callee
 //! with no instance binder as the copy whose every value is none, and a
-//! definition named as a value as a call of it would. A check that is no
-//! build walks only the copies the block demanded.
+//! definition named as a value as a call of it would. That walk writes
+//! the copies it walks (`writing.rs`). A check that is no build walks
+//! only the copies the block demanded, and writes nothing.
 //!
 //! Time: for each copy demanded, the walk of it and of the copies it
-//! demands, and its comparison with the copies of its member walked so
-//! far. Space: the copies walked and a work list of those waiting.
+//! demands, and its comparison with the copies of its member walked, or
+//! in a build declared, so far. Space: the copies walked and a work list of those waiting.
 
+use super::writing::{Work, Writing};
 use super::{Copied, Copies, CopiesWalked, CopyFails};
+use crate::value::Global;
+use luminus_copies::Owner;
 use luminus_rules_conversion::layer::HoldsConverting;
 use luminus_rules_conversion::rules_only::KnownForRules;
 use luminus_rules_conversion::rules_only::QuestionsForRules;
 use luminus_rules_use_count::layer::HoldsCountKept;
+use luminus_structures::Id;
 
 use crate::admission::check::Check;
 use crate::value::{RigidNode, Value};
@@ -40,6 +45,7 @@ impl<'s> Check<'s> {
             return Ok(CopiesWalked {
                 stopped: Vec::new(),
                 crossed: Vec::new(),
+                written: None,
             });
         }
         let layout = self.converting().layout_member()?;
@@ -50,7 +56,7 @@ impl<'s> Check<'s> {
         let mut stopped = Vec::new();
         let mut crossed = Vec::new();
         for (copy, member, place) in demanded {
-            let copied = self.copied((layout, false), copy, &mut copies)?;
+            let copied = self.copied((layout, None), copy, &mut copies)?;
             crossed.extend(copied.crossed.into_iter().map(|each| (each, place)));
             if let Some((fails, _)) = copied.stopped {
                 stopped.push((fails, member, place));
@@ -58,20 +64,28 @@ impl<'s> Check<'s> {
         }
         // The build's walk demands more of a copy than a check's, so a
         // copy walked by the one does not answer for the other.
+        let mut written = None;
         if let Some((copy, member, place)) = main {
-            let copied = self.copied((layout, true), copy, &mut Copies::default())?;
+            let mut writing = Writing::default();
+            let copied = self.copied((layout, Some(&mut writing)), copy, &mut Copies::default())?;
             crossed.extend(copied.crossed.into_iter().map(|each| (each, place)));
             if let Some((fails, _)) = copied.stopped {
                 stopped.push((fails, member, place));
             }
+            written = Some(std::sync::Arc::new(writing.copies));
         }
-        Ok(CopiesWalked { stopped, crossed })
+        Ok(CopiesWalked {
+            stopped,
+            crossed,
+            written,
+        })
     }
 
     /// Walks a copy and every copy it demands, each once in a check; a
     /// copy walked before answers as it did. `layout` is the member
     /// `layout`, none where the run has none, and no layout is asked;
-    /// `in_build` says the walk is the build's, from `main`.
+    /// `writing` is the build's, which walks from `main` and writes each
+    /// copy it walks, each found once where it is demanded.
     ///
     /// # Errors
     ///
@@ -79,7 +93,7 @@ impl<'s> Check<'s> {
     // tidy(ends): each copy once in a check, by `walked_before`
     fn copied(
         &mut self,
-        (layout, in_build): (Option<Value>, bool),
+        (layout, mut writing): (Option<Value>, Option<&mut Writing>),
         copy: Copy,
         copies: &mut Copies,
     ) -> Result<Copied, Wrong> {
@@ -93,9 +107,19 @@ impl<'s> Check<'s> {
             None => None,
         };
         let mut crossed = Vec::new();
-        let mut work = vec![copy];
-        while let Some(copy) = work.pop() {
-            if let Some(stopped) = self.walked_before(&copy, copies)? {
+        let written = match writing.as_deref_mut() {
+            Some(writing) => {
+                let owner = self.owner(copy.mention.global());
+                Some(writing.declare(copy.clone(), owner))
+            }
+            None => None,
+        };
+        let mut work = vec![(copy, written)];
+        while let Some((copy, written)) = work.pop() {
+            // A build finds each copy once where it demands it.
+            if writing.is_none()
+                && let Some(stopped) = self.walked_before(&copy, copies)?
+            {
                 match stopped {
                     Some(fails) => {
                         return Ok(Copied {
@@ -107,7 +131,12 @@ impl<'s> Check<'s> {
                 }
             }
             let member = copy.mention.global().member();
-            let walked = self.walk_copy((layout, in_build), &copy, &mut work, &mut crossed);
+            let walked = self.walk_copy(
+                (layout, writing.as_deref_mut()),
+                (&copy, written),
+                &mut work,
+                &mut crossed,
+            );
             let fails = match walked {
                 Ok(fails) => fails,
                 Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
@@ -135,30 +164,66 @@ impl<'s> Check<'s> {
         copy: &Copy,
         copies: &Copies,
     ) -> Result<Option<Option<CopyFails>>, Wrong> {
-        let global = copy.mention.global();
-        'copies: for (walked, fails) in &copies.walked {
-            let other = walked.mention.global();
-            if other.source() != global.source()
-                || other.member() != global.member()
-                || walked.values.len() != copy.values.len()
-            {
-                continue;
+        for (walked, fails) in &copies.walked {
+            if self.same_copy(walked, copy)? {
+                return Ok(Some(*fails));
             }
-            for (left, right) in walked.values.iter().zip(&copy.values) {
-                match (left, right) {
-                    (None, None) => {}
-                    (Some(left), Some(right)) => {
-                        // A copy walked before is looked up, which solves
-                        // nothing: conversion alone.
-                        if self.converting().conversion(*left, *right)? != Conversion::Equal {
-                            continue 'copies;
-                        }
-                    }
-                    _ => continue 'copies,
-                }
-            }
-            return Ok(Some(*fails));
         }
         Ok(None)
+    }
+
+    /// Whether two copies are one: the member is one and each value
+    /// converts. A copy is looked up, which solves nothing: conversion
+    /// alone. O(the values compared).
+    pub(super) fn same_copy(&mut self, left: &Copy, right: &Copy) -> Result<bool, Wrong> {
+        let (one, other) = (left.mention.global(), right.mention.global());
+        if one.source() != other.source()
+            || one.member() != other.member()
+            || left.values.len() != right.values.len()
+        {
+            return Ok(false);
+        }
+        for (left, right) in left.values.iter().zip(&right.values) {
+            match (left, right) {
+                (None, None) => {}
+                (Some(left), Some(right)) => {
+                    if self.converting().conversion(*left, *right)? != Conversion::Equal {
+                        return Ok(false);
+                    }
+                }
+                _ => return Ok(false),
+            }
+        }
+        Ok(true)
+    }
+
+    /// The id of a copy a build demands: the copy declared before that it
+    /// is, or a new one, which goes on `work` to be walked.
+    pub(super) fn copy_written(
+        &mut self,
+        writing: &mut Writing,
+        copy: Copy,
+        work: &mut Work,
+    ) -> Result<Id<luminus_copies::Copy>, Wrong> {
+        for index in 0..writing.declared_copies().len() {
+            let (declared, id) = &writing.declared_copies()[index];
+            let (declared, id) = (declared.clone(), *id);
+            if self.same_copy(&declared, &copy)? {
+                return Ok(id);
+            }
+        }
+        let global = copy.mention.global();
+        let owner = self.owner(global);
+        let id = writing.declare(copy.clone(), owner);
+        work.push((copy, Some(id)));
+        Ok(id)
+    }
+
+    /// The member as the copies name it.
+    pub(super) fn owner(&self, global: Global) -> Owner {
+        Owner {
+            block: self.machine.block_of(global).cloned(),
+            member: global.member(),
+        }
     }
 }

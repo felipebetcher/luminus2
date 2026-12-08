@@ -1,6 +1,6 @@
 //! The copies of a build as flat tables with indices: the copies, the
-//! nodes of their bodies, one pool of the lists the nodes hold, the
-//! declared functions they call and the constants they hold.
+//! nodes of their bodies, one pool of the lists the nodes hold, one of
+//! the words of their numbers, and the declared functions they call.
 //!
 //! **A copy** is a definition that runs at the values of its instance
 //! binders (`language/values.md`, Keys). Its body holds only what runs:
@@ -11,11 +11,15 @@
 //!
 //! **A node** names the nodes it holds by their ids, and a list of nodes
 //! is a run of the pool. So a body of a hundred thousand statements is a
-//! list of a hundred thousand ids, and a reader walks it with a loop.
+//! list of a hundred thousand ids, and a reader walks it with a loop. A
+//! node is reserved where the walk meets the part that fills it and
+//! written once the walk reaches that part, so a parent names its parts
+//! before they are written. A form the walk does not write yet is
+//! `Node::Unwritten`, which says so.
 //!
 //! Time: O(1) to add or read an entry, O(its length) to add a list.
-//! Space: one entry for each copy, node, declared function and constant,
-//! one id for each item of a list, and the bytes of each constant.
+//! Space: one entry for each copy, node and declared function, one id
+//! for each item of a list, and the words of each number.
 
 use crate::Prototype;
 use luminus_structures::{Id, Table};
@@ -50,6 +54,13 @@ impl List {
     }
 }
 
+/// A run of the pool of words: a magnitude, the lowest word first.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Magnitude {
+    first: u32,
+    count: u32,
+}
+
 /// What a call calls.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Callee {
@@ -60,16 +71,24 @@ pub enum Callee {
 /// A part of a body that runs, or the place of one that is erased.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Node {
+    /// A form the walk does not write yet.
+    Unwritten,
     /// A part the rules erase, where a place is kept for it.
     Erased,
     /// The value in a slot of the frame.
     Local(Slot),
-    /// A value the checker computed, as its bytes.
-    Constant(Id<Constant>),
-    /// The address of a constant held once in read-only static data: a
-    /// string literal is its bytes and a zero byte
-    /// (`language/values.md`, Strings).
-    Address(Id<Constant>),
+    /// An integer, by its sign and its magnitude.
+    Number {
+        negative: bool,
+        magnitude: Magnitude,
+    },
+    /// The items of a list, in order.
+    Items(List),
+    /// A tuple, given one node for each field.
+    Tuple(List),
+    /// A value of the constructor of that number in its type, given one
+    /// node for each field.
+    Constructed { constructor: u32, fields: List },
     /// A call, given one node for each binder of the callee, in order.
     Call { callee: Callee, arguments: List },
     /// Statements run in order, then the value of the sequence.
@@ -122,20 +141,14 @@ pub struct Declared {
     pub prototype: Option<Prototype>,
 }
 
-/// A value the checker computed, as the bytes of its layout.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Constant {
-    pub bytes: Vec<u8>,
-}
-
 /// The erased copies of a build.
 #[derive(Default)]
 pub struct Copies {
     copies: Table<Copy>,
     nodes: Table<Node>,
     lists: Vec<Id<Node>>,
+    words: Vec<u32>,
     declared: Table<Declared>,
-    constants: Table<Constant>,
 }
 
 impl Copies {
@@ -145,28 +158,47 @@ impl Copies {
     }
 
     /// A copy whose body is not written yet.
-    pub fn declare_copy(&mut self, owner: Owner, parameters: u32, slots: u32) -> Id<Copy> {
+    pub fn declare_copy(&mut self, owner: Owner) -> Id<Copy> {
         self.copies.push(Copy {
             owner,
-            parameters,
-            slots,
+            parameters: 0,
+            slots: 0,
             body: None,
         })
     }
 
-    /// Writes the body of a copy declared.
+    /// Writes the body of a copy declared, and its frame: how many of its
+    /// slots are its binders in the program, and how many it has.
     ///
     /// # Panics
     ///
     /// Where its body is written already.
-    pub fn write_body(&mut self, copy: Id<Copy>, body: Id<Node>) {
+    pub fn write_body(&mut self, copy: Id<Copy>, (parameters, slots): (u32, u32), body: Id<Node>) {
         let copy = &mut self.copies[copy];
         assert!(copy.body.is_none(), "the body of a copy is written once");
+        copy.parameters = parameters;
+        copy.slots = slots;
         copy.body = Some(body);
     }
 
     pub fn node(&mut self, node: Node) -> Id<Node> {
         self.nodes.push(node)
+    }
+
+    /// A node reserved for a part the walk has not reached yet.
+    pub fn reserve(&mut self) -> Id<Node> {
+        self.nodes.push(Node::Unwritten)
+    }
+
+    /// Writes a node reserved.
+    ///
+    /// # Panics
+    ///
+    /// Where it is written already.
+    pub fn write(&mut self, reserved: Id<Node>, node: Node) {
+        let slot = &mut self.nodes[reserved];
+        assert!(*slot == Node::Unwritten, "a node is written once");
+        *slot = node;
     }
 
     /// A list of the nodes, in order.
@@ -185,8 +217,16 @@ impl Copies {
         self.declared.push(declared)
     }
 
-    pub fn constant(&mut self, constant: Constant) -> Id<Constant> {
-        self.constants.push(constant)
+    /// A magnitude of these words, the lowest first.
+    ///
+    /// # Panics
+    ///
+    /// Where the pool would hold more than 2^32 words.
+    pub fn magnitude(&mut self, words: &[u32]) -> Magnitude {
+        let first = u32::try_from(self.words.len()).expect("the pool of words is full");
+        let count = u32::try_from(words.len()).expect("a number has fewer than 2^32 words");
+        self.words.extend_from_slice(words);
+        Magnitude { first, count }
     }
 
     #[must_use]
@@ -218,8 +258,9 @@ impl Copies {
         &self.declared[declared]
     }
 
+    /// The words of a magnitude, the lowest first.
     #[must_use]
-    pub fn constant_of(&self, constant: Id<Constant>) -> &Constant {
-        &self.constants[constant]
+    pub fn words(&self, magnitude: Magnitude) -> &[u32] {
+        &self.words[magnitude.first as usize..(magnitude.first + magnitude.count) as usize]
     }
 }
