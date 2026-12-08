@@ -158,6 +158,12 @@ pub enum Row {
     Slice,
     WithAddress,
     Retype,
+    /// The address of a record from that of its first field, given back:
+    /// no instruction.
+    Outer,
+    /// The size and the alignment of the type, as constants.
+    SizeWord,
+    AlignWord,
     /// The heap: `malloc` of one cell and of an array, `realloc`, `free`
     /// of a cell, of an array and of what C gave, and `memmove` of an
     /// array.

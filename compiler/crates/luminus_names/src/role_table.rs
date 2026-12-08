@@ -524,7 +524,9 @@ roles! {
         row(Row::Index),
     AtCell = "at_cell": "ghost function (T: linear Type = _, n: Natural = _, at: Pointer(Array(T, n)), i: Natural) -> Pointer(T)",
     AtOffset = "at_offset" known(Known::AtOffset),
-    Outer = "outer" known(Known::Outer),
+    Outer = "outer" known(Known::Outer) row(Row::Outer),
+    SizeWord = "size_word": "function (T: Type) -> (n: FixedInteger(.Unsigned, .Bits64), same: _)" row(Row::SizeWord),
+    AlignWord = "align_word": "function (T: Type) -> (n: FixedInteger(.Unsigned, .Bits64), same: _)" row(Row::AlignWord),
     Retype = "retype" known(Known::Retype) row(Row::Retype),
     WithAddress = "with_address" known(Known::WithAddress) row(Row::WithAddress),
     Slice = "slice": "function (T: linear Type = _, n: Natural = _, at: Pointer(Array(T, n)), from: FixedInteger(.Unsigned, .Bits64), count: FixedInteger(.Unsigned, .Bits64), fits: _ = _) -> (piece: _, same: _)"

@@ -593,6 +593,9 @@ pub(super) fn instruction(
             | Row::Slice
             | Row::WithAddress
             | Row::Retype
+            | Row::Outer
+            | Row::SizeWord
+            | Row::AlignWord
             | Row::Allocate
             | Row::AllocateArray
             | Row::ResizeArray

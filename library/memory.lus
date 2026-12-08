@@ -74,9 +74,9 @@ public align = function (T: Type) -> Natural { align_of(layout(T)) };
 // backend writes each as a constant from the table of layouts, which is
 // trusted already (lang.md 5): Rust's `size_of`, C's `sizeof`. A generic
 // function that lays out memory by hand computes with them, as an arena does.
-#[operation_on_values]
+#[role(size_word), operation_on_values]
 public external size_word: function (T: Type) -> (n: u64, same: n == size(T));
-#[operation_on_values]
+#[role(align_word), operation_on_values]
 public external align_word: function (T: Type) -> (n: u64, same: n == align(T));
 
 // The same address at another type: one word, whatever it points to. It takes

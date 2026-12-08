@@ -65,8 +65,12 @@ pub(super) enum Access {
     /// The address of the allocation of an address at another number:
     /// `with_address`.
     WithAddress,
-    /// An address as one of another type: `retype`, no instruction.
+    /// The address it is given, as one of another type: `retype` and
+    /// `outer`, no instruction.
     Retype,
+    /// The size or the alignment of the type: `size_word` and
+    /// `align_word`, constants of the instance.
+    Measure { align: bool },
     /// `malloc` of the bytes of one cell, or of `count` cells, a count
     /// whose bytes pass 2^64 asked as `SIZE_MAX`, which no `malloc` gives.
     Allocate { array: bool },
@@ -85,7 +89,7 @@ pub(super) enum Access {
 }
 
 /// The row of each access.
-const ROWS: [(Row, Access); 20] = [
+const ROWS: [(Row, Access); 23] = [
     (Row::Read, Access::Read),
     (Row::MoveOut, Access::Read),
     (Row::Write, Access::Write),
@@ -97,6 +101,9 @@ const ROWS: [(Row, Access); 20] = [
     (Row::Slice, Access::Index),
     (Row::WithAddress, Access::WithAddress),
     (Row::Retype, Access::Retype),
+    (Row::Outer, Access::Retype),
+    (Row::SizeWord, Access::Measure { align: false }),
+    (Row::AlignWord, Access::Measure { align: true }),
     (Row::Allocate, Access::Allocate { array: false }),
     (Row::AllocateArray, Access::Allocate { array: true }),
     (Row::ResizeArray, Access::Resize),
@@ -145,6 +152,7 @@ impl Access {
             | Self::Index
             | Self::WithAddress
             | Self::Retype
+            | Self::Measure { .. }
             | Self::Freeze => return None,
         };
         Some((name, Prototype::new(parameters, None, result)))
@@ -183,6 +191,11 @@ pub(super) fn access(
     let word = MachineType::Integer(Width::Bits64);
     match access {
         Access::Retype => return Ok((paused, vec![operand(0)?])),
+        Access::Measure { align: of_align } => {
+            let mut writer = builder.resume(paused);
+            let measure = writer.constant(word, if of_align { align } else { size });
+            return Ok((writer.pause(), vec![measure]));
+        }
         Access::Freeze => return freeze_bytes(builder, paused, operand(0)?, operand(1)?),
         Access::Cell
         | Access::WithAddress
@@ -242,6 +255,7 @@ pub(super) fn access(
                 | Access::WriteAt
                 | Access::Index
                 | Access::Retype
+                | Access::Measure { .. }
                 | Access::Freeze => {
                     return Err(NotLowered::Fault("an access of memory as a call"));
                 }
@@ -286,6 +300,7 @@ pub(super) fn access(
         | Access::Resize
         | Access::Free
         | Access::Move { .. }
+        | Access::Measure { .. }
         | Access::Freeze => Err(NotLowered::Fault("an access of memory of no load or store")),
     }
 }
