@@ -7,6 +7,7 @@ mod arguments;
 mod check;
 mod clang;
 mod command;
+mod dump_copies;
 mod fix;
 mod order;
 mod parallel;

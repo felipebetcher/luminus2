@@ -46,14 +46,6 @@ pub struct List {
     count: u32,
 }
 
-impl List {
-    /// How many nodes it holds.
-    #[must_use]
-    pub fn count(self) -> u32 {
-        self.count
-    }
-}
-
 /// A run of the pool of words: a magnitude, the lowest word first.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Magnitude {
@@ -152,11 +144,6 @@ pub struct Copies {
 }
 
 impl Copies {
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
     /// A copy whose body is not written yet.
     pub fn declare_copy(&mut self, owner: Owner) -> Id<Copy> {
         self.copies.push(Copy {
@@ -229,6 +216,17 @@ impl Copies {
         Magnitude { first, count }
     }
 
+    /// Names anew the owner of each copy and declared function: the
+    /// block whose end walked them is none in them until it is frozen.
+    pub fn rename_owners(&mut self, mut rename: impl FnMut(&mut Owner)) {
+        for index in 0..self.copies.len() {
+            rename(&mut self.copies[Id::from_index(index)].owner);
+        }
+        for index in 0..self.declared.len() {
+            rename(&mut self.declared[Id::<Declared>::from_index(index)].owner);
+        }
+    }
+
     #[must_use]
     pub fn copy(&self, copy: Id<Copy>) -> &Copy {
         &self.copies[copy]
@@ -251,6 +249,13 @@ impl Copies {
     #[must_use]
     pub fn items(&self, list: List) -> &[Id<Node>] {
         &self.lists[list.first as usize..(list.first + list.count) as usize]
+    }
+
+    /// How many declared functions the copies call: their ids are those
+    /// below it.
+    #[must_use]
+    pub fn declared_count(&self) -> usize {
+        self.declared.len()
     }
 
     #[must_use]

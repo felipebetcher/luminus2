@@ -65,6 +65,30 @@ pub fn run(arguments: &[String], output: &mut dyn Write, errors: &mut dyn Write)
             }
             if report.fails(false) { FAILED } else { PASSED }
         }
+        Command::DumpCopies(arguments) => {
+            let mut sources = match load(&arguments, &Map::default()) {
+                Ok(sources) => sources,
+                Err(error) => {
+                    let _ = writeln!(errors, "luminus: {error}");
+                    return WRONG_USE;
+                }
+            };
+            if !arguments.paths.iter().all(|root| sources.build(root)) {
+                let _ = writeln!(
+                    errors,
+                    "luminus: `dump copies` takes a file, the root module"
+                );
+                return WRONG_USE;
+            }
+            let (report, dumped) = crate::check::dump_copies(&sources, arguments.limits);
+            written.push_str(&dumped.unwrap_or_default());
+            for diagnostic in report.diagnostics() {
+                let mut text = String::new();
+                write_text(diagnostic, &sources, &mut text);
+                let _ = write!(errors, "{text}");
+            }
+            if report.fails(false) { FAILED } else { PASSED }
+        }
         Command::Check(arguments) => {
             let sources = match load(&arguments, &Map::default()) {
                 Ok(sources) => sources,

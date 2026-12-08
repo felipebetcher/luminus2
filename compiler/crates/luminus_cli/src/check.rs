@@ -62,6 +62,7 @@
 //! file
 
 use luminus_checker::check_block;
+use luminus_copies::Copies;
 use luminus_diagnostics::{Code, Diagnostic, File, Location, Message, Severity, Value};
 use luminus_names::{
     Below, Failure, Gives, Header, Module, Names, Program, Stands, blocks, written,
@@ -103,6 +104,9 @@ pub struct Report {
     /// Each module the run checked or took, in the order of the run, by
     /// its name, with what its check froze.
     modules: Vec<(String, Frozen)>,
+    /// The erased copies of a build, where its root module's `main`
+    /// stood.
+    copies: Option<Arc<Copies>>,
 }
 
 /// The blocks the check of a file froze, in the order of the file: each
@@ -144,6 +148,13 @@ impl Report {
         &self.modules
     }
 
+    /// The erased copies of a build, none in a check that is no build or
+    /// where `main` did not stand.
+    #[must_use]
+    pub(crate) fn copies(&self) -> Option<&Copies> {
+        self.copies.as_deref()
+    }
+
     /// Whether the run fails: it has an error, or a warning that counts as
     /// one.
     #[must_use]
@@ -165,6 +176,8 @@ struct Found {
     failed: Vec<Failed>,
     /// What its check froze.
     frozen: Frozen,
+    /// The erased copies of a build, where it is the root module.
+    copies: Option<Arc<Copies>>,
 }
 
 /// A block of a file that did not stand, or a name it binds to what a
@@ -249,6 +262,7 @@ fn sorted(
         taken: 0,
         of_roots: Vec::new(),
         modules: Vec::new(),
+        copies: None,
     }
 }
 
@@ -390,6 +404,7 @@ impl Made {
                 })
                 .collect(),
             frozen: kept.frozen.clone(),
+            copies: kept.copies.clone(),
         }
     }
 }
@@ -652,6 +667,7 @@ impl Run {
                 (sources.module(*file).to_owned(), frozen)
             })
             .collect();
+        report.copies = self.found.iter_mut().find_map(|found| found.copies.take());
         report
     }
 }
@@ -927,6 +943,48 @@ pub(crate) fn dump_core(sources: &Sources, limits: Limits) -> (Report, String) {
     (run.report(sources), out)
 }
 
+/// `luminus dump copies`: the report of a build, and its erased copies
+/// written for people (`dump_copies.rs`), none where `main` did not
+/// stand. A member is named as the root module's file writes it, and
+/// elsewhere behind its module's path.
+#[must_use]
+pub(crate) fn dump_copies(sources: &Sources, limits: Limits) -> (Report, Option<String>) {
+    let base = Base::none(limits);
+    let run = run(sources, &base.admissions(), &base);
+    // What names a member, beside the report, which takes the run whole;
+    // a copy of the program costs nothing (`Program`).
+    let program = run.program.clone();
+    let roots: Vec<Arc<Module>> = run
+        .order
+        .files
+        .iter()
+        .filter(|file| sources.root_module(**file))
+        .filter_map(|file| run.modules[file.index()].clone())
+        .collect();
+    let name = |owner: &luminus_copies::Owner| {
+        let Some(block) = &owner.block else {
+            return "_".to_owned();
+        };
+        for module in &roots {
+            if let Some((_, name)) = module.names().written(block, owner.member) {
+                return name.to_owned();
+            }
+        }
+        match program.home(Arc::as_ptr(block) as usize) {
+            Some(module) => match module.names().written(block, owner.member) {
+                Some((_, name)) => format!("{}.{name}", module.name()),
+                None => "_".to_owned(),
+            },
+            None => "_".to_owned(),
+        }
+    };
+    let report = run.report(sources);
+    let dumped = report
+        .copies()
+        .map(|copies| crate::dump_copies::written(copies, &name));
+    (report, dumped)
+}
+
 /// What the graph of the modules refuses, and which files are checked:
 /// the syntax errors of every file, a cycle of modules (LUS1003), and
 /// each file that is not checked for the module it imports, in the
@@ -1113,6 +1171,9 @@ fn check_file(
         );
         region = used;
         found.frozen.push(checked_block.block().cloned());
+        if let Some(copies) = &checked_block.copies {
+            found.copies = Some(Arc::clone(copies));
+        }
         let place = |place: luminus_names::Place| {
             let written = place.written_in(&statements);
             at(bytes_of(written.statement, written.at))

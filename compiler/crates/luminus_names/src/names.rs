@@ -322,6 +322,8 @@ pub struct CheckedBlock {
     /// The operations of numbers the block read first in its file and the
     /// modules below it (`NumberOperation`).
     pub operations: Vec<NumberOperation>,
+    /// The erased copies of a build, where the block holds its `main`.
+    pub copies: Option<Arc<luminus_copies::Copies>>,
 }
 
 /// Whether a block stood, with its block.

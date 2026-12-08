@@ -28,8 +28,6 @@ luminus_diagnostics = { workspace = true }
 luminus_checker = { workspace = true }
 luminus_backend = { workspace = true }
 luminus_target = { workspace = true }
-
-[dev-dependencies]
 luminus_copies = { workspace = true }
 
 [[test]]

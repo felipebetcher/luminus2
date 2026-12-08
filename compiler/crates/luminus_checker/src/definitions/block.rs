@@ -151,6 +151,8 @@ pub fn check_block<'s>(
     luminus_checker_state::roles::rows_told(&mut check.checker);
     let (block_check, mut walked) = check.into_parts();
     let mut ended = block_check.with_rules(Check::block_ends);
+    // The copies a build wrote, from `main`, which the run hands on.
+    let mut written = ended.rules.take_written();
     block_end_said(&mut ended, &mut walked, statements);
     // Where the block said an error, or a definition mentions a name with
     // no type, what the admission refuses was said already: the rules
@@ -300,6 +302,22 @@ pub fn check_block<'s>(
         Some((block, _)) => types_of(&run.own_types, (block, &members), &set_apart),
         None => Vec::new(),
     };
+    // A copy of the block is named by the block frozen and its member as
+    // numbered anew; a block that does not stand hands on no copy.
+    let copies = match (&block, written.as_mut()) {
+        (Some((frozen, Some(_))), Some(copies)) if whole => {
+            copies.rename_owners(|owner| {
+                if owner.block.is_none()
+                    && let Some(&Some(member)) = members.get(owner.member.index())
+                {
+                    owner.block = Some(Arc::clone(frozen));
+                    owner.member = member;
+                }
+            });
+            written.map(Arc::new)
+        }
+        _ => None,
+    };
     // A block that stood is the one admitted; one that did not holds no
     // admission.
     let standing = match block {
@@ -332,6 +350,7 @@ pub fn check_block<'s>(
         operations: numbers,
         instances_failed,
         rules,
+        copies,
     };
     (checked_block, region)
 }

@@ -26,6 +26,8 @@ usage: luminus check [--root NAME=DIRECTORY]... [--target TARGET]
                      [--deny-warnings] FILE
        luminus dump core [--root NAME=DIRECTORY]... [--target TARGET]
                          [--budget NAME=N]... PATH...
+       luminus dump copies [--root NAME=DIRECTORY]... [--target TARGET]
+                           [--budget NAME=N]... FILE
        luminus codes
 
 check   reports the errors and the warnings of the files; a PATH that is a
@@ -44,6 +46,10 @@ dump core
         checks the files as `check` does, and writes each definition of
         the files the paths name as the core holds it: every call by its
         name, every argument, every constructor with its type
+dump copies
+        checks FILE as `build` does, and writes the copies the build
+        runs from `main`, with only what runs left in them, and the
+        declared functions they call with their C prototypes
 codes   lists every code with what it names and the sections of its rule
 
 exit status: 0 with no error, 1 with an error in the files, 2 on a wrong use
@@ -58,6 +64,8 @@ pub(crate) enum Command {
     /// `dump core`, with the arguments of `check`, but `--fix` and its
     /// rounds.
     DumpCore(Check),
+    /// `dump copies`, with the arguments of `build`.
+    DumpCopies(Check),
     Codes,
 }
 
@@ -105,7 +113,17 @@ pub(crate) fn read(arguments: &[String]) -> Result<Command, WrongUse> {
                 }
                 Ok(Command::DumpCore(check))
             }
-            _ => wrong("`dump` takes `core`".to_owned()),
+            Some((copies, rest)) if copies == "copies" => {
+                let check = checked("dump copies", rest)?;
+                if check.fix {
+                    return wrong("`dump copies` takes no `--fix`".to_owned());
+                }
+                if check.paths.len() != 1 {
+                    return wrong("`dump copies` takes one file, the root module".to_owned());
+                }
+                Ok(Command::DumpCopies(check))
+            }
+            _ => wrong("`dump` takes `core` or `copies`".to_owned()),
         },
         "check" => Ok(Command::Check(checked("check", rest)?)),
         "build" => {

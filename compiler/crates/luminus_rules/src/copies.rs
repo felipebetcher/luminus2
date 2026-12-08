@@ -145,7 +145,7 @@ pub struct CopiesWalked {
     pub crossed: Vec<(Crossed, Spot)>,
     /// The copies a build wrote, from `main`; none in a check that is no
     /// build.
-    pub written: Option<std::sync::Arc<luminus_copies::Copies>>,
+    pub(crate) written: Option<std::sync::Arc<luminus_copies::Copies>>,
 }
 
 /// The copies a check walked, each once, with what stopped it.

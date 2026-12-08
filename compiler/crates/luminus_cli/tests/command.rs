@@ -5,7 +5,8 @@
 //! run is for its target, which `std.target` names (`language/
 //! library.md`, The target), and has no root `--root` does not give;
 //! `build` checks its file as the root module of a build (`language/
-//! library.md`, `main`).
+//! library.md`, `main`), and `dump copies` writes the copies it runs
+//! (`language/compilation.md`, Instances).
 
 use std::path::{Path, PathBuf};
 
@@ -333,5 +334,27 @@ fn build_takes_one_file_and_no_fix() {
     let (status, written) = run(&["build"], &["../examples/counter.lus"], program);
     assert_eq!(status, 2, "{written}");
     let (status, written) = run(&["build"], &[], "../examples");
+    assert_eq!(status, 2, "{written}");
+}
+
+#[test]
+fn dump_copies_writes_main_with_only_what_runs() {
+    // `puts(text = "hello");` runs, a call of a declared function whose
+    // token and access are erased; its string is the address of its
+    // bytes, a key computed.
+    let (status, written) = run(&["dump", "copies"], &[], "../examples/hello.lus");
+    assert_eq!(status, 0, "{written}");
+    let expected = "copy #0 main: 0 slots, of which 0 binders
+  puts(_, _, std.memory.text_address([104, 101, 108, 108, 111]), _, _, _);
+  puts(_, _, std.memory.text_address([119, 111, 114, 108, 100]), _, _, _);
+  _
+";
+    assert!(written.starts_with(expected), "{written}");
+    assert!(!written.contains("unwritten"), "{written}");
+    let (status, written) = run(
+        &["dump", "copies"],
+        &["../examples/counter.lus"],
+        "../examples/hello.lus",
+    );
     assert_eq!(status, 2, "{written}");
 }

@@ -740,6 +740,14 @@ impl<'s> Judged<'s> {
         &self.end
     }
 
+    /// The copies a build wrote, from `main`, taken whole by whoever
+    /// hands them on: none where the block holds no `main` of a build, or
+    /// they were taken.
+    pub fn take_written(&mut self) -> Option<luminus_copies::Copies> {
+        let written = self.end.copies.as_mut().ok()?.written.take()?;
+        std::sync::Arc::into_inner(written)
+    }
+
     /// Admits the block, frozen with the groups of `apart` set apart
     /// (`Check::freeze`), with the levels the check kept, where every
     /// judgment stood, no error was said of it (`said`, the check's own
