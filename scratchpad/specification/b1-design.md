@@ -88,11 +88,67 @@ token named in `taken`, and it refuses (LUS4018). Under a default or a
 waiting `match`, the same request is left open to the end of its
 statement (LUS2002): read so, not run.
 
-The fix of the second cause makes a part of a field's type under the
-binders of the fields before it, as a telescope does, so that its value
-may name them. It is a design of `signature.rs` and of the solving of a
-part against a spine that holds a record's fields (`heads.rs`, `Body`,
-`spine`; `value_of`, `Rebinding`), and the mend must then read its shell
-whole where it stands (`mend.rs`, `mended_at`: the family and `taken`).
-Its size is not known. By the reading, every reader of a part's spine
-changes, so it likely passes the 300 lines of the task.
+## The second cause, designed
+
+Probed: the meeting carries no record. `parts` is taken apart where the
+loop begins, and the loop carries its three fields as tokens with no
+name, in order: `count` (an access, four arguments), `key` (no
+argument), `shell` (seven). The shell's `taken` is `[.(key)]` at the
+entry, the token `key` before it. At the head, the body reads `key` as
+its carried binder (`Rebinding`), and the part for `taken` is a function
+of the written variables and the opened binder only (`part_unknowns`,
+`Body::spine`). So its value at the entry, written in the body, is out of
+the part's scope, and `solve` answers no (`Unwritten::OutOfScope`).
+
+**The rule.** A part of the type of a value the loop carries is a
+function of the binders before that value in the join point's
+telescope: the written variables, the opened binder, and the values
+carried before it. A carried type is typed over the binders before it
+(values.md, `loop`, The carried type: a part is kept at its value at the
+entry, and here that value names a token carried before), as every
+telescope is. Only a part kept or following a written variable reads the
+new binders; an opened part is a field of the opened binder as before. A
+part whose type of place reads a value carried before it cannot be a
+field of the opened binder, which stands before what is carried, and is
+not opened: the head refuses it as it does today.
+
+**Where it lives, and every reader of a part's spine.**
+
+- `signature.rs`, `part_unknowns`: the function type of each part's
+  unknown takes, after the written variables and the opened binder, the
+  values carried before its own, each at its carried type with its own
+  parts applied to the binders before it. That type is written today
+  inside `signature` (`Place::Carried`); it becomes one function both
+  call, so the join point and the parts read one writer of a carried
+  type.
+- `signature.rs`, `Place::Carried`: the parts are applied to the binders
+  up to the value, not up to the opened binder.
+- `join_point.rs`, where the body enters: the binders handed to
+  `heads::enters` run to the last value carried.
+- `heads.rs`, `Body`: `spine` holds those binders, the opened binder
+  kept apart (`value_of` reads it as the spine's last today); `solve`
+  solves each part over the spine up to its own value, by the place of
+  its value among what is carried (`Part::carried`).
+- `mend.rs`, `mended_at`: the shell's `taken` and family are read where
+  the step stands (`where_it_stands`), so a part the mend rests on is kept
+  and solved before `named_tokens` reads it.
+
+No other reader changes: `Rebinding` already writes a value of the scope
+outside over every binder a call gives (`given`), and a call of the join
+point is checked against its telescope by the rules.
+
+**Size**, counted from the readers: `part_unknowns` and the shared
+writer of a carried type, 60 to 80 lines, half of them moved; the
+application in `signature`, 5; `enters`, 5; `Body` and `solve`, 20 to
+30; `mended_at`, 10 to 15; the headers of `signature.rs` and `heads.rs`,
+20; a program of a real loop carrying such a record, in `tests/memory/`,
+20. About 150 to 200 lines, under the 300 that was feared.
+
+**A range carried through two loops** (`failing.md`, B1) is not this
+cause. No part there names a value carried before it. The cut inside the
+inner loop is a step that cannot wait, so it keeps the token's address
+part at its value at the entry; the path out holds only the rest after
+the first cell, at another address, and the head asks the token whole.
+It is the keeping of a part a turn changes (values.md, `loop`: "Where a
+turn changes it, the loop's list states the token as an invariant"), to
+be read with the rewrite `through-loop`, which states no invariant.

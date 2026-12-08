@@ -21,14 +21,16 @@ right at run time: the text has no proof for it.
 | # | What | Today | Cause | Size | Difficulty | Matters for |
 |---|---|---|---|---|---|---|
 | A1 | A mend beside a token neither proved the same nor apart | accepted; the text says LUS4008 | read: `address.rs`, `by_address` reports a doubt only where nothing answers | 2 files, 100 to 200 lines | the text must decide first | neither: right at run time |
-| B1 | The 20 meetings of `mend_named_by_a_field` under `through-loop` | LUS4018 in 14, LUS2002 in 6 | probed: a part of a field's type of a carried record is made outside the record's fields, so `taken = [.(key)]` cannot be kept (`b1-design.md`) | likely more than 300 lines | needs a design | neither; the closing run |
+| B1 | The 20 meetings of `mend_named_by_a_field` under `through-loop` | LUS4018 in 14, LUS2002 in 6 | probed: a part of the type of a carried token is a function of the written variables and the opened binder only, so `taken = [.(key)]`, the token carried before it, cannot be kept (`b1-design.md`) | 5 files, 150 to 200 lines | designed (`b1-design.md`, The second cause) | neither; the closing run |
 | B2 | M2: an entry that waits for its type and holds a call | LUS4008; now with a program | read before: `reserve_place`, `settle_reserved` | 3 to 5 files, 200 lines or more | needs a design | a cache: the answer follows when an unknown is solved |
 | B3 | R: a record opened into names before a loop that reads it whole | LUS4018, the same | read: `loops/handed.rs`, `handed_locals` | 2 files, about 100 lines | needs a design | neither |
-| B6 | A range that ends where the token ends only by arithmetic | LUS4001, another error (was LUS4008) | read: `sliced.rs`, `cut_by` leaves a piece of no cell | 3 files, about 200 lines | designed (`b6-design.md`) | neither |
+| B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | read: `sliced.rs`, `cut_by`, and `request.rs`, `decided`: no equation of two addresses of two types | 4 or 5 files, past 400 lines by the reading | designed (`b6-design.md`); waits on B14 and B15 | neither |
 | B9 | A turn that ticks a log of the program's own monoid, then `spend` | LUS2001, the same | read in part: `log_entries.rs`, `as_join` | 2 or 3 files, unknown | needs a design | a cache: one term, two values by when it was evaluated |
 | B10 | Y with `h` a parameter of the scope | LUS3001, the same | read: `proof.rs`, `over_variable`, only for a binder the goal opens | 2 or 3 files, about 100 lines | needs a design | neither |
 | B12 | `#[log]` before a forward declaration | LUS9004, then LUS1007 resting on it | not read | unknown | needs reading | neither |
 | B13 | A call that is no term, read by a hole of its branch | LUS9002, the budget `stack` | not read | unknown | needs reading | a cache: a budget decides |
+| B14 | Two tuples of a tuple type whose proof field reads the field before it, the first fields equal | LUS3002, "they differ at their heads" | not read: decided equality, the row of a tuple whose later field's type reads an earlier one | unknown | needs reading | neither |
+| B15 | `(e, .Reflexivity)` given where the equality of two such tuples is asked | LUS9003 at `writes.rs:512` | not read: a quote that escapes in the rule of the entries of a tuple | unknown | needs reading | neither |
 | C1 | What reads the value of a definition that failed | LUS2001 said beside the failure | read: a failed definition is written as an `external` | 21 files, more than a day | needs a design | neither |
 | C2 | LUS2057 at a type former declared ahead and defined with its header | warning, the same | not read | unknown | needs reading | neither |
 | C4 | Two errors on one term of a function the checker runs | LUS2029 and LUS2030 | not read | small | needs reading | neither |
@@ -99,8 +101,8 @@ memory/mend_named_by_a_field` says 20 failed, the 20 of
 `binding-with-else`, in either order). Each meeting is the program with
 the value of a statement passed through a loop that leaves at once.
 
-The cause, probed, and the fix, which needs a design, are in
-`b1-design.md`, What the run showed. The program carries a record whose
+The cause, probed, and the fix, designed, are in `b1-design.md`, The
+second cause. The program carries a record whose
 field `shell` names the field `key` before it (`taken = [.(key)]`). The
 head makes the part for `taken` outside the record's fields, so the mend,
 which cannot wait, cannot keep it, and finds no token named in `taken`.
@@ -207,6 +209,42 @@ The design is `b6-design.md`: the token cast along `ap` of a family over
 the count and the proof that it is the token's, in place of the cut,
 about 200 lines. The second program needs no hypothesis beyond `i < n`.
 
+Read further in F.4 (`scratchpad/plan.md`), which stopped before any
+code. The cause is not the cut: a token at the range asked, with its count
+the one asked only by arithmetic, is refused with no cut at all (the third
+program, LUS4008, "the two are not of one type, and no equation of them
+can be stated", `request.rs`, `decided`). So the fix is where a token
+proved the same at an address of another type is cast, which `cut_by`
+and the comparison of two addresses (`address.rs`, `compare`,
+`Relation::Equal`) both reach. The text says how (proofs.md, Equal types):
+where a later argument's type reads one that differs, the two types are
+proved equal whole by decided equality, which casts the later argument
+along the equation. Decided equality cannot today: the cast of the
+address between two `Pointer` types waits (`cast_opened`), so its cast
+congruence answers nothing. And the type asked needs the content at the
+other count, a `cast` with its proof, which no writer of the checker
+makes as a value. The family over the pair of `b6-design.md` is one
+proof of the equation; written by hand with the prelude's `cast`, the
+rules refuse it twice: decided equality does not prove `(r, .Reflexivity)`
+equal to `(m, e)` (B14), and the tuple of their equality written out is
+a fault of the compiler (B15). The checker's cast would be checked by the
+same rules, so B14 and B15 come first. What grew: the family over the
+pair written as a solved hole (a tuple type of a value, its fields read
+in its body, a `cast` and a `congruence` inside), the two tuples and
+their proof named in front, a cast in front from planned casts, and the
+second place that reaches it: past 400 lines.
+
+```
+(Pointer, Access, at_offset) = std.memory;
+external consume: function (k: Natural = _, at: ghost Pointer(Array(u64, k)), c: ghost Array(u64, k) = _, held: Access(at, c) = _) -> Unit;
+same_range = function (n: Natural, at: Pointer(Array(u64, n)), i: Natural, m: Natural, sum: i + m == n,
+    c: ghost Array(u64, truncated_difference(n, i)),
+    tail: Access(at_offset(at, i, count = truncated_difference(n, i)), c)) -> Unit {
+    consume(at = at_offset(at, i, count = m));   // LUS4008
+    .()
+};
+```
+
 ```
 (Pointer, Access, at_offset) = std.memory;
 external consume: function (k: Natural = _, at: ghost Pointer(Array(u64, k)), c: ghost Array(u64, k) = _, held: Access(at, c) = _) -> Unit;
@@ -311,6 +349,46 @@ by_call = function (token: Token) -> (token: Token, r: u64) {
 ```
 
 ## Messages and warnings
+
+### B14. Two tuples whose proof field reads the field before it
+
+LUS3002 at the hole: "`(r, .Reflexivity)` and `(m, e)` are not proved
+equal by the equations in scope: they differ at their heads". proofs.md,
+Decided equality: a value of a tuple type is read as its constructor at
+its fields, and the proofs are one, as `a.x == b.x` gives `a == b` of
+`Q = type { (x: Natural, small: x < 10) }`, which passes. Here the type of
+the proof field reads the field before it. Not read.
+
+```
+pairs = function (r: Natural, m: Natural, e: r == m) -> Equal(T = (k: Natural, h: r == k), (k = r, h = .Reflexivity), (k = m, h = e)) { _ };   // LUS3002
+```
+
+### B15. The equality of two such tuples written out
+
+LUS9003, "what the compiler reads at
+`luminus_rules_typing/src/kernel/readback/writes.rs:512` is malformed",
+at `.Reflexivity` in `equal = (e, .Reflexivity)`. theory.md, Equality: the
+equality of two values of a tuple type is the tuple of the equalities of
+their fields, the second here of two proofs of one proposition. Not read;
+`writes.rs` there turns a quote that escapes (`OutOfScope`, `Occurs`,
+`OtherType`) into a fault, likely the field's type holding a cast with no
+proof, which no term says.
+
+```
+(Pointer, at_offset) = std.memory;
+external Holding: function (T: Type = _, at: Pointer(T), c: ghost T) -> ghost Type;
+recounted = function (n: Natural, at: Pointer(Array(u64, n)), i: Natural, r: Natural, m: Natural, e: r == m,
+    c: ghost Array(u64, r), tail: Holding(at_offset(at, i, count = r), c)) -> Unit {
+    moved = cast(
+        T = (k: Natural, h: r == k),
+        from = (k = r, h = .Reflexivity),
+        to = (k = m, h = e),
+        Family = function (p: (k: Natural, h: r == k)) -> Type { Holding(at_offset(at, i, count = p.k), cast(Family = function (j: Natural) -> Type { Array(u64, j) }, value = c, equal = p.h)) },
+        value = tail,
+        equal = (e, .Reflexivity));   // LUS9003
+    .()
+};
+```
 
 ### C1. What reads the value of a definition that failed
 
@@ -483,7 +561,11 @@ so the last two are costly no more. `region_operations`, 110 lines, costs
 most with `stuck` off: a neutral found to open no further is opened again
 at each comparison that meets it. `an_address_moved_back`, 33 lines,
 costs 64.6G as written, where decided equality fits the moves of its law
-to their binders for five holes. Not read further.
+to their binders for five holes. Not read further. At `6ac89907b` the
+whole run picked for it no shortcut, no collection, the smallest stacks,
+the events read against the text and the wakes held to the end of the
+statement: it passed the 200 s of a piece there, 1,842 G instructions
+alone, and the whole run failed.
 
 ### E3. A part asked of several pieces, compared by `q <= p`
 

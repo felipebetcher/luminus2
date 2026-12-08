@@ -16,7 +16,7 @@ file says the counts and what remains that no failing program shows.
 | `RULES_OWED` (`coverage.rs`) | 4 rules, of `compilation.md`: a program that runs |
 | `sections_have_refusals` | passes |
 | Decisions open | none |
-| Entries of `failing.md` | 26 open, 6 of them with no program, and 3 notes of the structure |
+| Entries of `failing.md` | 28 open, 6 of them with no program, and 3 notes of the structure |
 
 ## What remains that no failing program shows
 
