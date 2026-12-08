@@ -15,12 +15,15 @@ use crate::Target;
 // that held
 const ROUNDS: u32 = 100;
 
-/// How the command is used. A command to come, as `build` or `run`, is one
-/// more line here and one more variant of `Command`.
+/// How the command is used. A command to come, as `run`, is one more line
+/// here and one more variant of `Command`.
 pub(crate) const USAGE: &str = "\
 usage: luminus check [--root NAME=DIRECTORY]... [--target TARGET]
                      [--budget NAME=N]... [--format text|json]
                      [--deny-warnings] [--fix] PATH...
+       luminus build [--root NAME=DIRECTORY]... [--target TARGET]
+                     [--budget NAME=N]... [--format text|json]
+                     [--deny-warnings] FILE
        luminus dump core [--root NAME=DIRECTORY]... [--target TARGET]
                          [--budget NAME=N]... PATH...
        luminus codes
@@ -35,6 +38,8 @@ check   reports the errors and the warnings of the files; a PATH that is a
         LUS9002, or rounds; with --fix, the fixes are applied in rounds to the
         files the paths name, each round checked again, at most rounds
         rounds, 100 where no budget sets it
+build   checks FILE as `check` does, as the root module of a build, the
+        file that holds `main`; it makes no code yet
 dump core
         checks the files as `check` does, and writes each definition of
         the files the paths name as the core holds it: every call by its
@@ -47,6 +52,9 @@ exit status: 0 with no error, 1 with an error in the files, 2 on a wrong use
 /// What a run was asked to do.
 pub(crate) enum Command {
     Check(Check),
+    /// `build`, with the arguments of `check`, but `--fix` and its
+    /// rounds, and one path, the root module.
+    Build(Check),
     /// `dump core`, with the arguments of `check`, but `--fix` and its
     /// rounds.
     DumpCore(Check),
@@ -91,7 +99,7 @@ pub(crate) fn read(arguments: &[String]) -> Result<Command, WrongUse> {
         "codes" => wrong("`codes` takes no argument".to_owned()),
         "dump" => match rest.split_first() {
             Some((core, rest)) if core == "core" => {
-                let check = checked(rest)?;
+                let check = checked("dump core", rest)?;
                 if check.fix {
                     return wrong("`dump core` takes no `--fix`".to_owned());
                 }
@@ -99,13 +107,24 @@ pub(crate) fn read(arguments: &[String]) -> Result<Command, WrongUse> {
             }
             _ => wrong("`dump` takes `core`".to_owned()),
         },
-        "check" => Ok(Command::Check(checked(rest)?)),
+        "check" => Ok(Command::Check(checked("check", rest)?)),
+        "build" => {
+            let check = checked("build", rest)?;
+            if check.fix {
+                return wrong("`build` takes no `--fix`".to_owned());
+            }
+            if check.paths.len() > 1 {
+                return wrong("`build` takes one file, the root module".to_owned());
+            }
+            Ok(Command::Build(check))
+        }
         other => wrong(format!("unknown command `{other}`")),
     }
 }
 
-/// The arguments of `check`, which `dump core` takes too.
-fn checked(rest: &[String]) -> Result<Check, WrongUse> {
+/// The arguments of `check`, which `build` and `dump core` take too, the
+/// command named for what it says of a wrong use.
+fn checked(command: &str, rest: &[String]) -> Result<Check, WrongUse> {
     let wrong = |text: String| Err(WrongUse(text));
     let mut target = None;
     let mut check = Check {
@@ -179,7 +198,7 @@ fn checked(rest: &[String]) -> Result<Check, WrongUse> {
         }
     }
     if check.paths.is_empty() {
-        return wrong("`check` takes at least one path".to_owned());
+        return wrong(format!("`{command}` takes at least one path"));
     }
     check.target = match target.or_else(Target::host) {
         Some(target) => target,

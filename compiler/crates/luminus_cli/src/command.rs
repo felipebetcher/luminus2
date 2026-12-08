@@ -12,7 +12,7 @@ use luminus_diagnostics::{
 };
 
 use crate::arguments::{self, Check, Command, Format, USAGE};
-use crate::{Base, Checked, Ended, ReadError, Sources, available_threads, fix};
+use crate::{Base, Checked, Ended, ReadError, Report, Sources, available_threads, fix};
 use luminus_structures::Map;
 
 /// The run has no error.
@@ -82,47 +82,74 @@ pub fn run(arguments: &[String], output: &mut dyn Write, errors: &mut dyn Write)
                 let report = Base::none(arguments.limits).check(&sources);
                 (sources, report)
             };
-            for (index, diagnostic) in report.diagnostics().iter().enumerate() {
-                match arguments.format {
-                    Format::Text => {
-                        if index > 0 {
-                            written.push('\n');
-                        }
-                        write_text(diagnostic, &sources, &mut written);
-                    }
-                    Format::Json => {
-                        write_json(diagnostic, &sources, &mut written);
-                        written.push('\n');
-                    }
-                }
-            }
-            for left in report.not_checked() {
-                match arguments.format {
-                    Format::Text => {
-                        let verb = if left.imports { "imports" } else { "mentions" };
-                        written.push_str(&format!(
-                            "not checked: {} ({verb} {})\n",
-                            left.name, left.because
-                        ));
-                    }
-                    Format::Json => {
-                        written.push_str("{\"not_checked\": ");
-                        write_json_string(&left.name, &mut written);
-                        written.push_str(", \"because\": ");
-                        write_json_string(&left.because, &mut written);
-                        written.push_str("}\n");
-                    }
-                }
-            }
+            write_report(&report, &sources, arguments.format, &mut written);
             if report.fails(arguments.deny_warnings) {
                 FAILED
             } else {
                 PASSED
             }
         }
+        Command::Build(arguments) => {
+            let mut sources = match load(&arguments, &Map::default()) {
+                Ok(sources) => sources,
+                Err(error) => {
+                    let _ = writeln!(errors, "luminus: {error}");
+                    return WRONG_USE;
+                }
+            };
+            if !arguments.paths.iter().all(|root| sources.build(root)) {
+                let _ = writeln!(errors, "luminus: `build` takes a file, the root module");
+                return WRONG_USE;
+            }
+            let report = Base::none(arguments.limits).check(&sources);
+            write_report(&report, &sources, arguments.format, &mut written);
+            if report.fails(arguments.deny_warnings) {
+                FAILED
+            } else {
+                let _ = writeln!(errors, "luminus: the build checks; no code is made yet");
+                PASSED
+            }
+        }
     };
     let _ = output.write_all(written.as_bytes());
     status
+}
+
+/// Writes what a check reports in the form asked: each diagnostic, then
+/// each file not checked with why.
+fn write_report(report: &Report, sources: &Sources, format: Format, written: &mut String) {
+    for (index, diagnostic) in report.diagnostics().iter().enumerate() {
+        match format {
+            Format::Text => {
+                if index > 0 {
+                    written.push('\n');
+                }
+                write_text(diagnostic, sources, written);
+            }
+            Format::Json => {
+                write_json(diagnostic, sources, written);
+                written.push('\n');
+            }
+        }
+    }
+    for left in report.not_checked() {
+        match format {
+            Format::Text => {
+                let verb = if left.imports { "imports" } else { "mentions" };
+                written.push_str(&format!(
+                    "not checked: {} ({verb} {})\n",
+                    left.name, left.because
+                ));
+            }
+            Format::Json => {
+                written.push_str("{\"not_checked\": ");
+                write_json_string(&left.name, written);
+                written.push_str(", \"because\": ");
+                write_json_string(&left.because, written);
+                written.push_str("}\n");
+            }
+        }
+    }
 }
 
 /// The files of the run the arguments name, with the text of a file, by

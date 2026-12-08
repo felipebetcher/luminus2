@@ -25,7 +25,7 @@ Decided by the owner:
 
 | Task | Size | Ends when |
 |---|---|---|
-| B.1: `luminus build` checks the root as a build (`failing.md`, B11) | Not started. 20 to 40 lines | the seven examples that say LUS4018 from the command line check there as the runner checks them |
+| B.1: `luminus build` checks the root as a build (`failing.md`, B11) | Done. 20 to 40 lines estimated; the command and its tests | the seven examples that say LUS4018 from the command line check there as the runner checks them |
 | B.2: the walk of copies read whole | Not started. A reading and a count, no code landed | the design says, from the code, that the walk visits what the lowering needs, that writing needs no second walk and that a check that is no build pays nothing; or it says which of the three fails |
 | B.3: the erased copies, to the first program | Not started. Cut into rows here by B.2, sized from the reading | `luminus dump copies` prints the copies of `examples/hello.lus` |
 | B.4: the rest of the erased copies, with one copy for each instance (E4) | Not started. Sized by B.2 | every example built by the runner keeps its copies |

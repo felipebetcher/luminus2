@@ -33,7 +33,6 @@ is right at run time and that the text has no proof for.
 | B8 | `decide(_)` whose `_` the type expected fixes | LUS2002, the same | read: `walk/entries.rs`, `sort_waits` | 1 or 2 files, 20 to 40 lines | the fix is known | neither |
 | B9 | A turn that ticks a log of the program's own monoid, then `spend` | LUS2001, the same | read in part: `log_entries.rs`, `as_join` | 2 or 3 files, unknown | needs a design | a cache: one term, two values by when it was evaluated |
 | B10 | Y with `h` a parameter of the scope | LUS3001, the same | read: `proof.rs`, `over_variable`, only for a binder the goal opens | 2 or 3 files, about 100 lines | needs a design | neither |
-| B11 | `luminus check` checks no file as a build | LUS4018 on `examples/arc_shared.lus` 61 and `examples/flag.lus` 155, which the net accepts | read: the command never calls `Sources::build` | 1 or 2 files, 20 to 40 lines | the fix is known | a backend: its command builds |
 | B12 | `#[log]` before a forward declaration | LUS9004, then LUS1007 resting on it | not read | unknown | needs reading | neither |
 | B13 | A call that is no term, read by a hole of its branch | LUS9002, the budget `stack` | not read | unknown | needs reading | a cache: a budget decides |
 | C1 | What reads the value of a definition that failed | LUS2001 said beside the failure | read: a failed definition is written as an `external` | 21 files, more than a day | needs a design | neither |
@@ -397,19 +396,6 @@ count_rule = function (value: u64) -> Phase {
 };
 f = function (x: u64, h: count_rule(x) == .Held) -> Empty { _ };   // LUS3001
 ```
-
-### B11. `luminus check` checks no file as a build
-
-`luminus check --root std=library examples/arc_shared.lus` says LUS4018
-at 61, and `examples/flag.lus` LUS4018 at 155, "no token in scope answers
-`_`". The net accepts both, since it builds an example. Read: library.md,
-`main`: "`main` is that of the root module, the file named on the command
-line"; the command has no way to name it, and never calls
-`Sources::build` (`luminus_cli/src/sources.rs`), which only the runner
-calls. So `main` is entered under no `Mask` (`main_type.rs`), and what
-asks for one finds none. The same holds of a device declared in a module
-the root module reaches. The fix is known: a command, or an option of
-`check`, that names the root of a build. A backend needs it first.
 
 ### B12. `#[log]` before a forward declaration
 

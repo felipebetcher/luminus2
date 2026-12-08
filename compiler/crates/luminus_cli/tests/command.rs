@@ -3,7 +3,9 @@
 //! core` writes each definition as the core holds it (Terms); `--fix`
 //! applies the fixes in rounds to the files the paths name (Fixes); a
 //! run is for its target, which `std.target` names (`language/
-//! library.md`, The target), and has no root `--root` does not give.
+//! library.md`, The target), and has no root `--root` does not give;
+//! `build` checks its file as the root module of a build (`language/
+//! library.md`, `main`).
 
 use std::path::{Path, PathBuf};
 
@@ -297,4 +299,39 @@ fn dump_core_writes_a_branch_by_its_constructor_a_field_by_its_name_and_the_lowe
     assert!(written.contains("make(n).second"), "{written}");
     assert!(written.contains("T: lowest tracked Type"), "{written}");
     let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn build_checks_its_file_as_the_root_of_a_build() {
+    // Each of these asks, in `main`, for a token a build enters it under:
+    // the `Mask` of the first thread, or the access to a static cell. As
+    // the root of a build each checks, as the runner checks it.
+    for example in [
+        "arc_shared",
+        "counter",
+        "flag",
+        "halves",
+        "mutex_counter",
+        "register",
+        "seq_cell",
+    ] {
+        let program = format!("../examples/{example}.lus");
+        let (status, written) = run(&["build"], &[], &program);
+        assert_eq!(status, 0, "{example}: {written}");
+        assert!(written.contains("no code is made yet"), "{written}");
+        let (status, written) = check(&[], &program);
+        assert_eq!(status, 1, "{example}: {written}");
+        assert!(written.contains("error[LUS4018]"), "{example}: {written}");
+    }
+}
+
+#[test]
+fn build_takes_one_file_and_no_fix() {
+    let program = "../examples/hello.lus";
+    let (status, written) = run(&["build"], &["--fix"], program);
+    assert_eq!(status, 2, "{written}");
+    let (status, written) = run(&["build"], &["../examples/counter.lus"], program);
+    assert_eq!(status, 2, "{written}");
+    let (status, written) = run(&["build"], &[], "../examples");
+    assert_eq!(status, 2, "{written}");
 }
