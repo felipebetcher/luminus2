@@ -684,8 +684,8 @@ pub enum TypeSource<'file> {
     List,
     /// An array of one item repeated: the type expected, or its item's.
     Array,
-    /// A block or a `match`: the type expected, handed on to what it ends
-    /// in.
+    /// A block, a `match` or a loop: the type expected, handed on to what
+    /// it ends in, or to the exits of the loop.
     EndsIn,
     /// An operator of arithmetic: what its operands take.
     Arithmetic(Operands<'file>),
@@ -1217,7 +1217,9 @@ impl<'file> Statement<'file> {
             Expression::Tuple { .. } => TypeSource::Tuple,
             Expression::List { .. } => TypeSource::List,
             Expression::Array { .. } => TypeSource::Array,
-            Expression::Block { .. } | Expression::Match { .. } => TypeSource::EndsIn,
+            Expression::Block { .. } | Expression::Match { .. } | Expression::Loop { .. } => {
+                TypeSource::EndsIn
+            }
             Expression::Operation { .. } => match self.expression(node).operation() {
                 Some(OperationForm::Arithmetic(operands)) => TypeSource::Arithmetic(operands),
                 Some(OperationForm::Comparison(_)) | None => TypeSource::Own,
@@ -1230,7 +1232,6 @@ impl<'file> Statement<'file> {
             | Expression::Type { .. }
             | Expression::Function { .. }
             | Expression::FunctionType { .. }
-            | Expression::Loop { .. }
             | Expression::Error => TypeSource::Own,
         }
     }

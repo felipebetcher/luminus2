@@ -1,0 +1,32 @@
+// values.md, loop, Exits: "The value has the expected type, the same at
+// every exit." A loop given where a type is expected hands it to its
+// exits, as a block and a `match` hand it to what they end in. A loop
+// given as the value of another loop's `break` takes the type of that
+// loop, and a token around both stays in scope after them (syntax.md,
+// Where paths meet: "A token in scope at a meeting leaves as a token of
+// the scope outside").
+(Pointer, Access) = std.memory;
+
+kept = function (at: Pointer(u64), v: ghost u64, whole: Access(at, v)) -> (whole: Access(at, v)) { //~ RULE values.md#loop/exits
+    u: Unit = loop outer { outer.break(loop inner { inner.break(.()) }) };
+    (whole = _)
+};
+
+// The inner loop inside a block given to the `break`.
+in_a_block = function (at: Pointer(u64), v: ghost u64, whole: Access(at, v)) -> (whole: Access(at, v)) {
+    u: Unit = loop outer { outer.break({ loop inner { inner.break(.()) } }) };
+    (whole = _)
+};
+
+// The two loops of one name, as the rewrite `through-loop` writes them:
+// the inner name hides the outer one inside the inner loop.
+one_name = function (at: Pointer(u64), v: ghost u64, whole: Access(at, v)) -> (whole: Access(at, v)) {
+    u: Unit = loop meeting_loop { meeting_loop.break(loop meeting_loop { meeting_loop.break(.()) }) };
+    (whole = _)
+};
+
+// A value of another type given to a loop of no value is said at the
+// `break` (LUS2027).
+counted = function (n: u64) -> Unit {
+    loop outer { outer.break(loop inner { inner.break(n) }) } //~ ERROR LUS2027
+};

@@ -313,9 +313,10 @@ fn lend(check: &mut luminus_checker_tokens::view::Tokens<'_, '_>, lent: bool) ->
 
 /// Whether a value takes the type expected of it, where a `Unit` is
 /// expected and it is asked whether it has one: a constructor and a hole
-/// do, and a block and a `match` hand the type on to what they end in,
-/// which is asked there. Any other is walked first and LUS2027 where it
-/// is no `Unit`.
+/// do, a block and a `match` hand the type on to what they end in, and a
+/// loop to its exits (`language/values.md`, `loop`, Exits: "The value has
+/// the expected type"), which are asked there. Any other is walked first
+/// and LUS2027 where it is no `Unit`.
 pub(crate) fn takes_its_type(check: &Walking<'_>, value: Node) -> bool {
     match check.checker.here.statement().type_source(value) {
         // A constructor takes its type from where it stands, with its
