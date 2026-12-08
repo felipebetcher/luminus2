@@ -328,8 +328,7 @@ events: the table holds no condition, and the rows' own rule refuses
 it now. A new event not in the table is refused by the test, which
 names the form.
 
-**What the net found** (Left 4.5, 8 December, branch `left-4.5-events`,
-not on `main`). Two rows, the scrutinee (syntax.md, `match`) and the
+**What the net found** (Left 4.5 and 4.6, 8 December, on `main`). Two rows, the scrutinee (syntax.md, `match`) and the
 call (proofs.md, Equal types), read in the whole run under the plain
 tuning. First 40 programs failed, 76 faults. Two were the net's:
 
@@ -343,9 +342,16 @@ Left then: 1 program, the walk's. `tests/equality/casts_after_the_result_is_met.
 `given_between`, `transitivity(b = y, xy, yz)` at `x == z`. The result
 `Equal(a, c)` names `a` and `c`, both left out, and the text's exception
 is for a binder "whose entry is a name or a call": so the result is met
-before `b = y` is checked. The walk checks `b = y` first, since `c`
-stands after `b` in the telescope and `result_before` reads the result
-under the binders before the one asked (`checked.rs`, `result_met`, the
-arm of binders left out). Meeting it before needs the rules to read the
-result ahead of a binder not given yet, or `b` given last: a change of
-the rules of a call, not of the net.
+before `b = y` is checked. The walk checked `b = y` first, since `c`
+stands after `b` in the telescope and the result was read under the
+binders before the one asked. Lean meets no more (read,
+`Elab/App.lean`, `propagateExpectedType`: it waits where the result
+names an argument not elaborated). The rules of a call now read which
+binders the result reaches, those it names and those their types read,
+and make an unknown for each left out after the entry, which its turn
+gives (`bbad8ebe3`, `checked.rs`, `result_met`). The order shows in
+`tests/equality/a_binder_left_out_after_an_entry_is_met.lus`: an entry
+`List(Natural)` given ahead of `U`, where the result fixes `T` to
+`List(Content(Natural))`, is cast to it; before, it was refused
+(LUS2001). The net then landed (`de63bb5bd`), and every program passes
+it.
