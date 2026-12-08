@@ -497,6 +497,22 @@ pub struct Tuning {
     pub woken: Woken,
     /// When whoever runs the rules with unknowns replays the count.
     pub replayed: Replayed,
+    /// Whether whoever runs the rules reads the events of a form against
+    /// the order of the text, and says a fault where one comes out of it.
+    pub events: Events,
+}
+
+/// Whether the checker reads the events of a form against the order the
+/// text gives them (`luminus_checker_state`, `events.rs`). Read, it says
+/// a fault of the compiler where one comes out of that order, and
+/// changes no answer: a program that passes passes either way.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Events {
+    /// Nothing is logged.
+    #[default]
+    Unread,
+    /// Each event is logged and read against the text's order.
+    Read,
 }
 
 /// When the checker replays the count of a definition: the engine

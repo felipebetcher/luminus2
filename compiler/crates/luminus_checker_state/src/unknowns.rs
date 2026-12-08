@@ -286,6 +286,7 @@ pub(crate) struct Mark {
     trail: usize,
     steps: usize,
     promises: usize,
+    events: usize,
     at: Floor,
     around: Floor,
 }
@@ -331,6 +332,9 @@ pub struct Unknowns {
     /// What each reader that read past a wait claims the way it took
     /// waits on (`waited.rs`, `read_again_by`), in the order claimed.
     promises: Vec<Promise>,
+    /// The events of the forms of the statement, in the order they
+    /// happened, where the tuning reads them (`events.rs`).
+    pub(crate) events: Vec<(luminus_abstract_syntax::Node, crate::events::Event)>,
 }
 
 /// A claim that the way taken past a wait on `unknown` waits on it too:
@@ -355,6 +359,7 @@ impl Unknowns {
         self.floor = Floor::default();
         self.ending = false;
         self.promises.clear();
+        self.events.clear();
     }
 
     /// Whether what is woken waits for the end of the statement around
@@ -753,6 +758,7 @@ impl Unknowns {
             trail: self.trail.len(),
             steps: self.steps.len(),
             promises: self.promises.len(),
+            events: self.events.len(),
             at,
             around: std::mem::replace(&mut self.floor, at),
         }
@@ -787,6 +793,7 @@ impl Unknowns {
         }
         self.steps.truncate(mark.steps);
         self.promises.truncate(mark.promises);
+        self.events.truncate(mark.events);
         for (ready, &length) in self.ready.iter_mut().zip(&mark.at.ready) {
             ready.truncate(length);
         }

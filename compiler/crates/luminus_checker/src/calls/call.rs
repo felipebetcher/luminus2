@@ -67,6 +67,8 @@ pub(crate) fn call<'s>(
     subject: Subject,
     (entries, result): (Children<'s>, Option<Expected>),
 ) -> Stopping<Typed> {
+    let begins = luminus_checker_state::events::Event::Begins;
+    luminus_checker_state::checker::happened(&mut check.checker, node, begins);
     let function_type = function.type_();
     // Whether the arguments are counted is the kind of the callee, and
     // whether the call is an action the classes of its binders and its
@@ -124,7 +126,7 @@ pub(crate) fn call<'s>(
     let written = (0..count)
         .map(|position| filled[position].is_some() && !left_out[position])
         .collect();
-    let meets = result.map(|result| (written, result.type_()));
+    let meets = result.map(|result| (node, written, result.type_()));
     luminus_checker_tokens::call::checked::meeting(check, last, step, meets, |check, parameter| {
         let position = parameter.position;
         match met.remove(&position) {

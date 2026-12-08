@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 
 use luminus_cli::{Base, Report, Sources, Target, available_threads, check_syntax};
 use luminus_diagnostics::{Code, Diagnostic, Location, Severity, Sources as _, write_text};
-use luminus_rules::{Collection, Limits, Replayed, Shortcuts, Stacks, Tuning, Woken};
+use luminus_rules::{Collection, Events, Limits, Replayed, Shortcuts, Stacks, Tuning, Woken};
 use luminus_structures::Map;
 
 /// The folder of the programs.
@@ -928,6 +928,7 @@ pub(crate) fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)
         stacks: Stacks { room: _, first: _ },
         woken: _,
         replayed: _,
+        events: _,
     } = Tuning::default();
     let tuned = |tuning| Limits {
         tuning,
@@ -946,7 +947,8 @@ pub(crate) fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)
     // the same order.
     let whole = Replayed::Whole;
     // No shortcut, no collection, and the walks on the smallest stacks,
-    // crossing to another often.
+    // crossing to another often; the events of each form read against
+    // the order of the text, which says a fault where one is out of it.
     let plain = Tuning {
         collection: Collection {
             during: usize::MAX,
@@ -957,6 +959,7 @@ pub(crate) fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)
             ..Shortcuts::NONE
         },
         stacks: Stacks::SMALLEST,
+        events: Events::Read,
         ..Tuning::default()
     };
     let mut tunings = Vec::new();
@@ -988,7 +991,8 @@ pub(crate) fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)
             ),
             (
                 tuned(plain),
-                "with no shortcut, no collection and the smallest stacks",
+                "with no shortcut, no collection and the smallest stacks, the events of each \
+                 form read against the text",
             ),
         ]);
     } else {
@@ -1006,8 +1010,9 @@ pub(crate) fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)
                     woken: held_to_statement_end,
                     ..plain
                 }),
-                "with no shortcut, no collection and the smallest stacks, where what a \
-                 solution wakes is held to the end of its statement",
+                "with no shortcut, no collection and the smallest stacks, the events of each \
+                 form read against the text, where what a solution wakes is held to the end of \
+                 its statement",
             ),
         ]);
     }

@@ -236,8 +236,8 @@ pub fn driven<'s, L: crate::view::HoldsTokens<'s>, A: Into<Answer>>(
 
 /// `driven`, where the place of the call meets its result before its
 /// entries are checked (`language/proofs.md`, Equal types): `meets`
-/// says which binders have an entry written and gives the type expected
-/// of the call. Where the binder of the first such
+/// names the call, says which binders have an entry written and gives
+/// the type expected of the call. Where the binder of the first such
 /// entry is asked and the result reaches no binder with an entry written
 /// from it on, the two are compared, and the unknowns the pairs blocked
 /// beside where they differ fix are solved (`proof_casts.rs`,
@@ -259,7 +259,7 @@ pub fn meeting<'s, L: crate::view::HoldsTokens<'s>, A: Into<Answer>>(
     check: &mut L,
     last: Vec<bool>,
     step: CallStep,
-    meets: Option<(Vec<bool>, Value)>,
+    meets: Option<(Node, Vec<bool>, Value)>,
     mut argument: impl FnMut(&mut L, Parameter) -> Stopping<A>,
 ) -> Stopping<Typed> {
     let (_, typed) = crate::view::framed(check, crate::call::CallInWork::new(last), |check| {
@@ -307,7 +307,7 @@ pub fn tupled<'s, L: crate::view::HoldsTokens<'s>, A: Into<Answer>>(
 fn steps<'s, L: crate::view::HoldsTokens<'s>, A: Into<Answer>>(
     check: &mut L,
     mut step: CallStep,
-    mut meets: Option<(Vec<bool>, Value)>,
+    mut meets: Option<(Node, Vec<bool>, Value)>,
     argument: &mut impl FnMut(&mut L, Parameter) -> Stopping<A>,
 ) -> Stopping<Typed> {
     // Where the search for what is given last is blamed: at the first
@@ -362,19 +362,21 @@ fn steps<'s, L: crate::view::HoldsTokens<'s>, A: Into<Answer>>(
 fn result_met(
     check: &mut Tokens<'_, '_>,
     asking: &luminus_rules::InAttempt<luminus_rules::Asking>,
-    meets: &mut Option<(Vec<bool>, Value)>,
+    meets: &mut Option<(Node, Vec<bool>, Value)>,
 ) -> Stopping<()> {
     let position = asking.parameter().position;
-    let Some((written, expected)) = meets else {
+    let Some((call, written, expected)) = meets else {
         return Ok(());
     };
     if !written.get(position).copied().unwrap_or(false) {
         return Ok(());
     }
     let ahead = asking.result_before(&mut check.typing(), written)?;
-    let expected = *expected;
+    let (call, expected) = (*call, *expected);
     *meets = None;
     if let Some(luminus_rules::Ahead::Result { result, made }) = ahead {
+        let met = luminus_checker_state::events::Event::ResultMet;
+        luminus_checker_state::checker::happened(check.checker, call, met);
         crate::call::made_ahead(check.tokens, made);
         // All or none, and neither is an answer here.
         crate::call::proof_casts::solved_beside(check, result, expected)?;

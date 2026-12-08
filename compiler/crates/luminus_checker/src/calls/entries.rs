@@ -388,6 +388,12 @@ pub(crate) fn argument(
             Ok(Answer::Last(entry))
         }
         Some(entry) => {
+            // A hole is found as a binder left out is (`language/syntax.md`,
+            // Holes): it is no entry the result meets before.
+            if !luminus_checker_tokens::call::called::entry_left_out(&check.checker, Some(entry)) {
+                let checked = luminus_checker_state::events::Event::EntryChecked;
+                luminus_checker_state::checker::happened(&mut check.checker, call, checked);
+            }
             let began = check.checker.rules.counting().began();
             let typed = check_against(check, entry, parameter.expected)?;
             // An argument that gives a new value is bound in front of the

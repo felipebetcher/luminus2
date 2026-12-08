@@ -123,6 +123,8 @@ pub(crate) fn scrutinee_walked<'s>(
     scrutinee: Node,
     first: Option<Node>,
 ) -> Stopping<Settled<Scrutinee>> {
+    let begins = luminus_checker_state::events::Event::Begins;
+    luminus_checker_state::checker::happened(&mut check.checker, scrutinee, begins);
     let path = refined_path(&mut lend!(check, Tokens), &mut check.cells, scrutinee)?;
     let began = check.checker.rules.counting().began();
     let walked = crate::statement_end::ends::settled(check, |check| {
@@ -134,6 +136,8 @@ pub(crate) fn scrutinee_walked<'s>(
             (None, None) => Ok(infer(check, scrutinee)?),
         })
     })?;
+    let ended = luminus_checker_state::events::Event::ScrutineeEnded;
+    luminus_checker_state::checker::happened(&mut check.checker, scrutinee, ended);
     walked.named(check, scrutinee, began)
 }
 
@@ -270,6 +274,8 @@ pub(crate) fn case_on<'s>(
     walked: Settled<Scrutinee>,
     expected: Option<Expected>,
 ) -> Stopping<Option<Typed>> {
+    let take = luminus_checker_state::events::Event::RowsTake;
+    luminus_checker_state::checker::happened(&mut check.checker, scrutinee, take);
     let statement = check.checker.here.statement();
     if !crate::patterns::tree::splits(statement, rows, rest) {
         // Rows that only name the scrutinee read nothing of it.

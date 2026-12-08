@@ -110,6 +110,7 @@ pub mod attributes;
 pub mod checker;
 pub mod context;
 pub mod dependents;
+pub mod events;
 pub mod here;
 pub mod holder;
 pub mod kept;

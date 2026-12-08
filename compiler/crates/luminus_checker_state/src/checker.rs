@@ -319,6 +319,28 @@ impl<'s> luminus_rules::Layer<'s> for Checker<'s> {
     }
 }
 
+/// Logs `event` of the form at `node`, where the tuning reads the
+/// events, and says a fault where the text orders an event logged before
+/// it of the same form after it (`events.rs`).
+pub fn happened(check: &mut Checker<'_>, node: Node, event: crate::events::Event) {
+    if check.rules.limits().tuning.events == luminus_rules::Events::Unread {
+        return;
+    }
+    let log = &mut unknowns(check).events;
+    let Some(text) = crate::events::logged(log, node, event) else {
+        return;
+    };
+    let place = check.here.place(luminus_names::names::At::Node(node));
+    check.said.say(luminus_diagnostics::Diagnostic::new(
+        luminus_diagnostics::Code::CompilerFault,
+        place,
+        luminus_diagnostics::Message::new(
+            "the walk read this out of the order of the text ({text}): a fault of the compiler",
+        )
+        .with("text", luminus_diagnostics::Value::Text(text.to_owned())),
+    ));
+}
+
 /// The checker's table of unknowns, and the one door to it: it first
 /// makes the entry of each unknown the rules made since
 /// (`Check::take_made`), at its number, so no reader reads the table
