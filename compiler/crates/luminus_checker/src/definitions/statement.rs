@@ -205,9 +205,6 @@ fn form<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping<()> 
                 .map_or_else(Default::default, |read| read.ahead);
             let instance = read.as_ref().and_then(|read| read.instance);
             let role = read.as_ref().and_then(|read| read.role);
-            let logged = read
-                .as_ref()
-                .and_then(|read| read.log.as_ref().map(|(node, _)| *node));
             // The declaration stands with its type where only an
             // attribute failed: the two are two places. The type, or the
             // stop of the declaration, which passes up where the
@@ -239,19 +236,20 @@ fn form<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping<()> 
                 (None, _) => unread.map_or(Ok(()), Err),
                 (Some(_), None) => Ok(()),
             };
-            // A log is read where its former is defined.
-            let (declared, type_) = match (declared, type_, logged) {
-                (Ok(_), Some(_), Some(node)) => (
-                    Err(not_built(
-                        &mut check.checker,
-                        node,
-                        "`log` before a forward declaration",
-                        "syntax.md#definitions",
+            // A log is stated on the former the declaration makes, as
+            // on an `external`: the definition is the member declared.
+            let declared = match (declared, type_, &read, &placed) {
+                (Ok(typed), Some(type_), Some(attributes), Ok(())) => match &attributes.log {
+                    Some((node, logs)) => crate::definitions::logs_declared::declared(
+                        check,
+                        (*node, logs),
+                        (reserved, type_),
+                        first,
                     )
-                    .into()),
-                    None,
-                ),
-                (declared, type_, _) => (declared, type_),
+                    .map(|()| typed),
+                    None => Ok(typed),
+                },
+                (declared, ..) => declared,
             };
             let member = match type_ {
                 Some(type_) => {

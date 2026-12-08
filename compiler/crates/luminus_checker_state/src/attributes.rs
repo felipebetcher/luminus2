@@ -58,7 +58,8 @@
 //! The attributes before a forward declaration are the definition's
 //! (`language/syntax.md`, Attributes): they are read at the declaration,
 //! against what the definition's form shows, and what they read there
-//! (`instance` from the declaration on) is read there; what they carry to
+//! (`instance` from the declaration on, and `log`, stated on the former
+//! the declaration makes) is read there; what they carry to
 //! the definition (`Ahead`: which were written, the budget, the tag) is
 //! read where it is walked, and one written again before it is written
 //! twice.

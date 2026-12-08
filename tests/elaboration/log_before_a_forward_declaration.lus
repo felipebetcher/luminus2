@@ -1,0 +1,31 @@
+// syntax.md, Definitions, Attributes: an attribute before a forward
+// declaration is one of the definition it declares. A `log` there states
+// the log on the former the declaration makes, which a meeting reads
+// before the definition and after it.
+//~ RULE syntax.md#definitions/attributes
+#[log(done = list_monoid())]
+Trace: function (done: List(u64)) -> tracked Type;
+external step: function (done: List(u64) = _, trace: Trace(done) = _) -> (trace: Trace(append(done, [1])));
+Choice = free type { Left, Right };
+before = function (c: Choice, done: ghost List(u64), trace: Trace(done))
+    -> (trace: Trace(append(done, _)) = _) {
+    match c {
+        .Left { step(); }
+        .Right { step(); step(); }
+    };
+    (trace = _)
+};
+Trace = tracked type (done: List(u64)) { Made };
+after = function (c: Choice, done: ghost List(u64), trace: Trace(done))
+    -> (trace: Trace(append(done, _)) = _) {
+    match c {
+        .Left { step(); }
+        .Right { step(); step(); }
+    };
+    (trace = _)
+};
+// The same log written again before the definition is written twice.
+#[log(items = list_monoid())]
+Kept: function (T: Type, items: List(T)) -> Type;
+#[log(items = list_monoid())] //~ ERROR LUS1015
+Kept = type (T: Type, items: List(T)) { Kept };
