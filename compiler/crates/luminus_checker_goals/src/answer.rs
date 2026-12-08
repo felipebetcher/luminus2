@@ -57,6 +57,16 @@ pub struct Proof {
     pub result: ProofPart,
 }
 
+/// What a condition of a rule was found to be, as the search keeps it
+/// (`conditions_kept.rs`).
+#[derive(Clone)]
+pub enum ConditionAnswer {
+    /// Proved, by this proof.
+    Proved(Proof),
+    /// Its negation proved: the rule does not hold there.
+    Refuted,
+}
+
 impl Proof {
     /// A value the rules typed, as the proof.
     pub fn value(value: Value) -> Self {

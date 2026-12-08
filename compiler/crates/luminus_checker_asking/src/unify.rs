@@ -2324,6 +2324,46 @@ pub fn hypotheses_in_scope(check: &mut Asking<'_, '_>, own: &Own) -> Stopping<Ve
         .collect())
 }
 
+/// Where the binders of the scope entered stand: how many, and the
+/// number the innermost was entered under (`Hypotheses`). It names what
+/// a question of the scope reads, the hypotheses and the tokens and the
+/// facts the index finds of them (`luminus_checker_theories`,
+/// `token_facts.rs`).
+#[derive(Clone, Copy)]
+pub struct ScopeEntered {
+    binders: usize,
+    innermost: u32,
+}
+
+/// Where the binders of the scope where the walk stands are entered,
+/// those not entered yet entered first. O(1) beside entering.
+pub fn scope_entered(check: &mut Asking<'_, '_>, own: &Own) -> Stopping<ScopeEntered> {
+    enter_hypotheses(check, own)?;
+    let indexed = &check.asking.logs.hypotheses.indexed;
+    Ok(ScopeEntered {
+        binders: indexed.len(),
+        innermost: indexed.last().map_or(0, |innermost| innermost.entered),
+    })
+}
+
+/// Whether the scope where the walk stands begins with the binders
+/// entered at `earlier`: the innermost of them still stands under its
+/// number, so none of them left the scope or was entered again since, as
+/// a binder that leaves or is entered again takes every binder after it
+/// with it. O(1) beside entering.
+pub fn scope_begins_with(
+    check: &mut Asking<'_, '_>,
+    own: &Own,
+    earlier: ScopeEntered,
+) -> Stopping<bool> {
+    enter_hypotheses(check, own)?;
+    let indexed = &check.asking.logs.hypotheses.indexed;
+    Ok(match earlier.binders.checked_sub(1) {
+        None => true,
+        Some(innermost) => standing(indexed, innermost as u32, earlier.innermost),
+    })
+}
+
 /// What a comparison owed comes to where it is asked at last. Its wait is
 /// no `Stop::Waits`: a comparison that still waits stays owed, the rules'
 /// row its keeper, and its reader goes on to the next.

@@ -23,6 +23,7 @@ use luminus_structures::TrailedMap;
 use luminus_checker_asking::view::{Asking, AskingKept, HoldsAsking};
 use luminus_checker_state::checker::{Checker, Parts};
 use luminus_checker_state::holder::HoldsChecker;
+use luminus_rules::ConversionReads;
 
 /// What the search for proofs keeps over one block.
 pub struct SearchKept {
@@ -43,7 +44,7 @@ pub struct SearchKept {
     in_work: Vec<(Value, crate::in_work::InWork)>,
     /// The answers of the conditions of rules kept at the levels of the
     /// search on its path (`conditions_kept.rs`).
-    pub(crate) conditions: crate::conditions_kept::ConditionsKept,
+    pub(crate) conditions: crate::conditions_kept::ConditionsKept<crate::answer::ConditionAnswer>,
     /// What this part appends over the block.
     logs: Logs,
     /// The way from a decider back up to the driver (`goal.rs`,
@@ -216,10 +217,27 @@ impl SearchKept {
         self.logs.hole_fails.insert(hole, failing);
     }
 
-    /// Starts a statement: no hole of the one before waits.
+    /// Starts a statement: no hole of the one before waits, and no answer
+    /// of a condition it found is read.
     pub fn statement_starts(&mut self) {
         self.logs.kept_decisions.clear();
+        self.conditions.statement_starts();
     }
+}
+
+/// `walk` as one level of the search (`conditions_kept.rs`): the answers
+/// of conditions it keeps are read by what it asks, and dropped after it
+/// on every path, but where it is the outermost, whose answers the
+/// statement keeps.
+pub fn level<'c, 's, R>(
+    check: &mut Searching<'c, 's>,
+    walk: impl FnOnce(&mut Searching<'c, 's>) -> R,
+) -> R {
+    let locals = check.checker.rules.locals_made();
+    let begins = check.searching.conditions.begin(locals);
+    let walked = walk(check);
+    check.searching.conditions.end(begins);
+    walked
 }
 
 /// Every field is named in `mark`, with how it comes back.

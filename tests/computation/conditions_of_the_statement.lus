@@ -1,0 +1,26 @@
+// theory.md, Rules of computation: a condition of a rule is decided over
+// the hypotheses of its goal (proofs.md, Decided holes). A later goal of
+// the same definition holds the hypotheses of an earlier one where it is
+// asked in their scope, and reads the rule as the earlier one did; where
+// the scope of a hypothesis has ended, the condition proved from it does
+// not hold, and the rule is not read.
+external level: function (n: Natural) -> Natural;
+external level_low_proved: function (n: Natural, low: n < 5) -> Equal(level(n), 0);
+level_low = function (n: Natural, low: n < 5) -> Computes(level(n), 0) { level_low_proved(n, low) };
+external below: function (n: Natural) -> n < 5;
+external flat: function (n: Natural, at: level(n) <= 0) -> Natural;
+// `n < 5` is a hypothesis of both goals.
+kept = function (n: Natural) -> Natural {
+    low = below(n);
+    a = flat(n, _);
+    flat(n, _) //~ RULE theory.md#conversion-and-equality/rules-of-computation
+};
+// `n < 5` is a hypothesis of the first goal alone: its block has ended
+// where the second is asked.
+lost = function (n: Natural) -> Natural {
+    a = {
+        low = below(n);
+        flat(n, _)
+    };
+    flat(n, _) //~ ERROR LUS3001
+};

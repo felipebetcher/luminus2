@@ -476,7 +476,7 @@ pub(crate) fn proved(
     decider: Option<(Role, Decider)>,
     when: When,
 ) -> Stopping<Asked> {
-    luminus_checker_goals::conditions_kept::level(check, |check| {
+    luminus_checker_goals::view::level(check, |check| {
         let start = check.checker.rules.converting().reading_starts();
         let asked = proved_from(check, goal, decider, when, start)?;
         Ok(match asked.answer {

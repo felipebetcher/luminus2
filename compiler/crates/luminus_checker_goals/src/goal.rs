@@ -31,18 +31,21 @@
 //! hypotheses.
 
 use luminus_checker_asking::view::HoldsAsking;
-use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
 use luminus_rules::Nesting;
 use luminus_rules::TypingReads;
+use luminus_rules::{ConversionReads, HoldsConverting};
 use std::rc::Rc;
 
 use luminus_rules::terms::Unknown;
 use luminus_rules::{Expected, Local, ProofPart, ProofStep, Value};
 
+use crate::answer::ConditionAnswer;
 use crate::answer::{Answer, Proof, Quietly};
+use crate::conditions_kept::KeptCondition;
 use crate::view::Searching;
+use luminus_checker_asking::unify::ScopeEntered;
 use luminus_checker_asking::unify::{Fact, Own};
 use luminus_checker_state::checker::Stopping;
 use luminus_names::names::Place;
@@ -246,6 +249,98 @@ impl Goal<'_> {
     ) -> Stopping<Result<Value, Answer>> {
         let answer = self.part(check, type_, more)?;
         Ok(named(&mut check.checker.rules, type_, answer, steps))
+    }
+
+    /// The answer kept for `condition` where one holds for this goal
+    /// (`conditions_kept.rs`): of its head, its refinement in force and its
+    /// hypotheses the beginning of the goal's, the condition converting
+    /// with it where the walk stands. What a goal reads of its scope is
+    /// the list of its hypotheses, each a proof and its type, so an
+    /// answer found under hypotheses since used up, given back or left
+    /// with their block does not begin the list of a later goal. The
+    /// goal's hypotheses are read once, O(the scope), where an answer of
+    /// the head stands in force, and compared with each such answer's,
+    /// O(the hypotheses it was found under); an answer kept by the same
+    /// goal shares its hypotheses, and compares in O(1).
+    pub fn answer_kept(
+        &self,
+        check: &mut Searching<'_, '_>,
+        condition: Value,
+    ) -> Stopping<Option<ConditionAnswer>> {
+        if check.searching.conditions.len() == 0 {
+            return Ok(None);
+        }
+        let head = luminus_checker_asking::unify::head_of(&mut check.asking(), condition)?;
+        let candidates: Vec<(usize, Value, Given, Option<ScopeEntered>)> = check
+            .searching
+            .conditions
+            .of_head(head)
+            .filter(|(_, kept)| check.checker.rules.in_force(kept.refinement))
+            .map(|(place, kept)| {
+                let of_the_statement = check.searching.conditions.of_the_statement(place);
+                let scope = of_the_statement.then_some(kept.scope);
+                (place, kept.condition, kept.hypotheses.clone(), scope)
+            })
+            .collect();
+        let mut asking: Option<Given> = None;
+        for (place, before, hypotheses, scope) in candidates {
+            let asking = match &asking {
+                Some(asking) => asking,
+                None => asking.insert(self.hypotheses(check)?.into()),
+            };
+            if !Rc::ptr_eq(asking, &hypotheses) && !asking.starts_with(&hypotheses) {
+                continue;
+            }
+            if let Some(scope) = scope
+                && !luminus_checker_asking::unify::scope_begins_with(
+                    &mut check.asking(),
+                    self.own,
+                    scope,
+                )?
+            {
+                continue;
+            }
+            if before == condition || check.asking().converts_where_it_stands(before, condition)? {
+                return Ok(Some(check.searching.conditions.at(place).answer.clone()));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Keeps the answer of `condition` asked of this goal at the innermost
+    /// level, where it names no local made since that level began
+    /// (`conditions_kept.rs`). O(the condition), and the goal's
+    /// hypotheses.
+    pub fn keep_answer(
+        &self,
+        check: &mut Searching<'_, '_>,
+        condition: Value,
+        answer: ConditionAnswer,
+    ) -> Stopping<()> {
+        let Some(locals) = check.searching.conditions.level_begins_after() else {
+            return Ok(());
+        };
+        if check
+            .checker
+            .rules
+            .converting()
+            .names_local_made_since(condition, locals)?
+        {
+            return Ok(());
+        }
+        let head = luminus_checker_asking::unify::head_of(&mut check.asking(), condition)?;
+        let hypotheses = self.hypotheses(check)?.into();
+        let scope = luminus_checker_asking::unify::scope_entered(&mut check.asking(), self.own)?;
+        let refinement = check.checker.rules.converting().refinement();
+        check.searching.conditions.keep(KeptCondition {
+            head,
+            condition,
+            hypotheses,
+            refinement,
+            scope,
+            answer,
+        });
+        Ok(())
     }
 
     /// A part of the goal asked of the procedures alone: the decider of
