@@ -53,19 +53,23 @@
 //! crate drains its own and those below, never one above, as Lean's
 //! `MetaM` processes its postponed constraints and only the elaborator
 //! resumes a postponed elaboration. `ready` is one queue for each crate,
-//! the steps one solution wakes numbered together, in the order they
-//! waited, so a crate takes the wakes in the order the run says across its
-//! queues, the steps of one wake in the order they waited whatever the
-//! run says, and skips none of a crate above.
-//! The policy of a drain is one function for the three (`drain_since`),
-//! each crate given the steps of its own and below to take up.
+//! each step with the number of the wake it woke in, which a drain's mark
+//! reads. The policy of a drain is one function for the three
+//! (`drain_since`), each crate given the steps of its own and below to
+//! take up.
 //!
-//! **Where the walk stands.** A part read inside a step a drain took up
-//! meets what the steps taken before it left, and the order between two
-//! wakes is the run's. So a reader that answers by the order written
-//! (`waited.rs`, `answered_in_order_written`) asks whether the walk stands
-//! inside such a step (`in_a_step_taken_up`): `taken_up` counts the steps
-//! a drain is taking up, around each.
+//! **In the order written.** Parts that wait are read, once fixed, in the
+//! order written (`language/syntax.md`, Application, Read where it
+//! stands), as Lean takes its pending problems in the order they were
+//! made. A step's place in that order is its key (`before`): the steps being
+//! taken up where it was made, outermost first, then its number, the
+//! order it was made in its statement. A drain takes, among the steps it
+//! may take, the one of least key, whichever queue holds it. It cannot
+//! take a step of a crate above, so a step it takes while one of lesser
+//! key waits in another queue is taken out of its turn: the stack of the
+//! steps being taken up counts those (`out_of_turn`), and a reader that
+//! answers by the order written faults inside one (`waited.rs`,
+//! `answered_in_order_written`).
 //!
 //! **Giving up.** Inside an attempt each change to an entry, to a list or
 //! to a step is put on the trail with what it was, and giving up undoes
@@ -188,6 +192,9 @@ pub struct Waiting {
     pub place: Place,
     /// The next one waiting on the same unknown.
     next: Option<u32>,
+    /// The step being taken up where this one was made, whose place in
+    /// the order written it stands in (`before`).
+    under: Option<u32>,
 }
 
 impl Waiting {
@@ -196,6 +203,7 @@ impl Waiting {
             what,
             place,
             next: None,
+            under: None,
         }
     }
 }
@@ -311,9 +319,10 @@ pub struct Unknowns {
     /// holds it to the end (`Woken::AtStatementEnd`). Set by
     /// `StatementEnding` alone.
     ending: bool,
-    /// How many steps a drain is taking up around the walk: none where
-    /// the walk stands in the order written (`drain_since`).
-    taken_up: u32,
+    /// The steps being taken up around the walk, innermost last
+    /// (`taken_up`), and how many of them were taken out of their turn.
+    taking_up: Vec<u32>,
+    out_of_turn: u32,
 }
 
 impl Unknowns {
@@ -381,12 +390,10 @@ impl Unknowns {
     /// (`heads::where_it_stands`). The rules' checkpoint takes the value
     /// back where an attempt is given up, and the trail what it woke.
     ///
-    /// The steps of the wake are queued under one number, in the order
-    /// they waited: the list holds the last to wait first, so each queue's
-    /// part of it is turned around. So the requests at one token are
+    /// The steps of the wake are queued under one number; a drain takes
+    /// them by their key (`next_ready`), so the requests at one token are
     /// answered in the order they are written (`language/tokens.md`, A
-    /// request that waits) under every order of the run, as Lean takes its
-    /// pending problems in the order they were made. O(the steps woken).
+    /// request that waits). O(the steps woken).
     pub fn wake(&mut self, unknown: Unknown) {
         let mut next = self.entries[unknown.index()].waiting.take();
         if next.is_none() {
@@ -395,14 +402,10 @@ impl Unknowns {
         if self.attempts > 0 {
             self.trail.push(Undo::Woke(unknown, next));
         }
-        let before = self.ready.each_ref().map(Vec::len);
         while let Some(waiting) = next {
             let by = self.steps[waiting as usize].what.taken_up_by() as usize;
             self.ready[by].push((self.woke, waiting));
             next = self.steps[waiting as usize].next;
-        }
-        for (ready, before) in self.ready.iter_mut().zip(before) {
-            ready[before..].reverse();
         }
         self.woke += 1;
     }
@@ -434,7 +437,8 @@ impl Unknowns {
     }
 
     /// A new step that waits on an unknown; its number.
-    pub fn wait_new(&mut self, on: Unknown, step: Waiting) -> u32 {
+    pub fn wait_new(&mut self, on: Unknown, mut step: Waiting) -> u32 {
+        step.under = self.taking_up.last().copied();
         self.steps.push(step);
         let kept = self.steps.len() as u32 - 1;
         self.wait(on, kept);
@@ -444,7 +448,8 @@ impl Unknowns {
     /// A new step woken from the start: a comparison handed back, asked
     /// again at the next drain. An attempt given up drops it with the
     /// steps and the woken made since its mark.
-    pub fn woken_new(&mut self, step: Waiting) {
+    pub fn woken_new(&mut self, mut step: Waiting) {
+        step.under = self.taking_up.last().copied();
         self.steps.push(step);
         self.ready_push(self.steps.len() as u32 - 1);
     }
@@ -506,55 +511,76 @@ impl Unknowns {
         self.woke as usize
     }
 
-    /// The next step woken since `mark` that `by` takes up, of its
-    /// own queue or of one below, above the floor of the innermost
-    /// attempt, the wakes in the order the run says (`Woken`): the last
-    /// woken first, or, as a test of that order, the first, which costs
-    /// the steps woken after it. Within one wake, the first to wait.
-    /// O(the crates), the steps after it where the first is taken, and
-    /// the steps of its wake where the last is.
-    fn next_ready(&mut self, mark: usize, woken: Woken, by: TakenUpBy) -> Option<u32> {
+    /// The next step woken since `mark` that `by` takes up, of its own
+    /// queue or of one below, above the floor of the innermost attempt:
+    /// the one of least key (`before`), and whether no step waiting in any
+    /// queue has a lesser one, so that it is taken in its turn.
+    /// O(the steps woken and not taken up × the depth of the steps taken
+    /// up), which `Vec::remove` already costs in the steps after it.
+    fn next_ready(&mut self, mark: usize, by: TakenUpBy) -> Option<(u32, bool)> {
         let mut best: Option<(usize, usize, u32)> = None;
-        for queue in 0..=by as usize {
-            let ready = &self.ready[queue];
-            let floor = self.floor.ready[queue];
-            let at = match woken {
-                Woken::LastFirst => {
-                    ready
-                        .len()
-                        .checked_sub(1)
-                        .filter(|&at| at >= floor)
-                        .map(|last| {
-                            let wake = ready[last].0;
-                            let mut first = last;
-                            while first > floor && ready[first - 1].0 == wake {
-                                first -= 1;
-                            }
-                            first
-                        })
+        let mut least: Option<u32> = None;
+        for (queue, ready) in self.ready.iter().enumerate() {
+            let from = self.floor.ready[queue]
+                .max(ready.partition_point(|&(woke, _)| (woke as usize) < mark));
+            for (at, &(_, step)) in ready.iter().enumerate() {
+                if least.is_none_or(|other| self.before(step, other)) {
+                    least = Some(step);
                 }
-                Woken::FirstFirst | Woken::AtStatementEnd => {
-                    let from =
-                        floor.max(ready.partition_point(|&(woke, _)| (woke as usize) < mark));
-                    (from < ready.len()).then_some(from)
+                let may = queue <= by as usize && at >= from;
+                if may && best.is_none_or(|(_, _, other)| self.before(step, other)) {
+                    best = Some((queue, at, step));
                 }
-            };
-            let Some(at) = at else { continue };
-            let woke = ready[at].0;
-            if (woke as usize) < mark {
-                continue;
-            }
-            let better = match (best, woken) {
-                (None, _) => true,
-                (Some((_, _, other)), Woken::LastFirst) => woke > other,
-                (Some((_, _, other)), _) => woke < other,
-            };
-            if better {
-                best = Some((queue, at, woke));
             }
         }
-        let (queue, at, _) = best?;
-        Some(self.ready[queue].remove(at).1)
+        let (queue, at, step) = best?;
+        self.ready[queue].remove(at);
+        Some((step, least == Some(step)))
+    }
+
+    /// Whether step `a` stands before step `b` in the order written: their
+    /// chains of the steps being taken up where each was made, compared
+    /// from the outermost, a step before what was made inside it. O(the
+    /// depth of the chains).
+    fn before(&self, a: u32, b: u32) -> bool {
+        let depth = |mut step: u32| {
+            let mut depth = 0_u32;
+            while let Some(under) = self.steps[step as usize].under {
+                step = under;
+                depth += 1;
+            }
+            depth
+        };
+        let up = |step: u32| self.steps[step as usize].under;
+        let (mut a, mut b) = (a, b);
+        let (mut depth_a, mut depth_b) = (depth(a), depth(b));
+        let mut a_inside = false;
+        while depth_a > depth_b {
+            let Some(under) = up(a) else { break };
+            a = under;
+            depth_a -= 1;
+            a_inside = true;
+        }
+        let mut b_inside = false;
+        while depth_b > depth_a {
+            let Some(under) = up(b) else { break };
+            b = under;
+            depth_b -= 1;
+            b_inside = true;
+        }
+        if a == b {
+            // One was made inside the other, or they are one step.
+            return !a_inside && b_inside;
+        }
+        loop {
+            match (up(a), up(b)) {
+                (Some(under_a), Some(under_b)) if under_a != under_b => {
+                    a = under_a;
+                    b = under_b;
+                }
+                _ => return a < b,
+            }
+        }
     }
 
     fn clear_ready(&mut self) {
@@ -863,9 +889,9 @@ pub fn woken_so_far(check: &mut Checker<'_>) -> usize {
 
 /// The next step woken since `mark` to take up (`Unknowns::next_ready`),
 /// what the rules gave since woken first.
-fn next_ready(check: &mut Checker<'_>, mark: usize, woken: Woken, by: TakenUpBy) -> Option<u32> {
+fn next_ready(check: &mut Checker<'_>, mark: usize, by: TakenUpBy) -> Option<(u32, bool)> {
     told(check);
-    crate::checker::unknowns(check).next_ready(mark, woken, by)
+    crate::checker::unknowns(check).next_ready(mark, by)
 }
 
 /// What taking up one step woken did, as the crate that took it says
@@ -913,11 +939,8 @@ pub fn drain_since<'s, H: crate::holder::HoldsChecker<'s>, E>(
     }
     let mut taken = false;
     let mut mark = mark;
-    while let Some(kept) = next_ready(holder.checker(), mark, woken, by) {
-        crate::checker::unknowns(holder.checker()).taken_up += 1;
-        let taken_up = take_up(holder, kept);
-        crate::checker::unknowns(holder.checker()).taken_up -= 1;
-        match taken_up? {
+    while let Some((kept, in_turn)) = next_ready(holder.checker(), mark, by) {
+        match taking_up(holder, kept, in_turn, |holder| take_up(holder, kept))? {
             TakenUp::Step => taken = true,
             TakenUp::Walk => {
                 taken = true;
@@ -929,10 +952,48 @@ pub fn drain_since<'s, H: crate::holder::HoldsChecker<'s>, E>(
     Ok(taken)
 }
 
-/// Whether the walk stands inside a step a drain takes up, where a part
-/// meets what the steps taken before it left (`drain_since`). O(1).
-pub(crate) fn in_a_step_taken_up(check: &mut Checker<'_>) -> bool {
-    crate::checker::unknowns(check).taken_up > 0
+/// Takes up step `kept` by `take_up`, on the stack of the steps being
+/// taken up: what it makes stands in its place in the order written
+/// (`before`), and a step taken out of its turn is counted while it is.
+/// O(1) beside `take_up`.
+fn taking_up<'s, H: crate::holder::HoldsChecker<'s>, T>(
+    holder: &mut H,
+    kept: u32,
+    in_turn: bool,
+    take_up: impl FnOnce(&mut H) -> T,
+) -> T {
+    let unknowns = crate::checker::unknowns(holder.checker());
+    unknowns.taking_up.push(kept);
+    unknowns.out_of_turn += u32::from(!in_turn);
+    let taken = take_up(holder);
+    let unknowns = crate::checker::unknowns(holder.checker());
+    unknowns.taking_up.pop();
+    unknowns.out_of_turn -= u32::from(!in_turn);
+    taken
+}
+
+/// Takes up a step kept, not woken, by its choice at an end
+/// (`luminus_checker`, `steps.rs`, `take_up_chosen`): what it makes
+/// stands inside it in the order written, and it is in its turn where no
+/// step woken has a lesser key. O(the steps woken × the depth).
+pub fn taken_up_at_an_end<'s, H: crate::holder::HoldsChecker<'s>, T>(
+    holder: &mut H,
+    kept: u32,
+    take_up: impl FnOnce(&mut H) -> T,
+) -> T {
+    let unknowns = crate::checker::unknowns(holder.checker());
+    let in_turn = !unknowns
+        .ready
+        .iter()
+        .flatten()
+        .any(|&(_, step)| unknowns.before(step, kept));
+    taking_up(holder, kept, in_turn, take_up)
+}
+
+/// Whether the walk stands inside a step taken out of its turn, where a
+/// part meets what steps written after it left (`next_ready`). O(1).
+pub(crate) fn out_of_turn(check: &mut Checker<'_>) -> bool {
+    crate::checker::unknowns(check).out_of_turn > 0
 }
 
 /// Drops what is woken above the floor of the innermost attempt, what

@@ -512,20 +512,17 @@ pub enum Replayed {
     Whole,
 }
 
-/// The order what a solution woke is taken up in: a step that waited on
-/// an unknown is asked again once the unknown is solved, and no answer
-/// depends on the order. The order is of the wakes: the steps one
-/// solution wakes are taken in the order they waited under each.
+/// When what a solution woke is taken up: a step that waited on an
+/// unknown is asked again once the unknown is solved, and no answer
+/// depends on when. Which is taken first is not the run's: the steps are
+/// taken in the order written (`luminus_checker_state`, `unknowns.rs`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Woken {
-    /// The last woken first, so a step taken up nests under the one that
-    /// woke it.
+    /// At the next drain, as soon as the step may go on.
     #[default]
-    LastFirst,
-    /// The first woken first.
-    FirstFirst,
-    /// Held until the statement around it ends, outside an attempt, and
-    /// then the first woken first: a step that meets an unknown waits for
+    AtOnce,
+    /// Held until the statement or the part around it ends, outside an
+    /// attempt: a step that meets an unknown waits for
     /// it, and none is taken up early to keep a rule from meeting one.
     /// Held to the end of the definition instead, it would leave a
     /// signature open where its body is read, which needs it whole, as

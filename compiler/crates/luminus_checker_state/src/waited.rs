@@ -18,9 +18,9 @@
 //! - `answered_at`: a boundary the text names (`Juncture`).
 //! - `answered_in_order_written`: the type as it stands where the walk
 //!   reads it in the order written (`language/syntax.md`, Application, Read
-//!   where it stands). It checks that reason: met inside a step a drain
-//!   took up, where the answer would follow the order of the work, the
-//!   wait is a fault of the compiler (`unknowns.rs`, `in_a_step_taken_up`).
+//!   where it stands). It checks that reason: met inside a step taken up
+//!   out of its turn, where the answer would follow the order of the work,
+//!   the wait is a fault of the compiler (`unknowns.rs`, `out_of_turn`).
 //! - `owed`: answered now, and checked later by what is named (`Later`).
 //! - `answered_now`: answered now, and nothing checks it later. Each call
 //!   says, by its mark `tidy(waits answered_now)`, the later solution that
@@ -193,8 +193,8 @@ pub trait Waited: Sized {
     }
 
     /// None where it waits and the walk stands in the order written; a
-    /// fault of the compiler at `at` where it waits inside a step a drain
-    /// took up.
+    /// fault of the compiler at `at` where it waits inside a step taken
+    /// up out of its turn.
     ///
     /// # Errors
     ///
@@ -209,8 +209,8 @@ pub trait Waited: Sized {
     {
         match self.keeping()? {
             AnswerOrWait::Answer(answer) => Ok(Some(answer)),
-            AnswerOrWait::Waits(_) if crate::unknowns::in_a_step_taken_up(check) => {
-                Err(taken_up_fault(check, at))
+            AnswerOrWait::Waits(_) if crate::unknowns::out_of_turn(check) => {
+                Err(out_of_turn_fault(check, at))
             }
             AnswerOrWait::Waits(_) => Ok(None),
         }
@@ -221,15 +221,15 @@ pub trait Waited: Sized {
     }
 }
 
-/// A wait read by the order written inside a step a drain took up: a
-/// fault of the compiler (LUS9003), said at `at`.
-fn taken_up_fault(check: &mut Checker<'_>, at: impl Where) -> Stop {
+/// A wait read by the order written inside a step taken up out of its
+/// turn: a fault of the compiler (LUS9003), said at `at`.
+fn out_of_turn_fault(check: &mut Checker<'_>, at: impl Where) -> Stop {
     check.error(
         Code::CompilerFault,
         at,
         Message::new(
-            "this reads what is not known yet inside a step taken up on a wake, where the answer \
-             would follow the order of the work: a fault of the compiler",
+            "this reads what is not known yet inside a step taken up out of the order written, \
+             where the answer would follow the order of the work: a fault of the compiler",
         ),
     )
 }

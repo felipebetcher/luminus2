@@ -1,18 +1,25 @@
-// Rows 8 inside steps taken up: two `match`es wait on two scrutinees,
-// whose types one comparison fixes; their results are one type.
+//~ RULE syntax.md#application/read-where-it-stands
+// Two `match`es wait on their scrutinees, whose types one comparison
+// fixes, and their results are of one type. They are read once fixed in
+// the order written: the first fixes the type of both results by its own
+// branches, and the second meets it, whatever order the work takes.
 external make: ghost function (T: Type = _) -> T;
 external word: function () -> u64;
 external same: ghost function (T: Type = _, a: T, b: T) -> Unit;
-two_wakes = ghost function (n: Natural) -> Unit {
+
+// The word first: the type is `u64`, and a `Natural` is no `u64`.
+word_first = ghost function (n: Natural) -> Unit {
     y1 = make();
     y2 = make();
     c1 = match y1 { .Zero { word() } .Successor(_) { word() } };
-    c2 = match y2 { .Zero { n } .Successor(_) { n } };
+    c2 = match y2 { .Zero { n } .Successor(_) { n } }; //~ ERROR LUS2001
     s = same(a = c1, b = c2);
     q = (first = y1, second = y2);
     r: (first: Natural, second: Natural) = q;
     .()
 };
+
+// The `Natural` first: the word is read as a number.
 number_first = ghost function (n: Natural) -> Unit {
     y1 = make();
     y2 = make();

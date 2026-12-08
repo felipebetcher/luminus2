@@ -878,11 +878,11 @@ fn about_computing(program: &str) -> bool {
 /// The run that closes a phase puts each field at its extreme in a check
 /// of its own, so that a difference names its field. The whole run puts
 /// the fields of one check together where none is a value of another's:
-/// the collections, the order of what a solution wakes, when the count
-/// is replayed and the certificate in one check, the shortcuts, the
-/// stacks and the wakes held to a statement's end in another. Each
-/// extreme is then checked on every program as in the closing run, in
-/// two checks of the program where its own would take six: each check
+/// the collections, when the count is replayed and the certificate in
+/// one check, the shortcuts, the stacks and the wakes held to a
+/// statement's end in another. Each extreme is then checked on every
+/// program as in the closing run, in two checks of the program where its
+/// own would take five: each check
 /// of a program beside the one as written costs about that check again,
 /// whichever fields it moves.
 ///
@@ -923,12 +923,9 @@ pub(crate) fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)
         collection: Collection { during, after: 0 },
         ..Tuning::default()
     };
-    // What a solution woke is taken up the first woken first: an answer
-    // that follows the order in which unknowns are solved differs here.
-    let first_woken_first = Woken::FirstFirst;
-    // ... and only when the statement around it ends: a rule that meets
-    // an unknown waits for it, and none is spared by a wake taken up
-    // early.
+    // What a solution woke is taken up only when the statement around it
+    // ends: a rule that meets an unknown waits for it, and none is spared
+    // by a wake taken up early.
     let held_to_statement_end = Woken::AtStatementEnd;
     // The count replayed once each definition is whole, not over each
     // statement as it is finished: the engine reads the same events in
@@ -963,13 +960,6 @@ pub(crate) fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)
             (tuned(often(1)), "where collections run often"),
             (
                 tuned(Tuning {
-                    woken: first_woken_first,
-                    ..Tuning::default()
-                }),
-                "where what a solution wakes is taken up the first woken first",
-            ),
-            (
-                tuned(Tuning {
                     woken: held_to_statement_end,
                     ..Tuning::default()
                 }),
@@ -991,12 +981,11 @@ pub(crate) fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)
         tunings.extend([
             (
                 tuned(Tuning {
-                    woken: first_woken_first,
                     replayed: whole,
                     ..often(1)
                 }),
-                "where collections run often, what a solution wakes is taken up the first \
-                 woken first, and the count is replayed once each definition is whole",
+                "where collections run often, and the count is replayed once each definition \
+                 is whole",
             ),
             (
                 tuned(Tuning {

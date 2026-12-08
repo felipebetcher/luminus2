@@ -1996,23 +1996,6 @@ answer read off a written form, a reader of the rules that says "no" of
 an unknown (106 marks of `as_it_stands`), or a walk that reads in
 another sequence than the text.
 
-The steps one solution wakes are taken in the order they waited, but the
-order between two wakes is the run's (`unknowns.rs`, `next_ready`). A
-part read inside a step taken up meets its expected type as the steps
-taken before it left it, so the reading of a word as a number, the pack
-into a some-type (`dispatch/forms.rs`, `check_inferred`) and the
-`.Initialized` of a value (`roles.rs`, `played_call`) follow that order:
-`scratchpad/structure/order/woken_two.lus` and `woken_content.lus` swap
-their verdicts between `LastFirst` and the other two orders of `Woken`
-(the order's design, §11). The text reads parts that wait in the order
-written once fixed (`language/syntax.md`, Application, Read where it
-stands), which gives what `FirstFirst` gives. No program of `tests/` or
-of the library shows it: the whole run passes under every order. So `check_inferred` and `number_expected`
-still answer now (`waits answered_now`) and `played_call` reads as it
-stands, where the `_` of a call (`hole`) and the join point
-(`decided_unless_carried`) answer by the order written and check it
-(`waited.rs`, `answered_in_order_written`).
-
 A `match` whose expected type is an unknown does not wait for it, as
 `language/syntax.md` says (Refinement): it is read at once, with that
 unknown as its motive, which is the text's answer only where nothing

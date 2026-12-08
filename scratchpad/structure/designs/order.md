@@ -673,7 +673,7 @@ examples, in `literals/lists.lus`, `elaboration/numbers_that_wait.lus`
 and the lambdas of `tokens/lambda_environment.lus`.
 
 **The finding: rows 8 and r1 depend on the order of the work.**
-`scratchpad/structure/order/woken_two.lus`: two `match`es wait on `y1`
+`scratchpad/structure/order/woken_two.lus` (now `tests/elaboration/woken_two.lus`): two `match`es wait on `y1`
 and `y2`, their results are one type (`same(a = c1, b = c2)`), and one
 comparison, `r: (first: Natural, second: Natural) = q`, fixes both
 scrutinees, so both steps wake in one drain. The first taken up fixes

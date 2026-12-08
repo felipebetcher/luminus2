@@ -1,16 +1,23 @@
-// r1 inside steps taken up: a value where its `Content` may be expected.
+//~ RULE syntax.md#application/read-where-it-stands
+// As `woken_two.lus`, with a value and a content: a `T` is its
+// `.Initialized` only where the `Content(T)` is known where it is read,
+// which the `match` read first in the order written decides.
 external make: ghost function (T: Type = _) -> T;
 external same: ghost function (T: Type = _, a: T, b: T) -> Unit;
+
+// The value first: the type is `u64`, and a content is no `u64`.
 value_first = ghost function (v: u64, content: Content(u64)) -> Unit {
     y1 = make();
     y2 = make();
     c1 = match y1 { .Zero { v } .Successor(_) { v } };
-    c2 = match y2 { .Zero { content } .Successor(_) { content } };
+    c2 = match y2 { .Zero { content } .Successor(_) { content } }; //~ ERROR LUS2001
     s = same(a = c1, b = c2);
     q = (first = y1, second = y2);
     r: (first: Natural, second: Natural) = q;
     .()
 };
+
+// The content first: the value is its `.Initialized`.
 content_first = ghost function (v: u64, content: Content(u64)) -> Unit {
     y1 = make();
     y2 = make();

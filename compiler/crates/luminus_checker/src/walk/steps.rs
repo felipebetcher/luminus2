@@ -297,8 +297,10 @@ pub(crate) enum Choice {
 /// wakes (`drain`).
 pub(crate) fn take_up_chosen(check: &mut Walking<'_>, chosen: Chosen) -> Stopping<()> {
     let at = luminus_checker_state::checker::step(&check.checker, chosen.kept).place;
-    take_up_alone(check, chosen.kept, Some(chosen.choice))
-        .map_err(|stop| wait_said(&mut check.checker, stop, at))?;
+    luminus_checker_state::unknowns::taken_up_at_an_end(check, chosen.kept, |check| {
+        take_up_alone(check, chosen.kept, Some(chosen.choice))
+    })
+    .map_err(|stop| wait_said(&mut check.checker, stop, at))?;
     Ok(drain(check)?)
 }
 
