@@ -24,6 +24,41 @@ pub enum Row {
     /// after them, in read-only static data: one datum for each distinct
     /// list of bytes of a program.
     TextAddress,
+    /// The operations of `fixed_integers.lus`, each of its operands, by
+    /// the declaration that plays it.
+    Sum,
+    Difference,
+    Product,
+    Quotient,
+    Remainder,
+    Minimum,
+    Maximum,
+    And,
+    Or,
+    Xor,
+    ShiftLeft,
+    ShiftRight,
+    WrappingSum,
+    WrappingDifference,
+    WrappingProduct,
+    Not,
+    CountOnes,
+    CountLeadingZeros,
+    CountTrailingZeros,
+    SwapBytes,
+    ReverseBits,
+    RotateLeft,
+    RotateRight,
+    WideProduct,
+    SumWithCarry,
+    DifferenceWithBorrow,
+    Convert,
+    WrappingConvert,
+    /// The byte that is a `u8`, and the `u8` of a byte: the same bits.
+    ByteOfNumber,
+    NumberOfByte,
+    /// The number of an address.
+    NumberOfAddress,
 }
 
 /// How a declared function runs.

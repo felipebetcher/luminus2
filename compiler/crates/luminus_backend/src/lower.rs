@@ -9,7 +9,11 @@
 //! slot, in order, and is the leaves of its result. A call of a declared
 //! function is its row of the backend's table or a call of its C symbol,
 //! given the leaves of its arguments in the program in order, each
-//! number at the width of the C parameter it fills. "`main` is the C
+//! number at the width of the C parameter it fills. A row that is an
+//! instruction (`rows.rs`) is given its operands, the last arguments in
+//! the program, one for each parameter of its prototype: its keys, the
+//! sign and the width, lead every declaration of its row and are read
+//! from the prototype, which carries them. "`main` is the C
 //! `main` of the program: it receives nothing and returns 0"
 //! (`language/compilation.md`, Instances).
 //!
@@ -51,6 +55,8 @@ use crate::code::{
 use luminus_copies::{CType, Callee, Copies, Copy, Implementation, Node, Prototype, Row, Slot};
 use luminus_structures::Id;
 use std::fmt;
+
+mod rows;
 
 /// A form the lowering does not write yet.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -241,6 +247,9 @@ enum Work {
         arguments: usize,
         kept: bool,
     },
+    /// Apply the row that is an instruction of this declared function to
+    /// the leaves of the last `arguments` nodes lowered.
+    Instruction { declared: usize, arguments: usize },
 }
 
 /// The leaves of the nodes lowered and not taken yet, each node a run
@@ -270,6 +279,9 @@ impl Lowered {
 enum Runs {
     /// A row lowered in place.
     Row(Row),
+    /// A row that is an instruction, at the sign and the width of the
+    /// operands of its prototype.
+    Instruction { row: Row, prototype: Prototype },
     /// A call of a C symbol of a prototype, its results the call's leaves
     /// where `kept`.
     Call {
@@ -403,6 +415,21 @@ pub fn lower(
                 let results = writer.call_symbol(symbol, &given);
                 lowered.push(results.iter().filter(|_| kept));
             }
+            Work::Instruction {
+                declared,
+                arguments,
+            } => {
+                let Some(Runs::Instruction { row, prototype }) = runs.get(declared) else {
+                    return Err(NotLowered::Fault("an instruction of no row"));
+                };
+                let given = lowered
+                    .take(arguments)
+                    .ok_or(NotLowered::Fault("an instruction of fewer operands"))?;
+                lowered.push(
+                    rows::instruction(&mut writer, *row, prototype, &given)
+                        .map_err(NotLowered::Fault)?,
+                );
+            }
         }
     }
     if lowered.take(1).is_none_or(|leaves| !leaves.is_empty()) {
@@ -439,7 +466,14 @@ fn declare_symbols(
                     &Prototype::new(vec![CType::Address], None, Some(INT)),
                     false,
                 ),
-                (Some(Implementation::Row(row)), _) => Runs::Row(row),
+                (Some(Implementation::Row(row @ (Row::Exit | Row::TextAddress))), _) => {
+                    Runs::Row(row)
+                }
+                (Some(Implementation::Row(row)), Some(prototype)) => Runs::Instruction {
+                    row,
+                    prototype: prototype.clone(),
+                },
+                (Some(Implementation::Row(_)), None) => Runs::NoPrototype,
                 (Some(Implementation::Symbol(name)), Some(prototype)) => {
                     call(&name, prototype, true)
                 }
@@ -502,7 +536,22 @@ impl Walk<'_> {
                 return text_bytes(self.copies, text).map(Some);
             }
             Some(Runs::Row(Row::Exit)) => return Err(refused(Form::Exit)),
-            Some(Runs::Row(Row::Puts)) => return Err(NotLowered::Fault("`puts` as no call")),
+            Some(Runs::Instruction { prototype, .. }) => {
+                let operands = prototype.parameters();
+                let first = given
+                    .len()
+                    .checked_sub(operands.len())
+                    .ok_or(refused(Form::ArgumentsUnpaired))?;
+                self.work.push(Work::Instruction {
+                    declared: declared.index(),
+                    arguments: operands.len(),
+                });
+                for (&operand, c_type) in given[first..].iter().zip(operands).rev() {
+                    self.work.push(Work::Lower(operand, scalar_of(c_type)));
+                }
+                return Ok(None);
+            }
+            Some(Runs::Row(_)) => return Err(NotLowered::Fault("a row as no call")),
             Some(Runs::Call {
                 symbol,
                 prototype,

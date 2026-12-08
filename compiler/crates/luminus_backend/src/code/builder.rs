@@ -32,10 +32,11 @@
 
 use crate::code::declarations::{Convention, Data, Function, Symbol};
 use crate::code::function::{
-    Block, Body, Comparison, End, Instruction, Operands, Operation, Target, Value, Values,
+    Binary, Block, Body, Comparison, End, Instruction, NoWrap, Operands, Operation, Target, Unary,
+    Value, Values, Wide,
 };
 use crate::code::program::Program;
-use crate::code::types::MachineType;
+use crate::code::types::{MachineType, Width};
 use luminus_structures::{Id, Table};
 
 /// A block reserved and not written yet. Opening it consumes it.
@@ -239,6 +240,85 @@ impl BlockWriter<'_, '_> {
             right,
         };
         self.one(operation, MachineType::Condition)
+    }
+
+    /// The type of a value of the function, which the operations of
+    /// integers give to their results; an integer of no width where it is
+    /// none, which the verifier refuses.
+    fn type_of(&self, value: Id<Value>) -> MachineType {
+        self.builder
+            .values
+            .get(value)
+            .map_or(MachineType::Condition, |value| value.machine_type)
+    }
+
+    /// An operation of two integers of one width, which gives one of it.
+    pub(crate) fn binary(
+        &mut self,
+        operation: Binary,
+        left: Id<Value>,
+        right: Id<Value>,
+    ) -> Id<Value> {
+        let result = self.type_of(left);
+        self.one(
+            Operation::Binary {
+                operation,
+                left,
+                right,
+            },
+            result,
+        )
+    }
+
+    /// An operation of one integer, which gives one of its width.
+    pub(crate) fn unary(&mut self, operation: Unary, operand: Id<Value>) -> Id<Value> {
+        let result = self.type_of(operand);
+        self.one(Operation::Unary { operation, operand }, result)
+    }
+
+    /// An integer at another width (`Operation::Convert`).
+    pub(crate) fn convert(
+        &mut self,
+        operand: Id<Value>,
+        to: Width,
+        signed: bool,
+        no_wrap: NoWrap,
+    ) -> Id<Value> {
+        let operation = Operation::Convert {
+            operand,
+            to,
+            signed,
+            no_wrap,
+        };
+        self.one(operation, MachineType::Integer(to))
+    }
+
+    /// The same bits at another type (`Operation::Bits`).
+    pub(crate) fn bits(&mut self, operand: Id<Value>, to: MachineType) -> Id<Value> {
+        self.one(Operation::Bits { operand, to }, to)
+    }
+
+    /// The number of an address (`Operation::NumberOfAddress`).
+    pub(crate) fn number_of_address(&mut self, address: Id<Value>) -> Id<Value> {
+        self.one(
+            Operation::NumberOfAddress(address),
+            MachineType::Integer(Width::Bits64),
+        )
+    }
+
+    /// An operation that gives two words: the low one, then the one above.
+    pub(crate) fn wide(&mut self, operation: Wide, operands: &[Id<Value>]) -> Values {
+        let word = operands
+            .first()
+            .map_or(MachineType::Condition, |&first| self.type_of(first));
+        let operands = self.builder.operands(operands);
+        self.write(
+            Operation::Wide {
+                operation,
+                operands,
+            },
+            &[word, word],
+        )
     }
 
     /// A call of a function of the program, with the results of its

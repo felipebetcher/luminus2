@@ -18,7 +18,8 @@
 //!    to the entry.
 //! 3. **Uses.** Each value used is defined in a claimed ancestor of the
 //!    block that uses it, or earlier in the same block.
-//! 4. **Types.** Operands and results of each operation, arguments against
+//! 4. **Types.** Operands and results of each operation, an operation of
+//!    integers given integers of one width, arguments against
 //!    parameters, returns against the results, a branch's two blocks different; a
 //!    condition is never a parameter or a result.
 //! 5. **Tail calls.** A tail call is to a function of the same cycle, with
@@ -34,10 +35,10 @@
 
 use crate::code::declarations::{Convention, Function, Signature};
 use crate::code::function::{
-    Block, Body, Comparison, End, Operands, Operation, Target, Value, Values,
+    Block, Body, Comparison, End, NoWrap, Operands, Operation, Target, Unary, Value, Values, Wide,
 };
 use crate::code::program::Program;
-use crate::code::types::MachineType;
+use crate::code::types::{MachineType, Width};
 use luminus_structures::Id;
 use std::fmt;
 
@@ -474,7 +475,99 @@ impl Verifier<'_> {
                 self.given(self.operands(arguments), signature.parameters(), at)?;
                 self.results(results, signature.results())
             }
+            Operation::Binary { left, right, .. } => {
+                let left = self.integer(left, at)?;
+                let right = self.used(right, at)?;
+                self.check(left == right, Check::Types, "an operation of two types")?;
+                self.results(results, &[left])
+            }
+            Operation::Unary { operation, operand } => {
+                let operand = self.integer(operand, at)?;
+                self.check(
+                    operation != Unary::SwapBytes || operand != MachineType::Integer(Width::Bits8),
+                    Check::Types,
+                    "a swap of the bytes of one byte, which is the byte",
+                )?;
+                self.results(results, &[operand])
+            }
+            Operation::Convert {
+                operand,
+                to,
+                no_wrap,
+                ..
+            } => {
+                let MachineType::Integer(from) = self.integer(operand, at)? else {
+                    return Err(self.refuse(Check::Types, "a conversion of no integer"));
+                };
+                self.check(
+                    to != from,
+                    Check::Types,
+                    "a conversion to its own width, which is the operand",
+                )?;
+                self.check(
+                    to.bits() < from.bits() || no_wrap == NoWrap::default(),
+                    Check::Types,
+                    "a fact of no wrap on a conversion that cuts nothing",
+                )?;
+                self.results(results, &[MachineType::Integer(to)])
+            }
+            Operation::Bits { operand, to } => {
+                let from = self.used(operand, at)?;
+                let held = |machine_type: MachineType| {
+                    !matches!(
+                        machine_type,
+                        MachineType::Address | MachineType::Code | MachineType::Condition
+                    )
+                };
+                self.check(
+                    held(from) && held(to) && from != to && from.bytes() == to.bytes(),
+                    Check::Types,
+                    "the same bits at a type of another size, at its own, or of an address",
+                )?;
+                self.results(results, &[to])
+            }
+            Operation::NumberOfAddress(address) => {
+                let address = self.used(address, at)?;
+                self.check(
+                    address == MachineType::Address,
+                    Check::Types,
+                    "the number of what is no address",
+                )?;
+                self.results(results, &[MachineType::Integer(Width::Bits64)])
+            }
+            Operation::Wide {
+                operation,
+                operands,
+            } => {
+                let operands = self.operands(operands);
+                let count = match operation {
+                    Wide::Product => 2,
+                    Wide::SumWithCarry | Wide::DifferenceWithBorrow => 3,
+                };
+                self.check(
+                    operands.len() == count,
+                    Check::Types,
+                    "a wide operation of another count of operands",
+                )?;
+                let first = self.integer(operands[0], at)?;
+                for &operand in &operands[1..] {
+                    let other = self.used(operand, at)?;
+                    self.check(other == first, Check::Types, "an operation of two types")?;
+                }
+                self.results(results, &[first, first])
+            }
         }
+    }
+
+    /// The type of a value used, which is an integer.
+    fn integer(&self, value: Id<Value>, at: usize) -> Result<MachineType, Refusal> {
+        let machine_type = self.used(value, at)?;
+        self.check(
+            matches!(machine_type, MachineType::Integer(_)),
+            Check::Types,
+            "an operation of integers given no integer",
+        )?;
+        Ok(machine_type)
     }
 
     fn jump_to(&self, target: Target, at: usize) -> Result<(), Refusal> {

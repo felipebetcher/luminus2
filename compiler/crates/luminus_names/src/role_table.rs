@@ -427,7 +427,8 @@ roles! {
     MoveOut = "move_out": "function (T: linear Type = _, at: Pointer(T), content: Content(T) = _, full: Full(content) = _, access: Access(at, content) = _) -> (got: T, same: .Initialized(got) == content, access: Access(at, .Uninitialized))",
     Write = "write": "function (T: linear Type = _, at: Pointer(T), access: Access(at, .Uninitialized) = _, value: T) -> (access: Access(at, value))",
     // The number of an address, and `==` and `!=` on two.
-    AddressOf = "address": "function (T: Type = _, at: Pointer(T)) -> FixedInteger(.Unsigned, .Bits64)",
+    AddressOf = "address": "function (T: Type = _, at: Pointer(T)) -> FixedInteger(.Unsigned, .Bits64)"
+        row(Row::NumberOfAddress),
     DecideAddressEqual = "decide_address_equal": "function (T: Type, a: Pointer(T), b: Pointer(T)) -> Decision(address(at = a) == address(at = b))",
     DecideAddressNotEqual = "decide_address_not_equal": "function (T: Type, a: Pointer(T), b: Pointer(T)) -> Decision(address(at = a) != address(at = b))",
     // What the checker knows of the tokens it holds (`luminus_checker_theories`, `token_facts.rs`),
@@ -529,14 +530,62 @@ roles! {
     IntegerLessOrEqual = "IntegerLessOrEqual"
         known(of = Integer, unit = Unit, empty = Empty => Known::Operation { operation: Operation::LessOrEqual { unit, empty }, of }),
     Absurd = "absurd": "function (T: Type = _, e: Empty = _) -> T",
-    Convert = "convert": "function (from_sign: constant Sign = _, from_width: constant Width = _, sign: constant Sign = _, width: constant Width = _, x: FixedInteger(from_sign, from_width), fits: _, under: _) -> (to: FixedInteger(sign, width), same: _)",
-    FixedIntegerSum = "fixed_integer_sum": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width), fits: _, under: _) -> (sum: FixedInteger(sign, width), same: _)",
-    FixedIntegerDifference = "fixed_integer_difference": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width), fits: _, under: _) -> (difference: FixedInteger(sign, width), same: _)",
-    FixedIntegerProduct = "fixed_integer_product": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width), fits: _, under: _) -> (product: FixedInteger(sign, width), same: _)",
-    FixedIntegerQuotient = "fixed_integer_quotient": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width), not_zero: _, divides: _) -> (quotient: FixedInteger(sign, width), same: _)",
-    FixedIntegerRemainder = "fixed_integer_remainder": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width), not_zero: _, divides: _) -> (remainder: FixedInteger(sign, width), same: _)",
-    FixedIntegerMinimum = "fixed_integer_minimum": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> (minimum: FixedInteger(sign, width), same: _)",
-    FixedIntegerMaximum = "fixed_integer_maximum": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> (maximum: FixedInteger(sign, width), same: _)",
+    Convert = "convert": "function (from_sign: constant Sign = _, from_width: constant Width = _, sign: constant Sign = _, width: constant Width = _, x: FixedInteger(from_sign, from_width), fits: _, under: _) -> (to: FixedInteger(sign, width), same: _)"
+        row(Row::Convert),
+    FixedIntegerSum = "fixed_integer_sum": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width), fits: _, under: _) -> (sum: FixedInteger(sign, width), same: _)"
+        row(Row::Sum),
+    FixedIntegerDifference = "fixed_integer_difference": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width), fits: _, under: _) -> (difference: FixedInteger(sign, width), same: _)"
+        row(Row::Difference),
+    FixedIntegerProduct = "fixed_integer_product": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width), fits: _, under: _) -> (product: FixedInteger(sign, width), same: _)"
+        row(Row::Product),
+    FixedIntegerQuotient = "fixed_integer_quotient": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width), not_zero: _, divides: _) -> (quotient: FixedInteger(sign, width), same: _)"
+        row(Row::Quotient),
+    FixedIntegerRemainder = "fixed_integer_remainder": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width), not_zero: _, divides: _) -> (remainder: FixedInteger(sign, width), same: _)"
+        row(Row::Remainder),
+    FixedIntegerMinimum = "fixed_integer_minimum": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> (minimum: FixedInteger(sign, width), same: _)"
+        row(Row::Minimum),
+    FixedIntegerMaximum = "fixed_integer_maximum": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> (maximum: FixedInteger(sign, width), same: _)"
+        row(Row::Maximum),
+    FixedIntegerAnd = "fixed_integer_and": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> (result: FixedInteger(sign, width), same: _)"
+        row(Row::And),
+    FixedIntegerOr = "fixed_integer_or": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> (result: FixedInteger(sign, width), same: _)"
+        row(Row::Or),
+    FixedIntegerXor = "fixed_integer_xor": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> (result: FixedInteger(sign, width), same: _)"
+        row(Row::Xor),
+    FixedIntegerShiftLeft = "fixed_integer_shift_left": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width), counts: _ = _, shifts: _ = _) -> (result: FixedInteger(sign, width), same: _)"
+        row(Row::ShiftLeft),
+    FixedIntegerShiftRight = "fixed_integer_shift_right": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width), counts: _ = _, shifts: _ = _) -> (result: FixedInteger(sign, width), same: _)"
+        row(Row::ShiftRight),
+    WrappingSum = "wrapping_sum": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> (sum: FixedInteger(sign, width), same: _)"
+        row(Row::WrappingSum),
+    WrappingDifference = "wrapping_difference": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> (difference: FixedInteger(sign, width), same: _)"
+        row(Row::WrappingDifference),
+    WrappingProduct = "wrapping_product": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> (product: FixedInteger(sign, width), same: _)"
+        row(Row::WrappingProduct),
+    FixedIntegerNot = "fixed_integer_not": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width)) -> (result: FixedInteger(sign, width), same: _)"
+        row(Row::Not),
+    CountOnes = "count_ones": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width)) -> (count: FixedInteger(sign, width), same: _)"
+        row(Row::CountOnes),
+    CountLeadingZeros = "count_leading_zeros": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width)) -> (count: FixedInteger(sign, width), same: _)"
+        row(Row::CountLeadingZeros),
+    CountTrailingZeros = "count_trailing_zeros": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width)) -> (count: FixedInteger(sign, width), same: _)"
+        row(Row::CountTrailingZeros),
+    SwapBytes = "swap_bytes": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width)) -> (result: FixedInteger(sign, width), same: _)"
+        row(Row::SwapBytes),
+    ReverseBits = "reverse_bits": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width)) -> (result: FixedInteger(sign, width), same: _)"
+        row(Row::ReverseBits),
+    RotateLeft = "rotate_left": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> (result: FixedInteger(sign, width), same: _)"
+        row(Row::RotateLeft),
+    RotateRight = "rotate_right": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> (result: FixedInteger(sign, width), same: _)"
+        row(Row::RotateRight),
+    WideProduct = "wide_product": "function (width: constant Width = _, a: FixedInteger(.Unsigned, width), b: FixedInteger(.Unsigned, width)) -> (low: FixedInteger(.Unsigned, width), high: FixedInteger(.Unsigned, width), same: _)"
+        row(Row::WideProduct),
+    SumWithCarry = "sum_with_carry": "function (width: constant Width = _, a: FixedInteger(.Unsigned, width), b: FixedInteger(.Unsigned, width), carry: FixedInteger(.Unsigned, width), bit: _ = _) -> (sum: FixedInteger(.Unsigned, width), carry_out: FixedInteger(.Unsigned, width), same: _)"
+        row(Row::SumWithCarry),
+    DifferenceWithBorrow = "difference_with_borrow": "function (width: constant Width = _, a: FixedInteger(.Unsigned, width), b: FixedInteger(.Unsigned, width), borrow: FixedInteger(.Unsigned, width), bit: _ = _) -> (difference: FixedInteger(.Unsigned, width), borrow_out: FixedInteger(.Unsigned, width), same: _)"
+        row(Row::DifferenceWithBorrow),
+    WrappingConvert = "wrapping_convert": "function (from_sign: constant Sign = _, from_width: constant Width = _, sign: constant Sign, width: constant Width, x: FixedInteger(from_sign, from_width)) -> (to: FixedInteger(sign, width), same: _)"
+        row(Row::WrappingConvert),
     FixedIntegerLess = "FixedIntegerLess": "function (sign: Sign = _, width: Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> proposition Type",
     FixedIntegerLessOrEqual = "FixedIntegerLessOrEqual": "function (sign: Sign = _, width: Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> proposition Type",
     PartFraction = "part_fraction"
@@ -643,7 +692,10 @@ roles! {
     HeldBounded = "held_bounded": "function (T: Type = _, value: T) -> Bounded(value)"
         known(Known::Held),
     BytesOf = "bytes_of": "function (T: Type = _, at: Pointer(T)) -> Pointer(Array(Byte, size_of(layout(T))))",
-    Number = "number": "function (n: FixedInteger(.Unsigned, .Bits8)) -> Byte",
+    Number = "number": "function (n: FixedInteger(.Unsigned, .Bits8)) -> Byte"
+        row(Row::ByteOfNumber),
+    ByteValue = "byte_value": "function (b: Byte) -> FixedInteger(.Unsigned, .Bits8)"
+        row(Row::NumberOfByte),
     Piece = "piece": "ghost function (T: Type = _, of: Pointer(T), k: Natural) -> Byte",
     AddressAs = "address_as": "ghost function (U: Type = _, T: Type, of: Pointer(U)) -> Pointer(T)",
     FromNumbers = "from_numbers": "ghost function (sign: Sign, width: Width = _, values: List(FixedInteger(.Unsigned, .Bits8))) -> FixedInteger(sign, width)",

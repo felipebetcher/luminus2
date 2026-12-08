@@ -12,14 +12,17 @@
 //! verifier derives it.
 //!
 //! The ends and operations are those of the forms lowered so far; a
-//! switch, for a match, comes with the first that makes one.
+//! switch, for a match, comes with the first that makes one. An
+//! operation of integers is one of the backend's table, as the library
+//! states it (`fixed_integers.lus`): no operation guesses a width or a
+//! sign, each is in the operation or in its operands' types.
 //!
 //! Space: 24 bytes an instruction, 4 a value, 4 an operand, 20 a block
 //! and 32 its end. Every question here is O(1), and a list is read as a
 //! slice.
 
 use crate::code::declarations::{Data, Function, Symbol};
-use crate::code::types::MachineType;
+use crate::code::types::{MachineType, Width};
 use luminus_structures::{Id, Table};
 
 /// A value of a function: a parameter of a block or a result of an
@@ -107,6 +110,80 @@ pub enum Comparison {
     LessOrEqual { signed: bool },
 }
 
+/// What an arithmetic instruction is given cannot pass its width: the
+/// facts `nuw` and `nsw`, each written only where the text of the row the
+/// instruction is gives it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) struct NoWrap {
+    /// The result, read unsigned, is the exact result.
+    pub(crate) unsigned: bool,
+    /// The result, read signed, is the exact result.
+    pub(crate) signed: bool,
+}
+
+/// An operation of two integers of one width, which gives one of it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Binary {
+    Sum(NoWrap),
+    Difference(NoWrap),
+    Product(NoWrap),
+    /// Rounded towards zero; the divisor is not zero, and not -1 under
+    /// the lowest signed value.
+    Quotient {
+        signed: bool,
+    },
+    /// Of the sign of the dividend, under the same terms.
+    Remainder {
+        signed: bool,
+    },
+    And,
+    Or,
+    Xor,
+    /// By a count below the width.
+    ShiftLeft,
+    /// By a count below the width; signed keeps the sign.
+    ShiftRight {
+        signed: bool,
+    },
+    Minimum {
+        signed: bool,
+    },
+    Maximum {
+        signed: bool,
+    },
+    /// By the count modulo the width.
+    RotateLeft,
+    RotateRight,
+}
+
+/// An operation of one integer, which gives one of its width.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Unary {
+    /// Every bit flipped.
+    Not,
+    CountOnes,
+    /// The width where the operand is zero.
+    CountLeadingZeros,
+    /// The width where the operand is zero.
+    CountTrailingZeros,
+    SwapBytes,
+    ReverseBits,
+}
+
+/// An operation of unsigned integers of one width that gives two of it:
+/// the low word of its exact result, then the word above it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Wide {
+    /// Of two operands.
+    Product,
+    /// Of two operands and a carry of 0 or 1; the word above is the carry
+    /// out.
+    SumWithCarry,
+    /// The first operand less the second and a borrow of 0 or 1, and the
+    /// borrow out, 1 where it is below zero.
+    DifferenceWithBorrow,
+}
+
 /// What an instruction does. Its results are the instruction's.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Operation {
@@ -132,6 +209,31 @@ pub(crate) enum Operation {
         symbol: Id<Symbol>,
         arguments: Operands,
     },
+    Binary {
+        operation: Binary,
+        left: Id<Value>,
+        right: Id<Value>,
+    },
+    Unary {
+        operation: Unary,
+        operand: Id<Value>,
+    },
+    /// An integer at another width: cut, or extended by the sign of the
+    /// operand where `signed`. A cut drops nothing of the value where
+    /// `no_wrap` says so.
+    Convert {
+        operand: Id<Value>,
+        to: Width,
+        signed: bool,
+        no_wrap: NoWrap,
+    },
+    /// Its operands, two or three, in the pool.
+    Wide { operation: Wide, operands: Operands },
+    /// The same bits at another type of their size: a byte and an
+    /// integer of 8 bits.
+    Bits { operand: Id<Value>, to: MachineType },
+    /// The number of an address, an integer of 64 bits.
+    NumberOfAddress(Id<Value>),
 }
 
 /// An instruction: what it does and the values it defines.

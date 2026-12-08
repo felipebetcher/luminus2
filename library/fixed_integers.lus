@@ -483,7 +483,7 @@ public external fixed_integer_remainder: function (
 // The and, the or and the exclusive or of the bits of a and b. They owe
 // nothing. Each equation is over `bitwise` of the prelude, which a hole reads
 // as an atom.
-#[operation_on_values]
+#[role(fixed_integer_and), operation_on_values]
 public external and: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -494,7 +494,7 @@ public external and: function (
     same: pattern(result) == bitwise(.And, bits(width), pattern(a), pattern(b)),
 );
 
-#[operation_on_values]
+#[role(fixed_integer_or), operation_on_values]
 public external or: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -505,7 +505,7 @@ public external or: function (
     same: pattern(result) == bitwise(.Or, bits(width), pattern(a), pattern(b)),
 );
 
-#[operation_on_values]
+#[role(fixed_integer_xor), operation_on_values]
 public external xor: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -519,7 +519,7 @@ public external xor: function (
 // a shifted left and right by b bits, given that the count is below the
 // width. The bits that a shift left pushes past the width are lost. A shift right of a signed integer
 // keeps its sign: it is the quotient by pow2 of the count, rounded down.
-#[operation_on_values]
+#[role(fixed_integer_shift_left), operation_on_values]
 public external shift_left: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -532,7 +532,7 @@ public external shift_left: function (
     same: pattern(result) == natural_total_remainder(pattern(a) * power_of_two(shift(b)), power_of_two(bits(width))),
 );
 
-#[operation_on_values]
+#[role(fixed_integer_shift_right), operation_on_values]
 public external shift_right: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -581,7 +581,7 @@ public external decide_fixed_integer_not_equal: function (
 // They owe nothing, and give the value modulo pow2 of the width. They are
 // called by name: no operator wraps.
 
-#[operation_on_values]
+#[role(wrapping_sum), operation_on_values]
 public external wrapping_sum: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -592,7 +592,7 @@ public external wrapping_sum: function (
     same: pattern(sum) == natural_total_remainder(pattern(a) + pattern(b), power_of_two(bits(width))),
 );
 
-#[operation_on_values]
+#[role(wrapping_difference), operation_on_values]
 public external wrapping_difference: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -603,7 +603,7 @@ public external wrapping_difference: function (
     same: pattern(difference) == natural_total_remainder(pattern(a) + truncated_difference(power_of_two(bits(width)), pattern(b)), power_of_two(bits(width))),
 );
 
-#[operation_on_values]
+#[role(wrapping_product), operation_on_values]
 public external wrapping_product: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -737,36 +737,36 @@ public Maximum = function (
     }
 };
 
-#[operation_on_values]
+#[role(fixed_integer_not), operation_on_values]
 public external not: function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width))
     -> (result: FixedInteger(sign, width), same: Complement(result, a));
 
 // The three counts of the bits of `a`. Each has the type of `a`, so it is a
 // count of a shift of `a` as it stands. `count_leading_zeros` and `count_trailing_zeros` of zero are the width.
-#[operation_on_values]
+#[role(count_ones), operation_on_values]
 public external count_ones: function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width))
     -> (count: FixedInteger(sign, width), same: integer(count) == .NonNegative(ones(bits(width), pattern(a))));
 
-#[operation_on_values]
+#[role(count_leading_zeros), operation_on_values]
 public external count_leading_zeros: function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width)) -> (
     count: FixedInteger(sign, width),
     same: integer(count) == .NonNegative(leading_zeros(bits(width), pattern(a))),
 );
 
-#[operation_on_values]
+#[role(count_trailing_zeros), operation_on_values]
 public external count_trailing_zeros: function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width)) -> (
     count: FixedInteger(sign, width),
     same: integer(count) == .NonNegative(trailing_zeros(bits(width), pattern(a))),
 );
 
 // The bytes of `a` in the other order, and its bits in the other order.
-#[operation_on_values]
+#[role(swap_bytes), operation_on_values]
 public external swap_bytes: function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width)) -> (
     result: FixedInteger(sign, width),
     same: pattern(result) == reverse_digits(8, natural_total_quotient(bits(width), 8), pattern(a)),
 );
 
-#[operation_on_values]
+#[role(reverse_bits), operation_on_values]
 public external reverse_bits: function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width))
     -> (
     result: FixedInteger(sign, width),
@@ -792,7 +792,7 @@ external fixed_integer_maximum: function (
 // The bits of `a` turned by the count `b`, modulo the width: those pushed past
 // one end come back at the other. The bits of `b` are its count, so on a
 // signed type -1 turns by the width less one.
-#[operation_on_values]
+#[role(rotate_left), operation_on_values]
 public external rotate_left: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -803,7 +803,7 @@ public external rotate_left: function (
     same: pattern(result) == rotation(bits(width), natural_total_remainder(pattern(b), bits(width)), pattern(a)),
 );
 
-#[operation_on_values]
+#[role(rotate_right), operation_on_values]
 public external rotate_right: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -816,7 +816,7 @@ public external rotate_right: function (
 
 // The whole product of two unsigned values, in two words: `low` holds its low
 // bits and `high` the bits above them. Neither is ever lost.
-#[operation_on_values]
+#[role(wide_product), operation_on_values]
 public external wide_product: function (
     width: constant Width = _,
     a: FixedInteger(.Unsigned, width),
@@ -830,7 +830,7 @@ public external wide_product: function (
 // The sum of two unsigned values and a carry of 0 or 1, in two words: `sum`
 // and the carry out, 0 or 1. A sum of many words is a chain of them, the carry
 // out of one the carry of the next.
-#[operation_on_values]
+#[role(sum_with_carry), operation_on_values]
 public external sum_with_carry: function (
     width: constant Width = _,
     a: FixedInteger(.Unsigned, width),
@@ -845,7 +845,7 @@ public external sum_with_carry: function (
 
 // The difference a - b - borrow, with a borrow of 0 or 1, modulo pow2 of the
 // width, and the borrow out: 1 where the difference is below zero.
-#[operation_on_values]
+#[role(difference_with_borrow), operation_on_values]
 public external difference_with_borrow: function (
     width: constant Width = _,
     a: FixedInteger(.Unsigned, width),
@@ -907,7 +907,7 @@ public external checked_convert: function (
     ConvertMisses(sign, width, integer(x)),
 );
 
-#[operation_on_values]
+#[role(wrapping_convert), operation_on_values]
 public external wrapping_convert: function (
     from_sign: constant Sign = _,
     from_width: constant Width = _,

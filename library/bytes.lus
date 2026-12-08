@@ -44,7 +44,7 @@ public external piece: ghost function (T: Type = _, of: Pointer(T), k: Natural) 
 
 // The number of any Byte: `n` for number(n), and for a piece that byte of the
 // number of its address. It exposes nothing: it is no way back to the address.
-#[operation_on_values]
+#[role(byte_value), operation_on_values]
 public external value: function (b: Byte) -> u8;
 
 public external value_number: function (n: u8 = _) -> value(b = number(n)) == n;

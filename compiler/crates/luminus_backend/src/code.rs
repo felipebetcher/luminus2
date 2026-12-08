@@ -22,9 +22,10 @@ pub(crate) mod program;
 pub(crate) mod types;
 mod verify;
 
-pub use builder::{FunctionBuilder, Unwritten};
+pub use builder::{BlockWriter, FunctionBuilder, Unwritten};
 pub use declarations::{Convention, Cycle, Declared, Function, FunctionFacts, Range, ScalarFacts};
 pub use function::Comparison;
+pub(crate) use function::{Binary, NoWrap, Unary, Wide};
 pub use print::{text_of_function, text_of_program};
 pub use program::Program;
 pub use types::{MachineType, Precision, Width};

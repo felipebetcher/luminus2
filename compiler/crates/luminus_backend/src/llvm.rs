@@ -33,6 +33,8 @@
 
 mod arm64;
 mod c_abi;
+mod integers;
+mod text;
 mod x86_64;
 
 use crate::code::c_layout::{CLayout, c_layout};
@@ -41,11 +43,12 @@ use crate::code::function::{Body, Comparison, End, Operands, Operation, Value, V
 use crate::code::program::Program;
 use crate::code::types::{MachineType, Width};
 use crate::target::{data_layout, triple};
-use c_abi::{Crossed, Crossing, Part, Shape, float_text};
+use c_abi::{Crossed, Crossing, Part, Shape};
 use luminus_copies::{CType, Prototype};
-use luminus_structures::{Id, Map};
+use luminus_structures::{Id, Map, Set};
 use luminus_target::Target;
 use std::fmt::Write as _;
+use text::{TypeText, type_text, value_text};
 
 /// What the emitter does not write yet, and where.
 #[derive(Debug, PartialEq, Eq)]
@@ -121,8 +124,15 @@ pub fn llvm_text(program: &Program, target: Target) -> Result<String, NotEmitted
         }
         shapes.push(shape);
     }
+    let mut intrinsics = Set::new();
     for function in program.functions() {
-        function_text(program, &shapes, function, &mut out)?;
+        function_text(program, &shapes, function, &mut intrinsics, &mut out)?;
+    }
+    if !intrinsics.is_empty() {
+        out.push('\n');
+    }
+    for intrinsic in intrinsics.iter() {
+        let _ = writeln!(out, "{intrinsic}");
     }
     Ok(out)
 }
@@ -311,27 +321,6 @@ impl std::fmt::Display for Escaped<'_> {
     }
 }
 
-/// The LLVM type of a machine type.
-#[derive(Clone, Copy)]
-struct TypeText(MachineType);
-
-impl std::fmt::Display for TypeText {
-    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self.0 {
-            MachineType::Integer(width) => write!(out, "i{}", width.bits()),
-            MachineType::Byte => write!(out, "i8"),
-            MachineType::Float(precision) => write!(out, "{}", float_text(precision)),
-            MachineType::Vector { lane, lanes } => write!(out, "<{lanes} x i{}>", lane.bits()),
-            MachineType::Address | MachineType::Code => write!(out, "ptr"),
-            MachineType::Condition => write!(out, "i1"),
-        }
-    }
-}
-
-fn type_text(machine_type: MachineType) -> String {
-    TypeText(machine_type).to_string()
-}
-
 /// The type of what a function gives: `void`, its one type, or a
 /// literal struct of several.
 fn results_type(results: &[MachineType]) -> String {
@@ -411,6 +400,8 @@ struct Writer<'a> {
     /// The literal each value is where it is used, none for one with a
     /// name.
     literals: Vec<Option<String>>,
+    /// The declaration of each intrinsic the program calls, once each.
+    intrinsics: &'a mut Set<String>,
     out: &'a mut String,
 }
 
@@ -418,6 +409,7 @@ fn function_text(
     program: &Program,
     shapes: &[Shape],
     function: Id<Function>,
+    intrinsics: &mut Set<String>,
     out: &mut String,
 ) -> Result<(), NotEmitted> {
     let name = program.name(function);
@@ -480,6 +472,7 @@ fn function_text(
         body,
         slots: String::new(),
         literals: vec![None; body.value_count()],
+        intrinsics,
         out,
     };
     writer.literals();
@@ -510,16 +503,20 @@ impl Writer<'_> {
                     Operation::DataAddress(data) => Some(format!("@d{}", data.index())),
                     Operation::Compare { .. }
                     | Operation::Call { .. }
-                    | Operation::CallSymbol { .. } => None,
+                    | Operation::CallSymbol { .. }
+                    | Operation::Binary { .. }
+                    | Operation::Unary { .. }
+                    | Operation::Convert { .. }
+                    | Operation::Wide { .. }
+                    | Operation::Bits { .. }
+                    | Operation::NumberOfAddress(_) => None,
                 };
             }
         }
     }
 
     fn operand(&self, value: Id<Value>) -> String {
-        self.literals[value.index()]
-            .clone()
-            .unwrap_or_else(|| format!("%v{}", value.index()))
+        value_text(&self.literals, value)
     }
 
     /// A value with its type, as an argument or an entry of a `phi`.
@@ -638,6 +635,18 @@ impl Writer<'_> {
             Operation::CallSymbol { symbol, arguments } => {
                 self.c_call(index, symbol, arguments, results);
             }
+            operation @ (Operation::Binary { .. }
+            | Operation::Unary { .. }
+            | Operation::Convert { .. }
+            | Operation::Wide { .. }
+            | Operation::Bits { .. }
+            | Operation::NumberOfAddress(_)) => integers::Integers {
+                body: self.body,
+                literals: &self.literals,
+                intrinsics: &mut *self.intrinsics,
+                out: &mut *self.out,
+            }
+            .write(operation, results),
         }
     }
 

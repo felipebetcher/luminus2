@@ -9,7 +9,9 @@
 //! Time: O(the size of the text). Space: the text.
 
 use crate::code::declarations::{Convention, Function, ScalarFacts, Signature};
-use crate::code::function::{Body, Comparison, End, Operands, Operation, Target, Value, Values};
+use crate::code::function::{
+    Binary, Body, Comparison, End, NoWrap, Operands, Operation, Target, Unary, Value, Values, Wide,
+};
 use crate::code::program::Program;
 use crate::code::types::{MachineType, Precision};
 use luminus_structures::Id;
@@ -230,7 +232,102 @@ fn write_operation(
             write!(out, "call symbol {}", String::from_utf8_lossy(&name))?;
             write_arguments(body, arguments, out)
         }
+        Operation::Binary {
+            operation,
+            left,
+            right,
+        } => {
+            let (name, no_wrap) = match operation {
+                Binary::Sum(no_wrap) => ("sum", no_wrap),
+                Binary::Difference(no_wrap) => ("difference", no_wrap),
+                Binary::Product(no_wrap) => ("product", no_wrap),
+                Binary::Quotient { signed } => (
+                    by_sign(signed, "quotient signed", "quotient unsigned"),
+                    NoWrap::default(),
+                ),
+                Binary::Remainder { signed } => (
+                    by_sign(signed, "remainder signed", "remainder unsigned"),
+                    NoWrap::default(),
+                ),
+                Binary::And => ("and", NoWrap::default()),
+                Binary::Or => ("or", NoWrap::default()),
+                Binary::Xor => ("xor", NoWrap::default()),
+                Binary::ShiftLeft => ("shift left", NoWrap::default()),
+                Binary::ShiftRight { signed } => (
+                    by_sign(signed, "shift right signed", "shift right unsigned"),
+                    NoWrap::default(),
+                ),
+                Binary::Minimum { signed } => (
+                    by_sign(signed, "minimum signed", "minimum unsigned"),
+                    NoWrap::default(),
+                ),
+                Binary::Maximum { signed } => (
+                    by_sign(signed, "maximum signed", "maximum unsigned"),
+                    NoWrap::default(),
+                ),
+                Binary::RotateLeft => ("rotate left", NoWrap::default()),
+                Binary::RotateRight => ("rotate right", NoWrap::default()),
+            };
+            write!(out, "{name}")?;
+            write_no_wrap(no_wrap, out)?;
+            write!(out, " v{}, v{}", left.index(), right.index())
+        }
+        Operation::Unary { operation, operand } => {
+            let name = match operation {
+                Unary::Not => "not",
+                Unary::CountOnes => "count ones",
+                Unary::CountLeadingZeros => "count leading zeros",
+                Unary::CountTrailingZeros => "count trailing zeros",
+                Unary::SwapBytes => "swap bytes",
+                Unary::ReverseBits => "reverse bits",
+            };
+            write!(out, "{name} v{}", operand.index())
+        }
+        Operation::Convert {
+            operand,
+            to,
+            signed,
+            no_wrap,
+        } => {
+            write!(out, "{}", by_sign(signed, "convert signed", "convert"))?;
+            write_no_wrap(no_wrap, out)?;
+            write!(out, " v{} to ", operand.index())?;
+            write_type(MachineType::Integer(to), out)
+        }
+        Operation::Wide {
+            operation,
+            operands,
+        } => {
+            let name = match operation {
+                Wide::Product => "wide product",
+                Wide::SumWithCarry => "sum with carry",
+                Wide::DifferenceWithBorrow => "difference with borrow",
+            };
+            write!(out, "{name}")?;
+            write_arguments(body, operands, out)
+        }
+        Operation::Bits { operand, to } => {
+            write!(out, "bits v{} as ", operand.index())?;
+            write_type(to, out)
+        }
+        Operation::NumberOfAddress(address) => write!(out, "number of v{}", address.index()),
     }
+}
+
+/// The name of an operation that reads a sign, of the sign it reads.
+fn by_sign(signed: bool, if_signed: &'static str, if_unsigned: &'static str) -> &'static str {
+    if signed { if_signed } else { if_unsigned }
+}
+
+/// The facts of no wrap of an operation, after its name.
+fn write_no_wrap(no_wrap: NoWrap, out: &mut String) -> fmt::Result {
+    if no_wrap.unsigned {
+        write!(out, " nuw")?;
+    }
+    if no_wrap.signed {
+        write!(out, " nsw")?;
+    }
+    Ok(())
 }
 
 fn write_target(body: &Body, target: Target, out: &mut String) -> fmt::Result {

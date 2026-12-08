@@ -2,109 +2,42 @@
 //! rows and of C symbols becomes the code form, verified, and each form
 //! not lowered yet is refused by its form, never skipped.
 
+mod written;
+
 use luminus_backend::code::text_of_program;
 use luminus_backend::lower::{Form, NotLowered, lower};
-use luminus_copies::{
-    CType, Callee, Copies, Declared, Implementation, Node, Owner, Prototype, Row, Slot,
-};
+use luminus_copies::{CType, Callee, Declared, Implementation, Node, Prototype, Row, Slot};
 use luminus_structures::Id;
-use luminus_terms::TermBuilder;
+use written::{Written, int, row};
 
-/// Copies under construction, with the table of how each declared
-/// function runs.
-struct Written {
-    copies: Copies,
-    implementations: Vec<Option<Implementation>>,
-    builder: TermBuilder<'static>,
+/// The address of a text, as `text_address` of its bytes.
+fn text_of(written: &mut Written, text_address: Id<Declared>, text: &[u8]) -> Id<Node> {
+    let bytes: Vec<Id<Node>> = text
+        .iter()
+        .map(|&byte| written.number(false, &[u32::from(byte)]))
+        .collect();
+    let items = written.copies.list(&bytes);
+    let items = written.copies.node(Node::Items(items));
+    written.call(text_address, &[items])
 }
 
-impl Written {
-    fn new() -> Self {
-        Self {
-            copies: Copies::default(),
-            implementations: Vec::new(),
-            builder: TermBuilder::new(),
-        }
-    }
-
-    fn declared(
-        &mut self,
-        implementation: Option<Implementation>,
-        prototype: Option<Prototype>,
-    ) -> Id<Declared> {
-        let owner = Owner {
-            block: None,
-            member: self.builder.reserve(),
-        };
-        self.implementations.push(implementation);
-        self.copies.declared_function(Declared { owner, prototype })
-    }
-
-    fn number(&mut self, negative: bool, words: &[u32]) -> Id<Node> {
-        let magnitude = self.copies.magnitude(words);
-        self.copies.node(Node::Number {
-            negative,
-            magnitude,
-        })
-    }
-
-    fn erased(&mut self) -> Id<Node> {
-        self.copies.node(Node::Erased)
-    }
-
-    fn call(&mut self, declared: Id<Declared>, arguments: &[Id<Node>]) -> Id<Node> {
-        let arguments = self.copies.list(arguments);
-        self.copies.node(Node::Call {
-            callee: Callee::Declared(declared),
-            arguments,
-        })
-    }
-
-    /// The address of a text, as `text_address` of its bytes.
-    fn text(&mut self, text_address: Id<Declared>, text: &[u8]) -> Id<Node> {
-        let bytes: Vec<Id<Node>> = text
-            .iter()
-            .map(|&byte| self.number(false, &[u32::from(byte)]))
-            .collect();
-        let items = self.copies.list(&bytes);
-        let items = self.copies.node(Node::Items(items));
-        self.call(text_address, &[items])
-    }
-
-    /// A call of `puts` as the library declares it: the text the third
-    /// of its six binders, the others erased.
-    fn puts(&mut self, puts: Id<Declared>, text: Id<Node>) -> Id<Node> {
-        let mut arguments: Vec<Id<Node>> = (0..6).map(|_| self.erased()).collect();
-        arguments[2] = text;
-        self.call(puts, &arguments)
-    }
-
-    /// `main` of these statements, each bound to its slot or to none,
-    /// giving nothing in the program; lowered.
-    fn main(
-        mut self,
-        statements: &[(Option<Slot>, Id<Node>)],
-        slots: u32,
-    ) -> Result<String, NotLowered> {
-        let statements: Vec<Id<Node>> = statements
-            .iter()
-            .map(|&(slot, value)| self.copies.node(Node::Bind { slot, value }))
-            .collect();
-        let statements = self.copies.list(&statements);
-        let result = self.erased();
-        let body = self.copies.node(Node::Sequence { statements, result });
-        let main = self.copies.declare_copy(None);
-        self.copies.write_body(main, (0, slots), body);
-        lower(&self.copies, main, &self.implementations).map(|program| text_of_program(&program))
-    }
+/// A call of `puts` as the library declares it: the text the third of its
+/// six binders, the others erased.
+fn call_puts(written: &mut Written, puts: Id<Declared>, text: Id<Node>) -> Id<Node> {
+    let mut arguments: Vec<Id<Node>> = (0..6).map(|_| written.erased()).collect();
+    arguments[2] = text;
+    written.call(puts, &arguments)
 }
 
-fn int(bytes: u8, signed: bool) -> CType {
-    CType::Number { bytes, signed }
-}
-
-fn row(row: Row) -> Option<Implementation> {
-    Some(Implementation::Row(row))
+/// The text of the program `main` of these statements lowers to.
+fn lowered(
+    written: Written,
+    statements: &[(Option<Slot>, Id<Node>)],
+    slots: u32,
+) -> Result<String, NotLowered> {
+    written
+        .main(statements, slots)
+        .map(|program| text_of_program(&program))
 }
 
 #[test]
@@ -118,11 +51,11 @@ fn main_that_says_hello_twice_lays_one_datum() {
     let calls: Vec<(Option<Slot>, Id<Node>)> = ["hello", "world", "hello"]
         .iter()
         .map(|text| {
-            let text = written.text(text_address, text.as_bytes());
-            (None, written.puts(puts, text))
+            let text = text_of(&mut written, text_address, text.as_bytes());
+            (None, call_puts(&mut written, puts, text))
         })
         .collect();
-    let text = written.main(&calls, 0).expect("lowered");
+    let text = lowered(written, &calls, 0).expect("lowered");
     assert_eq!(
         text,
         "symbol puts(address) -> (i32)\n\
@@ -168,9 +101,7 @@ fn a_c_call_takes_its_numbers_at_their_parameters_widths() {
         )),
     );
     let second = written.call(widen, &[slot, byte]);
-    let text = written
-        .main(&[(Some(Slot(0)), first), (None, second)], 1)
-        .expect("lowered");
+    let text = lowered(written, &[(Some(Slot(0)), first), (None, second)], 1).expect("lowered");
     assert_eq!(
         text,
         "symbol mix(i8, i64) -> (i32)\n\
@@ -193,7 +124,7 @@ fn a_c_call_takes_its_numbers_at_their_parameters_widths() {
 fn refused(statement: impl FnOnce(&mut Written) -> Id<Node>) -> Form {
     let mut written = Written::new();
     let node = statement(&mut written);
-    match written.main(&[(None, node)], 0) {
+    match lowered(written, &[(None, node)], 0) {
         Err(NotLowered::Waits { form, .. }) => form,
         other => panic!("not refused by its form: {other:?}"),
     }
@@ -301,5 +232,68 @@ fn a_statement_that_is_no_bind_is_refused_by_its_form() {
             form: Form::Loop,
             declared: None
         })
+    );
+}
+
+/// A row that is an instruction takes its last arguments as operands,
+/// its keys and proofs left out, and carries the facts its text gives:
+/// a sum that fits is `nuw` unsigned and `nsw` signed, a wrapping one
+/// none, and a conversion that cuts what fits its target says so.
+#[test]
+fn a_row_takes_its_operands_and_carries_the_facts_of_its_text() {
+    let mut written = Written::new();
+    let key = |written: &mut Written, constructor| {
+        let fields = written.copies.list(&[]);
+        written.copies.node(Node::Constructed {
+            constructor,
+            fields,
+        })
+    };
+    let mut statements = Vec::new();
+    for (implementation, from, to) in [
+        (Row::Sum, int(1, false), int(1, false)),
+        (Row::Sum, int(4, true), int(4, true)),
+        (Row::WrappingSum, int(4, true), int(4, true)),
+        (Row::Convert, int(8, true), int(1, false)),
+        (Row::Convert, int(2, false), int(8, true)),
+    ] {
+        let operands = if implementation == Row::Convert { 1 } else { 2 };
+        let declared = written.declared(
+            row(implementation),
+            Some(Prototype::new(
+                vec![from; operands],
+                None,
+                Some(CType::Record(vec![to])),
+            )),
+        );
+        let mut arguments = vec![key(&mut written, 0), key(&mut written, 2)];
+        for value in 0..operands {
+            arguments.push(written.number(false, &[u32::try_from(value).expect("small") + 1]));
+        }
+        arguments.push(written.erased());
+        statements.push((None, written.call(declared, &arguments)));
+    }
+    let text = lowered(written, &statements, 0).expect("lowered");
+    assert_eq!(
+        text,
+        "\n\
+         function main() -> (i32) c {\n\
+         b0():\n  \
+           v0 = constant i8 1\n  \
+           v1 = constant i8 2\n  \
+           v2 = sum nuw v0, v1\n  \
+           v3 = constant i32 1\n  \
+           v4 = constant i32 2\n  \
+           v5 = sum nsw v3, v4\n  \
+           v6 = constant i32 1\n  \
+           v7 = constant i32 2\n  \
+           v8 = sum v6, v7\n  \
+           v9 = constant i64 1\n  \
+           v10 = convert signed nuw v9 to i8\n  \
+           v11 = constant i16 1\n  \
+           v12 = convert v11 to i64\n  \
+           v13 = constant i32 0\n  \
+           return v13\n\
+         }\n"
     );
 }
