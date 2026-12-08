@@ -36,7 +36,7 @@ is right at run time and that the text has no proof for.
 | C2 | LUS2057 at a type former declared ahead and defined with its header | warning, the same | not read | unknown | needs reading | neither |
 | C4 | Two errors on one term of a function the checker runs | LUS2029 and LUS2030 | not read | small | needs reading | neither |
 | D1 | `Gate(k)`, a type empty only by cases | LUS4023 | the text does not say | none until the text says | the text must decide first | neither |
-| D2 | `Plain` of a `type` whose index leaves one constructor | LUS3005; one case LUS3001 | the text says it both ways | 1 file, small | the text must decide first | neither |
+| D2 | `Plain` of a `type` whose index leaves one constructor | LUS3005; one case LUS3001 | read: `whole` and `apart_in` of `bytes.lus`, the table of instances (`instances.rs`, `from_table`) | the index: `bytes.lus`, three lemmas, `model/`; the array: unknown | the owner decided the index; each half needs a design | neither |
 | D3 | A candidate whose argument is a `match` that waits, every branch of another former | answers, LUS4020 | the text says such a candidate answers | none until the text says | the text must decide first | neither |
 | E1 | `examples/lanes.lus` and `examples/tagged.lus` under the plain tuning | LUS9002, the budget `steps` | the shortcuts carry the count | unknown | needs a design | a cache: a budget passed depends on the work a shortcut saves |
 | E2 | `region_operations.lus` and `an_address_moved_back...` cost the most | 4.3G and 64.6G as written | read in part: a neutral opened again at each comparison | unknown | needs a design | a cache, as E1 |
@@ -459,10 +459,9 @@ ends = function (word: u32, k: Natural, sized: Sized(add(k, 2)), done: List(Even
 proofs.md, `Plain`: "a `type` of which exactly one constructor can be
 built [...], of plain fields" is plain, and "a type with no tag whose
 indices tell its constructors apart" is not. `Sized(0)` is both: its index
-leaves `Small` alone. The compiler says LUS3005. The text says which
-sentence wins. Beside it, `Plain(Array(Tok, 3))`, cells of no byte, is
-LUS3001 at the hole where the sentence "an array of one whose cells have
-a byte" gives LUS3005.
+leaves `Small` alone. The compiler says LUS3005. The owner decided that
+`Plain(Sized(0))` holds. Beside it, `Plain(Array(Tok, 3))`, cells of no
+byte, is LUS3001 at the hole, where the text gives LUS3005.
 
 ```
 (Plain) = std.bytes;
@@ -471,6 +470,35 @@ no_byte_cells = function () -> Plain(Array(Tok, 3)) { _ };           // LUS3001
 Sized = type (n: Natural) { Small(x: u8): Self(0), Large(y: u16): Self(1) };
 indexed = function () -> Plain(Sized(0)) { _ };                      // LUS3005
 ```
+
+**The index.** `Sized` needs no tag, so it is laid out with no tag, at the
+size of its largest record, at every index (compilation.md, Layout). It
+cannot be laid out at `Sized(0)` as `Small` alone: `Sized(n)` and
+`Sized(0)` convert where `n` is `0`, and their layouts must be equal.
+`Valid` asks `whole(layout(T))`, which is `.No` at `.Untagged`
+(proofs.md, `Valid`; `bytes.lus`, `whole`). So `Plain(Sized(0))` holding
+needs `whole` to read an untagged layout through its records, as it reads
+a tagged one: the type fixes the record, since at each index at most one
+constructor fits. That is sound. But `layout_apart` (`bytes.lus`), an
+`external` that `model/` proves, gives `apart_in` from `whole`, and
+`apart_in` is `.No` at `.Untagged` too. Three lemmas rest on that
+(`value_reads_from_its_window`, `value_is_exact_window`,
+`value_reads_alike_from_same_bytes`, each `match laid { }`). The change
+reaches the sentence of `whole`, `whole` and `apart_in`, the three
+lemmas, the proof of `layout_apart` in `model/`, and the walk of `Plain`
+(`judgment.rs`, `former`), which would read the one constructor that
+fits the arguments.
+
+**The array.** The hole is filled by the table of instances
+(`instances.rs`, `from_table`) before the walk of `Plain` reads it:
+`array_of_plain_is_plain` with `each` and `sized: 0 < size(T)` left out.
+`each` is decided as `Plain(Tok)`, which holds. `sized` is decided by
+arithmetic, which fails with its own code, LUS3001. The walk reads the
+same instance (`judgment.rs`, `declared`, `premises_hold`) and fails the
+judgment at the first premise that fails, LUS3005, as proofs.md,
+Objective, says of a premise of an instance. Two readers of one instance
+give two codes. The fix is one reader, the walk, for a goal that is a
+judgment. Its size is unknown.
 
 ### D3. A candidate whose argument is a `match` that waits
 
