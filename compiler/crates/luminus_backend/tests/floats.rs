@@ -15,9 +15,11 @@
 //! `-O0` and at `-O2`. A sum planted as a difference is seen to fail.
 
 mod clang;
+mod integer_types;
 mod written;
 
-use clang::{Type, integer, printed, types};
+use clang::printed;
+use integer_types::{Type, integer, types};
 use luminus_copies::{CType, Declared, Implementation, Node, Prototype, Row, Slot};
 use luminus_structures::{Id, Map};
 use std::fmt::Write as _;

@@ -22,9 +22,11 @@
 //! the row of `lane`, on two cases of each row.
 
 mod clang;
+mod integer_types;
 mod written;
 
-use clang::{Type, integer, printed, types};
+use clang::printed;
+use integer_types::{Type, integer, types};
 use luminus_copies::{CType, Declared, Node, Prototype, Row, Slot};
 use luminus_structures::{Id, Map};
 use std::fmt::Write as _;

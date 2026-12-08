@@ -10,8 +10,8 @@
 
 use crate::code::declarations::{Convention, Function, ScalarFacts, Signature};
 use crate::code::function::{
-    Binary, Body, Comparison, End, Float, NoWrap, Operands, Operation, Reduction, Target, Unary,
-    Value, Values, Wide,
+    Binary, Body, Comparison, End, Float, NoWrap, Operands, Operation, Order, Reduction, Target,
+    Unary, Update, Value, Values, Wide,
 };
 use crate::code::program::Program;
 use crate::code::types::{MachineType, Precision};
@@ -415,10 +415,76 @@ fn write_operation(
             write!(out, "float v{} to ", operand.index())?;
             write_type(MachineType::Float(to), out)
         }
+        Operation::AtomicLoad {
+            address,
+            machine_type,
+            order,
+        } => {
+            write!(out, "load atomic ")?;
+            write_type(machine_type, out)?;
+            write!(out, " at v{} {}", address.index(), order_name(order))
+        }
+        Operation::AtomicStore {
+            address,
+            value,
+            order,
+        } => write!(
+            out,
+            "store atomic v{} at v{} {}",
+            value.index(),
+            address.index(),
+            order_name(order)
+        ),
+        Operation::CompareExchange {
+            address,
+            expected,
+            desired,
+            success,
+            failure,
+        } => write!(
+            out,
+            "compare exchange at v{} v{} v{} {} {}",
+            address.index(),
+            expected.index(),
+            desired.index(),
+            order_name(success),
+            order_name(failure)
+        ),
+        Operation::AtomicUpdate {
+            update,
+            address,
+            by,
+            order,
+        } => {
+            let name = match update {
+                Update::Add => "add",
+                Update::Subtract => "subtract",
+                Update::Or => "or",
+                Update::And => "and",
+            };
+            write!(
+                out,
+                "update {name} at v{} v{} {}",
+                address.index(),
+                by.index(),
+                order_name(order)
+            )
+        }
+        Operation::Fence(order) => write!(out, "fence {}", order_name(order)),
     }
 }
 
-/// The name of an operation that reads a sign, of the sign it reads.
+/// The name of a memory order.
+fn order_name(order: Order) -> &'static str {
+    match order {
+        Order::Relaxed => "relaxed",
+        Order::Acquire => "acquire",
+        Order::Release => "release",
+        Order::AcquireRelease => "acquire_release",
+        Order::Sequential => "sequential",
+    }
+}
+
 /// The name of a comparison.
 fn comparison_name(comparison: Comparison) -> &'static str {
     match comparison {

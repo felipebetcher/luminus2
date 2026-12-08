@@ -32,6 +32,7 @@
 //! blocks.
 
 mod arm64;
+mod atomics;
 mod c_abi;
 mod scalars;
 mod text;
@@ -521,7 +522,12 @@ impl Writer<'_> {
                     | Operation::Insert { .. }
                     | Operation::Mask { .. }
                     | Operation::Select { .. }
-                    | Operation::Reduce { .. } => None,
+                    | Operation::Reduce { .. }
+                    | Operation::AtomicLoad { .. }
+                    | Operation::AtomicStore { .. }
+                    | Operation::CompareExchange { .. }
+                    | Operation::AtomicUpdate { .. }
+                    | Operation::Fence(_) => None,
                 };
             }
         }
@@ -666,6 +672,13 @@ impl Writer<'_> {
                 out: &mut *self.out,
             }
             .write(operation, results),
+            operation @ (Operation::AtomicLoad { .. }
+            | Operation::AtomicStore { .. }
+            | Operation::CompareExchange { .. }
+            | Operation::AtomicUpdate { .. }
+            | Operation::Fence(_)) => {
+                atomics::write(self.out, self.body, &self.literals, operation, results);
+            }
         }
     }
 

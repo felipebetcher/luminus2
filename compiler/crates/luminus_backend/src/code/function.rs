@@ -12,11 +12,15 @@
 //! verifier derives it.
 //!
 //! An operation of integers takes a vector of integers too, lane by lane.
-//! The ends and operations are those of the forms lowered so far; a
-//! switch, for a match, comes with the first that makes one. An
+//! The ends and operations are those of the forms lowered so far. An
 //! operation of integers is one of the backend's table, as the library
 //! states it (`fixed_integers.lus`): no operation guesses a width or a
 //! sign, each is in the operation or in its operands' types.
+//!
+//! An atomic access is one instruction at its order of C11, as the text
+//! writes it (`language/compilation.md`, Atomics): the order is the
+//! program's, and how the target keeps it is the emitter's
+//! (`llvm/atomics.rs`).
 //!
 //! Space: 24 bytes an instruction, 4 a value, 4 an operand, 20 a block
 //! and 32 its end. Every question here is O(1), and a list is read as a
@@ -250,6 +254,42 @@ pub(crate) enum Reduction {
     },
 }
 
+/// A memory order of C11 (`language/compilation.md`, Atomics): `.Relaxed`,
+/// `.Acquire`, `.Release`, `.AcquireRelease` for `acq_rel` and
+/// `.Sequential` for `seq_cst`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Order {
+    Relaxed,
+    Acquire,
+    Release,
+    AcquireRelease,
+    Sequential,
+}
+
+impl Order {
+    /// Whether a read that writes nothing admits this order
+    /// (`atomic.lus`, `LoadOrder` and `FailureOrder`): it does not release.
+    pub(crate) fn admitted_by_a_read(self) -> bool {
+        !matches!(self, Self::Release | Self::AcquireRelease)
+    }
+
+    /// Whether a store admits this order (`atomic.lus`, `StoreOrder`): it
+    /// does not acquire.
+    pub(crate) fn admitted_by_a_store(self) -> bool {
+        !matches!(self, Self::Acquire | Self::AcquireRelease)
+    }
+}
+
+/// What an update in place writes, from what the cell held and the
+/// operand, modulo pow2 of the width (`atomic.lus`, `ReadModifyWrite`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Update {
+    Add,
+    Subtract,
+    Or,
+    And,
+}
+
 /// What an instruction does. Its results are the instruction's.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Operation {
@@ -359,6 +399,41 @@ pub(crate) enum Operation {
         reduction: Reduction,
         vector: Id<Value>,
     },
+    /// The integer at an address, read at once, at an order that does
+    /// not release.
+    AtomicLoad {
+        address: Id<Value>,
+        machine_type: MachineType,
+        order: Order,
+    },
+    /// An integer written at an address at once, at an order that does
+    /// not acquire.
+    AtomicStore {
+        address: Id<Value>,
+        value: Id<Value>,
+        order: Order,
+    },
+    /// `desired` written at an address where it holds `expected`, at
+    /// once: its results are the integer it held and whether it held
+    /// `expected`. A read that fails is at `failure`, which does not
+    /// release.
+    CompareExchange {
+        address: Id<Value>,
+        expected: Id<Value>,
+        desired: Id<Value>,
+        success: Order,
+        failure: Order,
+    },
+    /// The integer at an address updated by `by`, at once: its result is
+    /// the integer it held.
+    AtomicUpdate {
+        update: Update,
+        address: Id<Value>,
+        by: Id<Value>,
+        order: Order,
+    },
+    /// A fence at an order that is not `.Relaxed`, which is no step.
+    Fence(Order),
 }
 
 /// An instruction: what it does and the values it defines.

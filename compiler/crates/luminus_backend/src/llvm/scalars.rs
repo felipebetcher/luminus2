@@ -440,7 +440,12 @@ impl Scalars<'_> {
             | Operation::Undefined(_)
             | Operation::Compare { .. }
             | Operation::Call { .. }
-            | Operation::CallSymbol { .. } => return,
+            | Operation::CallSymbol { .. }
+            | Operation::AtomicLoad { .. }
+            | Operation::AtomicStore { .. }
+            | Operation::CompareExchange { .. }
+            | Operation::AtomicUpdate { .. }
+            | Operation::Fence(_) => return,
         };
         let _ = writeln!(self.out, "  %v{result} = {line}");
     }

@@ -21,7 +21,12 @@
 //! 4. **Types.** Operands and results of each operation, an operation of
 //!    integers given integers of one width, arguments against
 //!    parameters, returns against the results, a branch's two blocks different; a
-//!    condition is never a parameter or a result.
+//!    condition is never a parameter or a result. An atomic access is to
+//!    an address, of an integer, at an order its instruction admits
+//!    (`atomic.lus`, `LoadOrder`, `StoreOrder`, `FailureOrder`): a read
+//!    that writes nothing is at no order that releases but `.Sequential`,
+//!    a store at none that acquires but `.Sequential`, and a fence is not
+//!    `.Relaxed`.
 //! 5. **Tail calls.** A tail call is to a function of the same cycle, with
 //!    the same results.
 //! 6. **Facts.** A range inside the width of its scalar, and `defined`
@@ -35,7 +40,8 @@
 
 use crate::code::declarations::{Convention, Function, Signature};
 use crate::code::function::{
-    Block, Body, Comparison, End, NoWrap, Operands, Operation, Target, Unary, Value, Values, Wide,
+    Block, Body, Comparison, End, NoWrap, Operands, Operation, Order, Target, Unary, Value, Values,
+    Wide,
 };
 use crate::code::program::Program;
 use crate::code::types::{MachineType, Width};
@@ -666,6 +672,72 @@ impl Verifier<'_> {
                 let (_, lane) = self.vector(vector, at)?;
                 self.results(results, &[MachineType::Integer(lane)])
             }
+            Operation::AtomicLoad {
+                address,
+                machine_type,
+                order,
+            } => {
+                self.address(address, at)?;
+                self.check(
+                    matches!(machine_type, MachineType::Integer(_)),
+                    Check::Types,
+                    "an atomic load of no integer",
+                )?;
+                self.check(
+                    order.admitted_by_a_read(),
+                    Check::Types,
+                    "a load at an order that releases",
+                )?;
+                self.results(results, &[machine_type])
+            }
+            Operation::AtomicStore {
+                address,
+                value,
+                order,
+            } => {
+                self.address(address, at)?;
+                self.atomic_integer(value, at)?;
+                self.check(
+                    order.admitted_by_a_store(),
+                    Check::Types,
+                    "a store at an order that acquires",
+                )?;
+                self.results(results, &[])
+            }
+            Operation::CompareExchange {
+                address,
+                expected,
+                desired,
+                failure,
+                ..
+            } => {
+                self.address(address, at)?;
+                let held = self.atomic_integer(expected, at)?;
+                self.check(
+                    self.atomic_integer(desired, at)? == held,
+                    Check::Types,
+                    "a compare and exchange of two types",
+                )?;
+                self.check(
+                    failure.admitted_by_a_read(),
+                    Check::Types,
+                    "a compare and exchange whose failure is at an order that releases",
+                )?;
+                self.results(results, &[held, MachineType::Condition])
+            }
+            Operation::AtomicUpdate { address, by, .. } => {
+                self.address(address, at)?;
+                let held = self.atomic_integer(by, at)?;
+                self.results(results, &[held])
+            }
+            Operation::Fence(order) => {
+                self.check(
+                    order != Order::Relaxed,
+                    Check::Types,
+                    "a fence at .Relaxed, which is no step",
+                )?;
+                self.results(results, &[])
+            }
             Operation::FloatOfFloat { operand, to } => {
                 let from = self.float(operand, at)?;
                 self.check(
@@ -676,6 +748,28 @@ impl Verifier<'_> {
                 self.results(results, &[MachineType::Float(to)])
             }
         }
+    }
+
+    /// A value used that is an address.
+    fn address(&self, value: Id<Value>, at: usize) -> Result<(), Refusal> {
+        let machine_type = self.used(value, at)?;
+        self.check(
+            machine_type == MachineType::Address,
+            Check::Types,
+            "an atomic access at what is no address",
+        )
+    }
+
+    /// The type of a value used, which is an integer an atomic access
+    /// reads or writes.
+    fn atomic_integer(&self, value: Id<Value>, at: usize) -> Result<MachineType, Refusal> {
+        let machine_type = self.used(value, at)?;
+        self.check(
+            matches!(machine_type, MachineType::Integer(_)),
+            Check::Types,
+            "an atomic access of no integer",
+        )?;
+        Ok(machine_type)
     }
 
     /// The type of a value used, which is an integer or a vector of

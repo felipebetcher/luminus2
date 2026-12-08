@@ -33,7 +33,7 @@
 use crate::code::declarations::{Convention, Data, Function, Symbol};
 use crate::code::function::{
     Binary, Block, Body, Cases, Comparison, End, Float, Instruction, NoWrap, Operands, Operation,
-    Reduction, Target, Unary, Value, Values, Wide,
+    Order, Reduction, Target, Unary, Update, Value, Values, Wide,
 };
 use crate::code::program::Program;
 use crate::code::types::{MachineType, Precision, Width};
@@ -542,6 +542,85 @@ impl BlockWriter<'_, '_> {
             | MachineType::Condition => MachineType::Condition,
         };
         self.one(Operation::Reduce { reduction, vector }, result)
+    }
+
+    /// The integer at an address, read at once (`Operation::AtomicLoad`).
+    pub fn atomic_load(
+        &mut self,
+        address: Id<Value>,
+        machine_type: MachineType,
+        order: Order,
+    ) -> Id<Value> {
+        self.one(
+            Operation::AtomicLoad {
+                address,
+                machine_type,
+                order,
+            },
+            machine_type,
+        )
+    }
+
+    /// An integer written at an address at once
+    /// (`Operation::AtomicStore`).
+    pub fn atomic_store(&mut self, address: Id<Value>, value: Id<Value>, order: Order) {
+        self.write(
+            Operation::AtomicStore {
+                address,
+                value,
+                order,
+            },
+            &[],
+        );
+    }
+
+    /// A compare and exchange (`Operation::CompareExchange`): the integer
+    /// the address held, then whether it held `expected`.
+    pub fn compare_exchange(
+        &mut self,
+        address: Id<Value>,
+        expected: Id<Value>,
+        desired: Id<Value>,
+        success: Order,
+        failure: Order,
+    ) -> Values {
+        let held = self.type_of(expected);
+        self.write(
+            Operation::CompareExchange {
+                address,
+                expected,
+                desired,
+                success,
+                failure,
+            },
+            &[held, MachineType::Condition],
+        )
+    }
+
+    /// An update in place (`Operation::AtomicUpdate`): the integer the
+    /// address held.
+    pub fn atomic_update(
+        &mut self,
+        update: Update,
+        address: Id<Value>,
+        by: Id<Value>,
+        order: Order,
+    ) -> Id<Value> {
+        let held = self.type_of(by);
+        self.one(
+            Operation::AtomicUpdate {
+                update,
+                address,
+                by,
+                order,
+            },
+            held,
+        )
+    }
+
+    /// A fence (`Operation::Fence`).
+    pub fn fence(&mut self, order: Order) {
+        self.write(Operation::Fence(order), &[]);
     }
 
     /// An operation that gives two words: the low one, then the one above.
