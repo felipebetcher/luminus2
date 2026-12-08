@@ -364,6 +364,14 @@ pub enum Giving {
     Data,
 }
 
+/// That a definition failed and its error was said, as rustc's
+/// `ErrorGuaranteed` says an error was emitted: made only where a member
+/// is failed (`TermBuilder::fail`), so a value stuck on such a member
+/// rests on an error already said, and what reads it says none of its
+/// own (`language/errors.md`, What a run reports). Zero-sized.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct Failed(pub(crate) ());
+
 /// What a member of a block is. Each term is closed.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 // tidy(asked_whole): a question of `Declaration`
@@ -405,6 +413,10 @@ pub enum Declaration {
         /// asks; that it touches no memory is trusted as the polarities
         /// are.
         on_values: bool,
+        /// Where it is a definition that failed, assumed at its type: the
+        /// evidence that its error was said, which whoever reads its
+        /// value takes in place of a message of its own (`Failed`).
+        failed: Option<Failed>,
     },
     /// A cell of static memory (`language/values.md`, `memory.static`):
     /// a value of its type, `Pointer(A)`, that does not unfold, the
@@ -460,6 +472,19 @@ impl Declaration {
         }
     }
 
+    /// The evidence that it is a definition that failed. O(1).
+    #[must_use]
+    pub fn failed(self) -> Option<Failed> {
+        match self {
+            Self::External { failed, .. } => failed,
+            Self::Declared { .. }
+            | Self::Definition { .. }
+            | Self::StaticCell { .. }
+            | Self::Former { .. }
+            | Self::Constructor { .. } => None,
+        }
+    }
+
     /// The type and the body of a definition. O(1).
     #[must_use]
     pub fn definition(self) -> Option<(Term, Term)> {
@@ -495,6 +520,7 @@ impl Declaration {
             polarities,
             depth,
             on_values,
+            failed: _,
         } = self
         {
             Some((type_, mark, variadic, polarities, depth, on_values))

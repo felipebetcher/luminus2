@@ -53,7 +53,7 @@ use crate::store::{
 /// The format of the bytes. It changes whenever what a block holds, or
 /// how it is written, changes.
 // tidy(constant): a mark: the format of a block as bytes, and the word of an observation in it
-const FORMAT: u32 = 18;
+const FORMAT: u32 = 19;
 
 /// The word of `Instruction::Observation`, past the words of a
 /// sequential instruction, `2` and the address's binder.
@@ -362,6 +362,7 @@ impl Out<'_> {
                 polarities,
                 depth,
                 on_values,
+                failed,
             } => {
                 self.word(2);
                 self.term(type_);
@@ -370,7 +371,7 @@ impl Out<'_> {
                 let Polarities(bits) = polarities;
                 self.wide(bits);
                 self.word(depth.map_or(0, |depth| u32::from(depth) + 1));
-                self.word(u32::from(on_values));
+                self.word(u32::from(on_values) | u32::from(failed.is_some()) << 1);
             }
             Declaration::Former {
                 type_,
@@ -886,18 +887,18 @@ impl In<'_> {
                     0 => None,
                     word => Some(u8::try_from(word - 1).map_err(|_| Unreadable)?),
                 };
-                let on_values = match self.word()? {
-                    0 => false,
-                    1 => true,
-                    _ => return Err(Unreadable),
-                };
+                let word = self.word()?;
+                if word > 3 {
+                    return Err(Unreadable);
+                }
                 Declaration::External {
                     type_,
                     mark,
                     variadic,
                     polarities,
                     depth,
-                    on_values,
+                    on_values: word & 1 == 1,
+                    failed: (word & 2 == 2).then_some(crate::declaration::Failed(())),
                 }
             }
             3 => Declaration::Former {

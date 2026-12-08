@@ -27,8 +27,8 @@ pub use builder::{
 };
 pub use bytes::Unreadable;
 pub use declaration::{
-    Acts, Binder, Class, Declaration, Default, Ending, Giving, Holds, Kind, Kinded, Log, Measure,
-    Polarities, Polarity, Stated, Termination, Written,
+    Acts, Binder, Class, Declaration, Default, Ending, Failed, Giving, Holds, Kind, Kinded, Log,
+    Measure, Polarities, Polarity, Stated, Termination, Written,
 };
 pub use form::{BranchForm, EachTerm, Form, Inferables, Terms};
 pub use handles::{Branch, ConstructorNumber, Import, Member, Never, Site, Target, Term, Unknown};

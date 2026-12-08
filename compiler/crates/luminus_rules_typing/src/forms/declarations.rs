@@ -439,6 +439,7 @@ impl<'s> Typing<'_, 's> {
                 luminus_rules_block_in_work::run::Differ {
                     found: type_,
                     expected: declared,
+                    failed: None,
                 },
             )
         };
@@ -632,6 +633,7 @@ impl<'s> Typing<'_, 's> {
                 luminus_rules_block_in_work::run::Differ {
                     found: result,
                     expected,
+                    failed: None,
                 },
             ));
         }

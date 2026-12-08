@@ -10,7 +10,10 @@
 //! rule says by hand that it waited. A turn is one pair: `(?a, 1)`
 //! against `(2, 3)` differs, since the pair that differs read nothing
 //! open. A rule outside conversion that answers a difference begins its
-//! reading itself (`different_since`). Cost: two loads where a turn
+//! reading itself (`different_since`). A difference whose pair, or a
+//! pair its reading compared, has a side stuck on a member that failed
+//! holds the evidence (`No::failed`), and whoever would say it says
+//! nothing (`language/errors.md`, What a run reports). Cost: two loads where a turn
 //! begins and one comparison where a difference is made; the rules'
 //! own run has no unknown and notes none.
 //!
@@ -31,6 +34,19 @@ use luminus_terms::Unknown;
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct No {
     made: (),
+    /// Where a side of the pair that differs is stuck on a member that
+    /// failed, the evidence that its error was said: whoever would say
+    /// the difference says nothing (`language/errors.md`, What a run
+    /// reports).
+    failed: Option<luminus_terms::Failed>,
+}
+
+impl No {
+    /// The evidence that the difference rests on a member that failed.
+    #[must_use]
+    pub(crate) fn failed(self) -> Option<luminus_terms::Failed> {
+        self.failed
+    }
 }
 
 /// What a reading rested on that may change (`Check::rests_on`).
@@ -67,6 +83,13 @@ pub(crate) struct Comparing {
 }
 
 impl<'s> Converting<'_, 's> {
+    /// The evidence that a value is stuck on a member that failed
+    /// (`State::stuck_on_failure`): what reads it rests on an error
+    /// already said. O(1).
+    pub fn stuck_on_failure(&mut self, value: Value) -> Option<luminus_terms::Failed> {
+        self.machine.stuck_on_failure(self.writer, value)
+    }
+
     /// What a reading that began at `start` rested on that may change:
     /// whether it read what a refinement gave, and an unknown it met
     /// unsolved that is still not solved. O(1) where it met none.
@@ -180,7 +203,8 @@ impl<'s> Converting<'_, 's> {
 
     /// The one maker of `No`: blocked where the reading of `read` met an
     /// unknown not solved yet, and apart where it met none or where there
-    /// is no reading, a turn that compares as written.
+    /// is no reading, a turn that compares as written; a side of the pair
+    /// stuck on a member that failed is noted in it.
     // tidy(decides no_made): the one maker of a difference, from the reading that found it
     fn different_after<A: Difference>(&mut self, read: Option<Comparing>) -> Conversion<A> {
         match read.and_then(|read| Some((read, self.rests_on(read.start).unknown?))) {
@@ -192,7 +216,18 @@ impl<'s> Converting<'_, 's> {
                 read.fit,
                 self.kept.comparisons().sets_levels_aside(),
             )),
-            None => Conversion::Apart(A::made(No { made: () })),
+            // A pair one side of which is stuck on a member that failed
+            // differs on an error already said, and the difference holds
+            // its evidence (`No::failed`).
+            None => {
+                let failed = read.and_then(|read| {
+                    self.machine
+                        .stuck_on_failure(self.writer, read.left)
+                        .or_else(|| self.machine.stuck_on_failure(self.writer, read.right))
+                        .or_else(|| self.machine.region().failed_since(read.start))
+                });
+                Conversion::Apart(A::made(No { made: (), failed }))
+            }
         }
     }
 

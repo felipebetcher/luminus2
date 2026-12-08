@@ -24,7 +24,6 @@ would touch, a guess from the reading, not a fix tried.
 | B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | read: `sliced.rs`, `cut_by`, and `request.rs`, `decided`: no equation of two addresses of two types | 4 or 5 files, past 400 lines by the reading | designed (`b6-design.md`); waits on B15 | neither |
 | B9 | A turn that ticks a log of the program's own monoid, then `spend` | LUS2001, the same | read in part: `log_entries.rs`, `as_join` | 2 or 3 files, unknown | needs a design | a cache: one term, two values by when it was evaluated |
 | B15 | `(e, .Reflexivity)` given where the equality of two such tuples is asked | LUS9003 at `writes.rs:512` | read: `fields_row` casts a field with no proof, which `construct` writes back through `written_back` | 5 files, 300 to 500 lines | the design of F.8 proved wrong: the proof is an `ap` whose family no rule can make; designed again below | neither |
-| C1 | What reads the value of a definition that failed | LUS2001 said beside the failure | read: a failed definition is written as an `external` | about 20 files, the matches on `Declaration` unchanged | designed: the evidence of the failure in the declaration, read where a difference or a refutation would be said | neither |
 | C5 | A value whose type waits, a token in scope at its meeting, and a later statement that asks the token | LUS4018 there, where the text says LUS2025 or LUS2002 of the value first | probed: the token waits at the meeting of the value until its type is known | unknown | needs reading | neither |
 | C6 | A `match` on a comparison of two numbers with no type, given to a `break` | LUS9003, "this reads what is not known yet", where the text says LUS2002 | not read | unknown | needs reading | neither |
 | C7 | A request in a loop's body that asks the index at a log as it was at the entry, where a call of the loop adds to the log | LUS2001 at the call that adds | read: the end of the request's statement keeps the part (`kept_where_requests_wait`); a request left to wait breaks the reading of the next call's path (probed) | 3 files or more | needs a design | neither |
@@ -376,61 +375,6 @@ recounted = function (n: Natural, at: Pointer(Array(u64, n)), i: Natural, r: Nat
         Family = function (p: (k: Natural, h: r == k)) -> Type { Holding(at_offset(at, i, count = p.k), cast(Family = function (j: Natural) -> Type { Array(u64, j) }, value = c, equal = p.h)) },
         value = tail,
         equal = (e, .Reflexivity));   // LUS9003
-    .()
-};
-```
-
-### C1. What reads the value of a definition that failed
-
-LUS2001 "expected `Equal(bad(w), 1)`, found `Equal(bad(w), bad(w))`"
-beside the error of `bad`, and LUS3001 at a goal decided at `bad(w)`.
-errors.md, What a run reports: "What needs more of a part that failed
-than the type it declares, its value [...], rests on it and is not
-checked." Read: a failed definition is written as an `external`
-(`luminus_terms/src/builder.rs`, `assume`), which nothing tells from a
-declaration, so a comparison that reads its call answers apart.
-
-What rustc does (read: the dev guide, `diagnostics/error-guaranteed.md`
-and `ty.md`, Type errors; `rustc_span/src/lib.rs`, `ErrorGuaranteed`;
-`rustc_middle/src/ty/sty.rs`, `Ty::new_error`; `rustc_type_ir/src/relate.rs`,
-the arm of `ty::Error`; `visit.rs`, `references_error`;
-`typeck_results.rs`, `tainted_by_errors`; `mir/interpret/error.rs`,
-`ErrorHandled::Reported`). `ErrorGuaranteed` is zero-sized and made only
-where a diagnostic is emitted. `TyKind::Error` holds one, so it is made
-only from one. Relating it with any type succeeds. A flag of each type
-says in O(1) whether it references an error, and whoever would report asks
-it. A body that read an error is tainted, and what reads its result takes
-`Reported` and says nothing.
-
-The design. Taken: the evidence. `Failed`, zero-sized, made only where a
-member is failed (`TermBuilder::fail`, which the block's recovery calls
-once the error is said), held by the member's declaration
-(`External { failed }`). Taken: the flag. A value stuck on such a member
-is told in O(1) by the head its spine holds (`State::stuck_on_failure`).
-Not taken: relating it as one. Built and refused under a `match`: a rule
-asked whether `bad(w) < 1` is a sort, the yes flowed into the rule, and
-LUS2001 came of it. rustc covers that by an error type that spreads to
-every result. Here the answer stays no, and the evidence goes with it.
-`No` holds it, and the readings note it, so a difference an outer reading
-makes holds it too. `Differ` carries it to the refusal, and a refutation
-holds it where an atom it read is stuck on such a member. Whoever would say
-the difference or the refutation says nothing and stops `Reported`. It
-notes the evidence in what the block said (`Said::rests_on_failure`, on
-`ErrorsSaid`), so the block is not admitted, as a tainted body. The
-admission already refuses a block that reads one not admitted.
-
-Why 21 files: they match on `Declaration`, each to ask a member what it
-is: its type, whether it unfolds, the C boundary, its polarities, the
-count, freezing and bytes, the printer, the roles. One place serves: the
-failure is a field of `External` and not a variant. Every reader that
-takes the member at its type, as errors.md takes a failed definition,
-reads it as before. Only the maker, the bytes, the one maker of a
-difference and the driver read the field.
-
-```
-bad = function (w: u64) -> Natural { .Nil };
-uses = function (w: u64) -> Unit {
-    same: Equal(bad(w = w), 1) = .Reflexivity;              // LUS2001
     .()
 };
 ```

@@ -1042,9 +1042,23 @@ fn compare_refused(
     (found, expected): (Value, Value),
     place: Place,
 ) -> Stop {
-    match refusal.is_mismatch() {
-        true => luminus_checker_report::blame::mismatch(check, found, expected, place),
-        false => blame(check, refusal.into(), place),
+    // A difference at a value stuck on a member that failed was said
+    // with it.
+    if let Refusal::Differs(
+        _,
+        luminus_rules::Differ {
+            failed: Some(failed),
+            ..
+        },
+    ) = refusal
+    {
+        check.said.rests_on_failure(failed);
+        return Stop::Reported;
+    }
+    if refusal.is_mismatch() {
+        luminus_checker_report::blame::mismatch(check, found, expected, place)
+    } else {
+        blame(check, refusal.into(), place)
     }
 }
 

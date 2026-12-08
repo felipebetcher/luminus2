@@ -34,7 +34,15 @@ pub(crate) fn reported(
     failure: Failure,
 ) -> luminus_checker_state::checker::Stop {
     let (code, section, message) = match failure {
-        Failure::Refuted(refutation) => refutation.reported(check.checker),
+        // What rests on a member that failed was said with it: the hole
+        // says nothing of its own.
+        Failure::Refuted(refutation) => match refutation.failed() {
+            Some(failed) => {
+                check.checker.said.rests_on_failure(failed);
+                return Stop::Reported;
+            }
+            None => refutation.reported(check.checker),
+        },
         Failure::Stopped(budget) => (
             Code::BudgetPassed,
             "errors.md#limits",

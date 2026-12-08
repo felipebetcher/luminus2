@@ -377,6 +377,36 @@ impl<'s> State<'s> {
             .ok_or(Wrong::malformed())
     }
 
+    /// The evidence that a value is stuck on a member that failed, as
+    /// rustc's `references_error` reads a flag of a type: a call of one,
+    /// or a neutral whose head is one, which every level of a spine
+    /// holds, read through what a suspension computed already and with
+    /// nothing computed; noted in the readings, so a difference a reading
+    /// that holds this one makes rests on it too (`Region::failed_since`).
+    /// None for any other value. O(1) beside the suspensions on the way.
+    pub fn stuck_on_failure(
+        &mut self,
+        work: &TermBuilder<'s>,
+        mut value: Value,
+    ) -> Option<luminus_terms::Failed> {
+        while let ValueForm::Suspended(suspended) = value.as_it_stands() {
+            value = self.region[suspended].forced?;
+        }
+        let rigid = if let ValueForm::Rigid(rigid) = value.as_it_stands() {
+            rigid
+        } else if let ValueForm::Neutral(neutral) = value.as_it_stands()
+            && let Some(rigid) = self.region[neutral].head().member()
+        {
+            rigid
+        } else {
+            return None;
+        };
+        let global = self.region[rigid].global();
+        let failed = self.declaration(work, global)?.failed()?;
+        self.region.readings.met_failure(failed);
+        Some(failed)
+    }
+
     /// Whether a member is declared with no body: a declared function or
     /// value, which nothing opens, and no constructor and no former.
     #[inline]

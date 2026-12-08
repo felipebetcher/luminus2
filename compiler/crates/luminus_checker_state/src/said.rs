@@ -1,7 +1,8 @@
 //! What the block said, a part of the checker (`checker.rs`,
 //! `Checker::said`): the diagnostics in order, those that rest on an
 //! error said before them, the parts that failed and what each said, and
-//! the rules' note of the errors said. Where a part that failed stood
+//! the rules' note of the errors said, and the evidence of each failure
+//! that rested on a member that failed. Where a part that failed stood
 //! on the log is a `Point`, which `path_index.rs` makes and reads. Every diagnostic of the block is
 //! written through one door, `say`; `Checker::error` and
 //! `Checker::error_found_by` make one at a place of the statement in work
@@ -30,6 +31,10 @@ pub struct Said {
     /// The parts that failed and were walked past, each with the errors
     /// it said and where it stood (`checker.rs`, `failing`).
     failed: Appended<FailedPart>,
+    /// The evidence of each failure that rested on a member that failed,
+    /// whose error was said with it, and which says nothing of its own
+    /// (`rests_on_failure`).
+    rested: Appended<luminus_rules::terms::Failed>,
 }
 
 /// A part that failed, as the question of what rests on it reads it
@@ -46,6 +51,7 @@ pub struct Mark {
     diagnostics: usize,
     resting: usize,
     failed: usize,
+    rested: usize,
 }
 
 impl Said {
@@ -56,6 +62,7 @@ impl Said {
             diagnostics: Appended::default(),
             resting: Appended::default(),
             failed: Appended::default(),
+            rested: Appended::default(),
         }
     }
 
@@ -73,6 +80,21 @@ impl Said {
             self.errors_said.note();
         }
         self.diagnostics.push(diagnostic);
+    }
+
+    /// A failure rests on a member that failed, whose error was said with
+    /// it (`luminus_rules`, `terms::Failed`): it says nothing of its own,
+    /// as rustc takes an `ErrorGuaranteed`, and the block, which read
+    /// what failed, is not admitted (`ErrorsSaid`). O(1).
+    pub fn rests_on_failure(&mut self, failed: luminus_rules::terms::Failed) {
+        self.errors_said.note();
+        self.rested.push(failed);
+    }
+
+    /// Whether a failure of the block rested on a member that failed
+    /// (`rests_on_failure`). O(1).
+    pub fn rested_on_failure(&self) -> bool {
+        !self.rested.is_empty()
     }
 
     /// Says each diagnostic, in order.
@@ -155,12 +177,14 @@ impl Part for Said {
             diagnostics,
             resting,
             failed,
+            rested,
         } = self;
         Mark {
             errors_said: errors_said.mark(),
             diagnostics: diagnostics.mark(),
             resting: resting.mark(),
             failed: failed.mark(),
+            rested: rested.mark(),
         }
     }
 
@@ -168,12 +192,14 @@ impl Part for Said {
         self.diagnostics.keep(mark.diagnostics);
         self.resting.keep(mark.resting);
         self.failed.keep(mark.failed);
+        self.rested.keep(mark.rested);
     }
 
     fn back(&mut self, mark: Mark) {
         self.diagnostics.back(mark.diagnostics);
         self.resting.back(mark.resting);
         self.failed.back(mark.failed);
+        self.rested.back(mark.rested);
         self.errors_said.back(mark.errors_said);
     }
 }

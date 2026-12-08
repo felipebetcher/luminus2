@@ -448,29 +448,33 @@ impl<'s> TermBuilder<'s> {
                 polarities,
                 depth,
                 on_values,
+                failed: None,
             },
         );
     }
 
-    /// Leaves a definition assumed at its type: it keeps no body, and
-    /// never unfolds. For a definition that does not stand.
-    ///
-    /// # Panics
-    ///
-    /// When the member is not declared.
-    pub fn assume(&mut self, member: Member) {
-        let entry = self.store.members[member.index()].as_mut();
-        let entry = entry.expect("a member is declared before it is assumed");
-        if let Some((type_, _)) = entry.declaration.definition() {
-            entry.declaration = Declaration::External {
-                type_,
-                mark: None,
-                variadic: None,
-                polarities: Polarities::MIXED,
-                depth: None,
-                on_values: false,
-            };
-            entry.stated.termination = None;
+    /// Leaves a member whose statement failed, its error said, assumed at
+    /// `type_`: it keeps no body and never unfolds, and it holds the
+    /// evidence that it failed (`Failed`). One declared ahead or written
+    /// as a definition is declared again, which ends what it stated of
+    /// its calls.
+    pub fn fail(&mut self, member: Member, type_: impl Into<Term>) {
+        let declaration = Declaration::External {
+            type_: type_.into(),
+            mark: None,
+            variadic: None,
+            polarities: Polarities::MIXED,
+            depth: None,
+            on_values: false,
+            failed: Some(crate::declaration::Failed(())),
+        };
+        match self.store.members[member.index()].as_mut() {
+            // A definition written is assumed in place.
+            Some(entry) if entry.declaration.declared().is_none() => {
+                entry.declaration = declaration;
+                entry.stated.termination = None;
+            }
+            Some(_) | None => self.declare(member, declaration),
         }
     }
 

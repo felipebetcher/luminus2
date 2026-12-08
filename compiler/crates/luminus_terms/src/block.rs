@@ -541,6 +541,7 @@ impl TermBuilder<'_> {
                     polarities,
                     depth,
                     on_values,
+                    failed,
                 } => (
                     Declaration::External {
                         type_: root(type_)?,
@@ -549,6 +550,7 @@ impl TermBuilder<'_> {
                         polarities,
                         depth,
                         on_values,
+                        failed,
                     },
                     0,
                 ),

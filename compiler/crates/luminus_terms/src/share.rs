@@ -124,6 +124,7 @@ pub(crate) fn share(mut from: Store) -> Store {
                 polarities,
                 depth,
                 on_values,
+                failed,
             } => Declaration::External {
                 type_: sharer.term(type_),
                 mark,
@@ -131,6 +132,7 @@ pub(crate) fn share(mut from: Store) -> Store {
                 polarities,
                 depth,
                 on_values,
+                failed,
             },
             Declaration::StaticCell { type_, call } => Declaration::StaticCell {
                 type_: sharer.term(type_),

@@ -152,11 +152,13 @@ pub fn check_block<'s>(
     let (block_check, mut walked) = check.into_parts();
     let mut ended = block_check.with_rules(Check::block_ends);
     block_end_said(&mut ended, &mut walked, statements);
-    // Where the block said an error, or a definition mentions a name with
-    // no type, what the admission refuses was said already: the rules
-    // refuse it, and nothing more is said of it.
+    // Where the block said an error, a definition mentions a name with
+    // no type or a failure rested on a member that failed, what the
+    // admission refuses was said already: the rules refuse it, and
+    // nothing more is said of it.
     let reported =
         !walked.block_owed.not_checked.is_empty()
+            || ended.said.rested_on_failure()
             || ended.said.said().iter().any(|diagnostic| {
                 diagnostic.code.severity() == luminus_diagnostics::Severity::Error
             });

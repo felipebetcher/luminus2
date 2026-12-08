@@ -145,7 +145,8 @@ pub(crate) fn statement_ends(
                 luminus_checker_report::blame::blame_ended(&mut check.checker, ended, at_node(root))
             };
             // Or it rests on an error an earlier statement said, as the
-            // definition of a name whose declaration failed.
+            // definition of a name whose declaration failed, or a value of
+            // a member that failed.
             debug_assert!(
                 check.checker.said.said().len() > diagnostics
                     || check
@@ -154,6 +155,7 @@ pub(crate) fn statement_ends(
                         .statement_facts()
                         .mentions_untyped()
                         .is_some()
+                    || check.checker.said.rested_on_failure()
                     || check.checker.said.said().iter().any(|diagnostic| {
                         diagnostic.code.severity() == luminus_diagnostics::Severity::Error
                     }),

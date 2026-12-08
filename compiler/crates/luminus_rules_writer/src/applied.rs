@@ -532,7 +532,11 @@ impl<'s> Writing<'_, 's> {
     fn unfitted(&mut self, found: Value, expected: Value) -> Result<(), Refusal> {
         Err(Refusal::Differs(
             Wrong::Unfitted,
-            Differ { found, expected },
+            Differ {
+                found,
+                expected,
+                failed: None,
+            },
         ))
     }
 

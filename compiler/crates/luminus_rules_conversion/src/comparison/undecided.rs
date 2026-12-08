@@ -458,9 +458,13 @@ impl<'s> UndecidedForRules<'s> for Converting<'_, 's> {
             // A comparison that a fact about levels refused is refused
             // over the levels.
             Conversion::Apart(_) if levels_refused => Err(Wrong::Level.into()),
-            Conversion::Apart(_) => Err(Refusal::Differs(
+            Conversion::Apart(no) => Err(Refusal::Differs(
                 Wrong::Mismatch,
-                Differ { found, expected },
+                Differ {
+                    found,
+                    expected,
+                    failed: no.failed(),
+                },
             )),
             Conversion::Blocked(blocked) => Err(self.refusal_of(blocked)),
         }

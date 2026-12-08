@@ -80,7 +80,12 @@ states, by lookups and with no walk of the terms (`admitted.rs`). A
 block the checker said an error about is refused there too: every error
 the checker says passes one door (`Said::say`), which notes it
 on what the check lent it (`ErrorsSaid`), and `admit` takes the note
-back. Every block the block imports
+back. A member whose statement failed holds the evidence that its error
+was said (`luminus_terms`, `Failed`). A difference or a refutation at a
+value stuck on it holds that evidence (`No`, `Differ`, `Refutation`).
+Where it would be said, the checker says nothing and notes the evidence
+on that same door (`Said::rests_on_failure`), as rustc takes an
+`ErrorGuaranteed`. Every block the block imports
 stood; what it states it read in a role is the member the rows of its
 scope answer, for every row its rules asked; and the levels its check
 kept, which the block states from then on, stand with the ranks found

@@ -267,7 +267,8 @@ impl<'s> Writer<'s> {
     /// an unknown its value was to fill, is declared of the tuple type of
     /// no field, which is closed. It is the recovery after an error, and
     /// the block is not admitted. What it is left as: where it has no
-    /// type, what mentions it is not checked.
+    /// type, what mentions it is not checked. Each holds the evidence
+    /// that it failed (`Failed`), which a reader of its value takes.
     pub fn fail(&mut self, member: Member, closed: bool) -> FailedMember {
         if !self.failed.contains(&member) {
             self.failed.push(member);
@@ -276,16 +277,16 @@ impl<'s> Writer<'s> {
             Some(Declaration::Declared { type_ })
                 if !closed && !self.builder.reaches_unsolved(type_) =>
             {
-                self.builder.external(member, type_);
+                self.builder.fail(member, type_);
                 FailedMember::KeepsItsType
             }
-            Some(Declaration::Definition { .. }) => {
-                self.builder.assume(member);
+            Some(Declaration::Definition { type_, .. }) => {
+                self.builder.fail(member, type_);
                 FailedMember::KeepsItsType
             }
             Some(Declaration::Declared { .. }) | None => {
                 let nothing = self.builder.tuple_type(&[]);
-                self.builder.external(member, nothing);
+                self.builder.fail(member, nothing);
                 FailedMember::HasNoType
             }
             Some(_) => FailedMember::KeepsItsType,

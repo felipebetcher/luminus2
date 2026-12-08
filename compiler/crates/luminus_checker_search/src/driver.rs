@@ -478,7 +478,13 @@ pub(crate) fn proved(
 ) -> Stopping<Asked> {
     luminus_checker_goals::view::level(check, |check| {
         let start = check.checker.rules.converting().reading_starts();
-        let asked = proved_from(check, goal, decider, when, start)?;
+        let mut asked = proved_from(check, goal, decider, when, start)?;
+        // A refutation at a value stuck on a member that failed rests on
+        // its error.
+        if let Answer::Fails(Failure::Refuted(refutation)) = &mut asked.answer {
+            let mut converting = check.checker.rules.converting();
+            refutation.rests_on_failure(|value| converting.stuck_on_failure(value));
+        }
         Ok(match asked.answer {
             Answer::Fails(Failure::Refuted(_)) if when != When::Last => {
                 match check

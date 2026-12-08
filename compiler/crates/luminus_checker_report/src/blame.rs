@@ -210,6 +210,12 @@ pub fn blame<'s, C: crate::printer::Says<'s>>(
         Stop::Waits(unknown) => return cannot_infer(check, unknown, at),
     };
     let (code, section, message) = match refusal {
+        // A difference at a value stuck on a member that failed was said
+        // with it.
+        Rejection::Differs(_, differ) if let Some(failed) = differ.failed => {
+            check.said.rests_on_failure(failed);
+            return Stop::Reported;
+        }
         Rejection::Differs(Wrong::Mismatch, differ) => {
             return mismatch(check, differ.found, differ.expected, at);
         }

@@ -36,6 +36,10 @@ impl KindQuestion {
 pub struct Differ {
     pub found: Value,
     pub expected: Value,
+    /// Where the two differ at a value stuck on a member that failed, the
+    /// evidence that its error was said: whoever blames the refusal says
+    /// nothing of its own.
+    pub failed: Option<luminus_terms::Failed>,
 }
 
 /// Why a rule refuses.

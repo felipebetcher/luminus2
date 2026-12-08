@@ -199,6 +199,10 @@ pub struct Refutation {
     /// The splits the decider names, which cases takes before any
     /// other (`cases.rs`).
     splits: Vec<Split>,
+    /// Where a value it read is stuck on a member that failed, the
+    /// evidence that the error was said: the failure rests on it, and the
+    /// hole says none of its own (`rests_on_failure`).
+    failed: Option<luminus_rules::terms::Failed>,
 }
 
 /// What the message of a refutation is made from. A question asked
@@ -246,6 +250,25 @@ impl Refutation {
     /// Names more splits for cases to take first (`cases.rs`).
     pub fn add_splits(&mut self, splits: impl IntoIterator<Item = Split>) {
         self.splits.extend(splits);
+    }
+
+    /// Where a value it read is stuck on a member that failed, the
+    /// evidence that its error was said: the refutation rests on it, and
+    /// whoever would say it says nothing (`language/errors.md`, What a
+    /// run reports), as rustc takes a type that references an error. Read
+    /// once, by the driver, where the refutation is found. O(the values
+    /// read).
+    pub fn rests_on_failure(
+        &mut self,
+        stuck: impl FnMut(Value) -> Option<luminus_rules::terms::Failed>,
+    ) {
+        self.failed = self.read.iter().copied().find_map(stuck);
+    }
+
+    /// The evidence that it rests on a member that failed
+    /// (`rests_on_failure`).
+    pub fn failed(&self) -> Option<luminus_rules::terms::Failed> {
+        self.failed
     }
 
     /// Names more hypotheses among those read, where its message names
@@ -334,6 +357,7 @@ impl Refutation {
             Failure::Refuted(said) => Failure::Refuted(Self {
                 read: self.read,
                 splits: self.splits,
+                failed: self.failed.or(said.failed),
                 ..said
             }),
             stopped @ Failure::Stopped(_) => stopped,
@@ -373,6 +397,7 @@ impl From<GivenUp> for Failure {
                 said: Said::Made(message, values),
                 read: Vec::new(),
                 splits: Vec::new(),
+                failed: None,
             }),
             GivenUp::Stopped(budget) => Self::Stopped(budget),
         }
@@ -503,6 +528,7 @@ impl Failure {
             said,
             read,
             splits,
+            failed: None,
         })
     }
 }

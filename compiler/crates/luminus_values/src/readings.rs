@@ -124,6 +124,7 @@ pub struct ReadingStart {
     pub(crate) dependent: u64,
     pub(crate) positional: u64,
     met: u32,
+    failures: u32,
     refined: u32,
     /// How many refinements were made: one made since came into force
     /// inside the reading.
@@ -251,6 +252,12 @@ pub(crate) struct Readings {
     /// empties it where no reading is open (`forget_met`). The rules'
     /// own run has no unknown and never writes it.
     met: Vec<Unknown>,
+    /// The evidence of each member that failed a comparison found a side
+    /// stuck on (`State::stuck_on_failure`), in the order found: a
+    /// difference made by a reading that began before one rests on an
+    /// error already said. Emptied where `met` is, and kept by a rollback
+    /// as `met` is.
+    failures: Vec<luminus_terms::Failed>,
     /// What each read that rests on a refinement rested on, in the order
     /// read, and each step past a variable with no value (`passed`). A
     /// reading reads it from where it began (`read_under`,
@@ -312,6 +319,7 @@ impl luminus_structures::Part for Readings {
             passed,
             passed_cells,
             met: _,
+            failures: _,
             refined_reads,
             latest_reading: _,
             refinements,
@@ -355,6 +363,7 @@ impl Readings {
             passed: 0,
             passed_cells: Vec::new(),
             met: Vec::new(),
+            failures: Vec::new(),
             refined_reads: Vec::new(),
             latest_reading: 0,
             refinements: Table::new(),
@@ -446,6 +455,14 @@ impl Region {
         self.readings.met_since(start)
     }
 
+    /// The evidence of a member that failed a comparison found a side
+    /// stuck on since a reading began (`Readings::failed_since`). O(1).
+    #[inline]
+    #[must_use]
+    pub fn failed_since(&self, start: ReadingStart) -> Option<luminus_terms::Failed> {
+        self.readings.failed_since(start)
+    }
+
     /// Where the unknowns noted stand (`Readings::met_mark`). O(1).
     #[inline]
     pub fn met_mark(&self) -> MetMark {
@@ -509,6 +526,7 @@ impl Readings {
             dependent: self.dependent,
             positional: self.positional.load(std::sync::atomic::Ordering::Relaxed),
             met: self.met.len() as u32,
+            failures: self.failures.len() as u32,
             refined: self.refined_reads.len() as u32,
             refinements: self.refinements.len() as u32,
         }
@@ -702,11 +720,26 @@ impl Readings {
         self.met.push(unknown);
     }
 
+    /// Notes a member that failed a comparison found a side stuck on.
+    /// O(1).
+    #[inline]
+    pub(crate) fn met_failure(&mut self, failed: luminus_terms::Failed) {
+        self.failures.push(failed);
+    }
+
+    /// The evidence of a member that failed found since a reading began.
+    /// O(1).
+    #[inline]
+    pub(crate) fn failed_since(&self, start: ReadingStart) -> Option<luminus_terms::Failed> {
+        self.failures.get(start.failures as usize).copied()
+    }
+
     /// Forgets what was met: no reading is open, as at the head of a
     /// statement of whoever drives the rules.
     #[inline]
     pub(crate) fn forget_met(&mut self) {
         self.met.clear();
+        self.failures.clear();
         self.refined_reads.clear();
         self.latest_reading = 0;
     }

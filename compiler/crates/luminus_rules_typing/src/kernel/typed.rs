@@ -471,6 +471,7 @@ impl From<Mismatched> for Refusal {
             luminus_rules_block_in_work::run::Differ {
                 found: part.type_,
                 expected,
+                failed: None,
             },
         )
     }
