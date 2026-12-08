@@ -282,8 +282,10 @@ Each call names the copy it calls, or the declared function with its C
 prototype. Each constant is its value form.
 
 **Who writes it.** The rules. The walk of copies (`luminus_rules`,
-`copies.rs`) already visits exactly this: "Only the parts that run are
-walked ... At each node it asks what a copy owes". At each node it finds
+`copies.rs`) visits exactly this inside each copy it walks: "Only the
+parts that run are walked ... At each node it asks what a copy owes".
+Which copies it walks is narrower than a build ("The erased copies,
+read"). At each node it finds
 the class, the layout, the arm a key decides, and the prototype of a
 declared function (`Crossed`). Today it keeps only what stopped a copy
 (`CopiesWalked`), and the rest is dropped. The backend must not walk a
@@ -314,6 +316,86 @@ alone, as today's table says.
 from the symbols of the root module, each once, each with every answer
 its lowering needs. Written only when the run is a build, so a check
 pays nothing for it.
+
+### The erased copies, read
+
+Read whole at `214d903cd`: `luminus_rules/src/copies.rs`, its one
+caller (`admission/ends.rs`, at the end of a block), the rule of demand
+(`luminus_rules_use_count`, `replay/compiled.rs`, `demanded`) and the
+rule of typing that logs a call as one that may demand a copy
+(`luminus_rules_typing`, `forms/call.rs`, `chooses_at_compile_time`).
+Counted with a probe, not landed, over `luminus build --root
+std=library`:
+
+| | `hello.lus` | `binary_search.lus` |
+|---|---|---|
+| blocks whose end walked copies | 2 | 3 |
+| copies walked (found walked before) | 4 (0) | 13 (2) |
+| nodes visited | 0 | 73 |
+| layouts computed, kept as a yes | 0 | 23 |
+| classes asked, kept nowhere | 0 | 82 |
+| cases whose every arm is walked; decided by a value | 0; 0 | 3; 0 |
+| declared functions crossed, kept for the run's verdict | 4 | 18 |
+| calls compiled in the root module, without an instance binder | 2 of 6 | 9 of 26 |
+| nodes of `main` visited | 0 | 0 |
+
+Every node visited is in a copy of `binary_search` or of what it calls.
+With every call that runs made to demand its copy (the probe forced
+it), each program gained only copies of declared functions: here
+`main` calls nothing else with a body. What no walk visits is `main`.
+
+**(a) The walk visits every node the lowering needs: yes inside a copy,
+and no for which copies are walked.** Inside a copy `walk_part` goes into
+every form that runs: a form it does not enter is a proof (`Decided`,
+`Ap`), a type, a number or an erased lambda, and each argument runs or
+not by the one rule of the call (`computed_argument`, the class of the
+binder). Which copies are walked is narrower than a build:
+
+1. `main` is no copy. A copy is demanded only by a call (`compiled.rs`,
+   `demanded`), and `main` is never called (LUS2041).
+2. A call of a definition with no instance binder is logged as no copy
+   (`call.rs`: `chooses_at_compile_time`), and `demanded` returns none
+   for it (`any`): its body is checked by its own block, and walked by
+   no copy.
+3. A definition that runs named as a value, not called, demands
+   nothing (`walk_part`, `Form::Mention`): `spawn(worker)`, a function
+   handed to C. Section 5 did not name this one.
+
+All three are the rule of demand, in `demanded` and in `walk_part`'s
+mention, and none is a second walk. In a build the walk starts at
+`main` at the end of its block. That block is checked after every block
+`main` reaches, since blocks are checked below their uses and `main` is
+named by none. There, a definition with no instance binder is the copy
+whose every value is none, which `walk_copy` already reads (a binder
+with none is a new variable of its type), and a definition named as a
+value is demanded as a call of it would be.
+
+**(b) Writing the erased form needs no second walk and no second rule of
+what runs: yes.** Each answer is in hand at the node where the walk
+makes it: the class of each binder, the arguments that run, the arm a
+known value takes, the callee and the copy it demands, the prototype of
+a declared function. Two things are computed there and then reduced to
+a yes, and the writer keeps them: `has_layout` computes the layout
+(`Laid`) and keeps that it exists; `stuck_at` computes a constant and
+keeps that it is not stuck. One thing the walk lacks is the place of a
+part in its parent: it pushes parts on a stack and pops them in any
+order. Each part then carries the index of the node it fills, in a flat
+array of nodes, and the walk stays one loop over its stack.
+
+**(c) A check that is no build pays nothing: yes.** The walk runs at the
+end of every block today, in a check as in a build, and it stays as it
+is. What a build adds hangs on `main`: the rules decide `main`'s type
+(`Check::main_fits`) only where the checker asks, and it asks only for
+the `main` of the root module of a build (`luminus_checker_state`,
+`main_of_build.rs`). The walk from `main`, the demand of every call
+that runs, and the writing run inside that walk alone.
+
+One cost to keep in sight. A copy is walked once in a check
+(`walked_before`, over `Copies` of the check). A library generic that a
+library block demands is walked at that block's end, and again from
+`main` in a build, which writes it. And a copy that `main` and a symbol
+of the root module both reach is walked once for each, until a build
+keeps one set of the copies it walked.
 
 ### The code form
 
@@ -643,10 +725,9 @@ costs more than it.
 
 ## 7. What I am not sure of
 
-- **That the walk of copies can write the erased form cheaply.** It
-  visits the right nodes, but writing them is new code in the rules. Its
-  build mode changes which copies it walks. I read the walk's header and
-  types, not its every branch.
+- **That writing the erased form is cheap.** The walk was read whole
+  ("The erased copies, read"), and each answer is in hand where it is
+  made. Writing is new code in the rules, sized in the rows of B.3.
 - **That the two rules of shape are general.** They come from one
   program. Each has a reason outside it: clang's shape for C, GHC's case
   of a known constructor, and the library's own comment. Move 4 measures
