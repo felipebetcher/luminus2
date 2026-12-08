@@ -1,15 +1,15 @@
-# The structs, enums and unions whose methods are written in more than one module: their home module, methods, the modules the methods sit in, the pairs inside the type that cross modules, and the modules other than home (12 at most). Measured on ca1dfb8f5+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
+# The structs, enums and unions whose methods are written in more than one module: their home module, methods, the modules the methods sit in, the pairs inside the type that cross modules, and the modules other than home (12 at most). Measured on de63bb5bd. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
 unit	type	home	methods	method_modules	crossing_pairs	other_modules
 luminus_rules_conversion	layer::Converting	layer	548	53	1242	arithmetic::atom_keys,arithmetic::depth,arithmetic::fractions,arithmetic::held_reading,arithmetic::number_layers,arithmetic::numbers,arithmetic::polynomials,arithmetic::propositions,arithmetic::reader,arithmetic::stated_laws,comparison::arguments,comparison::level,…
-luminus_rules_typing	kernel::layer::Typing	kernel::layer	473	43	664	cells::access,cells::cut_and_mend,cells::divided,cells::fields,cells::frame,cells::known,cells::lists_and_arrays,cells::tags,cells::views,finished::given,finished::walk,forms::at_once,…
-luminus_rules_use_count	log::CountKept	log	167	8	388	log::kept,log::rules,log::writes,logged,paths,paths::index,replay
+luminus_rules_typing	kernel::layer::Typing	kernel::layer	474	43	666	cells::access,cells::cut_and_mend,cells::divided,cells::fields,cells::frame,cells::known,cells::lists_and_arrays,cells::tags,cells::views,finished::given,finished::walk,forms::at_once,…
+luminus_rules_use_count	log::CountKept	log	170	7	396	log::kept,log::rules,log::writes,logged,paths::questions,replay
 luminus_values	evaluate::state::State	evaluate::state	191	11	300	evaluate::eliminate,evaluate::machine,evaluate::opening,evaluate::program,evaluate::sequences,floats,holds,numbers,reads,shape
-luminus_rules	admission::check::Check	admission::check	187	10	189	admission::ends,copies,crossing,declaring,known,path_index,positive,printer,termination
-luminus_rules_use_count	layer::Counting	layer	152	19	181	action,constant,entries,frames,log::counting,log::rules,logged,looks,matching,paths,paths::index,records,…
+luminus_rules_use_count	layer::Counting	layer	161	19	200	action,constant,entries,frames,log::counting,log::rules,looks,matching,paths,paths::questions,records,replay,…
+luminus_rules	admission::check::Check	admission::check	188	10	189	admission::ends,copies,crossing,declaring,known,path_index,positive,printer,termination
 luminus_checker	patterns::rows::Rows	patterns::rows	46	4	82	patterns::shared_bodies,patterns::sides,patterns::tree
-luminus_rules_typing	kernel::steps::in_attempt::InAttempt	kernel::steps::in_attempt	50	9	75	forms::binders,forms::call,forms::declarations,forms::join,forms::matching,forms::sequence,kernel::scope,kernel::steps::parts
+luminus_rules_typing	kernel::steps::in_attempt::InAttempt	kernel::steps::in_attempt	51	9	75	forms::binders,forms::call,forms::declarations,forms::join,forms::matching,forms::sequence,kernel::scope,kernel::steps::parts
+luminus_checker	walk::steps::Step	walk::steps	2	1	68	dispatch::taken_up
 luminus_rules_writer	layer::Writing	layer	84	4	64	applied,proof,writes
-luminus_checker	walk::steps::Step	walk::steps	2	1	64	dispatch::taken_up
 luminus_abstract_syntax	statement::Statement	statement	37	2	36	form
 luminus_syntax	tree::Statement	tree	31	2	28	form
 luminus_values	nodes::LiteralNode	nodes	5	2	18	nodes::tables::collect
@@ -18,6 +18,7 @@ luminus_values	region::Region	region	45	3	13	levels,readings
 luminus_terms	builder::TermBuilder	builder	108	2	11	block
 luminus_terms	block::Block	block	33	2	9	bytes
 luminus_checker_state	checker::Checker	checker	25	4	7	main_of_build,resolve,roles
+luminus_checker_state	checker::Stop	checker	13	2	7	waited
 luminus_rules_use_count	log::Computes	log	1	1	7	here
 luminus_values	nodes::CastNode	nodes	7	2	5	nodes::tables::collect
 luminus_checker	walk::steps::Taken	walk::steps	3	2	4	dispatch::taken_up
@@ -26,7 +27,7 @@ luminus_values	nodes::Elimination	nodes	6	2	4	nodes::tables::collect
 luminus_values	nodes::NeutralNode	nodes	7	2	4	nodes::tables::collect
 luminus_checker_asking	view::Asking	view	16	2	3	heads
 luminus_values	nodes::LocalNode	nodes	6	2	3	nodes::tables::collect
-luminus_values	value::Value	value	23	3	2	levels,nodes
+luminus_values	value::Value	value	24	3	2	levels,nodes
 luminus_values	nodes::FlexibleNode	nodes	3	2	2	nodes::tables::collect
 luminus_values	nodes::SuspensionNode	nodes	2	2	2	nodes::tables::collect
 luminus_rules_block_in_work	run::Wrong	run	5	3	1	checker,stated
@@ -40,12 +41,12 @@ luminus_values	nodes::ConstructedNode	nodes	9	2	1	nodes::tables::collect
 luminus_values	nodes::RigidNode	nodes	7	2	1	nodes::tables::collect
 luminus_values	nodes::TupleNode	nodes	2	2	1	nodes::tables::collect
 luminus_rules_conversion	comparison::readings::No	comparison::readings	3	1	1	comparison::undecided
-luminus_rules_block_in_work	run::Refusal	run	10	4	0	checker,kernel::readback::quote,kernel::typed
-luminus_rules	admission::ends::Judged	admission::ends	19	3	0	path_index,printer
+luminus_rules_block_in_work	run::Refusal	run	13	5	0	checker,kernel::readback::quote,kernel::typed,waited
+luminus_rules	admission::ends::Judged	admission::ends	20	3	0	path_index,printer
+luminus_rules_typing	kernel::readback::quote::Escape	kernel::readback::quote	7	3	0	checker,waited
 luminus_checker	writes::Ends	writes	7	2	0	walk::root
 luminus_names	names::Place	names	7	2	0	checker
 luminus_rules_block_in_work	layer::Working	layer	12	2	0	kernel::entries
-luminus_rules_typing	kernel::readback::quote::Escape	kernel::readback::quote	4	2	0	checker
 luminus_terms	handles::Unknown	handles	2	2	0	entries
 luminus_terms	inferable::Inferable	inferable	3	2	0	inferable::sealed
 luminus_values	value::ValueForm	value	18	2	0	reduction::weak_head
