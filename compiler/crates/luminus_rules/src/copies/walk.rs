@@ -14,6 +14,7 @@ use luminus_rules_conversion::layer::HoldsConverting;
 use luminus_rules_conversion::rules_only::CheckedForRules;
 use luminus_rules_conversion::rules_only::ClassForRules;
 use luminus_rules_conversion::rules_only::TelescopeForRules;
+use luminus_rules_conversion::weak_head::SettledHead;
 use luminus_rules_use_count::layer::HoldsCounting;
 use luminus_rules_use_count::rules_only::CompiledForRules;
 use luminus_rules_use_count::rules_only::ConstantForRules;
@@ -117,7 +118,10 @@ impl<'s> Check<'s> {
         let mut parts = vec![Part {
             term: inside,
             environment: luminus_rules_conversion::layer::Converting::inside(&telescope),
-            stands: Stands { held },
+            stands: Stands {
+                type_: Some(result),
+                held,
+            },
         }];
         while let Some(part) = parts.pop() {
             if let Some(fails) =
@@ -171,7 +175,10 @@ impl<'s> Check<'s> {
                     return self.copy_lambda(layout, instance, part, parts);
                 }
             }
-            Form::Tuple { fields } => parts.extend(fields.iter().map(at)),
+            Form::Tuple { fields } => {
+                let fields: Vec<Term> = fields.iter().collect();
+                self.copy_tuple((instance, environment, stands), &fields, parts)?;
+            }
             Form::Projection { value, .. } => parts.push(at(value.term())),
             Form::Primitive { primitive, .. } => match primitive {
                 Primitive::FieldAddress { .. }
@@ -326,6 +333,65 @@ impl<'s> Check<'s> {
             stands: Stands::UNTYPED,
         });
         Ok(None)
+    }
+
+    /// A tuple that runs: each field the count's rule does not erase is
+    /// walked, held inside the tuple as `stands` says the tuple is held. A
+    /// field held `ghost` in a tuple in the program is erased, as an
+    /// argument for a binder held `ghost` is (`language/theory.md`,
+    /// Counting). Where the walk does not know the tuple's type, every
+    /// field is walked.
+    fn copy_tuple(
+        &mut self,
+        (instance, environment, stands): (Instance, Environment, Stands),
+        fields: &[Term],
+        parts: &mut Vec<Part>,
+    ) -> Result<(), Refusal> {
+        let at = |term, stands| Part {
+            term,
+            environment,
+            stands,
+        };
+        let telescope = match stands.type_ {
+            Some(type_) => match self.converting().settled_head(type_)?.head() {
+                SettledHead::TupleType(closure) => Some(self.converting().telescope_of(closure)?),
+                // A proof of an equality that stands for a tuple of them.
+                SettledHead::Sort(..)
+                | SettledHead::FunctionType(_)
+                | SettledHead::Function(_)
+                | SettledHead::Rigid(_)
+                | SettledHead::Constructed(_)
+                | SettledHead::Tuple(_)
+                | SettledHead::Local(_)
+                | SettledHead::Neutral(_)
+                | SettledHead::Over(_)
+                | SettledHead::Literal(_) => None,
+            },
+            None => None,
+        };
+        let Some(mut telescope) = telescope else {
+            parts.extend(fields.iter().map(|&field| at(field, Stands::UNTYPED)));
+            return Ok(());
+        };
+        for &field in fields {
+            if telescope.given() >= telescope.count() {
+                return Err(Wrong::malformed().into());
+            }
+            let mark = self.converting().next_binder(&telescope)?.mark;
+            let type_ = self.converting().parameter(&telescope)?;
+            if let Some(held) =
+                self.counting()
+                    .held_where_given(stands.held, type_, mark, Given::field())?
+            {
+                let type_ = Some(type_);
+                parts.push(at(field, Stands { type_, held }));
+            }
+            let value = self
+                .machine
+                .argument(&self.writer, instance, field, environment)?;
+            self.converting().give(&mut telescope, value)?;
+        }
+        Ok(())
     }
 
     /// A call that runs: each argument of an instance binder computes,
@@ -492,7 +558,10 @@ impl<'s> Check<'s> {
                         parts.push(Part {
                             term: arguments[position],
                             environment,
-                            stands: Stands { held },
+                            stands: Stands {
+                                type_: Some(type_),
+                                held,
+                            },
                         });
                     }
                 }

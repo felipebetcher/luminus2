@@ -125,7 +125,10 @@ impl<'s> Check<'s> {
                         parts.push(Part {
                             term: value,
                             environment: inside,
-                            stands: Stands { held },
+                            stands: Stands {
+                                type_: Some(type_),
+                                held,
+                            },
                         });
                     }
                     self.state_mut().values().give_in_frame(frame, given, bound);
@@ -160,7 +163,10 @@ impl<'s> Check<'s> {
                     parts.push(Part {
                         term: value,
                         environment: Environment::of(environment, frame, given),
-                        stands: Stands { held },
+                        stands: Stands {
+                            type_: Some(type_),
+                            held,
+                        },
                     });
                     // A label: its parameters are names of the rest.
                     if let Some(count) = rest {

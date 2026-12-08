@@ -1,0 +1,21 @@
+//~ RULE compilation.md#instances
+//~ RULE theory.md#classes/counting
+// A field of a tuple held `ghost` is an erased position, as an argument
+// for a binder held `ghost` is: a call there does not run, so the copy
+// that erases the binder it hands to an external makes no call of it.
+external show: function (T: Type, x: T) -> u64;
+hand = function (T: Type, x: T) -> u64 { show(T, x) };
+
+paired = function (T: Type = _, x: ghost T) -> (count: u64, witness: ghost u64) {
+    (count = 1, witness = hand(T, x))
+};
+
+kept = function (n: u64) -> u64 {
+    (count = c) = paired(x = n);
+    c
+};
+
+erased = function (n: Natural) -> u64 {
+    (count = c) = paired(x = n);
+    c
+};

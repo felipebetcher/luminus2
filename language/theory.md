@@ -37,8 +37,9 @@ stands in a position that:
   stands but in an erased position;
 - **is tracked**: an argument for a binder held `tracked`, or a field or a
   scrutinee held so. A `linear` value given there is used, once;
-- **is erased**: inside a type, an argument for a binder held `ghost`, the
-  value of a binding written `ghost`, the body of an erased function
+- **is erased**: inside a type, an argument for a binder held `ghost`, a
+  field held `ghost` of a tuple in the program, the value of a binding written
+  `ghost`, the body of an erased function
   ([Where marks are written](#where-marks-are-written)), or a lambda where an
   erased value is expected ([Functions](syntax.md#functions)). Every binder a
   term there brings is held `ghost`. The body of a lambda for a tracked

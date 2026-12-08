@@ -154,18 +154,23 @@ struct Part {
     stands: Stands,
 }
 
-/// Where a part stands, as the count's position says it: how a value
-/// given there is held, which the fields of a value built there are
-/// held inside.
+/// Where a part stands, as the count's position says it: the type a
+/// value given there has, where the walk knows it, and how a value given
+/// there is held, which the fields of a value built there are held
+/// inside.
 #[derive(Clone, Copy)]
 struct Stands {
+    type_: Option<Value>,
     held: Held,
 }
 
 impl Stands {
     /// Where nothing says how a value given is held: alone, as the
     /// count's position of no type holds it.
-    const UNTYPED: Self = Self { held: Held::Linear };
+    const UNTYPED: Self = Self {
+        type_: None,
+        held: Held::Linear,
+    };
 }
 
 /// A statement of a sequence, as much of it as the walk reads.
