@@ -25,7 +25,7 @@ right at run time: the text has no proof for it.
 | B18 | A token bound from a call's result, its part asked `<= 1` | LUS3001 at the hole | not read: the same token as a parameter passes; `token_facts.rs`, which tokens the index enters, is where to start | unknown | needs reading | neither |
 | B19 | A loop given as an argument of a call | LUS9003, "the checker gave a rule a part walked in another place" | not read | unknown | needs reading | neither |
 | B20 | A loop bound with no type inside a block or a loop, its type fixed by what follows | LUS9003 at `decision.rs:407` in a block; LUS4018 in a loop | not read | unknown | needs reading | neither |
-| B2 | M2: an entry that waits for its type and holds a call | LUS4008; now with a program | read before: `reserve_place`, `settle_reserved` | 3 to 5 files, 200 lines or more | needs a design | a cache: the answer follows when an unknown is solved |
+| B2 | M2: an entry that waits for its type and holds a call | LUS4008; now with a program | read: the place of the search for `read = _` holds its moves, so `settle_reserved` makes the whole place a new value | 3 to 5 files, 200 lines or more | designed in the entry: the place settled field by field, a field that reads what the block bound the field of the place | a cache: the answer follows when an unknown is solved |
 | B3 | R: a record opened into names before a loop that reads it whole | LUS4018, the same | read: `loops/handed.rs`, `handed_locals` | 2 files, about 100 lines | needs a design | neither |
 | B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | read: `sliced.rs`, `cut_by`, and `request.rs`, `decided`: no equation of two addresses of two types | 4 or 5 files, past 400 lines by the reading | designed (`b6-design.md`); waits on B15 | neither |
 | B9 | A turn that ticks a log of the program's own monoid, then `spend` | LUS2001, the same | read in part: `log_entries.rs`, `as_join` | 2 or 3 files, unknown | needs a design | a cache: one term, two values by when it was evaluated |
@@ -147,6 +147,36 @@ a call is a new value where it is taken up (`writes.rs`,
 in scope": so `back.values` is not known to be `pass(pair.a.pointer)`, and
 the token given back is in doubt. The answer then follows when `S` is
 solved, which a cache that solves it earlier would change.
+
+Read further. The place is kept for the step of the search for tokens
+that fills `read = _` (`waiting.rs`, `postponed`, then `reserve_place`
+with the text of the entry): with `Half` of no token field, or with no
+call in the entry, no place is reserved and the program passes. Its block
+(`place_written`) holds the step's term and the moves that took the
+access of `pair.a` out of `pair`, calls that are no term, so the walk of
+the block gives `Verdict::NoTerm`, and `settle_reserved` gives the
+reserved name no value: `place.0`, the name the entry stands as, is a new
+value, and so are all its fields. Where `S` is written the same moves are
+bound in front of the statement, and the entry is the tuple `(values =
+pass(pair.a.pointer), item = .., read = m)` over names in scope.
+
+The design. The verdict of a place is not one for the place: its first
+field is the step's term, and only the parts of that term that read what
+the block bound (the token of a move, a call that is no term) are new
+values. Settled so, the name the entry stands as is the step's term with
+each such part read as the field of the place that holds it, `place.0.read`,
+and every other field as the term gives it: the rule of a known value
+(syntax.md, `match`, A known value) and of a field an equation leaves to
+its call (`luminus_rules_conversion`, `equation.rs`), applied to the place
+as syntax.md, Unification, asks ("is read once it is fixed, as where it
+stands"). The fields left read the reserved name, which keeps no value
+(`Verdict::NoTerm` as now), so no value reads itself. What it needs: the
+walk of the step's term to give its verdict apart from the moves the block
+wrote before it (`place_written`, `began` is taken before both), the term
+raised out of the block field by field where a field reads no local of
+the block (`Writer::raise`, now all or nothing), and the reserved unknown
+filled with that tuple beside the name, read by those who waited on it.
+Not built.
 
 ```
 (Pointer, Access) = std.memory;
