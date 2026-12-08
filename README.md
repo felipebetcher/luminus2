@@ -77,7 +77,7 @@ a file (`luminus dump core`); it makes no code yet. The library
 and the examples are the language this compiler is written for. It checks
 every Luminus file here as its marks say: the library, the examples and the
 programs of `tests/`. Two examples still pass a budget of the check when it
-runs with no shortcut, and some rewrites of two programs through a loop are
+runs with no shortcut, and some rewrites of one program through a loop are
 refused.
 
 ## What comes first

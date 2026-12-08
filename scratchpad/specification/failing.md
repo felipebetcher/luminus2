@@ -5,7 +5,7 @@ program below was run there, with
 `compiler/target/debug/luminus check --root std=library PATH`, and the
 meetings with the net, `pairs=all`. Git keeps what was closed.
 
-The quick run passes: `programs: 889 programs, 0 failed, 0 owed`. `OWED`
+The quick run passes: `programs: 893 programs, 0 failed, 0 owed`. `OWED`
 is empty, and so is `tests/meetings/waits.txt`. What fails is in two
 places: the closing run (the meetings of B1, and E1 under the plain
 tuning), and the small programs below, which no test holds.
@@ -23,12 +23,11 @@ built, its copy would call a C function with a binder left out.
 |---|---|---|---|---|---|---|
 | A1 | A mend beside a token neither proved the same nor apart | accepted; the text says LUS4008 | read: `address.rs`, `by_address` reports a doubt only where nothing answers | 2 files, 100 to 200 lines | the text must decide first | neither: right at run time |
 | A3 | A copy reached only through a call the walk holds is no code: a value bound at `tracked`, or at `ghost` by its type alone, or an argument for a binder held `tracked` | accepted; the text says LUS6008 | probed and read: the walk of copies walks a bound value, and an argument, only where its binder is held `linear` or `free` (`copies/cases.rs`, `copy_sequence`; `copies/walk.rs`, `copy_call`) | 4 or 5 files, 120 to 250 lines (B.2.2 of the plan) | designed: `scratchpad/backend/what_runs.md` | a backend: the copy would call C with a binder left out |
-| B1 | The 38 meetings under `through-loop` | the same 38: LUS4008 in 32, LUS2002 in 6 | probed: a carried token whose address has steps is read at the loop's head as a part with none | 2 or 3 files, 50 to 150 lines | needs a design | neither; the closing run |
+| B1 | The 20 meetings of `mend_named_by_a_field` under `through-loop` | LUS4018 in 14, LUS2002 in 6 | probed: a part of a field's type of a carried record is made outside the record's fields, so `taken = [.(key)]` cannot be kept (`b1-design.md`) | likely more than 300 lines | needs a design | neither; the closing run |
 | B2 | M2: an entry that waits for its type and holds a call | LUS4008; now with a program | read before: `reserve_place`, `settle_reserved` | 3 to 5 files, 200 lines or more | needs a design | a cache: the answer follows when an unknown is solved |
 | B3 | R: a record opened into names before a loop that reads it whole | LUS4018, the same | read: `loops/handed.rs`, `handed_locals` | 2 files, about 100 lines | needs a design | neither |
-| B4 | A token at the name a slice gave, at the end of its cell | LUS2001, the same | probed: the content asked empty is not forgotten; kin to K2 | 1 or 2 files, 30 to 80 lines | needs reading | neither |
-| B5 | A range from an offset that is no 0, filled, then asked whole | LUS2001, the same | probed: the cut writes `truncated_difference(from, 0)` | 1 file, 10 to 30 lines | needs reading | neither |
-| B6 | A range that ends where the token ends only by arithmetic | LUS4001, another error (was LUS4008) | read: `sliced.rs`, `cut_by` leaves a piece of no cell | 2 or 3 files, 100 to 200 lines | needs a design | neither |
+| B5 | A range from an offset that is no 0, filled, then asked whole | LUS2001, the same | probed: two causes, `truncated_difference(from, 0)` in the cut, then `drop(count, drop(from, cells))` against `drop(from + count, cells)`, a lemma of the prelude and no rule | the first 1 file, 3 lines; the second the prelude and the text | the second needs a design | neither |
+| B6 | A range that ends where the token ends only by arithmetic | LUS4001, another error (was LUS4008) | read: `sliced.rs`, `cut_by` leaves a piece of no cell | 3 files, about 200 lines | designed (`b6-design.md`) | neither |
 | B9 | A turn that ticks a log of the program's own monoid, then `spend` | LUS2001, the same | read in part: `log_entries.rs`, `as_join` | 2 or 3 files, unknown | needs a design | a cache: one term, two values by when it was evaluated |
 | B10 | Y with `h` a parameter of the scope | LUS3001, the same | read: `proof.rs`, `over_variable`, only for a binder the goal opens | 2 or 3 files, about 100 lines | needs a design | neither |
 | B12 | `#[log]` before a forward declaration | LUS9004, then LUS1007 resting on it | not read | unknown | needs reading | neither |
@@ -184,51 +183,22 @@ erases = function (n: Natural, owned: Owned) -> Unit {
 
 ## Refused where the text accepts
 
-### B1. The 38 meetings under `through-loop`
+### B1. The 20 meetings of `mend_named_by_a_field` under `through-loop`
 
 `cargo test -p luminus_cli --test programs -- net=meetings pairs=all
-memory/mend_named_by_a_field memory/range_after_the_first_cell_of_a_token`
-says `234 checks, 38 failed`, the 38 of
-`scratchpad/structure/pairs/memory.txt` line for line: LUS4008 in 18 of
-`range_after_the_first_cell_of_a_token` and 14 of `mend_named_by_a_field`,
-and LUS2002 in 6 of `mend_named_by_a_field` (`through-loop` with
-`under-waiting-match`, `under-default` or `binding-with-else`, in either
-order). Each meeting is the program with the value of a statement passed
-through a loop that leaves at once.
+memory/mend_named_by_a_field` says 20 failed, the 20 of
+`scratchpad/structure/pairs/memory.txt`: LUS4018 in 14, and LUS2002 in 6
+(`through-loop` with `under-waiting-match`, `under-default` or
+`binding-with-else`, in either order). Each meeting is the program with
+the value of a statement passed through a loop that leaves at once.
 
-One cause for the 32 of LUS4008, probed. A loop carries a token typed at
-its head as its former over parts, one unknown for each argument
-(`heads.rs`): inside the body the address is a part, a variable with no
-steps. The search compares addresses by their steps (`relation.rs`,
-through `addresses::read`); a part has none, so the relation is `Other`,
-and the two are compared whole by `same_argument`, which finds them of two
-types ("the two are not of one type, and no equation of them can be
-stated", `request.rs`). What the probes show: a carried token at a root,
-`at`, cut to a range in the loop passes; a carried token at a range,
-`at_offset(at, i, ..)`, asked at another range of it, even its first cell,
-fails; a token at a field asked at that field passes, and a record mended
-from a field piece fails. So it is a token whose address has steps, asked
-at another address. The 6 of LUS2002 are the same meetings under a
-`match` or a default; not read, likely the same request left to the end of
-its statement. The fix reads the steps of a carried address where the
-search stands, keeping the part as a step that cannot wait keeps it
-(`heads.rs`, A step that cannot wait): a design, in `addresses.rs` and
-`relation.rs`.
-
-```
-(Pointer, Access, at_offset) = std.memory;
-external consume: function (k: Natural = _, at: ghost Pointer(Array(u64, k)), c: ghost Array(u64, k) = _, held: Access(at, c) = _) -> Unit;
-after_one = function (n: Natural, at: Pointer(Array(u64, n)), i: Natural, inside: i < n,
-    c: ghost Array(u64, truncated_difference(n, i)),
-    tail: Access(at_offset(at, i, count = truncated_difference(n, i)), c)) -> Unit {
-    loop meeting_loop {
-        consume(at = at_offset(at, i, count = 1));         // LUS4008
-        meeting_loop.break(.())
-    };
-    consume(at = at_offset(at, .Successor(i), count = truncated_difference(truncated_difference(n, i), 1)));
-    .()
-};
-```
+The cause, probed, and the fix, which needs a design, are in
+`b1-design.md`, What the run showed. The program carries a record whose
+field `shell` names the field `key` before it (`taken = [.(key)]`). The
+head makes the part for `taken` outside the record's fields, so the mend,
+which cannot wait, cannot keep it, and finds no token named in `taken`.
+The 6 of LUS2002 are the same request left open to the end of its
+statement: read so, not run.
 
 ```
 (Pointer, Access, Shell) = std.memory;
@@ -239,7 +209,28 @@ Locked = type { (count: u64, key: Key) };
 mended = function (at: Pointer(Locked), v: ghost Locked,
     parts: (count: Access(at.count.pointer, v.count), key: Key, shell: Shell(at, v, taken = [.(key)])))
     -> (whole: Access(at, v)) {
-    { meeting: (whole: Access(at, v)) = loop meeting_loop { meeting_loop.break((whole = _)) }; meeting } // LUS4008
+    { meeting: (whole: Access(at, v)) = loop meeting_loop { meeting_loop.break((whole = _)) }; meeting } // LUS4018
+};
+```
+
+A range of a token carried through two loops is a further case, which no
+meeting of the folders holds: the program below passes as written, and
+under `through-loop` (18 meetings) the inner loop asks the token whole,
+`Access(at_offset(at, i), .Initialized(c))`, where only the rest after
+its first cell is held (LUS4018). Not read further.
+
+```
+(Pointer, Access, at_offset) = std.memory;
+external consume: function (k: Natural = _, at: ghost Pointer(Array(u64, k)), c: ghost Array(u64, k) = _, held: Access(at, c) = _) -> Unit;
+after_one = function (n: Natural, at: Pointer(Array(u64, n)), i: Natural, inside: i < n,
+    c: ghost Array(u64, truncated_difference(n, i)),
+    tail: Access(at_offset(at, i, count = truncated_difference(n, i)), c)) -> Unit {
+    loop meeting_loop {
+        consume(at = at_offset(at, i, count = 1));
+        meeting_loop.break(.())
+    };
+    consume(at = at_offset(at, .Successor(i), count = truncated_difference(truncated_difference(n, i), 1)));
+    .()
 };
 ```
 
@@ -294,42 +285,26 @@ sum_half = function (state: Half) -> Option((total: u64, state: Half)) {
 };
 ```
 
-### B4. A token at the name a slice gave, at the end of its cell
-
-LUS2001 where `f` ends, expected `Access(at_offset(data, 0),
-.Initialized(take(4, replicate(8, .Uninitialized))))`, found `Access(left,
-.Initialized(contents([1, 2, 3, 4])))`. The end of the local's cell asks
-each piece with its cells emptied, and the piece came back through
-`Summed(state)`. Probed: with the address written `at_offset(data.pointer,
-0, count = 4)` in place of `left`, the addresses agree and the contents
-still differ; with a write to `data` before the end, it passes. So the
-content asked empty, spelled `take(4, replicate(8, .Uninitialized))`, is
-not forgotten before the comparison, which memory.md, Forgetting, does;
-`cells_asked_empty` (`moves.rs`) is the reader K2 added for this, and
-whether it is asked here is not read.
-
-```
-(Pointer, Access, slice) = std.memory;
-Half = (values: Pointer(Array(u64, 4)), items: List(u64) = _, long: length(items) == 4 = _, read: Access(values, items) = _);
-Summed = function (state: ghost Half) -> Type { (read: Access(state.values, state.items)) };
-external sum_half: function (state: Half) -> Summed(state);
-f = function () -> u64 {                                    // LUS2001
-    data: Array(u64, 8) = [1, 2, 3, 4, 5, 6, 7, 8];
-    (piece = left) = slice(at = data.pointer, from = 0, count = 4);
-    got = sum_half(state = (values = left));
-    (read) = got;
-    0
-};
-```
-
 ### B5. A range from an offset that is no 0, filled, then asked whole
 
-LUS2001 at the mend, where memory.md, At an index, mends it. The pieces
-are cut at `truncated_difference(from, 0)` (`relation.rs`, `difference`
-of the first cell), and the content mended reads `take(
-truncated_difference(natural(from), 0), cells)`, which decided equality
-does not take to `take(natural(from), cells)`. Probed by the message; not
-read further.
+LUS2001 at the mend, where memory.md, At an index, mends it. Two causes,
+the second behind the first.
+
+The first: the pieces are cut at `truncated_difference(from, 0)`
+(`relation.rs`, `Numbers::difference` of the first cell), which decided
+equality does not take to `from`. Probed: `difference` giving `high`
+where `low` is 0 (`addresses::is_zero`) takes the program to the second.
+
+The second: the piece after the range holds `drop(count, drop(from,
+cells))`, as the table of the cut spells it, and the mend asks `drop(from
++ count, cells)`, as its row spells it (memory.md, At an index). The two
+are one by `drop_twice_is_drop_of_sum` (`prelude.lus`), a lemma to `==`
+that decided equality does not read. As a rule with no condition it does
+not end in the path order of theory.md, Rules of computation: `count` is
+in no argument of `drop(from, items)`. So either the text spells the
+cut or the row so that the two meet, or decided equality reads the
+lemma. Any range at an offset that is not a closed number shows it: a
+slice from `from` of 4 cells of an array of 8 says the same.
 
 ```
 (Pointer, Access, slice) = std.memory;
@@ -354,8 +329,10 @@ is a token, used once, that nothing takes. The text answers the request
 with the piece proved the same, cast along the equation of the two counts
 (tokens.md, The address; proofs.md, Equal types), so no piece is left.
 The count stands in the type of the range and of its content, so the cast
-is along a family over the count, which no cast the search writes reads:
-a design. The second program needs no hypothesis beyond `i < n`.
+is along a family over the count, which no cast the search writes reads.
+The design is `b6-design.md`: the token cast along `ap` of a family over
+the count and the proof that it is the token's, in place of the cut,
+about 200 lines. The second program needs no hypothesis beyond `i < n`.
 
 ```
 (Pointer, Access, at_offset) = std.memory;
