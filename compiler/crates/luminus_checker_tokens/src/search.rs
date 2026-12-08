@@ -94,9 +94,9 @@ fn search_call(check: &mut Tokens<'_, '_>, node: Node) -> Stopping<()> {
             // One whose count of candidates waits is not known to be
             // answered by one: it is answered in turn with the rest,
             // where its own search waits on what it read (`answered`).
+            let answered = answered_by_one(check, node, type_, &taken);
             let by_one =
-                Waited::read_again_by(answered_by_one(check, node, type_, &taken), Reader::Search)?
-                    .unwrap_or(false);
+                Waited::read_again_by(answered, check.checker, Reader::Search)?.unwrap_or(false);
             if by_one {
                 next = Some(index);
                 break;

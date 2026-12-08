@@ -285,6 +285,7 @@ enum Undo {
 pub(crate) struct Mark {
     trail: usize,
     steps: usize,
+    promises: usize,
     at: Floor,
     around: Floor,
 }
@@ -327,6 +328,18 @@ pub struct Unknowns {
     /// (`taken_up`), and how many of them were taken out of their turn.
     taking_up: Vec<u32>,
     out_of_turn: u32,
+    /// What each reader that read past a wait claims the way it took
+    /// waits on (`waited.rs`, `read_again_by`), in the order claimed.
+    promises: Vec<Promise>,
+}
+
+/// A claim that the way taken past a wait on `unknown` waits on it too:
+/// a step made on it from step `steps` on keeps it, and so does its
+/// value. Said at `place`, where the walk stood.
+struct Promise {
+    unknown: Unknown,
+    steps: usize,
+    place: Place,
 }
 
 impl Unknowns {
@@ -341,6 +354,7 @@ impl Unknowns {
         self.attempts = 0;
         self.floor = Floor::default();
         self.ending = false;
+        self.promises.clear();
     }
 
     /// Whether what is woken waits for the end of the statement around
@@ -674,6 +688,25 @@ impl Unknowns {
     }
 
     /// The unknowns and the walks no end of a statement has looked at.
+    /// How many promises were made: where a statement that begins now
+    /// looks from when it ends (`promises_broken`).
+    pub fn promises_made(&self) -> usize {
+        self.promises.len()
+    }
+
+    /// Whether a step from step `from` on is on the list of `unknown`.
+    /// O(the steps on it).
+    fn waits_from(&self, unknown: Unknown, from: usize) -> bool {
+        let mut next = self.entries[unknown.index()].waiting;
+        while let Some(step) = next {
+            if step as usize >= from {
+                return true;
+            }
+            next = self.steps[step as usize].next;
+        }
+        false
+    }
+
     pub fn unsettled(&self) -> (usize, usize) {
         (self.unsettled.len(), self.unsettled_walks.len())
     }
@@ -719,6 +752,7 @@ impl Unknowns {
         Mark {
             trail: self.trail.len(),
             steps: self.steps.len(),
+            promises: self.promises.len(),
             at,
             around: std::mem::replace(&mut self.floor, at),
         }
@@ -752,6 +786,7 @@ impl Unknowns {
             }
         }
         self.steps.truncate(mark.steps);
+        self.promises.truncate(mark.promises);
         for (ready, &length) in self.ready.iter_mut().zip(&mark.at.ready) {
             ready.truncate(length);
         }
@@ -899,6 +934,46 @@ pub fn woken_left(check: &mut Checker<'_>, first: usize) -> Vec<Place> {
         }
     }
     left
+}
+
+/// Records the claim of a reader that read past a wait on `unknown`:
+/// the way it took waits on it too (`waited.rs`, `read_again_by`).
+pub(crate) fn promised(check: &mut Checker<'_>, unknown: Unknown) {
+    let place = crate::checker::standing_place(check);
+    let steps = steps(check);
+    crate::checker::unknowns(check).promises.push(Promise {
+        unknown,
+        steps,
+        place,
+    });
+}
+
+/// The places of the promises made since `since` that the way taken
+/// broke, where a statement ends: the unknown is still open, and no step
+/// was made on it since. Each promise is taken off. O(those promises and
+/// the steps on their unknowns).
+pub fn promises_broken(check: &mut Checker<'_>, since: usize) -> Vec<Place> {
+    told(check);
+    let promises: Vec<Promise> = {
+        let unknowns = crate::checker::unknowns(check);
+        let since = since.min(unknowns.promises.len());
+        unknowns.promises.split_off(since)
+    };
+    let mut broken = Vec::new();
+    for promise in promises {
+        let of_a_kind = matches!(
+            crate::checker::unknowns(check).entry(promise.unknown).role,
+            Purpose::Kind
+        );
+        let given = match of_a_kind {
+            true => check.rules.kind_is_final(promise.unknown),
+            false => check.rules.writer().solution(promise.unknown).is_some(),
+        };
+        if !given && !crate::checker::unknowns(check).waits_from(promise.unknown, promise.steps) {
+            broken.push(promise.place);
+        }
+    }
+    broken
 }
 
 /// How many steps wait or waited, what the rules told taken first.

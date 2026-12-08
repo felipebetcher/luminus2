@@ -14,7 +14,9 @@
 //! - `answered_for_good`: later knowledge cannot change the answer, for the
 //!   reason named (`ForGood`).
 //! - `read_again_by`: the way taken reads the same unknown and waits
-//!   itself (`Reader`). Nothing checks that it does.
+//!   itself (`Reader`). It is a promise, checked where the statement
+//!   ends: the unknown has its value, or a step made since waits on it
+//!   (`unknowns.rs`, `promises_broken`).
 //! - `answered_at`: a boundary the text names (`Juncture`).
 //! - `answered_in_order_written`: the type as it stands where the walk
 //!   reads it in the order written (`language/syntax.md`, Application, Read
@@ -113,8 +115,9 @@ pub enum ForGood {
 }
 
 /// The reader the way taken goes to, which reads the same unknown and
-/// waits on it itself. Nothing checks that it reads the same unknown:
-/// each place that names one is listed in `failing.md`.
+/// waits on it itself. Where the statement ends, the unknown has its
+/// value or a step made since waits on it; otherwise the wait was lost,
+/// a fault of the compiler (`unknowns.rs`, `promises_broken`).
 #[derive(Clone, Copy)]
 pub enum Reader {
     /// The two are compared, which waits where it must.
@@ -125,9 +128,6 @@ pub enum Reader {
     Search,
     /// The rule reads it again where the statement is written.
     Rule,
-    /// The stages of a value read the type as it stands, and each gives
-    /// way where it waits.
-    Stages,
 }
 
 /// A boundary the text names, where what a step reads must be known
@@ -187,8 +187,21 @@ pub trait Waited: Sized {
         none_where_waits(self.keeping())
     }
 
-    fn read_again_by(self, _reader: Reader) -> Result<Option<Self::Answer>, Self::Otherwise> {
-        none_where_waits(self.keeping())
+    /// None where it waits, and the claim that the way taken waits on
+    /// that unknown too is recorded, to be checked where the statement
+    /// ends (`unknowns.rs`, `promises_broken`).
+    fn read_again_by(
+        self,
+        check: &mut Checker<'_>,
+        _reader: Reader,
+    ) -> Result<Option<Self::Answer>, Self::Otherwise> {
+        Ok(match self.keeping()? {
+            AnswerOrWait::Answer(answer) => Some(answer),
+            AnswerOrWait::Waits(on) => {
+                crate::unknowns::promised(check, on);
+                None
+            }
+        })
     }
 
     fn answered_at(self, _at: Juncture) -> Result<Option<Self::Answer>, Self::Otherwise> {

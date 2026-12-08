@@ -213,7 +213,7 @@ pub(crate) fn read_from_value(
         Step::Dereference => {}
         Step::Field(_) | Step::Index(_) => return Err(luminus_rules::Wrong::malformed().into()),
     }
-    if !holds_address(&mut check.checker.rules, value.type_())? {
+    if !holds_address(&mut check.checker, value.type_())? {
         return Err(no_pointer(&mut check.checker, node));
     }
     let erased = check.checker.rules.count_kept().position_here().erased();
@@ -444,12 +444,16 @@ fn walked_from(
 /// Whether a value of a type holds an address, which a step goes through.
 /// A type not known yet holds none here: the step is a projection, which
 /// waits on the type where it reads its field.
-fn holds_address(rules: &mut luminus_rules::Check<'_>, type_: Value) -> Stopping<bool> {
+fn holds_address(
+    check: &mut luminus_checker_state::checker::Checker<'_>,
+    type_: Value,
+) -> Stopping<bool> {
     use luminus_checker_state::waited::Waited;
-    Ok(rules
+    Ok(check
+        .rules
         .typing()
         .pointed(type_)
-        .read_again_by(Reader::Projection)?
+        .read_again_by(check, Reader::Projection)?
         .flatten()
         .is_some())
 }
@@ -477,7 +481,7 @@ fn taken(
             } => {
                 let value =
                     crate::front::bound_in_front::named(check, node, subject.began(), value)?;
-                if holds_address(&mut check.checker.rules, value.type_())? {
+                if holds_address(&mut check.checker, value.type_())? {
                     // A constant that holds an address is the address.
                     at = At::Value(value);
                     continue;
@@ -528,7 +532,7 @@ fn taken(
                 if in_front {
                     subject = check.checker.rules.counting().subject();
                 }
-                if holds_address(&mut check.checker.rules, value.type_())? {
+                if holds_address(&mut check.checker, value.type_())? {
                     // A step at an address goes through it. Where nothing
                     // runs only a field with no cell is read through it:
                     // it is a projection of the content, never a load

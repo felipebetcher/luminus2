@@ -693,7 +693,7 @@ fn solved_with(
                 && found != unknown
                 && Some(read_in) == check.checker.rules.entry_environment(found)
                 && check.checker.rules.scope_within(unknown, found)
-                && deeper_solved(&mut check.checker.rules, found, flexible)?
+                && deeper_solved(check.checker, found, flexible)?
             {
                 return Ok(Solving::Solved);
             }
@@ -779,7 +779,7 @@ fn solved_with(
         Err(Unwritten::OutOfScope | Unwritten::Occurs) => {
             // Of two unknowns the one of the deeper scope is solved.
             if let Some(found) = other_unknown
-                && deeper_solved(&mut check.checker.rules, found, flexible)?
+                && deeper_solved(check.checker, found, flexible)?
             {
                 return Ok(Solving::Solved);
             }
@@ -793,15 +793,16 @@ fn solved_with(
 /// cannot be written, the pair is solved the other way, which waits
 /// where it must (`solved_with`). O(the solution written).
 fn deeper_solved(
-    rules: &mut luminus_rules::Check<'_>,
+    check: &mut luminus_checker_state::checker::Checker<'_>,
     found: Unknown,
     flexible: Value,
 ) -> Result<bool, Wrong> {
     Ok(
-        match rules
+        match check
+            .rules
             .writing()
             .solve_to(found, flexible, None)?
-            .read_again_by(Reader::Comparison)
+            .read_again_by(check, Reader::Comparison)
         {
             Ok(Some(())) => true,
             Ok(None) | Err(Unwritten::OutOfScope | Unwritten::Occurs | Unwritten::OtherType) => {
@@ -1166,19 +1167,27 @@ pub fn at_an_end<'s, L: crate::view::HoldsAsking<'s>, T>(
 pub struct Since {
     pub unknowns: usize,
     pub walks: usize,
+    pub promises: usize,
 }
 
 impl Since {
     /// What a statement that begins now is to look at when it ends.
     pub fn begin(check: &mut Checker<'_>) -> Self {
-        let (unknowns, walks) = luminus_checker_state::checker::unknowns(check).unsettled();
-        Self { unknowns, walks }
+        let unknowns_now = luminus_checker_state::checker::unknowns(check);
+        let (unknowns, walks) = unknowns_now.unsettled();
+        let promises = unknowns_now.promises_made();
+        Self {
+            unknowns,
+            walks,
+            promises,
+        }
     }
 
     /// Every unknown and every walk of the definition.
     pub const WHOLE: Self = Self {
         unknowns: 0,
         walks: 0,
+        promises: 0,
     };
 }
 
@@ -2558,7 +2567,7 @@ pub fn answered_by_search(
             .converting()
             .held(mark, type_, Held::Linear)
             .decided()
-            .read_again_by(Reader::Search)?
+            .read_again_by(check.checker, Reader::Search)?
         {
             Some(Ok(Held::Tracked)) | None => true,
             Some(_) => crate::unify::is_fact(check, type_)?,

@@ -1127,7 +1127,7 @@ mod value_open {
     use super::{Held, Open, Purpose, Stopping, Tokens};
     use luminus_checker_asking::view::HoldsAsking;
     use luminus_checker_state::checker::Reading as _;
-    use luminus_checker_state::waited::{Reader, Waited};
+    use luminus_checker_state::waited::{Later, Waited};
     use luminus_rules::HoldsConverting;
 
     #[derive(Clone, Copy)]
@@ -1149,7 +1149,9 @@ mod value_open {
                 )?,
                 // A type whose class waits is read as it stands by the
                 // stages of a value, each of which gives way where it
-                // waits (`one_value`, `from_table`).
+                // waits (`one_value`, `from_table`): the unknown is offered
+                // them again where its statement ends, and where its
+                // definition ends.
                 Purpose::Late
                 | Purpose::Hole
                 | Purpose::Binder { .. }
@@ -1166,7 +1168,7 @@ mod value_open {
                         .converting()
                         .held(None, open.type_, Held::Linear)
                         .refused_as_none()
-                        .read_again_by(Reader::Stages)?
+                        .owed(Later::StatementEnds)?
                     {
                         Some(held) => held == Some(Held::Tracked),
                         None => false,

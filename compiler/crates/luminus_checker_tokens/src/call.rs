@@ -268,7 +268,8 @@ pub(crate) fn made_for_left_out(check: &mut TokensKept<'_>, value: Value) {
 /// nothing. O(1) beside reading the type.
 pub(crate) fn asked_empty(check: &mut Tokens<'_, '_>, type_: Value) -> Stopping<()> {
     // A type not known yet notes nothing, as before it is read.
-    let cell = Waited::read_again_by(cell_asked_empty(&mut check.asking(), type_), Reader::Search)?;
+    let asked = cell_asked_empty(&mut check.asking(), type_);
+    let cell = Waited::read_again_by(asked, check.checker, Reader::Search)?;
     let Some(Some(cell)) = cell else {
         return Ok(());
     };

@@ -193,7 +193,7 @@ pub(crate) fn decide(check: &mut Walking<'_>, node: Node, meeting: usize) -> Sto
             .rules
             .writing()
             .solve_to(unknown, decided, None)?
-            .read_again_by(Reader::Comparison)
+            .read_again_by(&mut check.checker, Reader::Comparison)
         {
             Ok(Some(())) => {}
             // Where the solution cannot be written, the two are compared,

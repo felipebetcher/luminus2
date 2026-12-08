@@ -295,6 +295,22 @@ fn settled_statement(check: &mut Walking<'_>, since: Since) -> Stopping<()> {
     }
     luminus_checker_state::checker::unknowns(&mut check.checker).unknowns_settled(since.unknowns);
     luminus_checker_state::checker::unknowns(&mut check.checker).walks_settled(since.walks);
+    // A reader that read past a wait claimed the way it took waits on
+    // that unknown too: one that did not lost the wait.
+    let broken =
+        luminus_checker_state::unknowns::promises_broken(&mut check.checker, since.promises);
+    if !broken.is_empty() {
+        for place in broken {
+            check.checker.said.say(Diagnostic::new(
+                Code::CompilerFault,
+                place,
+                Message::new(
+                    "this read past what is not known yet on the claim that the way it took waits on it, and that way did not: a fault of the compiler",
+                ),
+            ));
+        }
+        return Err(luminus_checker_state::checker::Stop::Reported);
+    }
     Ok(())
 }
 

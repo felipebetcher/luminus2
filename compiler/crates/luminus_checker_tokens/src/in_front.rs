@@ -353,7 +353,7 @@ pub fn taken_apart(
     // What the probe still waits on, the rule reads again where the
     // statement is written, and waits on there: the probe only keeps
     // the parts of a head the door reaches.
-    Waited::read_again_by(probed, Reader::Rule)?;
+    Waited::read_again_by(probed, check.checker, Reader::Rule)?;
     let Some(mut writing) = take(check) else {
         return Ok(false);
     };

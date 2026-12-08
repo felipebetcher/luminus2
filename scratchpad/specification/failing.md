@@ -1975,32 +1975,6 @@ answer read off a written form, a reader of the rules that says "no" of
 an unknown (106 marks of `as_it_stands`), or a walk that reads in
 another sequence than the text.
 
-## Readers of a wait on the claim that the way taken waits
-
-These read past a wait, and answer as if the step had not waited, on
-the claim that the way they then take reads the same unknown and waits
-on it there (`luminus_checker_state`, `waited.rs`, `read_again_by`).
-Nothing checks that claim: where the way taken reads another value, or
-answers without reading it, the wait is lost. Each names its reader.
-
-- `luminus_checker`, `meetings/decision.rs`, `decide`: a solution that
-  cannot be written, the two compared (`Comparison`).
-- `luminus_checker_asking`, `unify.rs`, `deeper_solved`: the pair solved
-  the other way (`Comparison`).
-- `luminus_checker`, `places/place.rs`, `holds_address`: no address now,
-  the projection reading the same type (`Projection`).
-- `luminus_checker_asking`, `unify.rs`, `answered_by_search`: a class
-  that waits is the search's (`Search`).
-- `luminus_checker_tokens`, `call.rs`, `asked_empty`: a type that waits
-  notes nothing, the search reading it where it runs (`Search`).
-- `luminus_checker_tokens`, `search.rs`, `search_call`: a count of
-  candidates that waits is answered in turn with the rest (`Search`).
-- `luminus_checker_tokens`, `in_front.rs`, `taken_apart`: the probe's
-  wait, which the rule reads again where the statement is written
-  (`Rule`).
-- `luminus_checker_tokens`, `waits/stages.rs`, `of`: a class that waits,
-  read as it stands by the stages of a value (`Stages`).
-
 ## A refinement ended and put in force again changes a verdict
 
 `refine_to` from a refinement to one outside it and back is not the
