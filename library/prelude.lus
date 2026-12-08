@@ -3862,12 +3862,13 @@ public one_cell_at_index_is_its_content = function (T: Type = _, c: List(Content
 
 // The three pieces of a cut around a range, mended as they were cut, are the
 // list. With the range changed to `r` they are
-// append(take(from, items), append(r, drop(add(from, count), items))), which
-// is what two mends give and needs no lemma.
+// append(take(from, items), append(r, drop(count, drop(from, items)))), the
+// rest spelled as the cut leaves it, which is what two mends give and needs no
+// lemma.
 public three_pieces_rebuild_list = function (T: Type = _, from: Natural, count: Natural, items: List(T) = _)
     -> append(
             take(from, items),
-            append(take(count, drop(from, items)), drop(from + count, items)),
+            append(take(count, drop(from, items)), drop(count, drop(from, items))),
         ) == items {
     match from {
         .Zero { take_then_drop_rebuild_list(count) }

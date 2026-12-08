@@ -1,0 +1,27 @@
+// memory.md, At an index: a range from an offset that is no number,
+// filled by a call, mends into the array asked whole. The piece after the
+// range holds `drop(count, drop(from, cells))`, as its cut leaves it, and
+// the row of the mend spells the rest the same way, so no lemma stands
+// between them; an edge from the first cell is the edge as written.
+//~ RULE memory.md#at-an-index
+
+(Pointer, Access, slice) = std.memory;
+
+external filled: function (n: Natural = _, at: Pointer(Array(u64, n)), before: ghost Array(u64, n) = _,
+    held: Access(at, before) = _) -> (after: ghost Array(u64, n), held: Access(at, after));
+
+later = function (n: Natural = _, at: Pointer(Array(u64, n)), cells: ghost Array(u64, n) = _,
+    held: Access(at, cells) = _, from: u64, count: u64, within: from + count <= n = _)
+    -> (after: ghost Array(u64, n) = _, held: Access(at, after) = _) {
+    (piece) = slice(at = at, from, count);
+    filled(at = piece);
+    (after = _, held = _)
+};
+
+closed = function (at: Pointer(Array(u64, 8)), cells: ghost Array(u64, 8) = _,
+    held: Access(at, cells) = _, from: u64, within: from + 4 <= 8 = _)
+    -> (after: ghost Array(u64, 8) = _, held: Access(at, after) = _) {
+    (piece) = slice(at = at, from, count = 4);
+    filled(at = piece);
+    (after = _, held = _)
+};

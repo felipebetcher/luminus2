@@ -602,7 +602,8 @@ impl Numbers<'_, '_, '_> {
 
     /// `high` less `low`, the offset of one edge from another: 0 where
     /// the two convert, so that a token cut down to its own start is cut
-    /// at no offset; the number it is where the two are one linear form
+    /// at no offset; `high` where `low` is 0, so that an edge from the
+    /// first cell is the edge as written; the number it is where the two are one linear form
     /// but for their constants (`.Successor(i)` less `i` is `1`), so that
     /// the count a cut leaves converts with the one a program writes of
     /// the same cells (`language/theory.md`, Arithmetic); otherwise the
@@ -614,6 +615,9 @@ impl Numbers<'_, '_, '_> {
                 self.node,
                 &[],
             );
+        }
+        if luminus_checker_asking::addresses::is_zero(&mut self.check.checker.rules, low)? {
+            return Ok(high);
         }
         if let Some(words) = self
             .check

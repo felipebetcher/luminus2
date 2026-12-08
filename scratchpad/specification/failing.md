@@ -5,7 +5,7 @@ program below was run there, with
 `compiler/target/debug/luminus check --root std=library PATH`, and the
 meetings with the net, `pairs=all`. Git keeps what was closed.
 
-The quick run passes: `programs: 893 programs, 0 failed, 0 owed`. `OWED`
+The quick run passes: `programs: 898 programs, 0 failed, 0 owed`. `OWED`
 is empty, and so is `tests/meetings/waits.txt`. What fails is in two
 places: the closing run (the meetings of B1, and E1 under the plain
 tuning), and the small programs below, which no test holds.
@@ -24,7 +24,6 @@ right at run time: the text has no proof for it.
 | B1 | The 20 meetings of `mend_named_by_a_field` under `through-loop` | LUS4018 in 14, LUS2002 in 6 | probed: a part of a field's type of a carried record is made outside the record's fields, so `taken = [.(key)]` cannot be kept (`b1-design.md`) | likely more than 300 lines | needs a design | neither; the closing run |
 | B2 | M2: an entry that waits for its type and holds a call | LUS4008; now with a program | read before: `reserve_place`, `settle_reserved` | 3 to 5 files, 200 lines or more | needs a design | a cache: the answer follows when an unknown is solved |
 | B3 | R: a record opened into names before a loop that reads it whole | LUS4018, the same | read: `loops/handed.rs`, `handed_locals` | 2 files, about 100 lines | needs a design | neither |
-| B5 | A range from an offset that is no 0, filled, then asked whole | LUS2001, the same | probed: two causes, `truncated_difference(from, 0)` in the cut, then `drop(count, drop(from, cells))` against `drop(from + count, cells)`, a lemma of the prelude and no rule | the first 1 file, 3 lines; the second the prelude and the text | the second needs a design | neither |
 | B6 | A range that ends where the token ends only by arithmetic | LUS4001, another error (was LUS4008) | read: `sliced.rs`, `cut_by` leaves a piece of no cell | 3 files, about 200 lines | designed (`b6-design.md`) | neither |
 | B9 | A turn that ticks a log of the program's own monoid, then `spend` | LUS2001, the same | read in part: `log_entries.rs`, `as_join` | 2 or 3 files, unknown | needs a design | a cache: one term, two values by when it was evaluated |
 | B10 | Y with `h` a parameter of the scope | LUS3001, the same | read: `proof.rs`, `over_variable`, only for a binder the goal opens | 2 or 3 files, about 100 lines | needs a design | neither |
@@ -190,40 +189,6 @@ sum_half = function (state: Half) -> Option((total: u64, state: Half)) {
         meeting_loop.break(.Some(value = (total = 0, state = state)))
     };
     meeting
-};
-```
-
-### B5. A range from an offset that is no 0, filled, then asked whole
-
-LUS2001 at the mend, where memory.md, At an index, mends it. Two causes,
-the second behind the first.
-
-The first: the pieces are cut at `truncated_difference(from, 0)`
-(`relation.rs`, `Numbers::difference` of the first cell), which decided
-equality does not take to `from`. Probed: `difference` giving `high`
-where `low` is 0 (`addresses::is_zero`) takes the program to the second.
-
-The second: the piece after the range holds `drop(count, drop(from,
-cells))`, as the table of the cut spells it, and the mend asks `drop(from
-+ count, cells)`, as its row spells it (memory.md, At an index). The two
-are one by `drop_twice_is_drop_of_sum` (`prelude.lus`), a lemma to `==`
-that decided equality does not read. As a rule with no condition it does
-not end in the path order of theory.md, Rules of computation: `count` is
-in no argument of `drop(from, items)`. So either the text spells the
-cut or the row so that the two meet, or decided equality reads the
-lemma. Any range at an offset that is not a closed number shows it: a
-slice from `from` of 4 cells of an array of 8 says the same.
-
-```
-(Pointer, Access, slice) = std.memory;
-external filled: function (n: Natural = _, at: Pointer(Array(u64, n)), before: ghost Array(u64, n) = _,
-    held: Access(at, before) = _) -> (after: ghost Array(u64, n), held: Access(at, after));
-later = function (n: Natural = _, at: Pointer(Array(u64, n)), cells: ghost Array(u64, n) = _,
-    held: Access(at, cells) = _, from: u64, count: u64, within: from + count <= n = _)
-    -> (after: ghost Array(u64, n) = _, held: Access(at, after) = _) {
-    (piece) = slice(at = at, from, count);
-    filled(at = piece);
-    (after = _, held = _)                                   // LUS2001
 };
 ```
 

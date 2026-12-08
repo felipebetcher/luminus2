@@ -916,7 +916,8 @@ fn gather<'s>(
 /// content the pieces were cut from, read off a piece whose content is
 /// its cut of it, with each piece that changed applied by its row in
 /// order of address, a cell by `update` and a range by the splice
-/// `append(take(from, cells), append(r, drop(from + count, cells)))`.
+/// `append(take(from, cells), append(r, drop(count, drop(from, cells))))`,
+/// the rest spelled as the cut of the range leaves it.
 /// Where no piece holds its cut of a content, every cell changed: the
 /// contents of the pieces in order, each cell an array of one.
 ///
@@ -1001,8 +1002,8 @@ fn content_mended(check: &mut Tokens<'_, '_>, lists: &Lists, order: &[Piece]) ->
                 true => lists.update(check, mended, piece.start, content)?,
                 false => {
                     let before = lists.take(check, piece.start, mended)?;
-                    let end = lists.end(check, piece.start, piece.count)?;
-                    let after = lists.drop(check, end, mended)?;
+                    let from = lists.drop(check, piece.start, mended)?;
+                    let after = lists.drop(check, piece.count, from)?;
                     let tail = lists.append(check, content, after)?;
                     lists.append(check, before, tail)?
                 }
@@ -1176,11 +1177,6 @@ impl Lists {
 
     fn difference(&self, check: &mut Tokens<'_, '_>, high: Value, low: Value) -> Stopping<Value> {
         sliceable(&mut check.asking(), Role::TruncatedDifference, &[high, low])
-    }
-
-    /// The end of a range: `from + count`.
-    fn end(&self, check: &mut Tokens<'_, '_>, from: Value, count: Value) -> Stopping<Value> {
-        range_end(&mut check.asking(), self.node, from, count)
     }
 
     /// `at_offset(at, from, count = count)` of the array of `cells` at `at`.

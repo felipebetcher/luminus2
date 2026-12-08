@@ -604,10 +604,12 @@ piece is spelled one way, with `cells` the content of the array:
 |---|---|
 | as cut | `cells` |
 | the cell at `i` changed to `c` | `update(cells, i, c)` |
-| `count` cells from `from` changed to `r` | `append(take(from, cells), append(r, drop(natural_sum(from, count), cells)))` |
+| `count` cells from `from` changed to `r` | `append(take(from, cells), append(r, drop(count, drop(from, cells))))` |
 
-Where several pieces changed, each is applied by its row in the order of their
-addresses, so any number of cells and ranges mend. The prelude proves each
+The cells after a range are spelled as its cut leaves them, the cells from
+`count` on of the cells from `from` on, so the piece cut there meets its row
+with no lemma. Where several pieces changed, each is applied by its row in
+the order of their addresses, so any number of cells and ranges mend. The prelude proves each
 equation, and the access is cast along the equation
 of the two arrays, which `equal_contents_give_equal_arrays` gives from that
 of the lists:
