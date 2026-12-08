@@ -204,6 +204,21 @@ fn write_operation(
             write!(out, " {bits}")
         }
         Operation::DataAddress(data) => write!(out, "address of d{}", data.index()),
+        Operation::Undefined(machine_type) => {
+            write!(out, "undefined ")?;
+            write_type(machine_type, out)
+        }
+        Operation::Choose {
+            condition,
+            chosen,
+            other,
+        } => write!(
+            out,
+            "choose v{}, v{}, v{}",
+            condition.index(),
+            chosen.index(),
+            other.index()
+        ),
         Operation::Compare {
             comparison,
             left,
@@ -451,6 +466,17 @@ fn write_end(program: &Program, body: &Body, end: End, out: &mut String) -> fmt:
             write_target(body, then, out)?;
             write!(out, ", ")?;
             write_target(body, otherwise, out)
+        }
+        End::Switch {
+            value,
+            cases,
+            default,
+        } => {
+            write!(out, "switch v{} [", value.index())?;
+            for &(number, block) in body.cases(cases) {
+                write!(out, " {number}: b{}", block.index())?;
+            }
+            write!(out, " ], default b{}", default.index())
         }
         End::Return(values) => {
             write!(out, "return ")?;

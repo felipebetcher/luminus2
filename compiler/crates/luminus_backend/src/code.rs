@@ -22,7 +22,8 @@ pub(crate) mod program;
 pub(crate) mod types;
 mod verify;
 
-pub use builder::{BlockWriter, FunctionBuilder, Unwritten};
+pub(crate) use builder::Paused;
+pub use builder::{BlockWriter, FunctionBuilder, Reserved, Unwritten};
 pub use declarations::{Convention, Cycle, Declared, Function, FunctionFacts, Range, ScalarFacts};
 pub use function::Comparison;
 pub(crate) use function::{Binary, NoWrap, Unary, Wide};

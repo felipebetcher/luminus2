@@ -32,7 +32,7 @@
 
 use crate::code::declarations::{Convention, Data, Function, Symbol};
 use crate::code::function::{
-    Binary, Block, Body, Comparison, End, Float, Instruction, NoWrap, Operands, Operation,
+    Binary, Block, Body, Cases, Comparison, End, Float, Instruction, NoWrap, Operands, Operation,
     Reduction, Target, Unary, Value, Values, Wide,
 };
 use crate::code::program::Program;
@@ -61,6 +61,15 @@ struct BlockInWork {
     written: Option<(u32, u32, End)>,
 }
 
+/// The open block, set aside while its writer is not held: a walk that
+/// keeps its place in a stack of work takes the block up again with
+/// `resume`. No other block opens while one is set aside.
+#[must_use]
+pub(crate) struct Paused {
+    block: Id<Block>,
+    start: u32,
+}
+
 /// A block reserved and never written, which `finish` refuses.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Unwritten(pub Id<Block>);
@@ -73,6 +82,9 @@ pub struct FunctionBuilder<'program> {
     instructions: Table<Instruction>,
     values: Table<Value>,
     operands: Vec<Id<Value>>,
+    cases: Vec<(u64, Id<Block>)>,
+    /// The block open or set aside, until its end is written.
+    open: Option<Id<Block>>,
 }
 
 /// The one open block of a builder.
@@ -105,6 +117,8 @@ impl<'program> FunctionBuilder<'program> {
             instructions: Table::new(),
             values: Table::new(),
             operands: Vec::new(),
+            cases: Vec::new(),
+            open: None,
         };
         let entry = builder.reserve(&parameters, None);
         Some((builder, entry))
@@ -142,15 +156,45 @@ impl<'program> FunctionBuilder<'program> {
     }
 
     /// Opens a reserved block, the one block open until its writer ends it.
+    ///
+    /// # Panics
+    ///
+    /// Where a block set aside is not ended: its instructions would not
+    /// be one range.
     pub fn open<'builder>(
         &'builder mut self,
         reserved: Reserved,
     ) -> BlockWriter<'builder, 'program> {
+        assert!(self.open.is_none(), "a block opened while another is open");
+        self.open = Some(reserved.block);
         let start = word(self.instructions.len());
         BlockWriter {
             builder: self,
             block: reserved.block,
             start,
+        }
+    }
+
+    /// A block whose construct began at `dominator`, a block written or
+    /// open: reserved where the first jump to it is found, so a block no
+    /// jump reaches is never made. The verifier checks the claim.
+    pub(crate) fn reserve_under(
+        &mut self,
+        dominator: Id<Block>,
+        parameters: &[MachineType],
+    ) -> Reserved {
+        self.reserve(parameters, Some(dominator))
+    }
+
+    /// The writer of the block set aside.
+    pub(crate) fn resume<'builder>(
+        &'builder mut self,
+        paused: Paused,
+    ) -> BlockWriter<'builder, 'program> {
+        BlockWriter {
+            builder: self,
+            block: paused.block,
+            start: paused.start,
         }
     }
 
@@ -184,6 +228,7 @@ impl<'program> FunctionBuilder<'program> {
             instructions: self.instructions,
             values: self.values,
             operands: self.operands,
+            cases: self.cases,
         })
     }
 }
@@ -192,6 +237,49 @@ impl BlockWriter<'_, '_> {
     #[must_use]
     pub fn parameters(&self) -> Values {
         self.builder.parameters(self.block)
+    }
+
+    /// The block written.
+    #[must_use]
+    pub(crate) fn block(&self) -> Id<Block> {
+        self.block
+    }
+
+    /// The type of a value of the function.
+    #[must_use]
+    pub(crate) fn machine_type(&self, value: Id<Value>) -> MachineType {
+        self.builder.values[value].machine_type
+    }
+
+    /// Sets the block aside, to be taken up by `resume`.
+    pub(crate) fn pause(self) -> Paused {
+        Paused {
+            block: self.block,
+            start: self.start,
+        }
+    }
+
+    /// A value no path defines.
+    pub(crate) fn undefined(&mut self, machine_type: MachineType) -> Id<Value> {
+        self.one(Operation::Undefined(machine_type), machine_type)
+    }
+
+    /// `chosen` where `condition` holds, else `other`, of their type.
+    pub(crate) fn choose(
+        &mut self,
+        condition: Id<Value>,
+        chosen: Id<Value>,
+        other: Id<Value>,
+    ) -> Id<Value> {
+        let machine_type = self.builder.values[chosen].machine_type;
+        self.one(
+            Operation::Choose {
+                condition,
+                chosen,
+                other,
+            },
+            machine_type,
+        )
     }
 
     /// A block whose construct begins here: this block is its claimed
@@ -517,6 +605,23 @@ impl BlockWriter<'_, '_> {
     fn end(self, end: End) {
         let length = word(self.builder.instructions.len()) - self.start;
         self.builder.blocks[self.block.index()].written = Some((self.start, length, end));
+        self.builder.open = None;
+    }
+
+    /// A jump on the number of `value`: to the block of its case, else to
+    /// `default`.
+    pub(crate) fn switch(self, value: Id<Value>, cases: &[(u64, Id<Block>)], default: Id<Block>) {
+        let start = word(self.builder.cases.len());
+        self.builder.cases.extend_from_slice(cases);
+        let cases = Cases {
+            start,
+            length: word(cases.len()),
+        };
+        self.end(End::Switch {
+            value,
+            cases,
+            default,
+        });
     }
 
     pub fn jump(mut self, block: Id<Block>, arguments: &[Id<Value>]) {

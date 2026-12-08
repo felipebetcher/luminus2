@@ -40,6 +40,7 @@ use crate::code::function::{
 use crate::code::program::Program;
 use crate::code::types::{MachineType, Width};
 use luminus_structures::Id;
+use luminus_structures::Set;
 use std::fmt;
 
 /// Which check of the verifier refused.
@@ -253,7 +254,7 @@ impl Verifier<'_> {
         while let Some(from) = work.pop() {
             self.block = Some(from);
             let end = self.body.end(Id::from_index(from));
-            for to in Body::successors(end) {
+            for to in self.body.successors(end) {
                 let to = to.index();
                 self.check(to < count, Check::Exists, "a block not of the function")?;
                 self.check(to != 0, Check::Reached, "an edge to the entry")?;
@@ -421,6 +422,34 @@ impl Verifier<'_> {
                     "data not of the program",
                 )?;
                 self.results(results, &[MachineType::Address])
+            }
+            Operation::Undefined(machine_type) => {
+                self.check(
+                    machine_type != MachineType::Condition,
+                    Check::Types,
+                    "an undefined condition",
+                )?;
+                self.results(results, &[machine_type])
+            }
+            Operation::Choose {
+                condition,
+                chosen,
+                other,
+            } => {
+                let condition = self.used(condition, at)?;
+                self.check(
+                    condition == MachineType::Condition,
+                    Check::Types,
+                    "a choice on no condition",
+                )?;
+                let chosen = self.used(chosen, at)?;
+                let other = self.used(other, at)?;
+                self.check(
+                    chosen == other && chosen != MachineType::Condition,
+                    Check::Types,
+                    "a choice between two types, or of conditions",
+                )?;
+                self.results(results, &[chosen])
             }
             Operation::Compare {
                 comparison,
@@ -738,6 +767,41 @@ impl Verifier<'_> {
                 )?;
                 self.jump_to(then, at)?;
                 self.jump_to(otherwise, at)
+            }
+            End::Switch {
+                value,
+                cases,
+                default,
+            } => {
+                let highest = match self.used(value, at)? {
+                    MachineType::Integer(width) => Some(width.highest()),
+                    MachineType::Byte => Some(u64::from(u8::MAX)),
+                    MachineType::Float(_)
+                    | MachineType::Vector { .. }
+                    | MachineType::Address
+                    | MachineType::Code
+                    | MachineType::Condition => None,
+                };
+                let highest = highest
+                    .ok_or_else(|| self.refuse(Check::Types, "a switch on no integer or byte"))?;
+                let mut seen = Set::new();
+                for &(number, block) in self.body.cases(cases) {
+                    self.check(
+                        number <= highest && seen.insert(number),
+                        Check::Types,
+                        "a case past the width, or written twice",
+                    )?;
+                    self.check(
+                        self.body.block(block).parameters().is_empty(),
+                        Check::Types,
+                        "a case to a block of parameters",
+                    )?;
+                }
+                self.check(
+                    self.body.block(default).parameters().is_empty(),
+                    Check::Types,
+                    "a default to a block of parameters",
+                )
             }
             End::Return(values) => self.given(self.operands(values), signature.results(), at),
             End::TailCall {

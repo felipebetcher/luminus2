@@ -82,10 +82,26 @@ impl Target {
     }
 }
 
+/// The cases of a switch in the pool of cases of a function: each a
+/// number of the value and the block it goes to.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Cases {
+    pub(crate) start: u32,
+    pub(crate) length: u32,
+}
+
 /// How a block ends.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum End {
     Jump(Target),
+    /// A jump on the number of an integer: to the block of its case, else
+    /// to `default`. No target takes an argument, so a block reached from
+    /// two cases needs no join of values.
+    Switch {
+        value: Id<Value>,
+        cases: Cases,
+        default: Id<Block>,
+    },
     /// The two targets are different blocks.
     Branch {
         condition: Id<Value>,
@@ -244,6 +260,16 @@ pub(crate) enum Operation {
     },
     /// The address of an object of the program's data.
     DataAddress(Id<Data>),
+    /// A value no path defines: a slot of a variant the constructor in
+    /// hand does not write. LLVM's `poison`.
+    Undefined(MachineType),
+    /// `chosen` where the condition holds, else `other`: a scalar of any
+    /// type but a condition.
+    Choose {
+        condition: Id<Value>,
+        chosen: Id<Value>,
+        other: Id<Value>,
+    },
     Compare {
         comparison: Comparison,
         left: Id<Value>,
@@ -387,6 +413,7 @@ pub struct Body {
     pub(crate) instructions: Table<Instruction>,
     pub(crate) values: Table<Value>,
     pub(crate) operands: Vec<Id<Value>>,
+    pub(crate) cases: Vec<(u64, Id<Block>)>,
 }
 
 impl Body {
@@ -427,15 +454,24 @@ impl Body {
         &self.operands[start..start + operands.length as usize]
     }
 
+    pub(crate) fn cases(&self, cases: Cases) -> &[(u64, Id<Block>)] {
+        let start = cases.start as usize;
+        &self.cases[start..start + cases.length as usize]
+    }
+
     /// The blocks an end goes to.
-    pub(crate) fn successors(end: End) -> impl Iterator<Item = Id<Block>> {
-        let (first, second) = match end {
-            End::Jump(target) => (Some(target.block), None),
+    pub(crate) fn successors(&self, end: End) -> impl Iterator<Item = Id<Block>> + '_ {
+        let (first, second, cases) = match end {
+            End::Jump(target) => (Some(target.block), None, &[][..]),
             End::Branch {
                 then, otherwise, ..
-            } => (Some(then.block), Some(otherwise.block)),
-            End::Return(_) | End::TailCall { .. } | End::Unreachable => (None, None),
+            } => (Some(then.block), Some(otherwise.block), &[][..]),
+            End::Switch { cases, default, .. } => (Some(default), None, self.cases(cases)),
+            End::Return(_) | End::TailCall { .. } | End::Unreachable => (None, None, &[][..]),
         };
-        first.into_iter().chain(second)
+        first
+            .into_iter()
+            .chain(second)
+            .chain(cases.iter().map(|&(_, block)| block))
     }
 }

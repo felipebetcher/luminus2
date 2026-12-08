@@ -5,7 +5,7 @@
 mod written;
 
 use luminus_backend::code::text_of_program;
-use luminus_backend::lower::{Form, NotLowered, lower};
+use luminus_backend::lower::{Form, NotLowered};
 use luminus_copies::{CType, Callee, Declared, Implementation, Node, Prototype, Row, Slot};
 use luminus_structures::Id;
 use written::{Written, int, row};
@@ -120,11 +120,12 @@ fn a_c_call_takes_its_numbers_at_their_parameters_widths() {
     );
 }
 
-/// The form a `main` that runs one statement is refused for.
+/// The form a `main` is refused for that binds one value to a slot whose
+/// shape the copies do not keep, so the value gives its own.
 fn refused(statement: impl FnOnce(&mut Written) -> Id<Node>) -> Form {
     let mut written = Written::new();
     let node = statement(&mut written);
-    match lowered(written, &[(None, node)], 0) {
+    match lowered(written, &[(Some(Slot(0)), node)], 1) {
         Err(NotLowered::Waits { form, .. }) => form,
         other => panic!("not refused by its form: {other:?}"),
     }
@@ -150,13 +151,9 @@ fn each_form_not_lowered_yet_is_refused_by_its_form() {
     assert_eq!(
         refused(|written| {
             let main = written.copies.declare_copy(None);
-            let arguments = written.copies.list(&[]);
-            written.copies.node(Node::Call {
-                callee: Callee::Copy(main),
-                arguments,
-            })
+            written.copies.node(Node::Code(Callee::Copy(main)))
         }),
-        Form::CallOfCopy
+        Form::FunctionValue
     );
     assert_eq!(
         refused(|written| {
@@ -210,28 +207,6 @@ fn each_form_not_lowered_yet_is_refused_by_its_form() {
             written.call(text_address, &[repeated])
         }),
         Form::TextNotBytes
-    );
-}
-
-/// A statement other than a bind ends the sequence where it stands, and
-/// is refused by its form too.
-#[test]
-fn a_statement_that_is_no_bind_is_refused_by_its_form() {
-    let mut written = Written::new();
-    let function = written.erased();
-    let join = written.copies.node(Node::Join { function });
-    let statements = written.copies.list(&[join]);
-    let result = written.erased();
-    let body = written.copies.node(Node::Sequence { statements, result });
-    let main = written.copies.declare_copy(None);
-    written.copies.write_body(main, (0, 0), body);
-    let refused = lower(&written.copies, main, &written.implementations);
-    assert_eq!(
-        refused.map(|_| ()),
-        Err(NotLowered::Waits {
-            form: Form::Loop,
-            declared: None
-        })
     );
 }
 

@@ -60,6 +60,12 @@ pub enum Row {
     NumberOfByte,
     /// The number of an address.
     NumberOfAddress,
+    /// The decisions of the comparisons of `fixed_integers.lus`: `.Yes`
+    /// where the comparison holds.
+    DecideLess,
+    DecideLessOrEqual,
+    DecideEqual,
+    DecideNotEqual,
     /// The operations of `floats.lus`, each of its operands, by the
     /// declaration that plays it.
     FloatOfBits,

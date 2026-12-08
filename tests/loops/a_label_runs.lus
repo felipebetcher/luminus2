@@ -1,0 +1,32 @@
+// A `match` that holds a call of its loop and is no end of the body is
+// bound in front of the code after it, which is a label its ends jump to.
+//~ RULE values.md#loop/the-translation
+(Effects, puts) = std.effects;
+(wrapping_sum) = std.fixed_integers;
+
+count_odd = function (count: u64) -> u64 {
+    n = count;
+    odd: u64 = 0;
+    fuel = every_natural_is_accessible(n = natural(n));
+    loop walk {
+        match 0 < n {
+            .No { walk.break(odd) }
+            .Yes {
+                mutable n = n - 1;
+                mutable fuel = fuel.below(_);
+            }
+        };
+        match n % 2 == 0 {
+            .Yes { mutable odd = wrapping_sum(a = odd, b = 1).sum; }
+            .No { }
+        };
+        walk()
+    }
+};
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
+    match count_odd(count = 14) == 7 {
+        .Yes { puts(text = "seven odd numbers up to 14"); } //~ PRINTS seven odd numbers up to 14
+        .No { puts(text = "the label is wrong"); }
+    }
+};

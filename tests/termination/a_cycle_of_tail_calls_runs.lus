@@ -1,0 +1,34 @@
+// A call in tail position to a function of the cycle of forward
+// declarations is a jump: a million of them run in constant stack.
+//~ RULE compilation.md#control
+(Effects, puts) = std.effects;
+
+// C's `labs`, which the checker cannot see into, so the count is a
+// number of the run and not one it computes.
+external absolute: function (x: i64) -> i64 = "labs";
+
+odd: function (n: u64) -> u64;
+
+even = function (n: u64) -> u64 {
+    match 0 < n {
+        .No { 1 }
+        .Yes { odd(n = n - 1) }
+    }
+};
+
+odd = function (n) {
+    match 0 < n {
+        .No { 0 }
+        .Yes { even(n = n - 1) }
+    }
+};
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
+    m = absolute(x = 1000000);
+    .Yes = 0 <= m else { .No { puts(text = "the count is below zero"); } };
+    (to = count) = convert(sign = .Unsigned, width = .Bits64, x = m);
+    match even(n = count) == 1 {
+        .Yes { puts(text = "a million is even"); } //~ PRINTS a million is even
+        .No { puts(text = "the cycle is wrong"); }
+    }
+};

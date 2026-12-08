@@ -501,7 +501,9 @@ impl Writer<'_> {
                         | MachineType::Condition => None,
                     },
                     Operation::DataAddress(data) => Some(format!("@d{}", data.index())),
+                    Operation::Undefined(_) => Some("poison".to_owned()),
                     Operation::Compare { .. }
+                    | Operation::Choose { .. }
                     | Operation::Call { .. }
                     | Operation::CallSymbol { .. }
                     | Operation::Binary { .. }
@@ -559,7 +561,10 @@ impl Writer<'_> {
                 End::Branch {
                     then, otherwise, ..
                 } => [Some(then), Some(otherwise)],
-                End::Return(_) | End::TailCall { .. } | End::Unreachable => [None, None],
+                // A switch's targets take no argument, so no `phi` reads it.
+                End::Switch { .. } | End::Return(_) | End::TailCall { .. } | End::Unreachable => {
+                    [None, None]
+                }
             };
             for target in targets.into_iter().flatten() {
                 incoming[target.block.index()].push((block.index(), target.arguments));
@@ -603,7 +608,7 @@ impl Writer<'_> {
         let instruction = self.body.instruction(Id::from_index(index));
         let results = instruction.results();
         match instruction.operation() {
-            Operation::Constant { .. } | Operation::DataAddress(_) => {}
+            Operation::Constant { .. } | Operation::DataAddress(_) | Operation::Undefined(_) => {}
             Operation::Compare {
                 comparison,
                 left,
@@ -653,6 +658,7 @@ impl Writer<'_> {
             | Operation::Insert { .. }
             | Operation::Mask { .. }
             | Operation::Select { .. }
+            | Operation::Choose { .. }
             | Operation::Reduce { .. }) => scalars::Scalars {
                 body: self.body,
                 literals: &self.literals,
@@ -916,6 +922,37 @@ impl Writer<'_> {
                     self.operand(condition),
                     then.block.index(),
                     otherwise.block.index()
+                );
+            }
+            End::Switch {
+                value,
+                cases,
+                default,
+            } => {
+                let width = match self.body.machine_type(value) {
+                    MachineType::Integer(width) => width,
+                    MachineType::Byte
+                    | MachineType::Float(_)
+                    | MachineType::Vector { .. }
+                    | MachineType::Address
+                    | MachineType::Code
+                    | MachineType::Condition => Width::Bits8,
+                };
+                let text = type_text(self.body.machine_type(value));
+                let cases: Vec<String> = self
+                    .body
+                    .cases(cases)
+                    .iter()
+                    .map(|&(number, to)| {
+                        format!("{text} {}, label %b{}", literal(number, width), to.index())
+                    })
+                    .collect();
+                let _ = writeln!(
+                    self.out,
+                    "  switch {}, label %b{} [ {} ]",
+                    self.typed(value),
+                    default.index(),
+                    cases.join(" ")
                 );
             }
             End::Return(values) => {

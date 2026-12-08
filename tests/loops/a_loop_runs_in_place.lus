@@ -1,0 +1,27 @@
+// A loop runs in place: its written variables are carried from turn to
+// turn, a call of its name jumps to the top, and its exit leaves it.
+//~ RULE values.md#loop
+(Effects, puts) = std.effects;
+(wrapping_sum) = std.fixed_integers;
+
+sum_below = function (count: u64) -> u64 {
+    n = count;
+    total: u64 = 0;
+    loop add {
+        match 0 < n {
+            .No { total }
+            .Yes {
+                mutable total = wrapping_sum(a = total, b = n).sum;
+                mutable n = n - 1;
+                add()
+            }
+        }
+    }
+};
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
+    match sum_below(count = 10) == 55 {
+        .Yes { puts(text = "the loop summed 55"); } //~ PRINTS the loop summed 55
+        .No { puts(text = "the loop is wrong"); }
+    }
+};

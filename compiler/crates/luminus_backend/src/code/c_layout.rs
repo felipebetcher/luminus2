@@ -25,7 +25,7 @@ use luminus_copies::CType;
 /// The most leaves a value of the code form is held as.
 // tidy(constant): where a value is held in memory and not as its leaves (`lib.rs`), which changes
 // no answer
-const MOST_LEAVES: usize = 4096;
+pub(crate) const MOST_LEAVES: usize = 4096;
 
 /// A scalar of a C type, at its offset.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

@@ -422,8 +422,22 @@ impl Scalars<'_> {
                     type_text(MachineType::Float(to))
                 )
             }
+            Operation::Choose {
+                condition,
+                chosen,
+                other,
+            } => {
+                let text = type_text(self.body.machine_type(chosen));
+                format!(
+                    "select i1 {}, {text} {}, {text} {}",
+                    self.operand(condition),
+                    self.operand(chosen),
+                    self.operand(other)
+                )
+            }
             Operation::Constant { .. }
             | Operation::DataAddress(_)
+            | Operation::Undefined(_)
             | Operation::Compare { .. }
             | Operation::Call { .. }
             | Operation::CallSymbol { .. } => return,

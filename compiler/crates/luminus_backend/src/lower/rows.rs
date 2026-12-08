@@ -54,7 +54,6 @@
 //!
 //! Time: O(1) for each row.
 
-use crate::code::c_layout::c_layout;
 use crate::code::function::Value;
 use crate::code::function::{Float, Reduction};
 use crate::code::{
@@ -122,6 +121,29 @@ fn result_field(prototype: &Prototype) -> Option<&CType> {
     }
 }
 
+/// A decision of a comparison: the tag of `.Yes`, 0, where it holds, and
+/// of `.No`, 1, where it does not, at the width of the tag of `Decision`
+/// its prototype gives.
+fn decide(
+    writer: &mut BlockWriter<'_, '_>,
+    prototype: &Prototype,
+    comparison: Comparison,
+    left: Id<Value>,
+    right: Id<Value>,
+) -> Result<Vec<Id<Value>>, &'static str> {
+    let tag = match prototype.result() {
+        Some(CType::Variant { tag: 1, .. }) => Width::Bits8,
+        Some(CType::Variant { tag: 2, .. }) => Width::Bits16,
+        Some(CType::Variant { tag: 4, .. }) => Width::Bits32,
+        Some(CType::Variant { tag: 8, .. }) => Width::Bits64,
+        _ => return Err("a decision of no tag"),
+    };
+    let holds = writer.compare(comparison, left, right);
+    let yes = writer.constant(MachineType::Integer(tag), 0);
+    let no = writer.constant(MachineType::Integer(tag), 1);
+    Ok(vec![writer.choose(holds, yes, no)])
+}
+
 /// What the operations that cannot pass their width carry: `nuw` on an
 /// unsigned type, `nsw` on a signed one.
 fn fits(signed: bool) -> NoWrap {
@@ -144,6 +166,7 @@ pub(super) fn instruction(
     row: Row,
     prototype: &Prototype,
     operands: &[Id<Value>],
+    expected: &[MachineType],
 ) -> Result<Vec<Id<Value>>, &'static str> {
     let fault = "an operation over scalars given what its row does not take";
     let one = |place: usize| operands.get(place).copied().ok_or(fault);
@@ -239,6 +262,26 @@ pub(super) fn instruction(
         }
         (Row::Extract, Some(_)) => vec![writer.extract(one(0)?, one(1)?)],
         (Row::Insert, Some(_)) => vec![writer.insert(one(0)?, one(2)?, one(1)?)],
+        (Row::DecideLess, Some((signed, _))) => decide(
+            writer,
+            prototype,
+            Comparison::Less { signed },
+            one(0)?,
+            one(1)?,
+        )?,
+        (Row::DecideLessOrEqual, Some((signed, _))) => decide(
+            writer,
+            prototype,
+            Comparison::LessOrEqual { signed },
+            one(0)?,
+            one(1)?,
+        )?,
+        (Row::DecideEqual, Some(_)) => {
+            decide(writer, prototype, Comparison::Equal, one(0)?, one(1)?)?
+        }
+        (Row::DecideNotEqual, Some(_)) => {
+            decide(writer, prototype, Comparison::NotEqual, one(0)?, one(1)?)?
+        }
         (Row::LanesLess, Some((signed, _))) => {
             vec![writer.mask(Comparison::Less { signed }, one(0)?, one(1)?)]
         }
@@ -278,11 +321,8 @@ pub(super) fn instruction(
             }
         }
     };
-    let expected = prototype
-        .result()
-        .and_then(|result| c_layout(result)?.leaves())
-        .ok_or(fault)?;
-    if expected.len() != leaves.len() {
+    let given_back = leaves.iter().map(|&leaf| writer.machine_type(leaf));
+    if !given_back.eq(expected.iter().copied()) {
         return Err(fault);
     }
     Ok(leaves)

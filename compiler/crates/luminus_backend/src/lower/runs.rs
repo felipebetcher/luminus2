@@ -1,0 +1,120 @@
+//! How each declared function the copies call runs: a row lowered in
+//! place, a row that is an instruction, or a call of a C symbol declared
+//! in the program, read off the backend's table and the prototypes the
+//! copies keep.
+//!
+//! **The address of a text is a function of its bytes.** `text_address`
+//! lays one object of read-only data for each distinct list of bytes of a
+//! program, its bytes and one zero after them (`Program::data`), and the
+//! emitter writes it `private unnamed_addr constant`, which lets LLVM and
+//! the linker merge it with an equal object or lay it inside another. The
+//! text allows both: "Two constants with equal values may share an
+//! address" (`language/values.md`, Constants and keys), so "two addresses
+//! in read-only static data are not apart by their allocations"
+//! (`language/memory.md`). No program can conclude that two texts have
+//! different addresses, or that one does not lie inside another, so no
+//! program prints otherwise under either choice, and no test can show
+//! one. `constant_address` is the same shape for a value's bytes, a row
+//! beside `TextAddress` once B.10 lays constants.
+//!
+//!
+//! Time: O(the declared functions), and O(the bytes) of a text. Space:
+//! one entry for each declared function.
+
+use crate::code::Program;
+use crate::code::declarations::Symbol;
+use crate::lower::not_lowered::{Form, NotLowered, waits};
+use luminus_copies::{CType, Copies, Implementation, Node, Prototype, Row};
+use luminus_structures::Id;
+
+/// C's `int`, which `puts` gives.
+const INT: CType = CType::Number {
+    bytes: 4,
+    signed: true,
+};
+
+/// How each declared function the copies call runs.
+pub(super) enum Runs {
+    /// A row lowered in place.
+    Row(Row),
+    /// A row that is an instruction, at the sign and the width of the
+    /// operands of its prototype.
+    Instruction { row: Row, prototype: Prototype },
+    /// A call of a C symbol of a prototype, its results the call's leaves
+    /// where `kept`.
+    Call {
+        symbol: Id<Symbol>,
+        prototype: Prototype,
+        kept: bool,
+    },
+    /// A C symbol whose prototype the copies do not keep.
+    NoPrototype,
+    /// A declared function of the library with no row.
+    NoRow,
+}
+
+/// How each declared function runs, its C symbol declared in the program.
+pub(super) fn declare_symbols(
+    copies: &Copies,
+    implementations: &[Option<Implementation>],
+    program: &mut Program,
+) -> Vec<Runs> {
+    let mut call = |name: &[u8], prototype: &Prototype, kept| Runs::Call {
+        symbol: program.symbol(name, prototype.clone()),
+        prototype: prototype.clone(),
+        kept,
+    };
+    (0..copies.declared_count())
+        .map(|index| {
+            let prototype = copies.declared(Id::from_index(index)).prototype.as_ref();
+            match (implementations.get(index).cloned().flatten(), prototype) {
+                // `puts` is the C function of that name (`compilation.md`,
+                // Declared functions), which gives an `int`.
+                (Some(Implementation::Row(Row::Puts)), _) => call(
+                    b"puts",
+                    &Prototype::new(vec![CType::Address], None, Some(INT)),
+                    false,
+                ),
+                (Some(Implementation::Row(row @ (Row::Exit | Row::TextAddress))), _) => {
+                    Runs::Row(row)
+                }
+                (Some(Implementation::Row(row)), Some(prototype)) => Runs::Instruction {
+                    row,
+                    prototype: prototype.clone(),
+                },
+                (Some(Implementation::Row(_)), None) => Runs::NoPrototype,
+                (Some(Implementation::Symbol(name)), Some(prototype)) => {
+                    call(&name, prototype, true)
+                }
+                (Some(Implementation::Symbol(_)), None) => Runs::NoPrototype,
+                (None, _) => Runs::NoRow,
+            }
+        })
+        .collect()
+}
+
+/// The bytes of a text, and one zero after them.
+pub(super) fn text_bytes(copies: &Copies, text: Id<Node>) -> Result<Vec<u8>, NotLowered> {
+    let Node::Items(items) = copies.read(text) else {
+        return Err(waits(Form::TextNotBytes));
+    };
+    let items = copies.items(items);
+    let mut bytes = Vec::with_capacity(items.len() + 1);
+    for &item in items {
+        let Node::Number {
+            negative: false,
+            magnitude,
+        } = copies.read(item)
+        else {
+            return Err(waits(Form::TextNotBytes));
+        };
+        let byte = match copies.words(magnitude) {
+            [] => 0,
+            [word] => u8::try_from(*word).map_err(|_| NotLowered::Fault("a byte past 255"))?,
+            _ => return Err(NotLowered::Fault("a byte past 255")),
+        };
+        bytes.push(byte);
+    }
+    bytes.push(0);
+    Ok(bytes)
+}
