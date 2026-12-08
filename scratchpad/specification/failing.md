@@ -5,10 +5,10 @@ program below was run there, with
 `compiler/target/debug/luminus check --root std=library PATH`, and the
 meetings with the net, `pairs=all`. Git keeps what was closed.
 
-The quick run passes: `programs: 898 programs, 0 failed, 0 owed`. `OWED`
+The quick run passes: `programs: 921 programs, 0 failed, 0 owed`. `OWED`
 is empty, and so is `tests/meetings/waits.txt`. What fails is in two
-places: the closing run (the meetings of B1, and E1 under the plain
-tuning), and the small programs below, which no test holds.
+places: the closing run (E1 under the plain tuning), and the small
+programs below, which no test holds.
 
 "Read" means the function named was read and the claim follows from it.
 "Probed" means small programs were run to narrow it. "Not read" means
@@ -21,7 +21,6 @@ right at run time: the text has no proof for it.
 | # | What | Today | Cause | Size | Difficulty | Matters for |
 |---|---|---|---|---|---|---|
 | A1 | A mend beside a token neither proved the same nor apart | accepted, as the text now says (tokens.md, The address) | read: `address.rs`, `by_address` reports a doubt only where nothing answers | a test | the text decided; the program of the entry is owed as a test | neither |
-| B1 | The 20 meetings of `mend_named_by_a_field` under `through-loop` | LUS4018 in 14, LUS2002 in 6 | read and fixed on the branch `f6/parts-over-carried-values-on-main` (`a6f9d28f5`): F.6, and what a keeping meets taken back from the step; the quick run passes there, and the 20 are 0 | 7 files, 261 lines in, 78 out, built | designed (`b1-design.md`, F.9); lands once the design is read | neither; the closing run |
 | B19 | A loop given as an argument of a call | LUS9003, "the checker gave a rule a part walked in another place" | not read | unknown | needs reading | neither |
 | B20 | A loop bound with no type inside a block or a loop, its type fixed by what follows | LUS9003 at `decision.rs:407` in a block; LUS4018 in a loop | not read | unknown | needs reading | neither |
 | B21 | A hole of an erased binder decided in a build, the call under a `match` whose branches act | LUS4021 at the `match` around it | probed: the fault is said where the solution of the hole is written back (`solve_written`), at a call that looks (`call.rs`, `Function::ends`); `luminus check` accepts it | unknown | needs reading | neither; six meetings of a test written with the hole |
@@ -78,51 +77,6 @@ step = function (n: Natural, pair: Pointer(Pair), places: ghost Pair, record: Ac
 ```
 
 ## Refused where the text accepts
-
-### B1. The 20 meetings of `mend_named_by_a_field` under `through-loop`
-
-`cargo test -p luminus_cli --test programs -- net=meetings pairs=all
-memory/mend_named_by_a_field` says 20 failed, the 20 of
-`scratchpad/structure/pairs/memory.txt`: LUS4018 in 14, and LUS2002 in 6
-(`through-loop` with `under-waiting-match`, `under-default` or
-`binding-with-else`, in either order). Each meeting is the program with
-the value of a statement passed through a loop that leaves at once.
-
-The program carries a record whose field `shell` names the field `key`
-before it (`taken = [.(key)]`). The head made the part for `taken` a
-function of the written variables and the opened binder alone, so the
-mend, which cannot wait, could not keep it. The fix of `b1-design.md`,
-The second cause, is built on the branch `f6/parts-over-carried-values`
-(`8e980ec0c`): a part is a function of the binders before its value, the
-values carried before it too, and six readers change, the sixth `holds`,
-where a turn gives the binder of `key` back. There the 20 are 0, the
-folders `matching`, `tokens` and `memory` pass, and a real loop that
-carries such a record passes, mended at its exit.
-
-`library/stream.lus` then said LUS2001 at the turn of its loop `writes`.
-Probed: no step read the index of its log. Keeping an address part wrote
-its value at the entry over the body's binders, whose types hold the
-log's part, and the door took what that writing met for what the step
-read, and kept the log's part too. `keeps` now takes back what the
-keeping met (`b1-design.md`, F.9). With that, on the branch
-`f6/parts-over-carried-values-on-main` (`a6f9d28f5`), `stream.lus` and
-`examples/halves.lus` pass, the quick run passes (912 programs, 0
-failed), and the 20 meetings are 0. The rest of the text's rule, that a
-step "keeps nothing for" an index at a log, is designed there and changes
-only where an error is said.
-
-```
-(Pointer, Access, Shell) = std.memory;
-external Key: tracked Type;
-#[instance]
-external no_mask_of_key: NoMask(Key);
-Locked = type { (count: u64, key: Key) };
-mended = function (at: Pointer(Locked), v: ghost Locked,
-    parts: (count: Access(at.count.pointer, v.count), key: Key, shell: Shell(at, v, taken = [.(key)])))
-    -> (whole: Access(at, v)) {
-    { meeting: (whole: Access(at, v)) = loop meeting_loop { meeting_loop.break((whole = _)) }; meeting } // LUS4018
-};
-```
 
 ### B2. M2: an entry that waits for its type and holds a call
 
@@ -652,7 +606,7 @@ tuple of the meeting a telescope as the binders a call finds are. Then
 gives it at each end. A loop's
 exits meet so too: a shell carried through a loop and mended after it
 is refused the same way, and mended at the exit inside the loop it
-passes (B1, on its branch).
+passes.
 
 ```
 (Pointer, Access, Shell) = std.memory;
