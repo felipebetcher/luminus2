@@ -837,8 +837,12 @@ a copy: a loop's carried tokens (`handed_locals`, at its entry), a
 meeting's `starts` (where its paths begin) and its `crossing` (fixed
 at its first end). Each is stale where a part walked later places a
 use before its point, as moves put in front. Then the loop's entry,
-the meeting's logs and the answers of later ends read it. This was
-read, not counted. `search/request.rs` (`sorted`) is a second copy of
+the meeting's logs and the answers of later ends read it. Counted
+(5.3): read again at its point, each copy was the same at all 5,281
+reads of the quick run and of the five programs below. What crosses
+is made after the press, where no request on the path waits; a label
+copies no token. A claim outstanding across the point of the starts or
+of a join's carried tokens is the case left (`failing.md`). `search/request.rs` (`sorted`) is a second copy of
 the list's reading, with where each spent token went, and
 `token_facts.rs` (`held`) a third, narrower one.
 
@@ -917,6 +921,44 @@ are two rules the hiding of named fields stood in for:
   as written is refused, or the text means a record built and named to
   be given is no candidate. That is the owner's to decide, before the
   list can be the count's.
+
+**Landed.** Five commits on `main`, in order:
+- **The search's split.** The search joined held pieces that each held
+  the part asked. The text makes each an answer (What a request takes;
+  The search: "several answer: LUS4020"), so now each answers alone,
+  and pieces are joined only where none does
+  (`two_pieces_that_each_answer.lus`). Where the scope contradicts,
+  every piece proves below, and the contradiction answers (Where the
+  hypotheses contradict). The mend's field reads that answer as a
+  token: `pairs.sh` found 14 meetings that said LUS4020 or LUS4018.
+- **5.1.** What a path gives is a setting for the extent of its close
+  (`Giving`). The list and the search's sort skip it.
+- **The move**, with 5.2. By the text, `mutex_counter` at line 107 has
+  two candidates for `for_second`'s `stake` and `seen`: the halves left
+  with no name, and `for_first`'s fields. So it is LUS4020, where the
+  compiler had joined the pieces (LUS4001 at line 108). The example now
+  starts the first thread before it builds the second state.
+  `a_field_of_a_record_answers.lus` shows three ways: both built with
+  the fields found (LUS4020), both built with each half named by
+  `split_stake` (accepted), and in turn (accepted).
+- **The copies' reasons** (5.3, above).
+
+`pairs.sh` found two defects of the driver's verdict in 152
+meetings of `tokens/`, fixed in the move:
+- A token bound around a loop and read by a lambda inside it was read
+  as around the lambda, beside the loop's binder that stands for it.
+  A token is around a lambda only where every function between is a
+  lambda.
+- A field named in a branch that had ended was still named in the next
+  branch. Every binder is now kept in a scope list that a branch or a
+  function closes, and only those name a slot.
+
+The move deletes the questions nobody asked once the list read
+`Slotted`: `spent_through_field`, `opened_into_names` and the driver's
+`Opened` question. The answers kept for the replay are plain data
+(`paths/answers.rs`), and `Slotted` is the uses' own
+(`replay/uses.rs`). Nothing in the crate's cycle names
+`paths/questions.rs` now, so the cycle is 26 modules again.
 
 ### The commits, in order
 
