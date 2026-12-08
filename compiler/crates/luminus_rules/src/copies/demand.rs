@@ -114,9 +114,13 @@ impl<'s> Check<'s> {
         while let Some(waiting) = work.pop() {
             let copy = match waiting {
                 Waiting::Member(copy, _) => copy,
-                Waiting::Function(closure, id) => {
-                    let walked =
-                        self.walk_function((layout, None), (closure, id), &mut work, &mut crossed);
+                Waiting::Function(closure, type_, id) => {
+                    let walked = self.walk_function(
+                        (layout, None),
+                        (closure, type_, id),
+                        &mut work,
+                        &mut crossed,
+                    );
                     if let Some(fails) = Self::fails_of(walked)? {
                         return Ok(Copied {
                             stopped: Some((fails, member)),
@@ -280,12 +284,13 @@ impl<'s> Check<'s> {
     }
 
     /// The id of a function written in a body that a value the checker
-    /// computed carries, a closure: the copy declared before whose
-    /// closure converts with it, or a new one, which goes on `work`.
+    /// computed carries, a closure, given the type it stands at where the
+    /// walk knows it: the copy declared before whose closure converts with
+    /// it, or a new one, which goes on `work`.
     pub(super) fn function_written(
         &mut self,
         writing: &mut Writing,
-        closure: Value,
+        (closure, type_): (Value, Option<Value>),
         work: &mut Work,
     ) -> Result<Id<luminus_copies::Copy>, Wrong> {
         for index in 0..writing.functions_written().len() {
@@ -296,7 +301,7 @@ impl<'s> Check<'s> {
             }
         }
         let id = writing.declare_function(closure);
-        work.push(Waiting::Function(closure, id));
+        work.push(Waiting::Function(closure, type_, id));
         Ok(id)
     }
 

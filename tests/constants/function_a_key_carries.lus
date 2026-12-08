@@ -1,0 +1,16 @@
+//~ BUILD
+//~ RULE compilation.md#layout
+// A function written in a body that a key carries, called through a field
+// of the record, is a copy of its own: its result has a layout, read off
+// the type of the field it is called through, as every result that runs
+// has one.
+(Effects, puts) = std.effects;
+
+Ops = type { (step: function (n: u64) -> u64, size: u64) };
+
+stepped = function (k: constant Ops, x: u64) -> u64 { k.step(n = x) };
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
+    three = stepped(k = Ops.(step = function (n: u64) -> u64 { n }, size = 1), x = 3);
+    puts(text = "stepped");
+};

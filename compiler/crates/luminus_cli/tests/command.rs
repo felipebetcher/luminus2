@@ -482,6 +482,33 @@ fn dump_copies_walks_one_copy_for_each_instance() {
 }
 
 #[test]
+fn dump_copies_lays_out_the_result_of_a_function_written_in_a_body() {
+    // A function written in a body is a copy of its own, whose result is
+    // laid out from the type it is called through: the field of a record
+    // a key carries, and the order `binary_search` reads off its key.
+    let (status, written) = run(
+        &["dump", "copies"],
+        &[],
+        "constants/function_a_key_carries.lus",
+    );
+    assert_eq!(status, 0, "{written}");
+    assert!(
+        written.contains("function: 1 slots, of which 1 binders, [#0] -> #0\n"),
+        "{written}"
+    );
+    let (status, written) = run(&["dump", "copies"], &[], "../examples/binary_search.lus");
+    assert_eq!(status, 0, "{written}");
+    let functions: Vec<&str> = written
+        .lines()
+        .filter(|line| line.starts_with("copy #") && line.contains(" function:"))
+        .collect();
+    assert!(!functions.is_empty(), "{written}");
+    for line in functions {
+        assert!(!line.ends_with("-> _"), "a result with no layout: {line}");
+    }
+}
+
+#[test]
 fn a_build_walks_each_copy_once_from_every_root() {
     // `main` and the symbol `twice` both reach `kept`: one walk, one set
     // of copies, so `kept` is one copy, walked by `main`, the first root.

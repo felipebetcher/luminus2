@@ -17,7 +17,6 @@ use luminus_rules_block_in_work::layer::HoldsWork;
 use luminus_rules_conversion::layer::HoldsConverting;
 use luminus_rules_conversion::rules_only::ConstructorsForRules;
 use luminus_rules_conversion::rules_only::TelescopeForRules;
-use luminus_rules_conversion::weak_head::SettledHead;
 use luminus_rules_use_count::layer::HoldsCounting;
 use luminus_rules_use_count::log::Given;
 use luminus_rules_use_count::rules_only::CompiledForRules;
@@ -29,10 +28,6 @@ use crate::admission::check::Check;
 use crate::value::{Environment, Instance, RigidNode, Value};
 use luminus_rules_block_in_work::run::{Refusal, Rule, Wrong};
 use luminus_rules_conversion::class::Held;
-
-/// How each field of a value is held in the program, none where it is
-/// erased, with its type.
-type FieldsHeld = Vec<(Option<Held>, Value)>;
 
 /// Where the value a case takes apart is, for a build.
 #[derive(Clone, Copy)]
@@ -46,64 +41,6 @@ enum Taken {
 }
 
 impl<'s> Check<'s> {
-    /// How each of the first `count` fields of a value of `type_` is held
-    /// in the program, none where it is erased, with its type: of a tuple,
-    /// or of the constructor of that number, or of the one constructor of
-    /// a `type` where none is given. The fields are given their values
-    /// where they are known, new variables where not. None where the type
-    /// is of no such form.
-    pub(super) fn fields_held(
-        &mut self,
-        type_: Value,
-        constructor: Option<luminus_terms::ConstructorNumber>,
-        values: Option<&[Value]>,
-        count: usize,
-    ) -> Rule<Option<FieldsHeld>> {
-        let settled = self.converting().settled_head(type_)?;
-        let mut telescope = match (settled.head(), constructor) {
-            (SettledHead::TupleType(closure), None) => self.converting().telescope_of(closure)?,
-            _ => {
-                let Some(former) = settled.member_applied(self.machine.region()) else {
-                    return Ok(None);
-                };
-                let mentions = self
-                    .machine
-                    .constructor_mentions(&self.writer, former.mention());
-                let mention = match (constructor, &mentions[..]) {
-                    (Some(number), _) => number.item(&mentions).copied(),
-                    (None, [one]) => Some(*one),
-                    (None, _) => None,
-                };
-                let Some(mention) = mention else {
-                    return Ok(None);
-                };
-                let (Some(telescope), _) = self.converting().fields_of(former, mention)? else {
-                    return Ok(None);
-                };
-                telescope
-            }
-        };
-        let mut fields = Vec::with_capacity(count);
-        for field in 0..count {
-            if telescope.given() >= telescope.count() {
-                return Ok(None);
-            }
-            let mark = self.converting().next_binder(&telescope)?.mark;
-            let type_ = self.converting().parameter(&telescope)?;
-            let held =
-                self.counting()
-                    .held_where_given(Held::Linear, type_, mark, Given::field())?;
-            fields.push((held, type_));
-            match values.and_then(|values| values.get(field)) {
-                Some(&value) => self.converting().give(&mut telescope, value)?,
-                None => {
-                    self.converting().bind(&mut telescope)?;
-                }
-            }
-        }
-        Ok(Some(fields))
-    }
-
     /// Places the names a build binds to the fields of a value in a slot
     /// of the frame, each where the type says it is held: a new slot bound
     /// to the field, or erased. The statements binding them, in order.
@@ -240,7 +177,7 @@ impl<'s> Check<'s> {
                         if let Some(stuck) = self.counting().stuck_at(bound, Some(type_))? {
                             return Ok(Some(CopyFails::Stuck(stuck)));
                         }
-                        place(&mut writes, given, Placed::Known);
+                        place(&mut writes, given, Placed::Known(Some(type_)));
                     } else if let Some(held) = self.counting().held_where_given(
                         Held::Linear,
                         type_,
@@ -307,7 +244,7 @@ impl<'s> Check<'s> {
                             written.push(Written::Bind(
                                 match placed {
                                     Placed::Slot(slot) => Some(slot),
-                                    Placed::Erased | Placed::Known | Placed::Join(_) => None,
+                                    Placed::Erased | Placed::Known(_) | Placed::Join(_) => None,
                                 },
                                 node,
                             ));
@@ -327,8 +264,13 @@ impl<'s> Check<'s> {
                             _ => None,
                         };
                         match (opened, fields) {
-                            (Some(Placed::Erased), _) | (Some(Placed::Known), _) => {
-                                let placed = opened.unwrap_or(Placed::Erased);
+                            (Some(Placed::Erased), _) | (Some(Placed::Known(_)), _) => {
+                                // A field of a value known is known, of a
+                                // type this place does not keep.
+                                let placed = match opened {
+                                    Some(Placed::Known(_)) => Placed::Known(None),
+                                    _ => Placed::Erased,
+                                };
                                 for field in 0..names {
                                     writing.place(frame, given + field, placed);
                                 }
@@ -811,7 +753,7 @@ impl<'s> Check<'s> {
         };
         match placed {
             Some(Placed::Erased) => return Ok(Taken::Erased),
-            Some(Placed::Known) => return Ok(Taken::Known),
+            Some(Placed::Known(_)) => return Ok(Taken::Known),
             Some(Placed::Slot(slot)) => {
                 let mut type_ = writing.slot_type(slot);
                 // Each field taken, held as the type it is taken from says.
@@ -867,7 +809,7 @@ impl<'s> Check<'s> {
         let mut nodes = Vec::with_capacity(fields as usize);
         for field in 0..fields {
             let placed = match (at, &held) {
-                (Taken::Known, _) => Placed::Known,
+                (Taken::Known, _) => Placed::Known(None),
                 (Taken::Runs(_), Some(held)) => match held.get(field as usize) {
                     Some(&(Some(held), type_)) => writing.held(held, type_),
                     Some((None, _)) | None => Placed::Erased,

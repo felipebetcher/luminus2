@@ -48,8 +48,9 @@ pub(super) enum Waiting {
     /// build writes it.
     Member(Copy, Option<Id<luminus_copies::Copy>>),
     /// A function written in a body, a closure a value the checker
-    /// computed carries, with its id.
-    Function(Value, Id<luminus_copies::Copy>),
+    /// computed carries, with the type it stands at where the walk knows
+    /// it, and its id.
+    Function(Value, Option<Value>, Id<luminus_copies::Copy>),
 }
 
 /// The copies waiting to be walked.
@@ -62,8 +63,9 @@ pub(super) enum Placed {
     Slot(Slot),
     /// Not in the program at the copy.
     Erased,
-    /// A value the checker computed, written where it is read.
-    Known,
+    /// A value the checker computed, written where it is read, with its
+    /// type where the walk knows it.
+    Known(Option<Value>),
     /// A join point or a label, by the statement that binds it.
     Join(Id<Node>),
 }
@@ -205,7 +207,7 @@ impl Writing {
     /// written in a body, a value of its environment; elsewhere, nowhere
     /// the walk writes.
     pub(super) fn outside(&self) -> Option<Placed> {
-        self.in_function.then_some(Placed::Known)
+        self.in_function.then_some(Placed::Known(None))
     }
 
     /// The place of a binder held so at the copy, with its type: a new
@@ -227,7 +229,7 @@ impl Writing {
     pub(super) fn binder_node(&mut self, placed: Placed) -> Id<Node> {
         self.copies.node(match placed {
             Placed::Slot(slot) => Node::Local(slot),
-            Placed::Erased | Placed::Known | Placed::Join(_) => Node::Erased,
+            Placed::Erased | Placed::Known(_) | Placed::Join(_) => Node::Erased,
         })
     }
 

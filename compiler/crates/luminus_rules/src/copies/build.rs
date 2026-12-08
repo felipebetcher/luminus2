@@ -154,14 +154,14 @@ impl<'s> Check<'s> {
                     );
                     (walked, owner)
                 }
-                Waiting::Function(closure, id) => {
+                Waiting::Function(closure, type_, id) => {
                     // A function written in a body is met in a copy's walk.
                     let Some(owner) = member.clone() else {
                         return Err(Wrong::malformed());
                     };
                     let walked = self.walk_function(
                         (layout, Some(&mut *writing)),
-                        (closure, id),
+                        (closure, type_, id),
                         work,
                         crossed,
                     );

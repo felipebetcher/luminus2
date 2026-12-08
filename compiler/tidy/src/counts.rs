@@ -26,7 +26,7 @@ pub(crate) const COUNTS: &[(&str, Group, u32)] = &[
     ("//! costless", Group::Run, 2),
     ("//! mentions_role", Group::Checker, 5),
     ("//! raw_constructor_number", Group::Base, 2),
-    ("//! raw_constructor_number", Group::Rules, 3),
+    ("//! raw_constructor_number", Group::Rules, 4),
     ("//! raw_constructor_number", Group::Checker, 1),
     ("//! reads_origin", Group::Checker, 4),
     ("//! reads_origin", Group::Run, 1),

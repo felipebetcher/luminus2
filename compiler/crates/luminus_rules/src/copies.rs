@@ -76,6 +76,8 @@ mod build;
 mod cases;
 mod cycles;
 mod demand;
+mod fields;
+mod primitives;
 mod walk;
 mod writing;
 
