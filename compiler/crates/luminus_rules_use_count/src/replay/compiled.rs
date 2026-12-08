@@ -251,9 +251,14 @@ impl<'s> Counting<'_, 's> {
     /// definition in work, which each copy gives a value: it is one, or
     /// its head is one (a call through a key, a `match` on one), or it is
     /// a call that does not unfold, a former or a tuple type, and names
-    /// one. O(the value).
+    /// one. An unknown is a fault here, not a value with no layout: only
+    /// the replay of what is finished asks (the search's driver runs the
+    /// uses alone, `replay.rs`, `each!`), and its answer is said to the
+    /// program (LUS6002), so one that a later solution would change may
+    /// not be given. No program reaches it. O(the value).
     // tidy(decides spine_step): whether the head of a value a copy computes is a constant
-    // tidy(as_it_stands): unlisted before `Value` was closed
+    // tidy(as_it_stands): the replay of what is finished reads it; an unknown is a fault, refused
+    // where it is met
     fn waits_on_constant(&mut self, value: Value) -> Result<bool, Wrong> {
         Ok(match self.converting().weak_head(value)?.as_it_stands() {
             ValueForm::Local(local) => self.is_constant(local),
@@ -265,8 +270,8 @@ impl<'s> Counting<'_, 's> {
                 match self.machine.region()[at].head() {
                     Head::Local(local) => self.is_constant(local),
                     Head::Definition(_) | Head::Member(_) => self.names_a_constant(value)?,
-                    Head::Unknown(_)
-                    | Head::Cast(_)
+                    Head::Unknown(_) => return Err(Wrong::malformed()),
+                    Head::Cast(_)
                     | Head::Ap(_)
                     | Head::Decided(_)
                     | Head::Unopened(_)
@@ -283,10 +288,10 @@ impl<'s> Counting<'_, 's> {
             | ValueForm::FunctionType(_)
             | ValueForm::Function(_)
             | ValueForm::Tuple(_)
-            | ValueForm::Unknown(_)
             | ValueForm::Suspended(_)
             | ValueForm::Over(_)
             | ValueForm::Literal(_) => false,
+            ValueForm::Unknown(_) => return Err(Wrong::malformed()),
         })
     }
 

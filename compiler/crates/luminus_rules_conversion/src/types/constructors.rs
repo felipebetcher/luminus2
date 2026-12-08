@@ -191,7 +191,10 @@ pub trait ConstructorsForRules<'s> {
     fn needs_tag(&mut self, former: Global) -> Result<bool, Refusal>;
     /// The binders of a constructor of a `type` applied, the parameters
     /// of the type given: its fields are those left. None for a
-    /// constructor with no binder.
+    /// constructor with no binder. `FieldCount` where the former is given
+    /// fewer arguments than it has parameters or one does not fit; a
+    /// fault where the declared type is no function type, which the rule
+    /// of a constructor refused.
     fn fields_of(
         &mut self,
         former: RigidNode,
@@ -349,8 +352,8 @@ impl<'s> ConstructorsForRules<'s> for Converting<'_, 's> {
         Ok(meet)
     }
 
-    // tidy(as_it_stands): answered now, and nothing checks it later: a solution of the unknown
-    // declared type to a function type would give the fields that `Wrong::FieldCount` refuses
+    // tidy(as_it_stands): the declared type of a constructor, which the rule of a constructor
+    // settled as a function type over the former's parameters (`declarations.rs`, `constructor`)
     fn fields_of(
         &mut self,
         former: RigidNode,
@@ -373,6 +376,8 @@ impl<'s> ConstructorsForRules<'s> for Converting<'_, 's> {
                 Some(telescope)
             }
             _ if parameters == 0 => None,
+            // The rule of a constructor refused any other type where the
+            // former has parameters: an unknown here is a fault.
             ValueForm::Sort(..)
             | ValueForm::Function(_)
             | ValueForm::Rigid(_)
@@ -384,7 +389,7 @@ impl<'s> ConstructorsForRules<'s> for Converting<'_, 's> {
             | ValueForm::Neutral(_)
             | ValueForm::Suspended(_)
             | ValueForm::Over(_)
-            | ValueForm::Literal(_) => return Err(Wrong::FieldCount),
+            | ValueForm::Literal(_) => return Err(Wrong::malformed()),
         };
         Ok((telescope, declared))
     }

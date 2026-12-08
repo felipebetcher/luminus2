@@ -1982,26 +1982,6 @@ later in the statement fixes the unknown. Keeping it as a step is the
 change Order 4 of the order tried for a form, which made 7 programs
 fault with LUS9003.
 
-## Readers of a value as it stands with no reason yet
-
-`Value` is closed (`luminus_values`, `value.rs`): above values, a value's
-head is read through `Settled` or through `Value::as_it_stands`, and the
-tidy lists each reader of the second with its reason. These two read a
-value as it stands and had no entry before the door was closed; no
-reason was found that the value as it is now is the answer, and each
-looks as if it should wait. `fields_of` answers now, and its mark of
-`as_it_stands` names the solution that would answer otherwise;
-`waits_on_constant` keeps "unlisted before `Value` was closed". Read, not
-probed: no program is known whose answer an unknown here changes.
-
-- `luminus_rules_conversion`, `types/constructors.rs`, `fields_of`: the
-  declared type of a constructor after weak head; an unknown there, as
-  any head that is no function type, is `Wrong::FieldCount` where the
-  former takes parameters.
-- `luminus_rules_use_count`, `replay/compiled.rs`, `waits_on_constant`: a value
-  that is an unknown after weak head waits on no constant of the
-  definition.
-
 ## A step on a kind, not read where a definition ends
 
 Where a definition ends, a step woken that nothing took up is a fault
