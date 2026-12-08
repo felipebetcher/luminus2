@@ -395,8 +395,8 @@ fn matched(
     let (asked_shape, _) = check.typing().shape(asked)?;
     let (theirs_shape, _) = check.typing().shape(theirs)?;
     let applied = (
-        applied_data(&mut check.checker.rules, asked_shape),
-        applied_data(&mut check.checker.rules, theirs_shape),
+        applied_data(&mut check.checker.rules, asked_shape, asked)?,
+        applied_data(&mut check.checker.rules, theirs_shape, theirs)?,
     );
     match ((asked_shape, applied.0), (theirs_shape, applied.1)) {
         ((_, Some((one, ones, one_data))), (_, Some((other, others, other_data)))) => {
@@ -455,17 +455,20 @@ fn matched(
 fn applied_data<'s>(
     check: &mut luminus_rules::Check<'s>,
     shape: Shape<'s>,
-) -> Option<(
-    luminus_rules::Mentioned<'s>,
-    Option<luminus_rules::Arguments>,
-    bool,
-)> {
-    match shape {
+    value: Value,
+) -> Stopping<
+    Option<(
+        luminus_rules::Mentioned<'s>,
+        Option<luminus_rules::Arguments>,
+        bool,
+    )>,
+> {
+    Ok(match shape {
         Shape::Constructed(mentioned, node) => {
             Some((mentioned, node.as_member().arguments(), true))
         }
         Shape::Rigid(mentioned, arguments) => {
-            let data = data_member(&mut *check, mentioned.block, mentioned.member);
+            let data = data_member(&mut *check, &mentioned, value)?;
             Some((mentioned, arguments, data))
         }
         Shape::Sort(..)
@@ -477,7 +480,7 @@ fn applied_data<'s>(
         | Shape::Unknown { .. }
         | Shape::Neutral(_)
         | Shape::Literal(_) => None,
-    }
+    })
 }
 
 /// Two tuple types matched field by field, each field's type under a
@@ -559,40 +562,49 @@ fn compared(check: &mut Asking<'_, '_>, one: Value, other: Value) -> Stopping<Ma
 /// has another former [...] does not answer").
 fn data_member(
     check: &mut luminus_rules::Check<'_>,
-    block: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
-    member: luminus_rules::terms::Member,
-) -> bool {
+    mentioned: &luminus_rules::Mentioned<'_>,
+    value: Value,
+) -> Stopping<bool> {
     use luminus_rules::terms::Read as _;
-    let declaration = match block {
-        Some(block) => block.declaration(member),
-        None => check.writer().declaration(member),
+    let declaration = match mentioned.block {
+        Some(block) => block.declaration(mentioned.member),
+        None => check.writer().declaration(mentioned.member),
     };
     match declaration {
-        Some(luminus_rules::terms::Declaration::External { type_, .. }) => match block {
-            Some(block) => gives_a_sort(&**block, type_),
-            None => gives_a_sort(check.writer(), type_),
-        },
-        Some(declaration) => matches!(declaration.giving(), luminus_rules::terms::Giving::Data),
-        None => false,
+        Some(luminus_rules::terms::Declaration::External { .. }) => gives_a_sort(check, value),
+        Some(declaration) => Ok(matches!(
+            declaration.giving(),
+            luminus_rules::terms::Giving::Data
+        )),
+        None => Ok(false),
     }
 }
 
-/// Whether a declared type gives a sort, through each binder of its
-/// function types, as the declaration writes it: a type written through a
-/// definition that computes to a sort is not read, so its calls stay in
-/// doubt and answer. O(the binders).
-fn gives_a_sort<R: luminus_rules::terms::Read + ?Sized>(
-    read: &R,
-    mut type_: luminus_rules::terms::Term,
-) -> bool {
-    loop {
-        let form = read.form(type_);
-        if let Some((_, _, result)) = form.function_type() {
-            type_ = result;
-        } else {
-            return form.sort().is_some();
+/// Whether the head of a call gives a sort: its declared type, read by
+/// conversion through each binder of its function types, ends in a sort,
+/// however the declaration writes it. O(the binders).
+fn gives_a_sort(check: &mut luminus_rules::Check<'_>, value: Value) -> Stopping<bool> {
+    let forced = check.converting().force(value)?;
+    let Some(mut type_) = check.writing().head_type(forced)? else {
+        return Ok(false);
+    };
+    while check
+        .converting()
+        .settled_head(type_)?
+        .function_type()
+        .is_some()
+    {
+        let mut telescope = check.converting().telescope(type_)?;
+        while telescope.given() < telescope.count() {
+            check.converting().bind(&mut telescope)?;
         }
+        type_ = check.converting().result(&telescope)?;
     }
+    Ok(check
+        .converting()
+        .settled_head(type_)?
+        .sort_parts()
+        .is_some())
 }
 
 /// The address of a token type, where its former has one.
