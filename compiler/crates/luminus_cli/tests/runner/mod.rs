@@ -19,6 +19,7 @@
 
 pub(crate) mod ran;
 pub(crate) mod twice;
+pub(crate) mod written;
 
 use std::fmt::Write;
 use std::panic::{AssertUnwindSafe, catch_unwind};

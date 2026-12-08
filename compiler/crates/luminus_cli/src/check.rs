@@ -166,6 +166,13 @@ impl Report {
         self.build.as_ref()
     }
 
+    /// The copies of a build, none in a check that is no build or where
+    /// `main` did not stand.
+    #[must_use]
+    pub fn copies(&self) -> Option<&Copies> {
+        self.build.as_ref().map(|build| &*build.copies)
+    }
+
     /// Whether the run fails: it has an error, or a warning that counts as
     /// one.
     #[must_use]

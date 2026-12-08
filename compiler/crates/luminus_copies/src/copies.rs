@@ -398,6 +398,73 @@ impl Copies {
         &self.lists[list.first as usize..(list.first + list.count) as usize]
     }
 
+    /// Pushes the nodes a node holds: for the address of a data symbol,
+    /// the value of a cell of static memory; for a jump, its arguments,
+    /// and not the join point or label it goes to, which holds it.
+    /// O(the nodes it holds).
+    pub fn held(&self, node: Id<Node>, into: &mut Vec<Id<Node>>) {
+        match self.read(node) {
+            Node::Unwritten
+            | Node::Erased
+            | Node::Local(_)
+            | Node::Number { .. }
+            | Node::Code(_) => {}
+            Node::Data(data) => into.extend(self.data(data).value),
+            Node::Items(list)
+            | Node::Tuple(list)
+            | Node::Constructed { fields: list, .. }
+            | Node::Call {
+                arguments: list, ..
+            }
+            | Node::Jump {
+                arguments: list, ..
+            } => into.extend_from_slice(self.items(list)),
+            Node::Repeated { item: one, .. }
+            | Node::Field { value: one, .. }
+            | Node::FieldAddress { address: one, .. }
+            | Node::Bind { value: one, .. }
+            | Node::Join { function: one } => into.push(one),
+            Node::CallValue {
+                function: one,
+                arguments: list,
+            }
+            | Node::Function {
+                parameters: list,
+                body: one,
+            }
+            | Node::Sequence {
+                statements: list,
+                result: one,
+            }
+            | Node::Match {
+                scrutinee: one,
+                arms: list,
+            }
+            | Node::Arm {
+                fields: list,
+                body: one,
+                ..
+            }
+            | Node::Label {
+                parameters: list,
+                entry: one,
+            } => {
+                into.push(one);
+                into.extend_from_slice(self.items(list));
+            }
+            Node::Take {
+                scrutinee,
+                fields,
+                others,
+                ..
+            } => {
+                into.push(scrutinee);
+                into.extend_from_slice(self.items(fields));
+                into.extend_from_slice(self.items(others));
+            }
+        }
+    }
+
     /// How many declared functions the copies call: their ids are those
     /// below it.
     #[must_use]

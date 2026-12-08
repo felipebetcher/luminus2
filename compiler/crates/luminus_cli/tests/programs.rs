@@ -821,6 +821,7 @@ fn written(
     }
     fixes_hold(program, checked, tunings, &mut how)?;
     how.push_str(&runner::ran::runs_as_marked(checked)?);
+    how.push_str(&runner::written::copies_written(checked));
     Ok((how, owing))
 }
 

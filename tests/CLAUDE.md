@@ -19,7 +19,8 @@ is about. A program under `syntax/` is only read by the parser. A folder
 that holds a `main.lus` is one test of several files; the folders in it
 are its roots (`app/shapes.lus` is `app.shapes`), or `main.lus` lists
 them, `//~ ROOT outer=tree`. A program marked `//~ BUILD` is checked as
-the root of a build and defines `main`.
+the root of a build and defines `main`; with no error, its copies hold no
+node the walk leaves unwritten (`luminus_cli/tests/runner/written.rs`).
 
 **Programs that run.** A program marked `//~ RUN` is a build too, and is
 made into a program for this machine and run. It must exit with status
