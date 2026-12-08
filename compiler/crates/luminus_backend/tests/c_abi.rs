@@ -20,8 +20,9 @@
 //! (`language/compilation.md`, Values): the entry checks each argument
 //! whole and by its leaves, and gives back the maker's result, which C
 //! checks. On the other target the same text is
-//! compiled. A prototype a variant crosses in is declared and not
-//! called: its call waits on the lowering's slots.
+//! compiled. A variant crosses as its slots, its leaves in the code
+//! form, so a leaf checker of one is given the slots; one whose slots
+//! share a byte is declared and not called, as its call waits.
 //!
 //! What `clang` writes goes under `compiler/target/tmp`.
 
@@ -285,27 +286,72 @@ fn prototypes() -> Vec<Prototype> {
     prototypes
 }
 
-/// The scalars of a C type in the order of the code form's leaves, each
-/// with the C that reads it from a value.
+/// The scalars of a value of a C type, each with its path in C: a
+/// variant's are its slots, the tag, then the scalars of its members
+/// with one for each offset and machine type, as the lowering lays a
+/// variant (`lower/laid.rs`).
 fn leaves(c_type: &CType, path: &str, out: &mut Vec<(CType, String)>) {
+    let mut placed = Vec::new();
+    place(c_type, (path, 0), &mut placed);
+    out.extend(placed.into_iter().map(|(leaf, path, _)| (leaf, path)));
+}
+
+/// The scalars of a C type with their paths and their offsets from `at`.
+fn place(c_type: &CType, (path, at): (&str, u64), out: &mut Vec<(CType, String, u64)>) {
     match c_type {
-        CType::Unaligned(inner) => leaves(inner, path, out),
+        CType::Unaligned(inner) => place(inner, (path, at), out),
         CType::Array(element, count) => {
-            for place in 0..*count {
-                leaves(element, &format!("{path}[{place}]"), out);
+            let size = size_align(element).0;
+            for index in 0..*count {
+                place(
+                    element,
+                    (&format!("{path}[{index}]"), at + index * size),
+                    out,
+                );
             }
         }
         CType::Record(fields) => {
-            for (place, field) in fields.iter().enumerate() {
-                leaves(field, &format!("{path}.f{place}"), out);
+            let mut end = 0_u64;
+            for (index, field) in fields.iter().enumerate() {
+                let (size, align) = size_align(field);
+                let offset = end.div_ceil(align) * align;
+                place(field, (&format!("{path}.f{index}"), at + offset), out);
+                end = offset + size;
             }
         }
-        CType::Variant { .. } => panic!("a variant is not called"),
+        CType::Variant { records, tag, .. } => {
+            let tag_type = number(*tag, false);
+            let tag = u64::from(*tag);
+            let members = if tag > 0 {
+                out.push((tag_type, format!("{path}.tag"), at));
+                format!("{path}.u")
+            } else {
+                path.to_owned()
+            };
+            let largest = records
+                .iter()
+                .map(|record| size_align(record).1)
+                .max()
+                .unwrap_or(1);
+            let start = at + tag.div_ceil(largest) * largest;
+            let mut seen = Vec::new();
+            for (index, record) in records.iter().enumerate() {
+                let mut placed = Vec::new();
+                place(record, (&format!("{members}.m{index}"), start), &mut placed);
+                for leaf in placed {
+                    let key = (leaf.2, machine(&leaf.0));
+                    if !seen.contains(&key) {
+                        seen.push(key);
+                        out.push(leaf);
+                    }
+                }
+            }
+        }
         CType::Number { .. }
         | CType::Byte
         | CType::Float { .. }
         | CType::Vector { .. }
-        | CType::Address => out.push((c_type.clone(), path.to_owned())),
+        | CType::Address => out.push((c_type.clone(), path.to_owned(), at)),
     }
 }
 
@@ -336,17 +382,17 @@ fn machine(scalar: &CType) -> MachineType {
     }
 }
 
-fn holds_variant(c_type: &CType) -> bool {
-    match c_type {
-        CType::Unaligned(inner) | CType::Array(inner, _) => holds_variant(inner),
-        CType::Record(fields) => fields.iter().any(holds_variant),
-        CType::Variant { .. } => true,
-        CType::Number { .. }
-        | CType::Byte
-        | CType::Float { .. }
-        | CType::Vector { .. }
-        | CType::Address => false,
-    }
+/// Whether two slots of a variant in the type share a byte, which C
+/// reads as one union and the code form holds as two values.
+fn shares_bytes(c_type: &CType) -> bool {
+    let mut placed = Vec::new();
+    place(c_type, ("", 0), &mut placed);
+    let mut spans: Vec<(u64, u64)> = placed
+        .iter()
+        .map(|(leaf, _, at)| (*at, at + size_align(leaf).0))
+        .collect();
+    spans.sort_unstable();
+    spans.windows(2).any(|pair| pair[0].1 > pair[1].0)
 }
 
 /// The C of the calls: for prototype `k`, a maker `m{k}_{j}` of each
@@ -646,7 +692,7 @@ fn every_call_passes_each_value_where_c_reads_it() {
                 .parameters()
                 .iter()
                 .chain(prototype.result())
-                .any(holds_variant)
+                .any(shares_bytes)
         })
         .collect();
     let program = calls(&called);

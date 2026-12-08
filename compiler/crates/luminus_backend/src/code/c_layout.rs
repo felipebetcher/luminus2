@@ -21,6 +21,7 @@
 
 use crate::code::types::{MachineType, Precision, Width};
 use luminus_copies::CType;
+use luminus_structures::Set;
 
 /// The most leaves a value of the code form is held as.
 // tidy(constant): where a value is held in memory and not as its leaves (`lib.rs`), which changes
@@ -46,22 +47,51 @@ pub(crate) struct CLayout {
     /// A field of an `Unaligned` type stands at an offset its type's own
     /// alignment does not divide.
     pub(crate) misaligned: bool,
-    /// A variant stands in it, whose scalars the code form does not give
-    /// as these until the lowering writes its slots.
+    /// A variant stands in it, whose members' scalars share its bytes.
     pub(crate) variant: bool,
 }
 
 impl CLayout {
-    /// The scalars a value of the type is in the code form, in order:
-    /// none where a variant stands in it, or where they are more than the
+    /// The scalars a value of the type is in the code form, in order,
+    /// each at its offset: a variant's are its slots, as the lowering
+    /// lays one (`lower/laid.rs`), the scalars of its members with one
+    /// for each offset and type, so that a member with no bytes, of the
+    /// niche shape, adds none. None where two slots share a byte, which
+    /// C reads as the bytes of one union and the code form holds as two
+    /// values.
+    pub(crate) fn slots(&self) -> Option<Vec<Scalar>> {
+        if !self.variant {
+            return Some(self.scalars.clone());
+        }
+        let mut slots: Vec<Scalar> = Vec::with_capacity(self.scalars.len());
+        let mut seen = Set::default();
+        for scalar in &self.scalars {
+            if seen.insert((scalar.offset, scalar.machine_type)) {
+                slots.push(*scalar);
+            }
+        }
+        let mut spans: Vec<(u64, u64)> = slots
+            .iter()
+            .map(|slot| {
+                (
+                    slot.offset,
+                    slot.offset + slot.machine_type.bytes().unwrap_or(0),
+                )
+            })
+            .collect();
+        spans.sort_unstable();
+        spans
+            .windows(2)
+            .all(|pair| pair[0].1 <= pair[1].0)
+            .then_some(slots)
+    }
+
+    /// The machine types of the slots, none where they are more than the
     /// form holds as values and the value is held in memory (`lib.rs`).
     pub(crate) fn leaves(&self) -> Option<Vec<MachineType>> {
-        (!self.variant && self.scalars.len() <= MOST_LEAVES).then(|| {
-            self.scalars
-                .iter()
-                .map(|scalar| scalar.machine_type)
-                .collect()
-        })
+        self.slots()
+            .filter(|slots| slots.len() <= MOST_LEAVES)
+            .map(|slots| slots.iter().map(|slot| slot.machine_type).collect())
     }
 }
 

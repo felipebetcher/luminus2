@@ -860,7 +860,7 @@ impl Writer<'_> {
         }
         let mut taken = 0;
         for (place, crossed) in shape.parameters.iter().enumerate() {
-            let count = crossed.layout.scalars.len();
+            let count = crossed.layout.slots().map_or(0, |slots| slots.len());
             let Some(values) = operands.get(taken..taken + count) else {
                 return;
             };
@@ -976,7 +976,7 @@ impl Writer<'_> {
     fn prologue(&mut self, shape: &Shape, leaves: &[Id<Value>]) {
         let mut taken = 0;
         for (place, crossed) in shape.parameters.iter().enumerate() {
-            let count = crossed.layout.scalars.len();
+            let count = crossed.layout.slots().map_or(0, |slots| slots.len());
             let Some(values) = leaves.get(taken..taken + count) else {
                 return;
             };
@@ -1100,14 +1100,23 @@ impl Writer<'_> {
     }
 
     /// Each scalar of a layout stored at its offset of memory whose
-    /// first byte is at that alignment, 16 for a slot.
+    /// first byte is at that alignment, 16 for a slot. A slot of a
+    /// variant is frozen first: one its constructor does not write is
+    /// undefined, which C reads in the same word as the tag.
     fn store(&mut self, (slot, align): (&str, u64), layout: &CLayout, values: &[Id<Value>]) {
-        for (place, (scalar, &value)) in layout.scalars.iter().zip(values).enumerate() {
+        let slots = layout.slots().unwrap_or_default();
+        for (place, (scalar, &value)) in slots.iter().zip(values).enumerate() {
             let at = self.address(slot, scalar.offset, &format!("s{place}"));
+            let stored = if layout.variant {
+                let frozen = format!("{at}.f");
+                let _ = writeln!(self.out, "  {frozen} = freeze {}", self.typed(value));
+                format!("{} {frozen}", type_text(self.body.machine_type(value)))
+            } else {
+                self.typed(value)
+            };
             let _ = writeln!(
                 self.out,
-                "  store {}, ptr {at}, align {}",
-                self.typed(value),
+                "  store {stored}, ptr {at}, align {}",
                 alignment_at(scalar.offset).min(align)
             );
         }
@@ -1116,7 +1125,8 @@ impl Writer<'_> {
     /// Each value loaded from its scalar's offset of memory whose first
     /// byte is at that alignment, 16 for a slot.
     fn load(&mut self, (slot, align): (&str, u64), layout: &CLayout, values: &[Id<Value>]) {
-        for (place, (scalar, value)) in layout.scalars.iter().zip(values).enumerate() {
+        let slots = layout.slots().unwrap_or_default();
+        for (place, (scalar, value)) in slots.iter().zip(values).enumerate() {
             let at = self.address(slot, scalar.offset, &format!("v{place}"));
             let _ = writeln!(
                 self.out,

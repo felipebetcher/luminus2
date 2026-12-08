@@ -33,7 +33,7 @@ external fopen: function (
 
 external fclose: function (done: List(Event) = _, effects: Effects(done) = _, file: Pointer(File), open: Open(file) = _) -> (effects: Effects(append(_, done)), status: i32);
 
-main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
     .Some(value = (file)) = fopen(path = "/dev/null", mode = "r").made else {
         .None { puts(text = "cannot open /dev/null"); }
     };
@@ -41,7 +41,7 @@ main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
     // at the `}`.
     (status) = fclose(file);
     match status == 0 {
-        .Yes { puts(text = "opened and closed /dev/null"); }
+        .Yes { puts(text = "opened and closed /dev/null"); } //~ PRINTS opened and closed /dev/null
         .No { puts(text = "cannot close /dev/null"); }
     };
 };
