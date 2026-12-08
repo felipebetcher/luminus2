@@ -19,7 +19,7 @@ would touch, a guess from the reading, not a fix tried.
 |---|---|---|---|---|---|---|
 | B19 | A loop given as an argument of a call | LUS9003, "the checker gave a rule a part walked in another place" | not read | unknown | needs reading | neither |
 | B20 | A loop bound with no type inside a block or a loop, its type fixed by what follows | LUS9003 at `decision.rs:407` in a block; LUS4018 in a loop | not read | unknown | needs reading | neither |
-| B2 | M2: an entry that waits for its type and holds a call | LUS4008; now with a program | read: the place of the search for `read = _` holds its moves, so `settle_reserved` makes the whole place a new value | 3 to 5 files, 200 lines or more | designed in the entry: the place settled field by field, a field that reads what the block bound the field of the place | a cache: the answer follows when an unknown is solved |
+| B2 | M2: an entry that waits for its type and holds a call | LUS4008; now with a program | read: the place of the search for `read = _` holds its moves, so `settle_reserved` makes the whole place a new value | 3 to 5 files, 200 lines or more | the first design built and proved wrong (a part known alone leaves a later part typed by the name); designed again in the entry: the name's projections compute from a value kept on its node, as a field left to a call | a cache: the answer follows when an unknown is solved |
 | B3 | R: a record opened into names before a loop that reads it whole | LUS4018, the same | read: `loops/handed.rs`, `handed_locals` | 2 files, about 100 lines | needs a design | neither |
 | B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | read: `sliced.rs`, `cut_by`, and `request.rs`, `decided`: no equation of two addresses of two types | 4 or 5 files, past 400 lines by the reading | designed (`b6-design.md`); waits on B15 | neither |
 | B9 | A turn that ticks a log of the program's own monoid, then `spend` | LUS2001, the same | read in part: `log_entries.rs`, `as_join` | 2 or 3 files, unknown | needs a design | a cache: one term, two values by when it was evaluated |
@@ -70,23 +70,38 @@ value, and so are all its fields. Where `S` is written the same moves are
 bound in front of the statement, and the entry is the tuple `(values =
 pass(pair.a.pointer), item = .., read = m)` over names in scope.
 
-The design. The verdict of a place is not one for the place: its first
-field is the step's term, and only the parts of that term that read what
-the block bound (the token of a move, a call that is no term) are new
-values. Settled so, the name the entry stands as is the step's term with
-each such part read as the field of the place that holds it, `place.0.read`,
-and every other field as the term gives it: the rule of a known value
-(syntax.md, `match`, A known value) and of a field an equation leaves to
-its call (`luminus_rules_conversion`, `equation.rs`), applied to the place
-as syntax.md, Unification, asks ("is read once it is fixed, as where it
-stands"). The fields left read the reserved name, which keeps no value
-(`Verdict::NoTerm` as now), so no value reads itself. What it needs: the
-walk of the step's term to give its verdict apart from the moves the block
-wrote before it (`place_written`, `began` is taken before both), the term
-raised out of the block field by field where a field reads no local of
-the block (`Writer::raise`, now all or nothing), and the reserved unknown
-filled with that tuple beside the name, read by those who waited on it.
-Not built.
+The design written first proved wrong. Built, it gives the step's term
+apart from the moves (`place_written`: what was typed since `began`,
+the moves held by the block's sequence, is the term's own; its verdict
+is `Term`), the value of that term, and the parts of it that stand in
+the scope of the reserved unknown, each written there by quote: here
+`values = pass(pair.0.pointer)` and `item = pair.a`, and `read`, the
+token the moves gave, a local of the block. The first name the
+statement is opened into was given the tuple of those and `name.0.read`,
+and the unknown the tuple as a term. The `.Error` branch is then LUS4008
+at `(values) = back`: the type of `name.0.read` is read off the type of
+the name, `Access(name.0.values, name.0.item)`, and `name.0.values` is
+not `pass(pair.0.pointer)`. A part of a telescope is not known alone
+while a later part's type reads the earlier one through the name: the
+term written for the unknown is ill typed for the same reason. The
+forced value of the block is no source either: it is the block
+evaluated again, and a call that is no term comes back in it as a call
+(`loops/fill.lus`, LUS4021).
+
+The design that follows, from `equation.rs` (a field its equation
+leaves to the call, Lean's caches of the weak head by the term): the
+name stays one value with no value, and its projections compute. The
+node of the name keeps the known value beside it, as the cell of a call
+keeps what its equation computed (`kept_value`): a tuple whose parts are
+those of the step's term that stand in scope, and `name.0.read` where a
+part reads what the block bound. A projection of the name, as weak head
+meets it (`spine.rs`, `compared_step`), is that part; one left to the
+name stays as it is (`left_to_call`). So `name.0.values` converts with
+`pass(pair.0.pointer)`, the type of `name.0.read` reads it, and the term
+of the unknown stays the name. It needs a kept value on a local's node
+in `luminus_values`, read by the step of a projection in
+`luminus_rules_conversion`, and `place_written` to give the step's
+term apart from the moves, as built. Not built.
 
 ```
 (Pointer, Access) = std.memory;
