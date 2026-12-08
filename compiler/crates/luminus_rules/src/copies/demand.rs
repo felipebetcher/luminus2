@@ -11,7 +11,7 @@
 //! demands, and its comparison with the copies of its member walked, or
 //! in a build declared, so far. Space: the copies walked and a work list of those waiting.
 
-use super::writing::{Work, Writing};
+use super::writing::{Waiting, Work, Writing};
 use super::{Copied, Copies, CopiesWalked, CopyFails};
 use crate::value::Global;
 use luminus_copies::Owner;
@@ -114,8 +114,30 @@ impl<'s> Check<'s> {
             }
             None => None,
         };
-        let mut work = vec![(copy, written)];
-        while let Some((copy, written)) = work.pop() {
+        // What stops a function written in a body is said of the member
+        // whose walk demanded it.
+        let mut member = copy.mention.global().member();
+        let mut work = vec![Waiting::Member(copy, written)];
+        while let Some(waiting) = work.pop() {
+            let copy = match waiting {
+                Waiting::Member(copy, written) => (copy, written),
+                Waiting::Function(closure, id) => {
+                    let walked = self.walk_function(
+                        (layout, writing.as_deref_mut()),
+                        (closure, id),
+                        &mut work,
+                        &mut crossed,
+                    );
+                    if let Some(fails) = Self::fails_of(walked)? {
+                        return Ok(Copied {
+                            stopped: Some((fails, member)),
+                            crossed,
+                        });
+                    }
+                    continue;
+                }
+            };
+            let (copy, written) = copy;
             // A build finds each copy once where it demands it.
             if writing.is_none()
                 && let Some(stopped) = self.walked_before(&copy, copies)?
@@ -130,18 +152,14 @@ impl<'s> Check<'s> {
                     None => continue,
                 }
             }
-            let member = copy.mention.global().member();
+            member = copy.mention.global().member();
             let walked = self.walk_copy(
                 (layout, writing.as_deref_mut()),
                 (&copy, written),
                 &mut work,
                 &mut crossed,
             );
-            let fails = match walked {
-                Ok(fails) => fails,
-                Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
-                Err(Refusal::Stuck(_)) => Some(CopyFails::Stuck(StuckAt::Unknown)),
-            };
+            let fails = Self::fails_of(walked)?;
             copies.walked.push((copy, fails));
             if let Some(fails) = fails {
                 return Ok(Copied {
@@ -154,6 +172,15 @@ impl<'s> Check<'s> {
             stopped: None,
             crossed,
         })
+    }
+
+    /// What stops a copy, from what its walk gave.
+    fn fails_of(walked: Result<Option<CopyFails>, Refusal>) -> Result<Option<CopyFails>, Wrong> {
+        match walked {
+            Ok(fails) => Ok(fails),
+            Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong),
+            Err(Refusal::Stuck(_)) => Ok(Some(CopyFails::Stuck(StuckAt::Unknown))),
+        }
     }
 
     /// What a copy walked before in this check answered; none where it
@@ -215,7 +242,27 @@ impl<'s> Check<'s> {
         let global = copy.mention.global();
         let owner = self.owner(global);
         let id = writing.declare(copy.clone(), owner);
-        work.push((copy, Some(id)));
+        work.push(Waiting::Member(copy, Some(id)));
+        Ok(id)
+    }
+
+    /// The id of a function written in a body that a value the checker
+    /// computed carries, a closure: the copy declared before whose
+    /// closure converts with it, or a new one, which goes on `work`.
+    pub(super) fn function_written(
+        &mut self,
+        writing: &mut Writing,
+        closure: Value,
+        work: &mut Work,
+    ) -> Result<Id<luminus_copies::Copy>, Wrong> {
+        for index in 0..writing.functions_written().len() {
+            let (declared, id) = writing.functions_written()[index];
+            if self.converting().conversion(declared, closure)? == Conversion::Equal {
+                return Ok(id);
+            }
+        }
+        let id = writing.declare_function(closure);
+        work.push(Waiting::Function(closure, id));
         Ok(id)
     }
 

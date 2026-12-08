@@ -453,3 +453,22 @@ fn dump_copies_writes_main_with_only_what_runs() {
     );
     assert_eq!(status, 2, "{written}");
 }
+
+#[test]
+fn dump_copies_writes_every_form_of_binary_search() {
+    // The loop is a join point its turns jump to, the order of `u64` a
+    // function written in a body that the key carries, called as a copy
+    // of its own, and the cases on what the search found take each arm.
+    let (status, written) = run(&["dump", "copies"], &[], "../examples/binary_search.lus");
+    assert_eq!(status, 0, "{written}");
+    assert!(!written.contains("unwritten"), "{written}");
+    for form in [
+        "join #",
+        "jump #",
+        "copy #2 function:",
+        "match $",
+        "[0, 1, 2, 2, 4",
+    ] {
+        assert!(written.contains(form), "{form} in {written}");
+    }
+}

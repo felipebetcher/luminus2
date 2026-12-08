@@ -83,6 +83,7 @@ use luminus_rules_use_count::faults::StuckAt;
 use luminus_rules_use_count::layer::HoldsCounting;
 use luminus_rules_use_count::replay::compiled::Copy;
 use luminus_rules_use_count::rules_only::CompiledForRules;
+use luminus_structures::Id;
 use luminus_terms::{Class, Term};
 
 /// What stops a copy.
@@ -227,9 +228,11 @@ struct Sequence<'a> {
 
 /// How the walk of a case goes on: past it, with how many names it gave
 /// the sequence, or not, with what it found.
+/// A build has the statement the case writes where the sequence goes
+/// on, and where it ends, the node of its value.
 enum CaseWalked {
-    Past(u32),
-    Ends(Option<CopyFails>),
+    Past(u32, Option<writing::Written>),
+    Ends(Option<CopyFails>, Option<Id<luminus_copies::Node>>),
 }
 
 impl<'s> Check<'s> {

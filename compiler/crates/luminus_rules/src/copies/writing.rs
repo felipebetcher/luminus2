@@ -23,30 +23,45 @@
 //! `tracked` where it stands, which is not in the program, is written so:
 //! what runs in its parts, then nothing, which is erased whole where
 //! nothing runs, as a call of a tracked function or a tuple of tokens.
+//! A case waits so too: whether the value it takes apart is erased, as
+//! the result of a call that is no code is, is known once it is walked,
+//! and a case on a value erased is the one arm it has, or nothing.
 //!
 //! Time: O(1) to place a variable or to find it, and O(the declared
 //! functions) to find one. Space: the copies written, and
 //! for the copy in work the places of its frames and the sequences
 //! waiting.
 
-use crate::value::{Frame, Global};
+use crate::value::{Frame, Value};
 use luminus_copies::{Callee, Copies, Declared, Node, Owner, Prototype, Slot};
 use luminus_rules_use_count::replay::compiled::Copy;
 use luminus_structures::{Id, Map};
 
-/// The copies waiting to be walked, each with its id where a build
-/// writes it.
-pub(super) type Work = Vec<(Copy, Option<Id<luminus_copies::Copy>>)>;
+/// A copy waiting to be walked.
+#[derive(Clone)]
+pub(super) enum Waiting {
+    /// A definition at the values of its binders, with its id where a
+    /// build writes it.
+    Member(Copy, Option<Id<luminus_copies::Copy>>),
+    /// A function written in a body, a closure a value the checker
+    /// computed carries, with its id.
+    Function(Value, Id<luminus_copies::Copy>),
+}
+
+/// The copies waiting to be walked.
+pub(super) type Work = Vec<Waiting>;
 
 /// Where a binder or a name of the copy in work is.
 #[derive(Clone, Copy)]
 pub(super) enum Placed {
-    /// In a slot of the frame.
-    Slot(Slot),
+    /// In a slot of the frame, with its type where the walk knows it.
+    Slot(Slot, Option<Value>),
     /// Not in the program at the copy.
     Erased,
     /// A value the checker computed, written where it is read.
     Known,
+    /// A join point or a label, by the statement that binds it.
+    Join(Id<Node>),
 }
 
 /// A statement of a sequence waiting to be finished.
@@ -54,16 +69,40 @@ pub(super) enum Placed {
 pub(super) enum Written {
     /// A value that runs, bound to a slot or to none.
     Bind(Option<Slot>, Id<Node>),
+    /// A statement written whole: a join point, a label.
+    Statement(Id<Node>),
+    /// A `Take`, with the value it takes apart and whether it has no
+    /// other arm: dropped where that value is erased and it has none, as
+    /// nothing of it runs.
+    Take {
+        take: Id<Node>,
+        scrutinee: Id<Node>,
+        alone: bool,
+    },
     /// A statement the walk does not write yet.
     Unwritten,
 }
 
-/// A sequence waiting until the stack of parts is back to `length`.
+/// A sequence or a case waiting until the stack of parts is back to
+/// `length`, to be written at `node`.
 struct Unfinished {
     length: usize,
     node: Id<Node>,
-    statements: Vec<Written>,
-    result: Id<Node>,
+    waits: Waits,
+}
+
+/// What waits to be written.
+enum Waits {
+    Sequence {
+        statements: Vec<Written>,
+        result: Id<Node>,
+    },
+    /// A `match`, its arms each an `Arm` with its body: where the value
+    /// it takes apart is erased and it has one arm, that arm's body.
+    Case {
+        scrutinee: Id<Node>,
+        arms: Vec<(Id<Node>, Id<Node>)>,
+    },
 }
 
 /// The copies a build writes, and what the walk of one copy keeps.
@@ -72,8 +111,11 @@ pub(super) struct Writing {
     pub(super) copies: Copies,
     /// Each copy declared, with the copy of the rules it is.
     declared: Vec<(Copy, Id<luminus_copies::Copy>)>,
-    /// Each declared function, by its member and its prototype.
-    functions: Vec<(Global, Option<Prototype>, Id<Declared>)>,
+    /// Each function written in a body declared a copy, by its closure.
+    functions_written: Vec<(Value, Id<luminus_copies::Copy>)>,
+    /// Each declared function, by its prototype; its member is that of
+    /// the declared function of its id.
+    functions: Vec<(Option<Prototype>, Id<Declared>)>,
     /// Of the copy in work: where each binder and name is.
     // tidy(table): no answer: each place the walk of one copy gave, kept until the next copy
     places: Map<(Frame, u32), Placed>,
@@ -81,6 +123,9 @@ pub(super) struct Writing {
     slots: u32,
     /// Of the copy in work: the sequences waiting, innermost last.
     unfinished: Vec<Unfinished>,
+    /// Of the copy in work: whether it is a function written in a body,
+    /// whose environment holds values the checker computed.
+    in_function: bool,
 }
 
 impl Writing {
@@ -97,34 +142,86 @@ impl Writing {
     }
 
     /// The declared function of that member at that prototype, one for
-    /// each.
-    pub(super) fn function(
-        &mut self,
-        global: Global,
-        owner: Owner,
-        prototype: Option<Prototype>,
-    ) -> Callee {
-        let found = self.functions.iter().find(|(other, other_prototype, _)| {
-            other.source() == global.source()
-                && other.member() == global.member()
-                && *other_prototype == prototype
+    /// each. A member is its block and its place there: a block may be
+    /// read under several sources in one check. O(the declared functions).
+    pub(super) fn function(&mut self, owner: Owner, prototype: Option<Prototype>) -> Callee {
+        let same_block =
+            |one: &Option<std::sync::Arc<luminus_terms::Block>>,
+             other: &Option<std::sync::Arc<luminus_terms::Block>>| {
+                match (one, other) {
+                    (Some(one), Some(other)) => std::sync::Arc::ptr_eq(one, other),
+                    (None, None) => true,
+                    _ => false,
+                }
+            };
+        let found = self.functions.iter().find(|(other_prototype, id)| {
+            let other = &self.copies.declared(*id).owner;
+            *other_prototype == prototype
+                && other.member == owner.member
+                && same_block(&other.block, &owner.block)
         });
-        if let Some(&(_, _, id)) = found {
+        if let Some(&(_, id)) = found {
             return Callee::Declared(id);
         }
         let id = self.copies.declared_function(Declared {
             owner,
             prototype: prototype.clone(),
         });
-        self.functions.push((global, prototype, id));
+        self.functions.push((prototype, id));
         Callee::Declared(id)
     }
 
-    /// Starts the walk of a copy: no place and no slot yet.
-    pub(super) fn begin_copy(&mut self) {
+    /// The functions written in a body declared so far, each with its
+    /// id.
+    pub(super) fn functions_written(&self) -> &[(Value, Id<luminus_copies::Copy>)] {
+        &self.functions_written
+    }
+
+    /// A function written in a body declared a copy of no member.
+    pub(super) fn declare_function(&mut self, closure: Value) -> Id<luminus_copies::Copy> {
+        let id = self.copies.declare_copy(None);
+        self.functions_written.push((closure, id));
+        id
+    }
+
+    /// Starts the walk of a copy: no place and no slot yet. In a function
+    /// written in a body, a variable of its environment is a value the
+    /// checker computed.
+    pub(super) fn begin_copy(&mut self, in_function: bool) {
         self.places = Map::new();
         self.slots = 0;
         self.unfinished.clear();
+        self.in_function = in_function;
+    }
+
+    /// Where a variable no binder of the copy placed is: in a function
+    /// written in a body, a value of its environment; elsewhere, nowhere
+    /// the walk writes.
+    pub(super) fn outside(&self) -> Option<Placed> {
+        self.in_function.then_some(Placed::Known)
+    }
+
+    /// The place of a binder held so at the copy, with its type: a new
+    /// slot where it is in the program, erased where it is not.
+    pub(super) fn held(
+        &mut self,
+        held: luminus_rules_conversion::class::Held,
+        type_: Option<Value>,
+    ) -> Placed {
+        use luminus_rules_conversion::class::Held;
+        match held {
+            Held::Linear | Held::Free => Placed::Slot(self.slot(), type_),
+            Held::Ghost | Held::Tracked => Placed::Erased,
+        }
+    }
+
+    /// The node a binder placed so stands for in a list of binders or of
+    /// fields: its slot, or erased.
+    pub(super) fn binder_node(&mut self, placed: Placed) -> Id<Node> {
+        self.copies.node(match placed {
+            Placed::Slot(slot, _) => Node::Local(slot),
+            Placed::Erased | Placed::Known | Placed::Join(_) => Node::Erased,
+        })
     }
 
     /// The next slot of the copy's frame.
@@ -156,12 +253,61 @@ impl Writing {
         statements: Vec<Written>,
         result: Id<Node>,
     ) {
+        let waits = Waits::Sequence { statements, result };
         self.unfinished.push(Unfinished {
             length,
             node,
-            statements,
-            result,
+            waits,
         });
+    }
+
+    /// A `match` met where the stack of parts had `length` parts, to be
+    /// written when it has that many again.
+    pub(super) fn wait_case(
+        &mut self,
+        length: usize,
+        node: Id<Node>,
+        scrutinee: Id<Node>,
+        arms: Vec<(Id<Node>, Id<Node>)>,
+    ) {
+        let waits = Waits::Case { scrutinee, arms };
+        self.unfinished.push(Unfinished {
+            length,
+            node,
+            waits,
+        });
+    }
+
+    /// Whether a node runs nothing: erased, a slot, a number, the code of
+    /// a function, or a value built of those. O(the nodes it holds).
+    // tidy(ends): each node it holds is pushed once, and a node holds only nodes written before it
+    fn runs_nothing(&self, node: Id<Node>) -> bool {
+        let mut waiting = vec![node];
+        while let Some(node) = waiting.pop() {
+            match self.copies.read(node) {
+                Node::Erased | Node::Local(_) | Node::Number { .. } | Node::Code(_) => {}
+                Node::Items(list) | Node::Tuple(list) | Node::Constructed { fields: list, .. } => {
+                    waiting.extend_from_slice(self.copies.items(list));
+                }
+                Node::Repeated { item: value, .. } | Node::Field { value, .. } => {
+                    waiting.push(value);
+                }
+                Node::Unwritten
+                | Node::FieldAddress { .. }
+                | Node::Call { .. }
+                | Node::CallValue { .. }
+                | Node::Function { .. }
+                | Node::Sequence { .. }
+                | Node::Bind { .. }
+                | Node::Match { .. }
+                | Node::Arm { .. }
+                | Node::Take { .. }
+                | Node::Join { .. }
+                | Node::Label { .. }
+                | Node::Jump { .. } => return false,
+            }
+        }
+        true
     }
 
     /// Writes at `node` a part that is not in the program at the copy,
@@ -182,27 +328,50 @@ impl Writing {
         while let Some(last) = self.unfinished.last()
             && last.length >= length
         {
-            let Some(sequence) = self.unfinished.pop() else {
+            let Some(unfinished) = self.unfinished.pop() else {
                 return;
             };
-            let mut statements = Vec::with_capacity(sequence.statements.len());
-            for statement in sequence.statements {
+            let (statements_written, result) = match unfinished.waits {
+                Waits::Sequence { statements, result } => (statements, result),
+                Waits::Case { scrutinee, arms } => {
+                    let erased = self.copies.read(scrutinee) == Node::Erased;
+                    let node = match &arms[..] {
+                        &[(_, body)] if erased => self.copies.read(body),
+                        _ => {
+                            let arms: Vec<Id<Node>> = arms.iter().map(|&(arm, _)| arm).collect();
+                            Node::Match {
+                                scrutinee,
+                                arms: self.copies.list(&arms),
+                            }
+                        }
+                    };
+                    self.copies.write(unfinished.node, node);
+                    continue;
+                }
+            };
+            let mut statements = Vec::with_capacity(statements_written.len());
+            for statement in statements_written {
                 statements.push(match statement {
-                    Written::Bind(None, value) if self.copies.read(value) == Node::Erased => {
-                        continue;
-                    }
+                    Written::Bind(None, value) if self.runs_nothing(value) => continue,
                     Written::Bind(slot, value) => self.copies.node(Node::Bind { slot, value }),
+                    Written::Take {
+                        scrutinee,
+                        alone: true,
+                        ..
+                    } if self.copies.read(scrutinee) == Node::Erased => continue,
+                    Written::Take { take, .. } => take,
+                    Written::Statement(statement) => statement,
                     Written::Unwritten => self.copies.node(Node::Unwritten),
                 });
             }
             let node = match statements.is_empty() {
-                true => self.copies.read(sequence.result),
+                true => self.copies.read(result),
                 false => Node::Sequence {
                     statements: self.copies.list(&statements),
-                    result: sequence.result,
+                    result,
                 },
             };
-            self.copies.write(sequence.node, node);
+            self.copies.write(unfinished.node, node);
         }
     }
 }
