@@ -39,7 +39,7 @@ would touch, a guess from the reading, not a fix tried.
 | F2 | X: about fifty writers announce the subject after the part | no program | read | unknown | the fix is known | neither |
 | F3 | D: a call judged at its site that names a binder the goal opens | no program | read | unknown | needs a design | neither |
 | F4 | A `match` on a `type` declared ahead with no constructor built yet | no program | read | unknown | needs a design | neither |
-| F5 | The roles a `std` lacks, read as offered | no program | read | small each | the fix is known | neither |
+| F5 | `merged` reads `natural_sum` as offered | no program | read | small | a run without the role grows unbounded first | neither |
 | F6 | A part walked later read where it is placed | no program | read | unknown | needs a design | a cache: the order of the log |
 | G1 | The marks of an attempt still written by hand | no program fails | read | unknown | needs a design | neither |
 | G2 | The layers of the rules after the ports | no program fails | read | unknown | needs a design | neither |
@@ -688,17 +688,17 @@ Each was tried once and no program reaches it.
   the block is whole may be "never built". Tried: a `type` declared
   ahead, a `match` with no branch on it, then its definition of one
   constructor of an `Empty` field; it is accepted.
-- F5. A `std` that lacks a role gets another answer than LUS1004 where
-  these reads take the role as offered (`luminus_checker_state/src/roles.rs`):
-  the deciders of `Valid` and of the contents (`LayoutOf`, `SizeOf`,
-  `ToBytes`, `Full` answer LUS3005 or leave the hole); a contradiction
-  (`contradicts`, `refuted_in_front`, the motive of a default branch read
-  `Empty` as offered); the roles of `main`'s entry (`root_module.rs`); the
-  fuel (`termination.rs`, `walks_again`; `fuel.rs`, `available`); and
-  `merged` (`addresses.rs`, `natural_sum`). Tried: the library with
-  `#[role(Empty)]` taken out; its own prelude then fails on `Equal`, so no
-  program reaches the reads. A test needs a `std` with only the role taken
-  out, as `a_form_needs_a_role_no_declaration_plays` (`command.rs`) does.
+- F5. `merged` (`addresses.rs`) takes `natural_sum` as offered: where the
+  run plays none, two offsets stay two steps, where the law of two offsets
+  needs the role. It reads an address with no node in hand, so nothing
+  says where. Tried: a `std` with only `natural_sum` taken out, as
+  `without_role` (`command.rs`) makes one; checking a program over it
+  grows the region past 9 GB in readback (`Quote::of_shape`) and does
+  not end, the shape of E5. The other reads are closed: the fuel, a
+  proof of bytes, the contradiction, a default branch's hypothesis and
+  the entry of `main` say LUS1004 (`command.rs`, `a_measure_needs_the_fuel`
+  and the three after it). `ToBytes` and `Full` are read by the head of
+  the goal itself, so a run that plays neither has no such goal.
 - F6. The search's index of a path reads no part walked later where it
   is placed (`path_index.rs`); the replay does. No part walked later ends
   a path now: a refutation an end gives is written where it stands

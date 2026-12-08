@@ -455,21 +455,31 @@ fn join_in<'s>(
     let order = match (unbounded, fuel) {
         (_, Some(fuel)) => {
             let what = crate::termination::measure::Recursion::Loop;
-            crate::termination::measure::ends(check, fuel, &calls, place, what).map(|(order, waited)| {
-                waits = waited;
-                Some(order)
-            })
+            crate::termination::measure::ends(check, fuel, &calls, place, what).map(
+                |(order, waited)| {
+                    waits = waited;
+                    Some(order)
+                },
+            )
         }
         (true, None) => Ok(None),
+        // A loop that may end has no fuel only where the run gives none.
         (false, None) => match luminus_checker_state::termination::join_order(&calls, place) {
             Some(order) => Ok(Some(order)),
-            None => Err(check.checker.error_found_by(
-                Code::CannotProveItEnds,
-                "values.md#loop",
-                at_node(node),
-                Message::new(
-                    "cannot prove that this loop ends: no written variable is a piece of what it held at the head of the turn at every call; write a `fuel`, or `unbounded`",
-                ),
+            None => Err(crate::termination::fuel::none_to_measure(
+                &mut check.checker,
+                node,
+                "the measure of a loop",
+                |checker| {
+                    checker.error_found_by(
+                        Code::CannotProveItEnds,
+                        "values.md#loop",
+                        at_node(node),
+                        Message::new(
+                            "cannot prove that this loop ends: no written variable is a piece of what it held at the head of the turn at every call; write a `fuel`, or `unbounded`",
+                        ),
+                    )
+                },
             )),
         },
     };

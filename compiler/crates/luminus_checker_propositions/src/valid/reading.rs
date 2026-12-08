@@ -214,32 +214,42 @@ fn numbers_of(check: &mut Asking<'_, '_>, bytes: Value) -> Stopping<Option<Value
     )
 }
 
-/// `layout(T)`, as the rules compute it; none where it is stuck, or
-/// where the run plays no `layout`, which no layout is known by.
+/// `layout(T)`, as the rules compute it; none where it is stuck. A proof
+/// of bytes needs `layout`: where the run plays none, `NotPlayed`
+/// (`language/library.md`, Roles).
 pub(super) fn layout_of(
     check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     held: Value,
-) -> Stopping<Option<Value>> {
-    let Some(layout) = check.checker.members.offered(Role::LayoutOf) else {
-        return Ok(None);
+) -> Stopping<Result<Option<Value>, NotPlayed>> {
+    let layout = match check.checker.needed_by_proof(Role::LayoutOf) {
+        Ok(layout) => layout,
+        Err(not_played) => return Ok(Err(not_played)),
     };
     let layout = luminus_checker_asking::library::applied(&mut check.asking(), layout, &[held])?;
     let weak = check.checker.rules.converting().weak_head(layout)?;
-    Ok(luminus_rules::layout_node(&mut check.checker.rules.converting(), weak)?.map(|_| weak))
+    Ok(Ok(luminus_rules::layout_node(
+        &mut check.checker.rules.converting(),
+        weak,
+    )?
+    .map(|_| weak)))
 }
 
-/// `size(T)` as a closed number.
+/// `size(T)` as a closed number; `NotPlayed` as `layout_of` and
+/// `size_of` say it.
 pub(super) fn closed_size(
     check: &mut luminus_checker_asking::view::Asking<'_, '_>,
     held: Value,
-) -> Stopping<Option<u64>> {
-    let Some(layout) = layout_of(&mut check.asking(), held)? else {
-        return Ok(None);
+) -> Stopping<Result<Option<u64>, NotPlayed>> {
+    let layout = match layout_of(&mut check.asking(), held)? {
+        Ok(Some(layout)) => layout,
+        Ok(None) => return Ok(Ok(None)),
+        Err(not_played) => return Ok(Err(not_played)),
     };
-    let Some(size) = size_of(&mut check.asking(), layout)? else {
-        return Ok(None);
+    let size = match size_of(&mut check.asking(), layout)? {
+        Ok(size) => size,
+        Err(not_played) => return Ok(Err(not_played)),
     };
-    closed_number(&mut check.checker.rules, size)
+    closed_number(&mut check.checker.rules, size).map(Ok)
 }
 
 /// `size(T)`, `size_of(layout(T))`, as a value, closed or not, read by a
@@ -274,17 +284,14 @@ pub fn goal(
     luminus_checker_asking::library::applied(&mut check.asking(), valid, &[of, bytes])
 }
 
-/// `size_of(layout)`; none where the run plays no `size_of`, which no
-/// size is known by.
-fn size_of(check: &mut Asking<'_, '_>, layout: Value) -> Stopping<Option<Value>> {
-    let Some(size_of) = check.checker.members.offered(Role::SizeOf) else {
-        return Ok(None);
+/// `size_of(layout)`. A proof of bytes needs `size_of`: where the run
+/// plays none, `NotPlayed` (`language/library.md`, Roles).
+fn size_of(check: &mut Asking<'_, '_>, layout: Value) -> Stopping<Result<Value, NotPlayed>> {
+    let size_of = match check.checker.needed_by_proof(Role::SizeOf) {
+        Ok(size_of) => size_of,
+        Err(not_played) => return Ok(Err(not_played)),
     };
-    Ok(Some(luminus_checker_asking::library::applied(
-        check,
-        size_of,
-        &[layout],
-    )?))
+    luminus_checker_asking::library::applied(check, size_of, &[layout]).map(Ok)
 }
 
 /// The number a value is, where it is a closed `Natural`, `.Successor`
@@ -1090,8 +1097,9 @@ fn array(
     else {
         return not_read;
     };
-    let Some(element_size) = size_of(&mut check.asking(), element)? else {
-        return Ok(Err(Unread::Because(NOT_WHOLE)));
+    let element_size = match size_of(&mut check.asking(), element)? {
+        Ok(element_size) => element_size,
+        Err(not_played) => return Ok(Err(Unread::NotPlayed(not_played))),
     };
     let (Some(element_size), Some(count)) = (
         closed_number(&mut check.checker.rules, element_size)?,

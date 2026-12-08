@@ -210,24 +210,47 @@ fn a_run_is_for_its_target_and_std_target_names_it() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+/// Runs a command of `luminus` over `program`, written as `main.lus` in a
+/// folder of its own, with a root `std` that is `library/` with the
+/// attribute of one role taken out: its exit status and what it wrote.
+/// So a form that reads that role meets a run that plays it not.
+fn without_role(name: &str, command_name: &str, role: &str, program: &str) -> (u8, String) {
+    let folder = folder(name);
+    let std = folder.join("std");
+    std::fs::create_dir_all(&std).unwrap();
+    let library = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../library");
+    let (alone, first) = (format!("#[role({role})]\n"), format!("#[role({role}), "));
+    for entry in std::fs::read_dir(library).unwrap() {
+        let path = entry.unwrap().path();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let text = text.replace(&alone, "").replace(&first, "#[");
+        std::fs::write(std.join(path.file_name().unwrap()), text).unwrap();
+    }
+    let main = folder.join("main.lus");
+    std::fs::write(&main, program).unwrap();
+    let mut arguments = vec![
+        command_name.to_owned(),
+        "--root".to_owned(),
+        format!("std={}", std.display()),
+    ];
+    if command_name == "build" {
+        arguments.extend(["-o".to_owned(), folder.join("main").display().to_string()]);
+    }
+    arguments.push(main.display().to_string());
+    let found = command(&arguments);
+    let _ = std::fs::remove_dir_all(&folder);
+    found
+}
+
 /// A form that needs a role no declaration of the run plays is LUS1004 at
 /// the form (library.md, Roles): here three open requests at one token,
 /// which take halves, over a `std` whose `part_half` plays no role.
 #[test]
 fn a_form_needs_a_role_no_declaration_plays() {
-    let folder = folder("half");
-    let std = folder.join("std");
-    std::fs::create_dir_all(&std).unwrap();
-    let library = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../library");
-    for entry in std::fs::read_dir(library).unwrap() {
-        let path = entry.unwrap().path();
-        let text = std::fs::read_to_string(&path).unwrap();
-        let text = text.replace("#[role(part_half)]\n", "");
-        std::fs::write(std.join(path.file_name().unwrap()), text).unwrap();
-    }
-    let main = folder.join("main.lus");
-    std::fs::write(
-        &main,
+    let (status, written) = without_role(
+        "half",
+        "check",
+        "part_half",
         "(Pointer, Access, Part) = std.memory;\n\
          external consume: function (T: Type = _, at: Pointer(T), \
          content: ghost Content(T) = _, part: Part = _, \
@@ -246,21 +269,76 @@ fn a_form_needs_a_role_no_declaration_plays() {
          -> (h: Access(at, v, part = 3/4)) {\n\
          \x20   keeps_third(a = at, b = at, c = at);\n\
          };\n",
-    )
-    .unwrap();
-    let arguments = [
-        "check",
-        "--root",
-        &format!("std={}", std.display()),
-        &main.display().to_string(),
-    ]
-    .map(str::to_owned);
-    let (status, written) = command(&arguments);
+    );
     assert_eq!(status, 1, "{written}");
     assert!(written.contains("LUS1004"), "{written}");
     assert!(written.contains("main.lus:13:5"), "{written}");
     assert!(!written.contains("LUS9003"), "{written}");
-    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// The measure of a part that goes down by no list reads the fuel
+/// (values.md, How it ends): a loop, a function in a body and a cycle of
+/// definitions are LUS1004 where the run plays no
+/// `every_natural_is_accessible`, and not LUS5005 or LUS5001.
+#[test]
+fn a_measure_needs_the_fuel() {
+    let (status, written) = without_role(
+        "fuel",
+        "check",
+        "every_natural_is_accessible",
+        "halving = function (n: Natural) -> Natural {\n\
+         \x20   match n { .Zero { .Zero } .Successor(p) { self(half(n)) } }\n\
+         };\n\
+         by_two = function (n: u64) -> u64 {\n\
+         \x20   count: u64 = n;\n\
+         \x20   loop again {\n\
+         \x20       .Yes = 1 < count else { .No { count } };\n\
+         \x20       mutable count = count - 2;\n\
+         \x20       again()\n\
+         \x20   }\n\
+         };\n",
+    );
+    assert_eq!(status, 1, "{written}");
+    assert_eq!(written.matches("error[LUS1004]").count(), 2, "{written}");
+    assert!(written.contains("main.lus:2:47"), "{written}");
+    assert!(written.contains("main.lus:6:5"), "{written}");
+    assert!(!written.contains("LUS5005"), "{written}");
+    assert!(!written.contains("LUS5001"), "{written}");
+}
+
+/// A proof of `Valid` reads the size of the type (proofs.md, `Valid`):
+/// where the run plays no `size_of` it is LUS1004 at the hole, and not
+/// LUS3005, which would say the layout is not known.
+#[test]
+fn a_proof_of_bytes_needs_the_size() {
+    let (status, written) = without_role(
+        "size",
+        "check",
+        "size_of",
+        "(Valid, numbers) = std.bytes;\n\
+         seven: Valid(u8, contents(numbers([7]))) = _;\n",
+    );
+    assert_eq!(status, 1, "{written}");
+    assert!(written.contains("LUS1004"), "{written}");
+    assert!(written.contains("main.lus:2:44"), "{written}");
+    assert!(!written.contains("LUS3005"), "{written}");
+}
+
+/// The `Mask` of the first thread is in scope in `main` (library.md,
+/// `main`): a build whose run plays no `Mask` is LUS1004 at `main`, and
+/// not a `main` entered under nothing.
+#[test]
+fn the_entry_of_main_needs_its_roles() {
+    let (status, written) = without_role(
+        "entry",
+        "build",
+        "Mask",
+        "(Effects) = std.effects;\n\
+         main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { };\n",
+    );
+    assert_eq!(status, 1, "{written}");
+    assert!(written.contains("LUS1004"), "{written}");
+    assert!(written.contains("main.lus:2:8"), "{written}");
 }
 
 #[test]

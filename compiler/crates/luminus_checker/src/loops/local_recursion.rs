@@ -203,13 +203,21 @@ fn recursive_join<'s>(
             let what = crate::termination::measure::Recursion::Function;
             crate::termination::measure::ends(check, fuel, &calls, place, what).map(|(order, _)| order)
         }
+        // It has no fuel only where the run gives none.
         None => luminus_checker_state::termination::join_order(&calls, place).ok_or_else(|| {
-            check.checker.error(
-                Code::RecursionNotStructural,
-                at_node(node),
-                Message::new(
-                    "this function calls itself, and no list of its binders goes down at every call: write a `fuel`, or a `loop`",
-                ),
+            crate::termination::fuel::none_to_measure(
+                &mut check.checker,
+                node,
+                "the measure of a function that calls itself",
+                |checker| {
+                    checker.error(
+                        Code::RecursionNotStructural,
+                        at_node(node),
+                        Message::new(
+                            "this function calls itself, and no list of its binders goes down at every call: write a `fuel`, or a `loop`",
+                        ),
+                    )
+                },
             )
         }),
     };

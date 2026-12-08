@@ -26,8 +26,8 @@
 //! `main` and the token is of a type it may leave (`left`): a cell of
 //! static memory that holds a content used once is LUS4006 there. A token
 //! none of them takes is left to the count, which refuses it (LUS4001).
-//! Where the run plays no `Mask`, or `main` is of none of the three
-//! types, nothing is entered under.
+//! Where `main` is of none of the three types, nothing is entered under;
+//! where the run plays a role of what it is entered under not, LUS1004.
 //!
 //! Time: the rule's, once a build. A mention costs a comparison of its
 //! name. What the body is entered under: a value for each binder, and
@@ -214,9 +214,9 @@ fn is_main_function(check: &Walking<'_>, function: Node) -> bool {
 
 /// What the body of `main` is entered under, after the binders its
 /// function writes: a binder with no name of each type, in the order the
-/// rules read them (`Check::main_fits`). None for any other function,
-/// and where the run plays no `Mask`. O(the declared values of the
-/// module).
+/// rules read them (`Check::main_fits`). None for any other function;
+/// LUS1004 where the run plays a role the entry reads not. O(the
+/// declared values of the module).
 pub(crate) fn entered<'s>(
     check: &mut Walking<'s>,
     function: Node,
@@ -238,6 +238,38 @@ pub(crate) fn entered<'s>(
     if !matches!(fits, Tried::GivenUp(true)) {
         return Ok(Vec::new());
     }
+    // The `Mask` and the `Obligations` of the first thread are in scope
+    // in every `main` of the three types, a `Device` at each declared
+    // address and an `Access` at each cell of static memory: the entry
+    // reads the roles of each, LUS1004 where the run plays one not
+    // (`language/library.md`, Roles).
+    let form = "the entry of `main`";
+    for role in [
+        Role::FirstThread,
+        Role::Bound,
+        Role::Mask,
+        Role::Obligations,
+    ] {
+        check
+            .checker
+            .needed(role, luminus_checker_state::checker::node(function), form)?;
+    }
+    let addresses = declared_addresses(check)?;
+    if !addresses.is_empty() {
+        check.checker.needed(
+            Role::Device,
+            luminus_checker_state::checker::node(function),
+            form,
+        )?;
+    }
+    let cells = static_cells(check.checker())?;
+    if !cells.is_empty() {
+        check.checker.needed(
+            Role::Access,
+            luminus_checker_state::checker::node(function),
+            form,
+        )?;
+    }
     let mut items = Vec::new();
     let Some(mask) = mask_at_top(&mut check.asking(), function)? else {
         return Ok(items);
@@ -246,12 +278,12 @@ pub(crate) fn entered<'s>(
     if let Some(owed) = obligations(&mut check.asking(), function, true)? {
         items.push(Item::Stated(function, owed));
     }
-    for address in declared_addresses(check)? {
+    for address in addresses {
         if let Some(device) = whole_device(check, function, address)? {
             items.push(Item::Stated(function, device));
         }
     }
-    for cell in static_cells(check.checker())? {
+    for cell in cells {
         if let Some(access) = cell_access(check, function, cell, Open::Starts)? {
             items.push(Item::Stated(function, access));
         }

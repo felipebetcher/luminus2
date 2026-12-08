@@ -333,6 +333,24 @@ fn close_part(check: &mut Checker<'_>, members: &[Member]) {
                 check.cycles.open.retain(|member| !members.contains(member));
                 return;
             }
+            // One a fuel would end where the run gives none needs the
+            // fuel, a role no declaration plays: LUS1004 (`language/library.md`,
+            // Roles).
+            Err(Unordered(left)) if written_once(check, members) => {
+                let place = not_smaller(&calls, &left).place;
+                match check.needed_by_proof(Role::EveryNaturalIsAccessible) {
+                    Ok(_) => check.said.say(not_smaller(&calls, &left)),
+                    Err(not_played) => check.said.say(
+                        Diagnostic::new(
+                            crate::roles::NotPlayed::CODE,
+                            place,
+                            not_played.message("the measure of a cycle of calls"),
+                        )
+                        .found_by(crate::roles::NotPlayed::SECTION),
+                    ),
+                }
+                None
+            }
             Err(Unordered(left)) => {
                 check.said.say(not_smaller(&calls, &left));
                 None
@@ -678,9 +696,20 @@ fn minimal(mut places: Vec<Holds>) -> Box<[Holds]> {
 }
 
 /// Whether a part whose calls go down by no list is walked again with a
-/// fuel: each of its definitions was written by its statement as a
-/// function and was not walked again, and the library gives a fuel.
+/// fuel: it is written once (`written_once`), and the library gives a
+/// fuel.
 fn walks_again(check: &mut Checker<'_>, members: &[Member]) -> bool {
+    written_once(check, members)
+        && check
+            .members
+            .offered(Role::EveryNaturalIsAccessible)
+            .is_some()
+}
+
+/// Whether each definition of a part was written by its statement as a
+/// function and was not walked again, its type naming none of the part:
+/// a fuel would end it.
+fn written_once(check: &mut Checker<'_>, members: &[Member]) -> bool {
     members.iter().all(|member| {
         check
             .cycles
@@ -688,10 +717,7 @@ fn walks_again(check: &mut Checker<'_>, members: &[Member]) -> bool {
             .get(member)
             .is_some_and(|source| !source.walked)
             && !type_names_any(check.rules.writer(), *member, members)
-    }) && check
-        .members
-        .offered(Role::EveryNaturalIsAccessible)
-        .is_some()
+    })
 }
 
 /// Whether the declared type of a definition names one of `members`,

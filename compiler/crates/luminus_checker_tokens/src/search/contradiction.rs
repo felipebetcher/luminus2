@@ -9,7 +9,7 @@ use crate::view::Tokens;
 use luminus_abstract_syntax::Node;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_goals::view::HoldsSearching;
-use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
+use luminus_checker_state::checker::{Stopping, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::unknowns::Purpose;
 use luminus_checker_state::waited::{Juncture, Waited};
@@ -30,11 +30,7 @@ use luminus_rules::{Local, Value};
 /// statement, or where the contradiction is not decided yet: each later
 /// asker then proves it again. O(one decided goal).
 pub(crate) fn refuted_in_front(check: &mut Tokens<'_, '_>, node: Node) -> Stopping<()> {
-    let Some(empty) =
-        luminus_checker_asking::library::offered_applied(&mut check.asking(), Role::Empty, &[])?
-    else {
-        return Ok(());
-    };
+    let empty = empty(check, node)?;
     contradiction_in_front(check, node, empty)?;
     Ok(())
 }
@@ -95,14 +91,7 @@ pub(crate) fn contradiction_in_front(
 /// prove the contradiction (`language/errors.md`, Limits).
 pub fn contradicts(check: &mut Tokens<'_, '_>, node: Node) -> Stopping<bool> {
     let proved = luminus_rules::Typing::aside(check, |check| {
-        let Some(empty) = luminus_checker_asking::library::offered_applied(
-            &mut check.asking(),
-            Role::Empty,
-            &[],
-        )?
-        else {
-            return Ok::<_, Stop>(None);
-        };
+        let empty = empty(check, node)?;
         // A contradiction not known yet waits: where it is asked, whether
         // one holds changes what is done.
         prove(check, node, empty).map(Some)
@@ -114,6 +103,18 @@ pub fn contradicts(check: &mut Tokens<'_, '_>, node: Node) -> Stopping<bool> {
         }
         Some(Proved::No(_)) | None => Ok(false),
     }
+}
+
+/// `Empty`, which the question whether the hypotheses contradict reads:
+/// LUS1004 at `node` where the run plays none (`language/library.md`,
+/// Roles).
+fn empty(check: &mut Tokens<'_, '_>, node: Node) -> Stopping<Value> {
+    let played = check.checker.needed(
+        Role::Empty,
+        at_node(node),
+        "the question whether the hypotheses contradict",
+    )?;
+    luminus_checker_asking::library::applied(&mut check.asking(), played, &[])
 }
 
 /// `contradicts` where paths meet, read there (`language/syntax.md`,

@@ -134,15 +134,16 @@ pub fn stated(
 ) -> Stopping<Option<Value>> {
     match &hypothesis.stated {
         Stated::Equation(equation) => equal_of(&mut check.asking(), node, equation).map(Some),
-        // A file that knows no `Equal` or no `Empty` states none.
+        // The exclusion is stated with `Equal` and `Empty`: LUS1004 where
+        // the run plays either not (`language/library.md`, Roles).
         Stated::Excluded(exclusion) => {
             for name in [
                 luminus_names::role_table::Role::Equal,
                 luminus_names::role_table::Role::Empty,
             ] {
-                if check.checker.members.offered(name).is_none() {
-                    return Ok(None);
-                }
+                check
+                    .checker
+                    .needed(name, at_node(node), "the hypothesis of a default branch")?;
             }
             excluded(check, node, exclusion).map(Some)
         }

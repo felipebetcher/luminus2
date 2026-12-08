@@ -48,6 +48,24 @@ pub(crate) fn available(members: &mut luminus_checker_state::members::Members<'_
     members.offered(Role::EveryNaturalIsAccessible).is_some()
 }
 
+/// The error of a part that goes down by no list where the run gives no
+/// fuel: its measure needs the fuel, a role no declaration plays, so it is
+/// LUS1004 naming the form (`language/library.md`, Roles); where the run
+/// gives one, `otherwise`.
+pub(crate) fn none_to_measure(
+    checker: &mut luminus_checker_state::checker::Checker<'_>,
+    node: luminus_abstract_syntax::Node,
+    form: &'static str,
+    otherwise: impl FnOnce(
+        &mut luminus_checker_state::checker::Checker<'_>,
+    ) -> luminus_checker_state::checker::Stop,
+) -> luminus_checker_state::checker::Stop {
+    match checker.needed(Role::EveryNaturalIsAccessible, at_node(node), form) {
+        Err(stop) => stop,
+        Ok(_) => otherwise(checker),
+    }
+}
+
 /// The fuel binder of a join point's type: its type,
 /// `Accessible(T, less, m)` with the three unknowns, solved when the body
 /// is walked (`fitted`), and what the fuel is made of. `binders` are the

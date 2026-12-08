@@ -242,11 +242,15 @@ fn valid_value(
     (held, bytes): (Value, Value),
     steps: &mut Vec<ProofStep>,
 ) -> Stopping<Read> {
-    let Some(layout) = layout_of(&mut check.asking(), held)? else {
-        return Ok(Err(Unread::Because(NOT_WHOLE)));
+    let layout = match layout_of(&mut check.asking(), held)? {
+        Ok(Some(layout)) => layout,
+        Ok(None) => return Ok(Err(Unread::Because(NOT_WHOLE))),
+        Err(not_played) => return Ok(Err(Unread::NotPlayed(not_played))),
     };
-    if closed_size(&mut check.asking(), held)?.is_none() {
-        return Ok(Err(Unread::Because(NOT_WHOLE)));
+    match closed_size(&mut check.asking(), held)? {
+        Ok(Some(_)) => {}
+        Ok(None) => return Ok(Err(Unread::Because(NOT_WHOLE))),
+        Err(not_played) => return Ok(Err(Unread::NotPlayed(not_played))),
     }
     let laid = Bytes::of(&mut check.asking(), bytes)?;
     // The bytes as they were read, which convert with those asked: each
