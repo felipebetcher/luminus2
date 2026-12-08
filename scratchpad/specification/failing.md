@@ -2061,3 +2061,13 @@ search's driver makes it where it asks again of a binding logged under
 another refinement (`paths.rs`, `binding_ends_logged`). The driver
 reads the other events under the walk's refinements for this reason,
 and a local's own refinement as it read it (`replay/search.rs`).
+
+## A panic in a check makes the quick run go on without end
+
+With a panic put in `live_held_of` at the first token where two
+readings differed, the quick run (`tunings=none`) printed 655,411 asks
+where the same run without the panic prints 12,265, and it had not
+ended after 15 minutes. Something between the runner and the check
+catches the panic and walks again, so a panic in the checker is not
+reported as the failure of its program. The library's base, which
+every program waits on, met the panic first. Not read further.

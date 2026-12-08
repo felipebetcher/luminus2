@@ -818,6 +818,106 @@ failed. `pairs.sh` the same as above. The quick run: 1,406.81 G
 (+0.19% against the account off before the rebase, which brought two
 programs).
 
+### Account 5: the live tokens are the count's
+
+**What was read.** `live_held_of` (`unify.rs`) takes the tokens of the
+scope by their head that stand, and keeps each that four rules and
+three questions of the driver leave. The rules, each beside the rule
+of the count it copies:
+
+| The list's rule | The count's | Where they part |
+|---|---|---|
+| `standing_for`: a local a loop's binder stands for is left out | `JoinCaptured`: a value held once, bound around the innermost join point, is read only as it is given | a token from around a join point that no binder stands for: the list offers it, and the count refuses its use |
+| `named_field`: a field of a local whose value is a record of locals is the local the value names | a name a pattern binds is the field's own slot (`Uses::bind`, `part`) | a record built from locals, `x = (a, t)`: the build spends `t`, and the list loses the token `x.1` holds |
+| `read_through_names`: a field under a record opened into names is no token of its own | the children of an opened slot are its names (`opened_on_path`) | none found |
+| `live_tokens` skips a local with a value | the local's slot | a local bound to a value that holds its token |
+
+The 13 calls in 10 files are reads at one point but three, which keep
+a copy: a loop's carried tokens (`handed_locals`, at its entry), a
+meeting's `starts` (where its paths begin) and its `crossing` (fixed
+at its first end). Each is stale where a part walked later places a
+use before its point, as moves put in front. Then the loop's entry,
+the meeting's logs and the answers of later ends read it. This was
+read, not counted. `search/request.rs` (`sorted`) is a second copy of
+the list's reading, with where each spent token went, and
+`token_facts.rs` (`held`) a third, narrower one.
+
+**What the sources do.** All three were read in `reference/repos`. In
+each, what is live is the state where the search stands, threaded
+through it, not a list made again from the scope and asked of.
+- The Iris proof mode's `envs` (`proofmode/environments.v`) is the
+  spatial context of the goal. A tactic reads it and `envs_delete`
+  takes out what it uses.
+- Silicon's `consume` (`rules/ChunkSupporter.scala`) takes the heap
+  `h` and gives the heap left.
+- VeriFast's `consume_chunk_core` (`assertions.ml`) walks the heap's
+  chunk list and goes on with the list without the chunk.
+
+**The count beside** (`feat/live-tokens-beside`, not landed). The
+driver says what each token's slot is where the search stands
+(`Slotted`: live, spent, captured, opened, through names, named,
+free). On the quick run (880, 0 failed), 12,265 asks, 297 where the
+two lists differ: 485 tokens the list reads as named, which the
+driver holds live, and 149 the list holds live, which the driver
+reads as captured. Each program alone, as written: 912 named, 287
+captured, 1 free (`constants/keys_errors.lus`), and 39 locals with a
+value that `live_tokens` skips while the driver holds them live. The
+smallest programs:
+- named: `termination/measure_with_a_part_left_out.lus`;
+- captured: `concurrency/kept_part.lus` and the library's own code;
+- with a value: `loops/trace_after_a_call.lus`.
+
+In every named difference the local the value names is spent. The
+programs of `pairs/tokens.txt` and `pairs/memory.txt`, each alone
+under `pairs=all`:
+
+| Program | Asks | Differ | Captured | Named |
+|---|---|---|---|---|
+| `memory/array_cut.lus` | 12,746 | 2,015 | 3 | 2,020 |
+| `memory/mend_named_by_a_field.lus` | 2,940 | 163 | 3 | 168 |
+| `memory/mend_of_a_range_moved_into_a_larger_block.lus` | 2,369 | 204 | 3 | 209 |
+| `memory/range_after_the_first_cell_of_a_token.lus` | 2,779 | 7 | 3 | 12 |
+| `tokens/a_written_entry_reads_a_binder_a_token_fixes.lus` | 2,369 | 204 | 3 | 209 |
+
+Their failures are the 62 of the files.
+
+**Which is right.** Every difference is the list's own defect:
+- **Captured**: a token the list offers there is one the count refuses
+  to let any use take.
+- **Named**: the text names it a candidate (`language/tokens.md`,
+  Candidates: "the `tracked` fields that opening lets out ... of a
+  local that holds a record, at any depth"). The list hides every field
+  of a record built from locals.
+
+A token around a lambda is apart from both: the lambda's environment
+reads it where the search offers it there (`environment.rs`). So the
+driver says so (`AroundLambda`), and it stays in hand.
+
+**The move** (`feat/live-tokens-from-the-count`, not landed). The list
+keeps the tokens the driver holds in hand. The four rules go from
+`unify.rs`. `sorted` reads the same verdict, with where a spent token
+went, and `token_facts.rs` reads `ThroughNames`. 9 files, about 210
+lines added, 175 removed. The quick run: 880 programs, 2 failed, and
+1,405.73 G (-0.08% against 4.6's 1,406.81 G on 878). The two that fail
+are two rules the hiding of named fields stood in for:
+- `memory/an_access_does_not_leave.lus` says LUS4001 where LUS4018 is
+  marked. The block's value, `(p = x.pointer, h = _)`, is named before
+  the scope closes, and its field `h` holds the cell's access. The
+  cell's end, found by the search, takes the access out of the value.
+  The text says the cell ends before the value is given (`memory.md`,
+  A local with an address), so what a path gives is no candidate of
+  the searches its close makes. That rule belongs where the path
+  closes (`path_end.rs`, `closed`), with a setting the search's split
+  and the list read. It is about 40 lines, in `luminus_checker_state`
+  and `luminus_checker`.
+- `examples/mutex_counter.lus` says LUS4001 at line 108. The left-out
+  `stake` and `seen` of `for_second` now find the fields of
+  `for_first`, which the text names candidates, and the search takes
+  them. Then `state = for_first` uses it again. By the text the program
+  as written is refused, or the text means a record built and named to
+  be given is no candidate. That is the owner's to decide, before the
+  list can be the count's.
+
 ### The commits, in order
 
 Each leaves `main` passing (the quick run, `pairs.sh` on the folders
