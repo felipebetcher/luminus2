@@ -24,6 +24,7 @@ right at run time: the text has no proof for it.
 | B1 | The 20 meetings of `mend_named_by_a_field` under `through-loop` | LUS4018 in 14, LUS2002 in 6 | built on the branch `f6/parts-over-carried-values` (`8e980ec0c`), where the 20 are 0; not landed: `library/stream.lus` says LUS2001 there | 7 files, 251 lines in, 76 out, built; then a step that reads the index at a log keeps nothing for it | needs a design: the step that reads a log's index where its part is open | neither; the closing run |
 | B16 | A block written as a statement, a range cut inside it | LUS4018 at the use of the rest after it | not read: with the block bound, `u: Unit = { ... };`, it passes | unknown | needs reading | neither |
 | B17 | A loop given as the value of another loop's `break`, with a token around both | LUS4018 after them; LUS9003 where the two loops have one name | probed: the inner loop's result keeps the token in its field `_`, which nothing opens | 2 files, 50 to 150 lines by the reading | needs reading | neither |
+| B18 | A token bound from a call's result, its part asked `<= 1` | LUS3001 at the hole | not read: the same token as a parameter passes; `token_facts.rs`, which tokens the index enters, is where to start | unknown | needs reading | neither |
 | B2 | M2: an entry that waits for its type and holds a call | LUS4008; now with a program | read before: `reserve_place`, `settle_reserved` | 3 to 5 files, 200 lines or more | needs a design | a cache: the answer follows when an unknown is solved |
 | B3 | R: a record opened into names before a loop that reads it whole | LUS4018, the same | read: `loops/handed.rs`, `handed_locals` | 2 files, about 100 lines | needs a design | neither |
 | B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | read: `sliced.rs`, `cut_by`, and `request.rs`, `decided`: no equation of two addresses of two types | 4 or 5 files, past 400 lines by the reading | designed (`b6-design.md`); waits on B15 | neither |
@@ -407,6 +408,42 @@ opens the inner tuple. 2 files, 50 to 150 lines by that reading.
 kept = function (at: Pointer(u64), v: ghost u64, whole: Access(at, v)) -> (whole: Access(at, v)) {
     u: Unit = loop outer { outer.break(loop inner { inner.break(.()) }) };
     (whole = _)   // LUS4018
+};
+```
+
+### B18. A token bound from a call's result gives no fact of one token
+
+A token bound from the result of a call, `(at = at, v = v, h = h) =
+make(p)` with `h: Access(at, v, part = p)`, gives the hole after it no
+fact of one token: `wants(p, _)`, whose hole asks `p <= 1`, is LUS3001,
+"the hypotheses read are none". The same token as a parameter of the
+function gives `p <= 1`, and the program passes.
+
+The text accepts it. tokens.md, What the checker knows of the tokens it
+holds: "A fact of one token is stated of any token held in the program",
+and Decided arithmetic states the first fact, the part at most 1, where
+it reads the part of an access. `h` is held after the call as it is held
+as a parameter.
+
+Not read. Where to start: `token_facts.rs`, which tokens are entered in
+the index the facts are stated from, and whether a token bound by a
+tuple pattern from a call's result is entered.
+
+```
+(Pointer, Access, Part) = std.memory;
+external give: tracked function (at: Pointer(u64), v: ghost u64, p: Part, h: Access(at, v, part = p));
+external make: tracked function (p: Part) -> (at: Pointer(u64), v: ghost u64, h: Access(at, v, part = p));
+external wants: function (p: Part, whole: p <= 1) -> Natural;
+param = function (at: Pointer(u64), v: ghost u64, p: Part, h: Access(at, v, part = p)) -> Natural {
+    n = wants(p, _);   // accepted
+    give(at, v, p, h);
+    n
+};
+result = function (p: Part) -> Natural {
+    (at = at, v = v, h = h) = make(p);
+    n = wants(p, _);   // LUS3001
+    give(at, v, p, h);
+    n
 };
 ```
 

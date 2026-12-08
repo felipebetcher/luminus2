@@ -36,15 +36,18 @@ The three highest after `std.stream` and `std.array_list`, read in
 `conditions.md`.
 
 **1. `std.rounding`: terms read as numbers again by each question.**
-The decided arithmetic reads each term of a question as a polynomial
-(`luminus_rules_conversion`, `polynomials.rs`, `read_number`), through
-the conversion machine; 38% of the samples of `library/rounding.lus`
-alone are under `read_number`. A reading is kept for its question alone
-(`Reader::read`). Past the base, the check of `std.rounding` reads
-600,075 terms that its question had not read, of 50,953 distinct
-values: each about 12 times. The most read is a local, read 4,753
-times. At about 42 thousand instructions a reading, the readings are
-about 25 G of the 60.3 G.
+A term is read as a polynomial (`luminus_rules_conversion`,
+`polynomials.rs`, `read_number`) through the conversion machine; 38% of
+the samples of `library/rounding.lus` alone were under `read_number`.
+Past the base, the check of `std.rounding` read 600,075 terms, of 50,953
+distinct values: 502,726 by conversion (`reader.rs`, `linear_one`,
+69,498 comparisons of 52,047 distinct pairs, each value read about
+seven times in a comparison) and 97,337 by decided arithmetic. K.10
+keeps conversion's reading, which reads no hypothesis, as the linear
+form of the value (`reader.rs`, `LinearForm`): `library/rounding.lus`
+86.9 G to 75.4 G alone, the quick run 709.4 G to 691.4 G. Decided
+arithmetic's reading reads the hypotheses of its question and stays its
+question's.
 
 **2. `examples/words.lus`: two numerals asked of the arithmetic.**
 The closure asks the arithmetic whether the numbers of two of its nodes
@@ -69,8 +72,7 @@ twice. The interning is 29% of the samples of the program alone, about
 
 | Row | Size | Ends at |
 |---|---|---|
-| K.8: a refutation read whole where the asking goal's hypotheses and refinement are those it was found under (`conditions.md`, K.8) | Two comparisons of O(1) in `Goal::answer_kept`, and `decided` reads the answer whole there | 749 asks of the quick run's 4,726, all of which the plain path refutes again |
-| K.10: the reading of a term as a number held past its question, with what the reading read (`luminus_checker_state`, `kept.rs`, `Stamp`) | A design: what a reading depends on, the refinement, the unknowns it read solved, the definitions in force; where it is held, by the block or the statement | `std.rounding` from 600,075 readings toward 50,953, about 25 G of its 60.3 G |
-| K.11: two numerals of the closure told one or apart by their values, with no question to the arithmetic | Small: in `numbers_equal`, before the question | `words.lus` from 5,215 questions toward 1,908, about 9 G of its 40.2 G |
-| K.12: the two sides of a cast interned once for the two questions of a call | A design: the closure of the plan given to the question of the equation, or the question asked of it | `deep_rows.lus` from 393,223 nodes interned toward 196,610, about 8 G of its 32.0 G |
-| K.8b: a refutation read whole in a branch that contradicts nothing above it (`conditions.md`, K.8b) | A design first | the 1,259 refutations read under more hypotheses |
+| K.8: a refutation read whole where the asking goal's hypotheses and refinement are those it was found under (`conditions.md`, K.8) | Two comparisons of O(1) in `Goal::answer_kept`, and `decided` reads the answer whole there. A constant | 749 asks of the quick run's 4,726, all of which the plain path refutes again |
+| K.11: two numerals of the closure told one or apart by their values, with no question to the arithmetic | Small: in `numbers_equal`, before the question. A constant | `words.lus` from 5,215 questions toward 1,908, about 9 G of its 40.2 G |
+| K.12: the two sides of a cast interned once for the two questions of a call | A design: the closure of the plan given to the question of the equation, or the question asked of it. A constant, a factor of two | `deep_rows.lus` from 393,223 nodes interned toward 196,610, about 8 G of its 32.0 G |
+| K.8b: a refutation read whole in a branch that contradicts nothing above it (`conditions.md`, K.8b) | A design first. A constant | the 1,259 refutations read under more hypotheses |
