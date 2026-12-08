@@ -11,6 +11,7 @@
 
 mod builder;
 mod function;
+mod print;
 mod program;
 mod types;
 mod verify;
@@ -20,6 +21,7 @@ pub use function::{
     Block, Body, Case, Cases, Comparison, End, Instruction, Operands, Operation, Target, Value,
     Values,
 };
+pub use print::{text_of_function, text_of_program};
 pub use program::{
     Convention, Cycle, Data, Declared, Function, FunctionFacts, Program, Range, ScalarFacts,
     Signature, Symbol,

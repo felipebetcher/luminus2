@@ -1,9 +1,10 @@
-//! The verifier: a function written right is defined, and a function
-//! wrong in the way each check reads is refused with that check's name.
+//! The verifier and the printer: a function written right is defined, a function
+//! wrong in the way each check reads is refused with that check's name,
+//! and the function refused is printed.
 
 use luminus_backend::code::{
-    Check, Comparison, Convention, Declared, Function, FunctionBuilder, FunctionFacts, MachineType,
-    Program, Range, ScalarFacts, Width,
+    Check, Comparison, Convention, Cycle, Declared, Function, FunctionBuilder, FunctionFacts,
+    MachineType, Program, Range, ScalarFacts, Width, text_of_function,
 };
 use luminus_structures::Id;
 
@@ -173,4 +174,29 @@ fn data_not_of_the_program_is_refused_by_exists() {
     let body = builder.finish().expect("every block written");
     let refusal = program.define(function, body).expect_err("refused");
     assert_eq!(refusal.check, Check::Exists);
+}
+
+#[test]
+fn a_refused_function_is_printed_with_its_blocks() {
+    let mut program = Program::new();
+    let function = declare(
+        &mut program,
+        Convention::Cycle(Cycle(0)),
+        ScalarFacts::default(),
+    );
+    let (mut builder, entry) = FunctionBuilder::new(&program, function).expect("declared");
+    let mut writer = builder.open(entry);
+    let a = writer.parameters().get(0).expect("a parameter");
+    let alone = writer.reserve(&[]);
+    writer.give(&[a]);
+    builder.open(alone).unreachable();
+    let body = builder.finish().expect("every block written");
+    let printed = text_of_function(&program, function, Some(&body));
+    assert_eq!(
+        printed,
+        "function f(i64, i64) -> (i64) cycle 0 {\n\
+         b0(v0: i64, v1: i64):\n  return v0\n\
+         b1() under b0:\n  unreachable\n}\n"
+    );
+    assert!(program.define(function, body).is_err());
 }
