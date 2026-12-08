@@ -353,6 +353,43 @@ impl<'s> Check<'s> {
         Ok(writing.function(owner, prototype, keys))
     }
 
+    /// The C prototype of a function used as a value, of its type at the
+    /// values given: every function used as a value follows the C
+    /// convention of the target, the C function pointer of its binders in
+    /// the program and its result (`language/compilation.md`, Values,
+    /// Declared functions), read as a declared function's is
+    /// (`crossing`). None where a part's layout stays stuck.
+    pub(super) fn prototype_as_value(
+        &mut self,
+        (layout, writing): (Option<RigidNode>, &mut Writing),
+        type_: Value,
+        values: &[Option<Value>],
+    ) -> Result<Option<Id<Prototype>>, Refusal> {
+        let Some(call) = layout else {
+            return Ok(None);
+        };
+        let layout = self.machine.member_at(&self.writer, call)?;
+        let crossing = self.crossing(layout, type_, None, Some(values))?;
+        Ok(crossing.map(|crossing| writing.prototype(crossing.prototype)))
+    }
+
+    /// A copy used as a value, of the type given at its values: its C
+    /// prototype, read the first time it is so used.
+    pub(super) fn copy_as_value(
+        &mut self,
+        (layout, writing): (Option<RigidNode>, &mut Writing),
+        copy: Id<luminus_copies::Copy>,
+        (type_, values): (Value, &[Option<Value>]),
+    ) -> Result<(), Refusal> {
+        if writing.copies.copy(copy).prototype().is_some() {
+            return Ok(());
+        }
+        if let Some(prototype) = self.prototype_as_value((layout, writing), type_, values)? {
+            writing.copies.write_prototype(copy, prototype);
+        }
+        Ok(())
+    }
+
     /// Writes the body of a copy, with the layout of each slot of its
     /// frame and of its result, where it gives one back: each written
     /// once in the build's layouts, none where it stays stuck.

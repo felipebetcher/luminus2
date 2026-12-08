@@ -23,6 +23,11 @@
 //! does not know the type, as of the result of a function written in a
 //! body.
 //!
+//! **A function value** follows the C convention of the target
+//! (`language/compilation.md`, Values): a copy used as a value holds its
+//! C prototype, and a call through a value the C prototype it calls by,
+//! each an entry of one table of prototypes, equal ones one entry.
+//!
 //! **A data symbol** is a cell of static memory or a declared value
 //! (`language/compilation.md`, Values): its name is its address, which the
 //! linker resolves (`language/values.md`, Keys).
@@ -114,8 +119,14 @@ pub enum Node {
     },
     /// A call, given one node for each binder of the callee, in order.
     Call { callee: Callee, arguments: List },
-    /// A call of a function value, given one node for each binder.
-    CallValue { function: Id<Node>, arguments: List },
+    /// A call of a function value, given one node for each binder, by the
+    /// C prototype of the value's type at the call: none where the layout
+    /// of a part stays stuck.
+    CallValue {
+        function: Id<Node>,
+        arguments: List,
+        prototype: Option<Id<Prototype>>,
+    },
     /// A function that runs written in a body, a value: a node for each
     /// binder, its slot or erased, and its body. It reads the slots of the
     /// frame it is written in.
@@ -171,6 +182,9 @@ pub struct Copy {
     /// none before the frame is written.
     frame: Option<u32>,
     result: Option<Id<Layout>>,
+    /// Its C prototype, where it is used as a value: none where it is
+    /// only called, or the layout of a part stays stuck.
+    prototype: Option<Id<Prototype>>,
 }
 
 impl Copy {
@@ -201,6 +215,12 @@ impl Copy {
     #[must_use]
     pub fn result(&self) -> Option<Id<Layout>> {
         self.result
+    }
+
+    /// Its C prototype, where it is used as a value.
+    #[must_use]
+    pub fn prototype(&self) -> Option<Id<Prototype>> {
+        self.prototype
     }
 }
 
@@ -235,6 +255,7 @@ pub struct Copies {
     words: Vec<u32>,
     declared: Table<Declared>,
     data: Table<Data>,
+    prototypes: Table<Prototype>,
     layouts: Layouts,
     /// The layout of each slot of each frame, a run for each copy.
     frames: Vec<Option<Id<Layout>>>,
@@ -250,6 +271,7 @@ impl Copies {
             body: None,
             frame: None,
             result: None,
+            prototype: None,
         })
     }
 
@@ -297,6 +319,31 @@ impl Copies {
             Some(first) => &self.frames[first as usize..(first + copy.slots) as usize],
             None => &[],
         }
+    }
+
+    /// Writes the C prototype of a copy used as a value.
+    ///
+    /// # Panics
+    ///
+    /// Where it has another already.
+    pub fn write_prototype(&mut self, copy: Id<Copy>, prototype: Id<Prototype>) {
+        let copy = &mut self.copies[copy];
+        assert!(
+            copy.prototype.is_none_or(|written| written == prototype),
+            "a copy has one prototype"
+        );
+        copy.prototype = Some(prototype);
+    }
+
+    /// A C prototype of a function value, a new entry: whoever writes
+    /// them makes equal ones one entry.
+    pub fn add_prototype(&mut self, prototype: Prototype) -> Id<Prototype> {
+        self.prototypes.push(prototype)
+    }
+
+    #[must_use]
+    pub fn prototype(&self, prototype: Id<Prototype>) -> &Prototype {
+        &self.prototypes[prototype]
     }
 
     #[must_use]
@@ -414,6 +461,7 @@ impl Copies {
             Node::CallValue {
                 function: one,
                 arguments: list,
+                ..
             }
             | Node::Function {
                 parameters: list,

@@ -16,7 +16,9 @@
 //! called is named with its id, `main#0`, since a member has a copy for
 //! each value of its keys, and a function written in a body that a value
 //! carries is `function`; a function value is `&` and its code, and the
-//! address of a data symbol `&` and its name. A join
+//! address of a data symbol `&` and its name. A copy used as a value says
+//! on its line the C prototype it is called by, `as a value`, and a call
+//! through a value says it after its arguments, `as`. A join
 //! point or a label is named by the id of its statement, `#n`, which a
 //! `jump #n( )` goes to. A form the walk does not write yet is
 //! `unwritten`.
@@ -24,7 +26,9 @@
 //! Time: O(the nodes of the copies, and the digits of their numbers).
 //! Space: a stack of the work waiting, and the text.
 
-use luminus_copies::{Callee, Copies, Implementation, Layout, Layouts, List, Machine, Node, Owner};
+use luminus_copies::{
+    Callee, Copies, Implementation, Layout, Layouts, List, Machine, Node, Owner, Prototype,
+};
 use luminus_structures::Id;
 
 /// What waits to be written.
@@ -62,6 +66,12 @@ pub(crate) fn written(
             frame.join(", "),
             named(copy.result())
         ));
+        if let Some(prototype) = copy.prototype() {
+            // A copy used as a value: the C prototype it is called by.
+            out.pop();
+            let text = prototype_text(copies.prototype(prototype));
+            out.push_str(&format!(", as a value {text}\n"));
+        }
         let Some(body) = copy.body() else {
             out.push_str("  unwritten\n");
             continue;
@@ -86,17 +96,7 @@ pub(crate) fn written(
         let declared = copies.declared(Id::from_index(index));
         out.push_str(&format!("declared #{index} {}", name(&declared.owner)));
         match &declared.prototype {
-            Some(prototype) => {
-                let parameters: Vec<String> = prototype
-                    .parameters()
-                    .iter()
-                    .map(|parameter| format!("{parameter:?}"))
-                    .collect();
-                let result = prototype
-                    .result()
-                    .map_or_else(|| "void".to_owned(), |result| format!("{result:?}"));
-                out.push_str(&format!(": ({}) -> {result}", parameters.join(", ")));
-            }
+            Some(prototype) => out.push_str(&format!(": {}", prototype_text(prototype))),
             None => out.push_str(": no prototype"),
         }
         if !declared.keys.is_empty() {
@@ -204,6 +204,19 @@ fn layout(layouts: &Layouts, id: Id<Layout>, out: &mut String) {
 }
 
 /// The name of what a call calls or a function value is the code of.
+/// A C prototype: its parameters and its result, `void` for none.
+fn prototype_text(prototype: &Prototype) -> String {
+    let parameters: Vec<String> = prototype
+        .parameters()
+        .iter()
+        .map(|parameter| format!("{parameter:?}"))
+        .collect();
+    let result = prototype
+        .result()
+        .map_or_else(|| "void".to_owned(), |result| format!("{result:?}"));
+    format!("({}) -> {result}", parameters.join(", "))
+}
+
 fn callee_name(copies: &Copies, name: &dyn Fn(&Owner) -> String, callee: Callee) -> String {
     match callee {
         Callee::Copy(copy) => format!("{}#{}", copy_name(copies.copy(copy), name), copy.index()),
@@ -296,7 +309,13 @@ fn node(copies: &Copies, name: &dyn Fn(&Owner) -> String, at: Id<Node>, out: &mu
             Node::CallValue {
                 function,
                 arguments,
+                prototype,
             } => {
+                // The C prototype it calls by, `as _` where it has none.
+                work.push(Work::Owned(prototype.map_or_else(
+                    || " as _".to_owned(),
+                    |prototype| format!(" as {}", prototype_text(copies.prototype(prototype))),
+                )));
                 items(arguments, ("(", ")"), &mut work);
                 work.push(Work::Node(function));
             }

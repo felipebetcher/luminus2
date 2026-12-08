@@ -223,6 +223,7 @@ fn parts(copies: &Copies, node: Node, nodes: &mut Vec<Id<Node>>) {
         Node::CallValue {
             function,
             arguments,
+            ..
         } => {
             list(arguments);
             nodes.push(function);

@@ -122,6 +122,9 @@ pub(super) struct Writing {
     /// Each declared function, by its prototype; its member is that of
     /// the declared function of its id.
     functions: Vec<(Option<Prototype>, Id<Declared>)>,
+    /// Each C prototype of a function value written, by its shape.
+    // tidy(table): no answer: the entry each prototype has, so that equal ones are one
+    prototypes: Map<Prototype, Id<Prototype>>,
     /// Of the copy in work: where each binder and name is.
     // tidy(table): no answer: each place the walk of one copy gave, kept until the next copy
     places: Map<(Frame, u32), Placed>,
@@ -175,6 +178,17 @@ impl Writing {
         });
         self.functions.push((prototype, id));
         Callee::Declared(id)
+    }
+
+    /// The entry of a C prototype of a function value: one for each
+    /// shape. O(the prototype).
+    pub(super) fn prototype(&mut self, prototype: Prototype) -> Id<Prototype> {
+        if let Some(&id) = self.prototypes.get(&prototype) {
+            return id;
+        }
+        let id = self.copies.add_prototype(prototype.clone());
+        self.prototypes.insert(prototype, id);
+        id
     }
 
     /// The data symbol of a member, where it is declared. O(the data

@@ -428,8 +428,12 @@ impl<'s> Check<'s> {
                                 .declaration(&self.writer, copy.mention.global())
                                 .and_then(Declaration::definition)
                                 .is_some();
+                            let named = (copy.mention, copy.values.clone());
                             let id = self.copy_written(writing, copy, work)?;
                             if let (Some(node), true) = (fills, definition) {
+                                let (mention, values) = named;
+                                let type_ = self.machine.declared_type(&self.writer, mention)?;
+                                self.copy_as_value((layout, writing), id, (type_, &values))?;
                                 writing.copies.write(node, Node::Code(Callee::Copy(id)));
                             }
                         }
@@ -814,6 +818,9 @@ impl<'s> Check<'s> {
         let mention = named.or(weak
             .application(self.machine.region())
             .map(|node| node.mention()));
+        // The type of a callee that is no function written in a body, by
+        // which a call through its value crosses.
+        let mut callee_type = None;
         let telescope = match weak {
             ValueForm::Function(closure) => Some(self.converting().telescope_of(closure)?),
             other @ (ValueForm::Sort(..)
@@ -832,6 +839,7 @@ impl<'s> Check<'s> {
                     Some(mention) => Some(self.machine.declared_type(&self.writer, mention)?),
                     None => self.converting().type_of_waiting(Value::from(other))?,
                 };
+                callee_type = type_;
                 match type_ {
                     Some(type_) => match self.converting().telescope(type_) {
                         Ok(telescope) => Some(telescope),
@@ -984,8 +992,11 @@ impl<'s> Check<'s> {
             if let (Some(writing), Some(node), true) = (writing, fills, whole) {
                 let closure = weak.function().map(|_| head);
                 let callee = (instance, environment, function, closure);
+                let given: Vec<_> = values.iter().copied().map(Some).collect();
                 let called = (callee_node, &nodes[..]);
-                let written = self.call_of_value(writing, callee, called, parts, work)?;
+                let typed = callee_type.map(|type_| (type_, &given[..]));
+                let written =
+                    self.call_of_value((layout, writing), callee, called, typed, parts, work)?;
                 writing.copies.write(node, written);
             }
             return Ok(None);
@@ -1059,9 +1070,10 @@ impl<'s> Check<'s> {
     /// that its node computes, a path walked here.
     fn call_of_value(
         &mut self,
-        writing: &mut Writing,
+        (layout, writing): (Option<RigidNode>, &mut Writing),
         (instance, environment, function, closure): (Instance, Environment, Term, Option<Value>),
         (callee_node, arguments): (Option<Id<Node>>, &[Id<Node>]),
+        typed: Option<(Value, &[Option<Value>])>,
         parts: &mut Vec<Part>,
         work: &mut Work,
     ) -> Result<Node, Refusal> {
@@ -1114,6 +1126,12 @@ impl<'s> Check<'s> {
                 }
             }),
         };
+        let prototype = match (&called, typed) {
+            (Called::Value(_), Some((type_, values))) => {
+                self.prototype_as_value((layout, writing), type_, values)?
+            }
+            _ => None,
+        };
         let arguments = writing.copies.list(arguments);
         Ok(match called {
             Called::Jump(target) => Node::Jump { target, arguments },
@@ -1124,6 +1142,7 @@ impl<'s> Check<'s> {
             Called::Value(function) => Node::CallValue {
                 function,
                 arguments,
+                prototype,
             },
         })
     }
@@ -1305,6 +1324,9 @@ impl<'s> Check<'s> {
                 }
                 ValueForm::Function(_) => {
                     let id = self.function_written(writing, (value, type_), work)?;
+                    if let Some(type_) = type_ {
+                        self.copy_as_value((layout, writing), id, (type_, &[]))?;
+                    }
                     Node::Code(Callee::Copy(id))
                 }
                 ValueForm::Rigid(rigid) => {
@@ -1386,7 +1408,11 @@ impl<'s> Check<'s> {
         let global = copy.mention.global();
         match self.machine.declaration(&self.writer, global) {
             Some(Declaration::Definition { .. }) => {
-                Ok(Some(Callee::Copy(self.copy_written(writing, copy, work)?)))
+                let (mention, values) = (copy.mention, copy.values.clone());
+                let id = self.copy_written(writing, copy, work)?;
+                let type_ = self.machine.declared_type(&self.writer, mention)?;
+                self.copy_as_value((layout, writing), id, (type_, &values))?;
+                Ok(Some(Callee::Copy(id)))
             }
             Some(Declaration::External { variadic, .. }) => {
                 let (_, prototype) =
