@@ -182,6 +182,8 @@ const NOT_WHOLE: &str = "no bytes are a value of this type: its layout is not kn
 const NOT_FILLED: &str = "the value is not shown filled";
 const NOT_BOUNDED: &str = "an address in the value is not shown bounded";
 const NOT_READ: &str = "the bytes are not read as a value of this type";
+const NOT_ONE_FITS: &str =
+    "the type has no tag, and no one constructor that can be built is shown to fit its arguments";
 const NOT_LONG: &str = "the length of the bytes is not shown to be the size of the type";
 const KEPT_PADS: &str = "below part 1 the bytes are to be those of the value exactly, and a byte the layout leaves free is not shown empty";
 

@@ -394,10 +394,11 @@ public Bounded = function (T: Type = _, value: T) -> ghost Type { BoundedRep(lay
 external held_bounded: function (T: Type = _, value: T) -> Bounded(value);
 
 // Whether the bytes of a value of a layout give all of the value: no field
-// is held at `ghost` or tracked, no scalar is the address of code, no type of
-// several constructors goes without a tag, and no array of cells holds
-// cells of no size (lang.md 3.5). At the niche shape every record is asked,
-// held or not: a field no byte holds is lost either way.
+// is held at `ghost` or tracked, no scalar is the address of code, and no
+// array of cells holds cells of no size (lang.md 3.5). A type of several
+// constructors without a tag is asked each record: its indices say which one
+// a value holds, as a tag says it in the bytes. At the niche shape every
+// record is asked, held or not: a field no byte holds is lost either way.
 #[role(whole)]
 public whole = function (layout: Layout) -> Bool {
     match layout {
@@ -426,7 +427,7 @@ public whole = function (layout: Layout) -> Bool {
         .Erased(_) { .No }
         .End { .Yes }
         .Tagged(constructors, _, _, _, _) { self(constructors) }
-        .Untagged(_, _, _) { .No }
+        .Untagged(constructors, _, _) { self(constructors) }
         .Choice(record, rest) { both(self(record), self(rest)) }
         .Last(record) { self(record) }
         .Niche(constructors, _, _, _, _, _, _) { self(constructors) }
@@ -689,7 +690,9 @@ public apart_in = function (layout: Layout, value: Rep(layout), from: Natural, r
                 ),
             )
         }
-        .Untagged(_, _, _) { .No }
+        .Untagged(constructors, size, _) {
+            both(equal(from, 0), both(at_most(size, room), self(constructors, value, 0, size)))
+        }
         .Choice(record, rest) {
             both(
                 equal(from, 0),
@@ -1212,7 +1215,13 @@ public value_reads_from_its_window = function (
             after = window_matches_second_part(size, bytes, at, lead, records, inner, lead_long, inside);
             (read_tag, self(constructors, value, bytes, at + start, 0, truncated_difference(size, start), p4.right, after))
         }
-        .Untagged(_, _, _) { match laid { } }
+        .Untagged(constructors, size, _) {
+            parts = both_yes_gives_each_yes(laid);
+            .Reflexivity = equal_yes_gives_equal(a = from, parts.left);
+            rest = both_yes_gives_each_yes(parts.right);
+            inside = window_of_fit_part_matches_part(_, _, drop(at, bytes), serialize(constructors, value, 0), at_most_yes_gives_at_most(_, _, rest.left), window);
+            self(constructors, value, bytes, at, 0, size, rest.right, inside)
+        }
         .Choice(record, rest) {
             parts = both_yes_gives_each_yes(laid);
             .Reflexivity = equal_yes_gives_equal(a = from, parts.left);
@@ -1778,7 +1787,15 @@ public value_is_exact_window = function (
                 exact_window_holds_at_equal_bounds(bytes, append(lead, records), .Reflexivity, count, joined);
             part_and_blank_fill_room(bytes, at, _, at_most_yes_gives_at_most(_, _, p2.left), length_of_fit_is_count(count = size, append(lead, records)), here, pads.after)
         }
-        .Untagged(_, _, _) { match laid { } }
+        .Untagged(constructors, size, _) {
+            parts = both_yes_gives_each_yes(laid);
+            .Reflexivity = equal_yes_gives_equal(a = from, parts.left);
+            rest = both_yes_gives_each_yes(parts.right);
+            serial = serialize(constructors, value, 0);
+            here: fit(size, serial) == take(size, drop(at, bytes)) =
+                self(constructors, value, bytes, at, 0, size, rest.right, read, pads.record);
+            part_and_blank_fill_room(bytes, at, _, at_most_yes_gives_at_most(_, _, rest.left), length_of_fit_is_count(count = size, serial), here, pads.after)
+        }
         .Choice(record, rest) {
             parts = both_yes_gives_each_yes(laid);
             .Reflexivity = equal_yes_gives_equal(a = from, parts.left);
@@ -2794,7 +2811,13 @@ public value_reads_alike_from_same_bytes = function (
                 ),
             )
         }
-        .Untagged(_, _, _) { match laid { } }
+        .Untagged(constructors, size, _) {
+            parts = both_yes_gives_each_yes(laid);
+            .Reflexivity = equal_yes_gives_equal(a = from, parts.left);
+            rest = both_yes_gives_each_yes(parts.right);
+            inside = same_bytes_hold_for_shorter_count(size, _, bytes, other, at, there, at_most_yes_gives_at_most(_, _, rest.left), same);
+            self(constructors, value, bytes, other, at, there, 0, size, rest.right, inside, read)
+        }
         .Choice(record, rest) {
             parts = both_yes_gives_each_yes(laid);
             .Reflexivity = equal_yes_gives_equal(a = from, parts.left);

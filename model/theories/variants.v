@@ -1377,6 +1377,62 @@ Section variants.
     apply bytes_read_app; [by apply (ty_view_reads T a)|apply bytes_read_none].
   Qed.
 
+  Lemma untagged_view_apart R Rs v :
+    ctors_wf R Rs v → whole (untagged_layout R Rs) = true →
+    laid_apart (untagged_layout R Rs) (ctors_view R Rs v) = true.
+  Proof.
+    destruct (chosen_exists R Rs v) as (T & a & Hc). intros W Hw.
+    rewrite (chosen_wf _ _ _ _ _ Hc) in W.
+    have HT := chosen_in _ _ _ _ _ Hc. cbn [whole untagged_layout] in Hw.
+    have HwT := ctors_whole R Rs T Hw HT.
+    rewrite /laid_apart /untagged_layout. cbn [apart_in size_of].
+    have := untagged_room_ge R Rs T HT. intros ?.
+    rewrite !both_true !at_most_le ?equal_eq. split_and!; try done; try lia.
+    rewrite (chosen_apart _ _ _ _ _ Hc). apply apart_in_room.
+    - apply ty_layout_sized.
+    - by apply ty_view_apart.
+    - rewrite ty_layout_size. lia.
+  Qed.
+
+  Lemma untagged_whole_fixed R Rs j :
+    whole (untagged_layout R Rs) = true → untagged_fixed R Rs j = true.
+  Proof.
+    intros Hw. cbn [whole untagged_layout] in Hw. rewrite /untagged_fixed.
+    destruct ((R :: Rs) !! j) as [T|] eqn:HT; [|done].
+    apply ty_whole_fixed, (ctors_whole R Rs); [done|]. by eapply list_elem_of_lookup_2.
+  Qed.
+
+  Lemma untagged_whole_heights R Rs j :
+    whole (untagged_layout R Rs) = true →
+    untagged_heights R Rs j = replicate (untagged_size R Rs) 0.
+  Proof.
+    intros Hw. rewrite /untagged_heights (untagged_whole_fixed R Rs j Hw) /untagged_base_heights.
+    cbn [whole untagged_layout] in Hw.
+    destruct ((R :: Rs) !! j) as [T|] eqn:HT; [|done].
+    have HT' := list_elem_of_lookup_2 _ _ _ HT.
+    rewrite /ctor_heights ty_whole_heights; [|by apply (ctors_whole R Rs)].
+    rewrite -replicate_add. f_equal. have := untagged_room_ge R Rs T HT'. lia.
+  Qed.
+
+  Lemma untagged_whole_rep R Rs j v q ws :
+    whole (untagged_layout R Rs) = true → untagged_wf R Rs j v → ctors_filled R Rs v →
+    bytes_held (untagged_bytes R Rs v) ws → Forall is_byte_val ws →
+    ⊢ untagged_rep R Rs j v q ws.
+  Proof.
+    destruct (chosen_exists R Rs v) as (T & a & Hc). intros Hw [Hj W] F Hb Hbyte.
+    rewrite (chosen_wf _ _ _ _ _ Hc) in W.
+    rewrite (chosen_filled _ _ _ _ _ Hc) in F.
+    cbn [whole untagged_layout] in Hw.
+    have HwT := ctors_whole R Rs T Hw (chosen_in _ _ _ _ _ Hc).
+    rewrite /untagged_bytes (chosen_bytes _ _ _ _ _ Hc) (chosen_size _ _ _ _ _ Hc) in Hb.
+    apply Forall2_app_inv_l in Hb as (ws1 & ws2 & H1 & H2 & ->).
+    have Hall := Hbyte.
+    apply Forall_app in Hbyte as [Hb1 _].
+    rewrite untagged_rep_chosen //. iSplit; [by iPureIntro|]. iExists ws1, ws2. iSplit.
+    { iPureIntro. split; [done|]. apply Forall2_length in H2. by rewrite length_replicate in H2. }
+    iSplit; [by iApply ty_whole_rep|by iPureIntro].
+  Qed.
+
   (** [Untagged] of the checker's layout, for the instance at which the
       indices leave the constructor [j]. *)
   Program Definition untagged R Rs (j : nat) : type Σ := {|
@@ -1456,11 +1512,11 @@ Section variants.
     by apply ty_view_bounded.
   Qed.
   Next Obligation. intros R Rs j v [_ W]. by apply untagged_view_bytes. Qed.
-  Next Obligation. by intros ????? [=]. Qed.
+  Next Obligation. intros R Rs j v [_ W] Hw. by apply untagged_view_apart. Qed.
   Next Obligation. intros R Rs j v bs at' [_ W]. by apply untagged_view_reads. Qed.
-  Next Obligation. by intros ??? [=]. Qed.
-  Next Obligation. by intros ??? [=]. Qed.
-  Next Obligation. intros R Rs j v q ws Hw. exfalso. by cbn in Hw. Qed.
+  Next Obligation. intros R Rs j Hw. by apply untagged_whole_heights. Qed.
+  Next Obligation. intros R Rs j Hw. by apply untagged_whole_fixed. Qed.
+  Next Obligation. intros R Rs j v q ws Hw W F Hb Hbyte. by iApply untagged_whole_rep. Qed.
   Next Obligation. by intros ???? [=]. Qed.
   Next Obligation. by intros ???? [=]. Qed.
   Next Obligation.

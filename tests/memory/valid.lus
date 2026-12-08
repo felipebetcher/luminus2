@@ -55,12 +55,20 @@ none: Valid(Choice, [.Initialized(number(n = 2)), .Initialized(number(n = 7))]) 
 erased: Valid(Ghostly, [.Initialized(number(n = 1))]) = _; //~ ERROR LUS3005
 code = function (f: function (x: u8) -> u8) -> Valid(function (x: u8) -> u8, to_bytes(f)) { _ }; //~ ERROR LUS3005
 variable = function (T: Type, x: T) -> Valid(T, to_bytes(x)) { _ }; //~ ERROR LUS3005
-// A type of no field is `ghost`, so not whole; and a type whose indices
-// leave one constructor at each instance has no tag, so neither is it.
+// A type of no field is `ghost`, so not whole.
 Flag = type (on: Bool) { On: Self(.Yes), Off: Self(.No) };
-Both = type (on: Bool) { Both(x: u8): Self(.Yes), Neither: Self(.No) };
 on: Valid(Flag(.Yes), []) = _; //~ ERROR LUS3005
-both: Valid(Both(.Yes), [.Initialized(number(n = 7))]) = _; //~ ERROR LUS3005
+// A type whose indices tell its constructors apart has no tag: the bytes
+// are the record of the one constructor that can be built and fits its
+// arguments, from the first byte, and a byte past it is free. Where none
+// fits, or several may, the bytes are no value.
+Both = type (on: Bool) { Both(x: u8): Self(.Yes), Neither: Self(.No) };
+both: Valid(Both(.Yes), [.Initialized(number(n = 7))]) = _;
+Sized = type (n: Natural) { Small(x: u8): Self(0), Large(y: u16): Self(1) };
+small: Valid(Sized(0), [.Initialized(number(n = 7)), .Uninitialized]) = _;
+large: Valid(Sized(1), [.Initialized(number(n = 7)), .Initialized(number(n = 0))]) = _;
+any_size = function (n: Natural) -> Valid(Sized(n), [.Initialized(number(n = 7)), .Initialized(number(n = 0))]) { _ }; //~ ERROR LUS3005
+too_large: Valid(Sized(2), [.Initialized(number(n = 7)), .Initialized(number(n = 0))]) = _; //~ ERROR LUS3005
 // An address not in hand owes its bound.
 far = function (at: Pointer(u64)) -> Valid(Pointer(u64), [
     .Initialized(piece(at, 0)), .Initialized(piece(at, 1)), .Initialized(piece(at, 2)), .Initialized(piece(at, 3)),

@@ -17,13 +17,17 @@ no_byte_cells = function () -> Plain(Array(Tok, 3)) { _ }; //~ ERROR LUS3005
 // fields (proofs.md, `Plain`).
 Alone = type { Some(x: u8), None(e: Empty) };
 alone = function () -> Plain(Alone) { _ };
-// A type with no tag whose indices tell its constructors apart is laid out
-// with every record at offset 0, which is not whole: no bytes are `Valid`
-// at it, so it is not plain, and a proof of `Empty` through it stops here.
+// A type with no tag is whole where each of its records is, and plain at
+// arguments that exactly one constructor that can be built fits, of plain
+// fields; at arguments that no one constructor is shown to fit it is not
+// (proofs.md, `Valid` and `Plain`).
 Pair = type (on: Bool) { Both(x: u8): Self(.Yes), Neither: Self(.No) };
-not_whole: Equal(whole(layout(Pair(.Yes))), .No) = .Reflexivity;
-pair: Plain(Pair(.Yes)) = _; //~ ERROR LUS3005
-seven: Valid(Pair(.Yes), contents(numbers([7]))) = pair(values = [7], long = _);
-claims: Equal(whole(layout(Pair(.Yes))), .Yes) = seven.whole;
-absurd: Equal(Bool.No, Bool.Yes) = transitivity(symmetry(not_whole), claims);
-nothing: Empty = match absurd { };
+whole_pair: Equal(whole(layout(Pair(.Yes))), .Yes) = .Reflexivity;
+pair: Plain(Pair(.Yes)) = _;
+Sized = type (n: Natural) { Small(x: u8): Self(0), Large(y: u16): Self(1) };
+small = function () -> Plain(Sized(0)) { _ };
+large = function () -> Plain(Sized(1)) { _ };
+either_size = function (n: Natural) -> Plain(Sized(n)) { _ }; //~ ERROR LUS3005
+Pointed = type (n: Natural) { At(p: Pointer(u8)): Self(0), Free(y: u8): Self(1) };
+pointer_field = function () -> Plain(Pointed(0)) { _ }; //~ ERROR LUS3005
+byte_field = function () -> Plain(Pointed(1)) { _ };

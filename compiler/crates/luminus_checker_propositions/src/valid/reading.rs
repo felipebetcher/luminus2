@@ -11,7 +11,10 @@
 //! its tuple of the values of its fields; a type with a tag is the record
 //! of the constructor its tag names, the tag read a byte at a time from
 //! the lowest; at the niche shape, the record of the constructor its
-//! niche names, else of the one held; an array is its cells, seen as the
+//! niche names, else of the one held; with no tag, the record of the one
+//! constructor that can be built and fits the arguments of the type, by
+//! the unification of its indices, none, several or an equation left
+//! open failing (`fitted_alone`); an array is its cells, seen as the
 //! array by `cells_as_array`. A layout nobody has written is a tree of
 //! these nodes, read at any depth.
 //!
@@ -491,11 +494,30 @@ fn value_here(
             };
             record(check, reading, held, chain, start, Some(chosen))
         }
+        // With no tag the type says which record the bytes hold: the one
+        // constructor that can be built and fits its arguments.
+        LayoutNode::Untagged { constructors, .. } => {
+            let Some(chosen) = check.checker.rules.converting().fitted_alone(held)? else {
+                return Ok(Err(Unread::Because(NOT_ONE_FITS)));
+            };
+            // Its place in the chain of the records, laid in the order of
+            // the constructors.
+            let count = choices(&mut check.checker.rules, constructors)?;
+            let Some(chosen) = ConstructorNumber::each(count as usize)
+                .position(|each| each == chosen)
+                .map(|place| place as u64)
+            else {
+                return not_read;
+            };
+            let Some(chain) = chosen_record(&mut check.checker.rules, constructors, chosen)? else {
+                return not_read;
+            };
+            record(check, reading, held, chain, start, Some(chosen))
+        }
         LayoutNode::Unaligned { .. }
         | LayoutNode::Field { .. }
         | LayoutNode::Erased { .. }
         | LayoutNode::End { .. }
-        | LayoutNode::Untagged { .. }
         | LayoutNode::Choice { .. }
         | LayoutNode::Last { .. } => not_read,
     }

@@ -67,6 +67,48 @@ impl<'s> Converting<'_, 's> {
             let built = self.constructor_built(former, only, constructor)?;
             return Ok((built != crate::types::built::Built::Never).then_some(only));
         }
+        Ok(self.fitting_alone(former, type_)?.map(|(number, _)| number))
+    }
+
+    /// The constructor of a `type` with no tag that a value of a type is
+    /// of: the one that can be built and fits its arguments, with no
+    /// equation left open (`fitting_alone`; `language/proofs.md`,
+    /// `Valid`, The hole). None for any other.
+    ///
+    /// # Errors
+    ///
+    /// The unknown the type, an index or a field waits on.
+    pub fn fitted_alone(&mut self, type_: Value) -> Result<Option<ConstructorNumber>, Refusal> {
+        let Some(former) = self
+            .settled_head(type_)?
+            .member_applied(self.machine.region())
+        else {
+            return Ok(None);
+        };
+        Ok(match self.fitting_alone(former, type_)? {
+            Some((number, true)) => Some(number),
+            Some((_, false)) | None => None,
+        })
+    }
+
+    /// The one constructor of several that can be built (rule 5,
+    /// `built.rs`) and fits a type by the unification of its indices
+    /// (`fit`, as coverage asks it), and whether its fit left no equation
+    /// open. None where none fits or several do. Nothing stays defined.
+    /// O(the constructors), each one unification and the walk of its
+    /// fields.
+    ///
+    /// # Errors
+    ///
+    /// The unknown the type, an index or a field waits on.
+    pub(crate) fn fitting_alone(
+        &mut self,
+        former: RigidNode,
+        type_: Value,
+    ) -> Result<Option<(ConstructorNumber, bool)>, Refusal> {
+        let constructors = self
+            .machine
+            .constructor_mentions(self.writer, former.mention());
         let mut alone = None;
         for (number, constructor) in ConstructorNumber::each(constructors.len()).zip(constructors) {
             if self.constructor_built(former, number, constructor)?
@@ -85,11 +127,11 @@ impl<'s> Converting<'_, 's> {
                     Environment::EMPTY,
                 )
             });
-            if fits?.is_some() {
+            if let Some(fitted) = fits? {
                 if alone.is_some() {
                     return Ok(None);
                 }
-                alone = Some(number);
+                alone = Some((number, fitted.typed));
             }
         }
         Ok(alone)

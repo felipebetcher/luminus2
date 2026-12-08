@@ -79,9 +79,11 @@
 //! decision the layout takes (`constructors.rs`, `constructors_laid`), a
 //! constructor whose building waits read as one that may be built: for
 //! `NoSize`, none built holds, a tag fails, and each constructor built is
-//! read; for `Plain`, the one constructor laid out alone is read, and a
-//! tag, a type with no tag whose indices tell its constructors apart
-//! (not whole, `language/proofs.md`, `Valid`) and none built fail, as
+//! read; for `Plain`, the one constructor laid out alone is read, or with
+//! no tag the one that can be built and fits the arguments by the
+//! unification of the indices (`fitting_alone`, as coverage asks it), and
+//! a tag, a type with no tag at arguments no one constructor is shown to
+//! fit (`language/proofs.md`, `Plain`) and none built fail, as
 //! zerocopy's `FromBytes` and bytemuck's `AnyBitPattern` ask a type with
 //! a value. So neither says of a shape what its layout does not. And
 //! where the walk of either holds at a type whose layout is closed, the
@@ -1101,8 +1103,8 @@ impl<'s> Property<'s> for Judging<'_, '_> {
 
     // What is in memory is what the layout lays out
     // (`Converting::constructors_laid`): `NoSize` reads each constructor
-    // that can be built, `Plain` the one laid out alone, which its
-    // `former` leaf asked for.
+    // that can be built, `Plain` the one laid out alone, or with no tag
+    // the one its arguments leave, which its `former` leaf asked for.
     // tidy(decides judgment_one_value): a match that names every judgment: which read the
     // constructors of a `type`
     fn constructors_read(
@@ -1119,6 +1121,13 @@ impl<'s> Property<'s> for Judging<'_, '_> {
                 let read = match check.constructors_laid(node, Waiting::MayBeBuilt)? {
                     Some(ConstructorsLaid::Alone(alone)) => {
                         (0..count).map(|place| place == alone).collect()
+                    }
+                    Some(ConstructorsLaid::Untagged(_)) if self.judgment == Judgment::Plain => {
+                        let type_ = check.machine.member_at(check.writer, node)?;
+                        let alone = check.fitting_alone(node, type_)?;
+                        luminus_terms::ConstructorNumber::each(count)
+                            .map(|each| alone.is_some_and(|(number, _)| number == each))
+                            .collect()
                     }
                     Some(ConstructorsLaid::Untagged(built)) => built,
                     Some(ConstructorsLaid::Empty | ConstructorsLaid::Tagged) | None => {
@@ -1376,10 +1385,12 @@ impl<'s> Judging<'_, '_> {
     /// Layout), a constructor whose building waits read as one that may
     /// be built: for `NoSize`, one with no constructor that can be built
     /// has no byte, and a tag is one; for `Plain`, one constructor must be
-    /// laid out alone, so a tag fails, a type with no tag whose indices
-    /// tell its constructors apart fails, since its bytes are no whole
-    /// value (`language/proofs.md`, `Valid`), and so does a type of no
-    /// value, which no list of numbers is.
+    /// laid out alone, or with no tag be the one constructor that can be
+    /// built and fits the arguments by the unification of the indices,
+    /// with no equation left open (`fitting_alone`, as coverage asks it;
+    /// `language/proofs.md`, `Plain`), so a tag fails, a type with no
+    /// tag at arguments no one constructor is shown to fit fails, and so
+    /// does a type of no value, which no list of numbers is.
     // tidy(decides judgment_one_value): the walk at a `type`, one value only where it is a record
     fn former(
         &mut self,
@@ -1397,11 +1408,11 @@ impl<'s> Judging<'_, '_> {
             },
             Judgment::Plain => match check.constructors_laid(node, Waiting::MayBeBuilt)? {
                 Some(ConstructorsLaid::Alone(_)) => Ok(None),
-                Some(
-                    ConstructorsLaid::Empty
-                    | ConstructorsLaid::Untagged(_)
-                    | ConstructorsLaid::Tagged,
-                ) => fails,
+                Some(ConstructorsLaid::Untagged(_)) => match check.fitting_alone(node, type_)? {
+                    Some((_, true)) => Ok(None),
+                    Some((_, false)) | None => fails,
+                },
+                Some(ConstructorsLaid::Empty | ConstructorsLaid::Tagged) => fails,
                 None => Err(Wrong::malformed().into()),
             },
             Judgment::Splits => Ok(None),

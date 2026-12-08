@@ -467,9 +467,10 @@ Fixpoint BoundedRep (layout : Layout) : Rep layout → Prop :=
   end.
 
 (** Whether the bytes of a value of a layout give all of the value: no field
-    is held at 0 or tracked, no scalar is the address of code, no type of
-    several constructors goes without a tag, and no array of cells holds cells
-    of no size ([language/proofs.md], [Valid]). At the niche shape every
+    is held at 0 or tracked, no scalar is the address of code, and no array of
+    cells holds cells of no size ([language/proofs.md], [Valid]). A type of
+    several constructors without a tag is read by each record: its indices say
+    which one a value holds, as a tag says it in the bytes. At the niche shape every
     record is read: a constructor of a number takes no byte, but a field of it
     may be held at 0. *)
 Fixpoint whole (layout : Layout) : bool :=
@@ -496,7 +497,7 @@ Fixpoint whole (layout : Layout) : bool :=
   | Erased _ => false
   | End' => true
   | Tagged ctors _ _ _ _ => whole ctors
-  | Untagged _ _ _ => false
+  | Untagged ctors _ _ => whole ctors
   | Choice record rest => both (whole record) (whole rest)
   | Last record => whole record
   | Niche ctors _ _ _ _ _ _ => whole ctors
@@ -606,7 +607,8 @@ Fixpoint apart_in (layout : Layout) : Rep layout → nat → nat → bool :=
         (both (at_most size room)
           (both (at_most tag start)
             (both (at_most start size) (apart_in ctors value 0 (size - start)))))
-  | Untagged _ _ _ => λ _ _ _, false
+  | Untagged ctors size _ => λ value from room,
+      both (equal from 0) (both (at_most size room) (apart_in ctors value 0 size))
   | Choice record rest => λ value from room,
       both (equal from 0)
         (match value with

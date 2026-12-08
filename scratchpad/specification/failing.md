@@ -28,7 +28,6 @@ would touch, a guess from the reading, not a fix tried.
 | C5 | A value whose type waits, a token in scope at its meeting, and a later statement that asks the token | LUS4018 there, where the text says LUS2025 or LUS2002 of the value first | probed: the token waits at the meeting of the value until its type is known | unknown | needs reading | neither |
 | C6 | A `match` on a comparison of two numbers with no type, given to a `break` | LUS9003, "this reads what is not known yet", where the text says LUS2002 | not read | unknown | needs reading | neither |
 | D1 | `Gate(k)`, a type empty only by cases | LUS4023 | the text decided (theory.md, Rules, rule 5): a `match` that waits has no constructor that can be built where no branch has; `built.rs` reads it so (`across`), whoever asks at the meeting does not | unknown | needs reading | neither |
-| D2 | `Plain` of a `type` whose index leaves one constructor | LUS3005 | read: `whole` and `apart_in` of `bytes.lus` | `bytes.lus`, three lemmas, `model/`, the walk of `Plain` | the array is done; the index is designed in the entry and the text says it: the code is owed | neither |
 | D4 | A shell that crosses a meeting, its `taken` naming a token that crosses before it | LUS4018 at the mend after it | the text decided (syntax.md, Where paths meet, Parts that differ): the part is the token as it leaves, what leaves a telescope | `crossing.rs` and `decision.rs`, the tuple of the meeting a telescope over what crosses | needs a design | neither |
 | E1 | `examples/lanes.lus` and `examples/tagged.lus` under the plain tuning | LUS9002, the budget `steps` | the shortcuts carry the count | unknown | needs a design | a cache: a budget passed depends on the work a shortcut saves |
 | E2 | `region_operations.lus` and `an_address_moved_back...` cost the most | 4.3G and 64.6G as written | read in part: a neutral opened again at each comparison | unknown | needs a design | a cache, as E1 |
@@ -434,71 +433,6 @@ ends = function (word: u32, k: Natural, sized: Sized(add(k, 2)), done: List(Even
     puts(text = "done");
 };
 ```
-
-### D2. `Plain` of a `type` whose index leaves one constructor
-
-proofs.md, `Plain`: "a `type` of which exactly one constructor can be
-built [...], of plain fields" is plain, and "a type with no tag whose
-indices tell its constructors apart" is not. `Sized(0)` is both: its index
-leaves `Small` alone. The compiler says LUS3005. The owner decided that
-`Plain(Sized(0))` holds.
-
-```
-(Plain) = std.bytes;
-Sized = type (n: Natural) { Small(x: u8): Self(0), Large(y: u16): Self(1) };
-indexed = function () -> Plain(Sized(0)) { _ };                      // LUS3005
-```
-
-**Why it is refused.** `Sized` needs no tag, so it is laid out with no
-tag, at the size of its largest record, at every index (compilation.md,
-Layout): `Sized(n)` and `Sized(0)` convert where `n` is `0`, and their
-layouts must be equal. `Valid` asks `whole(layout(T))`, which is `.No` at
-`.Untagged` (`bytes.lus`, `whole`), and the walk of `Plain` fails at
-`ConstructorsLaid::Untagged` (`judgment.rs`).
-
-**The design.** An untagged layout is chosen only where the indices tell
-the constructors apart, so the type fixes the record, as a tag fixes it
-in the bytes. `whole` reads an untagged layout through its records, as
-it reads a tagged one; what holds the value is its type and its record:
-
-- `whole`, `.Untagged(constructors, _, _) { self(constructors) }`, in
-  `bytes.lus` and `model/theories/layout.v`.
-- `apart_in`, `.Untagged(constructors, size, _)`: the arm of `.Tagged`
-  with no tag and `start` 0, `both(equal(from, 0), both(at_most(size,
-  room), self(constructors, value, 0, size)))`, in both.
-- The three lemmas (`value_reads_from_its_window`,
-  `value_is_exact_window`, `value_reads_alike_from_same_bytes`): each
-  `.Untagged` arm, now `match laid { }`, becomes the `.Tagged` arm with
-  `start` 0 and no tag read. `Reads` and `serialize` at `.Untagged`
-  already read and write the record of the value's own constructor at
-  0 (`Reads`, `fit(size, serialize(constructors, value, 0))`), so no arm
-  reads a choice off the bytes. None of the three says two values are
-  one.
-- `layout_apart` in `model/`: `ty_view_apart` at the untagged type. The
-  model's untagged type is one per constructor (`variants.v`,
-  `untagged_rep R Rs j v` asks `ctors_index v = j`), so the view of its
-  value is the record of `j`, apart in `untagged_size`, as a constructor
-  of a tagged type is past its tag. The readers of `whole` in
-  `model/theories/std/bytes.v` (`kept_bytes`, `as_value`, line 262 on,
-  and `ty_whole_heights`) read the record of `j` there, and need the same
-  arm.
-- The walk of `Plain` (`judgment.rs`, `former`): at
-  `ConstructorsLaid::Untagged(built)`, the one constructor `built` leaves
-  at the arguments (rule 5, `constructor_built`) is read by its fields,
-  as `Alone` is; none, or more than one, or one that waits, fails as now.
-  The rule of a decided judgment then computes `whole` of the layout and
-  agrees (`definition_agrees`).
-- The hole of `Valid` (proofs.md, `Valid`, The hole): at a type with no
-  tag, the value is the constructor the type's arguments leave, read as
-  the walk reads it.
-- `tests/judgments/plain.lus`: `pair: Plain(Pair(.Yes))` holds, and
-  `not_whole`, with the proof of `Empty` it starts, is refused. A test
-  of `Plain(Sized(0))`, accepted, and of `Plain(Sized(n))`, LUS3005.
-
-**The text says it now** (proofs.md, `Valid` and `Plain`): a type with
-no tag is whole where each of its records is, `Plain` holds of one at
-arguments that exactly one constructor that can be built fits, and the
-hole of `Valid` reads that constructor. The code is owed.
 
 ### D4. A shell that crosses a meeting, its `taken` naming a token that crosses before it
 
