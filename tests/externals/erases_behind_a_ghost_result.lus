@@ -1,0 +1,21 @@
+//~ RULE compilation.md#instances
+//~ RULE syntax.md#blocks/bindings
+// A call bound to a name not written `ghost` runs whatever the class of
+// its type, so the copy that erases the binder it hands to an external is
+// LUS6008.
+Owned = linear type { (value: u64) };
+
+external close: function (T: Type = _, x: T, owned: Owned) -> Unit;
+
+hand = function (T: Type = _, x: T, owned: Owned) -> Unit {
+    done: Unit = close(x = x, owned = owned);
+    done
+};
+
+kept = function (n: u64, owned: Owned) -> Unit {
+    hand(x = n, owned = owned)
+};
+
+erases = function (n: Natural, owned: Owned) -> Unit {
+    hand(x = n, owned = owned) //~ ERROR LUS6008
+};

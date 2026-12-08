@@ -7,9 +7,9 @@
 //! the computed parts cost. Space: one entry of the stack for each part
 //! waiting.
 
-use super::{CaseWalked, CopyFails, Crossed, Part, Sequence, Statement};
+use super::{CaseWalked, CopyFails, Crossed, Part, Sequence, Stands, Statement};
 use luminus_rules_block_in_work::layer::HoldsWork;
-use luminus_rules_conversion::checked::ComputedArgument;
+use luminus_rules_conversion::checked::{Builds, ComputedArgument};
 use luminus_rules_conversion::layer::HoldsConverting;
 use luminus_rules_conversion::rules_only::CheckedForRules;
 use luminus_rules_conversion::rules_only::ClassForRules;
@@ -24,6 +24,7 @@ use crate::admission::check::Check;
 use crate::value::{ClosureNode, Environment, Instance, Mention, RigidNode, Value};
 use luminus_rules_block_in_work::run::{Refusal, Wrong};
 use luminus_rules_conversion::class::Held;
+use luminus_rules_use_count::log::Given;
 use luminus_rules_use_count::replay::compiled::Copy;
 
 impl<'s> Check<'s> {
@@ -103,10 +104,9 @@ impl<'s> Check<'s> {
         // The result, which the copy gives back, has a layout where it is
         // in the program at the copy.
         let result = self.converting().result(&signature)?;
-        if matches!(
-            self.converting().held(None, result, Held::Linear)?,
-            Held::Linear | Held::Free
-        ) && let Some(fails) = self.laid_out(layout, result)?
+        let held = self.converting().held(None, result, Held::Linear)?;
+        if matches!(held, Held::Linear | Held::Free)
+            && let Some(fails) = self.laid_out(layout, result)?
         {
             return Ok(Some(fails));
         }
@@ -117,6 +117,7 @@ impl<'s> Check<'s> {
         let mut parts = vec![Part {
             term: inside,
             environment: luminus_rules_conversion::layer::Converting::inside(&telescope),
+            stands: Stands { held },
         }];
         while let Some(part) = parts.pop() {
             if let Some(fails) =
@@ -142,8 +143,16 @@ impl<'s> Check<'s> {
         crossed: &mut Vec<Crossed>,
     ) -> Result<Option<CopyFails>, Refusal> {
         self.state_mut().step()?;
-        let Part { term, environment } = part;
-        let at = |term| Part { term, environment };
+        let Part {
+            term,
+            environment,
+            stands,
+        } = part;
+        let at = |term| Part {
+            term,
+            environment,
+            stands: Stands::UNTYPED,
+        };
         match self.machine.form(&self.writer, instance, term) {
             Form::Variable(_)
             | Form::Mention(..)
@@ -187,8 +196,7 @@ impl<'s> Check<'s> {
                 let arguments: Vec<Term> = arguments.iter().collect();
                 return self.copy_call(
                     layout,
-                    instance,
-                    environment,
+                    (instance, environment, stands),
                     function.term(),
                     &arguments,
                     parts,
@@ -251,7 +259,7 @@ impl<'s> Check<'s> {
                 };
                 return self.copy_sequence(
                     layout,
-                    (instance, environment),
+                    (instance, environment, stands),
                     &sequence,
                     erased,
                     parts,
@@ -261,7 +269,7 @@ impl<'s> Check<'s> {
                 let case = luminus_terms::CaseAt::Match(case);
                 let arms: Vec<_> = case.own().collect();
                 let walked = self.copy_case(
-                    (instance, environment),
+                    (instance, environment, stands),
                     (case.scrutinee().term(), &arms, case.default()),
                     None,
                     erased,
@@ -310,31 +318,41 @@ impl<'s> Check<'s> {
         else {
             return Err(Wrong::malformed().into());
         };
+        // A function written in a body writes no result type: its body
+        // stands where nothing says how its value is held.
         parts.push(Part {
             term: body,
             environment: luminus_rules_conversion::layer::Converting::inside(&telescope),
+            stands: Stands::UNTYPED,
         });
         Ok(None)
     }
 
     /// A call that runs: each argument of an instance binder computes,
-    /// each argument in the program is walked, a definition with instance
-    /// binders is a copy demanded, a declared function crosses, and a
-    /// call of a function the checker runs computes.
+    /// each argument the count's rule does not erase is walked, a
+    /// definition with instance binders is a copy demanded, a declared
+    /// function crosses, and a call of a function the checker runs
+    /// computes. A call of a tracked function is no code, and what it is
+    /// given stands where it is held `tracked`: code runs there. A call
+    /// that builds a value, standing where `stands` says, holds its
+    /// fields inside that value.
     #[allow(clippy::too_many_arguments)]
     // tidy(decides type_of_waiting): the type of a callee, for the telescope of its call
     fn copy_call(
         &mut self,
         layout: Option<RigidNode>,
-        instance: Instance,
-        environment: Environment,
+        (instance, environment, stands): (Instance, Environment, Stands),
         function: Term,
         arguments: &[Term],
         parts: &mut Vec<Part>,
         work: &mut Vec<Copy>,
         crossed: &mut Vec<Crossed>,
     ) -> Result<Option<CopyFails>, Refusal> {
-        let at = |term| Part { term, environment };
+        let at = |term| Part {
+            term,
+            environment,
+            stands: Stands::UNTYPED,
+        };
         if !match self.machine.form(&self.writer, instance, function) {
             Form::Mention(..) | Form::Variable(..) => true,
             Form::Sort(..)
@@ -410,8 +428,9 @@ impl<'s> Check<'s> {
             parts.extend(arguments.iter().copied().map(at));
             return Ok(None);
         };
-        match telescope.kind() {
-            Some(Kind::Runs) | None => {}
+        let kind = telescope.kind();
+        match kind {
+            Some(Kind::Runs | Kind::Tracked) | None => {}
             // A call of a function the checker runs is a constant.
             Some(Kind::Checked) => {
                 let arguments = self.state_mut().run_of(&values);
@@ -424,19 +443,23 @@ impl<'s> Check<'s> {
                 }?;
                 return Ok(self.counting().stuck_at(call, None)?.map(CopyFails::Stuck));
             }
-            // A call of an erased or a tracked function is no code.
-            Some(Kind::Erased | Kind::Tracked) => return Ok(None),
+            // A call of an erased function is no code, nor what it is
+            // given.
+            Some(Kind::Erased) => return Ok(None),
         }
+        let tracked = kind == Some(Kind::Tracked);
         // A parameter of the former of a constructor is given where
         // nothing runs, as the rule of the call gives it.
-        let parameters = match mention {
-            Some(mention) => self
-                .converting()
-                .constructor_parameters(mention.global())?
-                .unwrap_or(0),
-            None => 0,
+        let builds = match mention {
+            Some(mention) => self.converting().builds(mention.global())?,
+            None => None,
         };
-        let kind = telescope.kind();
+        let (parameters, to) = match builds {
+            Some(Builds::Constructor { parameters }) => (parameters, Given::built()),
+            Some(Builds::Former) => (0, Given::built()),
+            None if tracked => (0, Given::tracked_binder()),
+            None => (0, Given::binder()),
+        };
         for (position, &value) in values.iter().enumerate() {
             if telescope.given() >= telescope.count() {
                 break;
@@ -445,6 +468,9 @@ impl<'s> Check<'s> {
             let type_ = self.converting().parameter(&telescope)?;
             let runs = position as u32 >= parameters;
             let computes = match runs {
+                // What a tracked function is given that the checker
+                // computes is no code, and no copy reads it.
+                true if tracked => ComputedArgument::Held,
                 true => self.converting().computed_argument(kind, &binder, type_)?,
                 false => ComputedArgument::Held,
             };
@@ -458,13 +484,17 @@ impl<'s> Check<'s> {
             match stuck {
                 Some(Some(stuck)) => return Ok(Some(CopyFails::Stuck(stuck))),
                 Some(None) => {}
-                None if runs
-                    && matches!(
-                        self.converting().held(binder.mark, type_, Held::Linear)?,
-                        Held::Linear | Held::Free
-                    ) =>
-                {
-                    parts.push(at(arguments[position]));
+                None if runs => {
+                    if let Some(held) =
+                        self.counting()
+                            .held_where_given(stands.held, type_, binder.mark, to)?
+                    {
+                        parts.push(Part {
+                            term: arguments[position],
+                            environment,
+                            stands: Stands { held },
+                        });
+                    }
                 }
                 None => {}
             }
@@ -473,6 +503,9 @@ impl<'s> Check<'s> {
         let Some(mention) = mention else {
             return Ok(None);
         };
+        if tracked {
+            return Ok(None);
+        }
         match self.machine.declaration(&self.writer, mention.global()) {
             Some(Declaration::Definition { .. }) => {
                 if let Some(copy) = self.counting().demanded(head, &values)? {

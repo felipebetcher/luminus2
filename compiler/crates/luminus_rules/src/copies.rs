@@ -13,9 +13,14 @@
 //! member's reading, as evaluation reads it, so any check walks any
 //! copy: its environment gives each instance binder its value, and every
 //! other binder a new variable of its type there. Only the parts that run
-//! are walked: no type, no argument of a binder held `ghost` or erased
-//! at the copy, no body of a function that does not run. At each node it
-//! asks what a copy owes and nothing else:
+//! are walked: no type, no body of a function that does not run, and no
+//! part the count's rule of a position erases at the copy
+//! (`CompiledForRules::held_where_given`), the one rule of whether a part
+//! is code, which the count reads for the generic body. A part stands
+//! where it is given: a value bound to a name, an argument, a field of a
+//! value built; each is asked there, at the copy's values, since a class
+//! changes with the instance. The class of a binder says only whether it
+//! has a layout. At each node it asks what a copy owes and nothing else:
 //!
 //! - a `constant` statement, and the argument of a key or of a `Type`
 //!   binder at a call, computes to a value form (`constant.rs`,
@@ -67,6 +72,7 @@ use crate::value::{Environment, RigidNode, Value};
 use luminus_rules_block_in_work::run::CopyStopped;
 use luminus_rules_block_in_work::run::Spot;
 use luminus_rules_block_in_work::run::Wrong;
+use luminus_rules_conversion::class::Held;
 use luminus_rules_use_count::faults::StuckAt;
 use luminus_rules_use_count::layer::HoldsCounting;
 use luminus_rules_use_count::replay::compiled::Copy;
@@ -139,11 +145,27 @@ struct Copies {
     walked: Vec<(Copy, Option<CopyFails>)>,
 }
 
-/// A part of a body to walk where it runs, in its environment.
+/// A part of a body to walk where it runs, in its environment, and where
+/// it stands.
 #[derive(Clone, Copy)]
 struct Part {
     term: Term,
     environment: Environment,
+    stands: Stands,
+}
+
+/// Where a part stands, as the count's position says it: how a value
+/// given there is held, which the fields of a value built there are
+/// held inside.
+#[derive(Clone, Copy)]
+struct Stands {
+    held: Held,
+}
+
+impl Stands {
+    /// Where nothing says how a value given is held: alone, as the
+    /// count's position of no type holds it.
+    const UNTYPED: Self = Self { held: Held::Linear };
 }
 
 /// A statement of a sequence, as much of it as the walk reads.

@@ -38,6 +38,15 @@ pub enum ComputedArgument {
     UpToVariables,
 }
 
+/// What a call that builds a value builds it with: a constructor, whose
+/// arguments after the parameters of its type are its fields, or a
+/// former; a tuple is built as a constructor of no parameter.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Builds {
+    Constructor { parameters: u32 },
+    Former,
+}
+
 impl ComputedArgument {
     /// Whether the checker computes it at all.
     #[must_use]
@@ -204,6 +213,10 @@ pub trait CheckedForRules<'s> {
         &mut self,
         member: crate::value::Global,
     ) -> Result<Option<u32>, Wrong>;
+    /// What a call of the member builds a value with: a constructor or a
+    /// former, whose application is no call; none for any other member.
+    /// O(1).
+    fn builds(&mut self, member: crate::value::Global) -> Result<Option<Builds>, Wrong>;
     /// Whether a function type of the closure has what is chosen at
     /// compile time: a key, or a binder whose type is a sort or a family
     /// of types. O(the binders, and those of each family).
@@ -273,6 +286,16 @@ impl<'s> CheckedForRules<'s> for Converting<'_, 's> {
             return Ok(None);
         };
         Ok(Some(self.machine.parameters(self.writer, former)?))
+    }
+
+    fn builds(&mut self, member: crate::value::Global) -> Result<Option<Builds>, Wrong> {
+        if let Some(parameters) = self.constructor_parameters(member)? {
+            return Ok(Some(Builds::Constructor { parameters }));
+        }
+        Ok(match self.machine.declaration(self.writer, member) {
+            Some(Declaration::Former { .. }) => Some(Builds::Former),
+            _ => None,
+        })
     }
 
     fn chooses_at_compile_time(&mut self, closure: crate::value::Closure) -> Rule<bool> {

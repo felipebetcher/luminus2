@@ -4,11 +4,13 @@
 //! Time: each statement once, and each arm walked once. Space: a frame
 //! of the sequence's names, and the parts pushed.
 
-use super::{CaseWalked, CopyFails, Part, Sequence, Statement};
+use super::{CaseWalked, CopyFails, Part, Sequence, Stands, Statement};
 use luminus_rules_block_in_work::layer::HoldsWork;
 use luminus_rules_conversion::layer::HoldsConverting;
 use luminus_rules_conversion::rules_only::ConstructorsForRules;
 use luminus_rules_use_count::layer::HoldsCounting;
+use luminus_rules_use_count::log::Given;
+use luminus_rules_use_count::rules_only::CompiledForRules;
 use luminus_rules_use_count::rules_only::ConstantForRules;
 use luminus_terms::Term;
 
@@ -67,7 +69,10 @@ impl<'s> Check<'s> {
 
     /// A sequence that runs, statement by statement: each name it binds
     /// in the program has a layout, a constant computes, and every value
-    /// bound is walked where it runs. A case is looked at by no binder the
+    /// bound is walked where the count's rule does not erase it: a value
+    /// not written `ghost` is code whatever the class of its type
+    /// (`language/syntax.md`, Bindings). Its result stands where the
+    /// sequence does. A case is looked at by no binder the
     /// copy erases where it has several arms, its rest among them; a
     /// value the copy knows taken apart goes on with its constructor's
     /// arm alone, the rest of the sequence or a branch; and any other
@@ -75,7 +80,7 @@ impl<'s> Check<'s> {
     pub(super) fn copy_sequence(
         &mut self,
         layout: Option<RigidNode>,
-        (instance, environment): (Instance, Environment),
+        (instance, environment, stands): (Instance, Environment, Stands),
         sequence: &Sequence<'_>,
         erased: &[crate::value::Local],
         parts: &mut Vec<Part>,
@@ -91,6 +96,7 @@ impl<'s> Check<'s> {
             let here = |term| Part {
                 term,
                 environment: inside,
+                stands: Stands::UNTYPED,
             };
             match *statement {
                 Statement::Bind {
@@ -105,14 +111,22 @@ impl<'s> Check<'s> {
                         if let Some(stuck) = self.counting().stuck_at(bound, Some(type_))? {
                             return Ok(Some(CopyFails::Stuck(stuck)));
                         }
-                    } else if matches!(
-                        self.converting().held(mark, type_, Held::Linear)?,
-                        Held::Linear | Held::Free
-                    ) {
-                        if let Some(fails) = self.laid_out(layout, type_)? {
+                    } else if let Some(held) = self.counting().held_where_given(
+                        Held::Linear,
+                        type_,
+                        mark,
+                        Given::name(),
+                    )? {
+                        if matches!(held, Held::Linear | Held::Free)
+                            && let Some(fails) = self.laid_out(layout, type_)?
+                        {
                             return Ok(Some(fails));
                         }
-                        parts.push(here(value));
+                        parts.push(Part {
+                            term: value,
+                            environment: inside,
+                            stands: Stands { held },
+                        });
                     }
                     self.state_mut().values().give_in_frame(frame, given, bound);
                     given += 1;
@@ -132,7 +146,7 @@ impl<'s> Check<'s> {
                     let (arms, default) = others.next().ok_or(Wrong::malformed())?;
                     let case = (scrutinee, &arms[..], *default);
                     let into = Some((frame, given, rest));
-                    match self.copy_case((instance, inside), case, into, erased, parts)? {
+                    match self.copy_case((instance, inside, stands), case, into, erased, parts)? {
                         CaseWalked::Past(names) => given += names,
                         CaseWalked::Ends(fails) => return Ok(fails),
                     }
@@ -142,9 +156,11 @@ impl<'s> Check<'s> {
                     let join = self.state_mut().values().local(type_);
                     self.state_mut().values().give_in_frame(frame, given, join);
                     given += 1;
+                    let held = self.converting().held(None, type_, Held::Linear)?;
                     parts.push(Part {
                         term: value,
                         environment: Environment::of(environment, frame, given),
+                        stands: Stands { held },
                     });
                     // A label: its parameters are names of the rest.
                     if let Some(count) = rest {
@@ -177,6 +193,7 @@ impl<'s> Check<'s> {
         parts.push(Part {
             term: sequence.result,
             environment: Environment::of(environment, frame, sequence.slots),
+            stands,
         });
         Ok(None)
     }
@@ -186,11 +203,11 @@ impl<'s> Check<'s> {
     /// sequence, from the names given there on, or a `match`. The value it
     /// takes apart is a part, and the arm it takes another; where that
     /// value waits, every arm is, and the rest goes on over new
-    /// variables. An erased value taken apart by more than one arm stops
-    /// the copy.
+    /// variables. An arm stands where the case does. An erased value
+    /// taken apart by more than one arm stops the copy.
     pub(super) fn copy_case(
         &mut self,
-        (instance, inside): (Instance, Environment),
+        (instance, inside, stands): (Instance, Environment, Stands),
         (scrutinee, arms, default): (
             Term,
             &[(luminus_terms::ConstructorNumber, luminus_terms::Branch)],
@@ -204,11 +221,11 @@ impl<'s> Check<'s> {
         erased: &[crate::value::Local],
         parts: &mut Vec<Part>,
     ) -> Result<CaseWalked, Refusal> {
-        let here = |term| Part {
-            term,
+        parts.push(Part {
+            term: scrutinee,
             environment: inside,
-        };
-        parts.push(here(scrutinee));
+            stands: Stands::UNTYPED,
+        });
         let taken = self
             .machine
             .evaluate(&self.writer, instance, scrutinee, inside)?;
@@ -278,6 +295,7 @@ impl<'s> Check<'s> {
                 parts.push(Part {
                     term: body,
                     environment,
+                    stands,
                 });
                 Ok(CaseWalked::Ends(None))
             }
@@ -293,6 +311,7 @@ impl<'s> Check<'s> {
                     parts.push(Part {
                         term: body,
                         environment,
+                        stands,
                     });
                 }
                 if let Some(branch) = default {
@@ -305,6 +324,7 @@ impl<'s> Check<'s> {
                     parts.push(Part {
                         term: body,
                         environment,
+                        stands,
                     });
                 }
                 let Some((frame, given, (_, names, _))) = into else {

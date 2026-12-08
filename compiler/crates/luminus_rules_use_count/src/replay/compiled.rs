@@ -41,6 +41,7 @@ use crate::constant::ConstantForRules;
 use crate::constant::CountReads;
 use crate::layer::Counting;
 use crate::log::Event;
+use crate::log::Given;
 use crate::value::Head;
 use crate::value::Mention;
 use crate::value::{Origin, RigidNode, Value};
@@ -55,6 +56,7 @@ use luminus_rules_conversion::rules_only::CheckedForRules;
 use luminus_rules_conversion::rules_only::KnownForRules;
 use luminus_rules_conversion::rules_only::TelescopeForRules;
 use luminus_rules_layout::rules_only::LayoutForRules;
+use luminus_terms::Class;
 use luminus_terms::Declaration;
 use luminus_terms::Kind;
 use luminus_terms::Kinded;
@@ -346,9 +348,38 @@ pub trait CompiledForRules<'s> {
     ///
     /// At the bound of the check.
     fn has_layout(&mut self, layout: RigidNode, type_: Value) -> Result<bool, Wrong>;
+
+    /// Whether a part given `to` a binder of `type_` and `mark`, inside a
+    /// value held as `enclosing` says, is code in a copy, and how a value
+    /// given there is held: none where it is erased. It is the one rule
+    /// of the count (`held_standing`), asked where a copy's code stands,
+    /// outside a tracked function, at the copy's values.
+    ///
+    /// # Errors
+    ///
+    /// What reading the class refuses, `Stuck` where it waits.
+    fn held_where_given(
+        &mut self,
+        enclosing: Held,
+        type_: Value,
+        mark: Option<Class>,
+        to: Given,
+    ) -> Rule<Option<Held>>;
 }
 
 impl<'s> CompiledForRules<'s> for Counting<'_, 's> {
+    fn held_where_given(
+        &mut self,
+        enclosing: Held,
+        type_: Value,
+        mark: Option<Class>,
+        to: Given,
+    ) -> Rule<Option<Held>> {
+        Ok(self
+            .held_standing(false, enclosing, type_, mark, to)?
+            .map(|(_, held)| held))
+    }
+
     fn demanded(&mut self, function: Value, arguments: &[Value]) -> Result<Option<Copy>, Wrong> {
         let mention = match self.definition_named(function)? {
             Some(mention) => mention,

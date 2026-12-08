@@ -1,0 +1,21 @@
+//~ RULE compilation.md#instances
+//~ RULE theory.md#classes/counting
+// An argument for a binder held `tracked` is code, so the copy that
+// erases the binder a call there hands to an external is LUS6008.
+Owned = linear type { (value: u64) };
+Kept = tracked type { Made };
+
+external make: function (T: Type = _, x: T, owned: Owned) -> Kept;
+external consume: function (kept: Kept) -> Unit;
+
+hand = function (T: Type = _, x: T, owned: Owned) -> Unit {
+    consume(kept = make(x = x, owned = owned))
+};
+
+kept = function (n: u64, owned: Owned) -> Unit {
+    hand(x = n, owned = owned)
+};
+
+erases = function (n: Natural, owned: Owned) -> Unit {
+    hand(x = n, owned = owned) //~ ERROR LUS6008
+};

@@ -8,7 +8,7 @@ file says the counts and what remains that no failing program shows.
 
 | What | Count |
 |---|---|
-| The quick run | 893 programs, 0 failed |
+| The quick run | 896 programs, 0 failed |
 | `OWED` (`luminus_cli/tests/runner`) | none, and none kept out |
 | `tests/meetings/waits.txt` | empty |
 | Meetings under `pairs=all` | 20 failed, of 1 program (`failing.md`, B1) |
@@ -16,7 +16,7 @@ file says the counts and what remains that no failing program shows.
 | `RULES_OWED` (`coverage.rs`) | 4 rules, of `compilation.md`: a program that runs |
 | `sections_have_refusals` | passes |
 | Decisions open | none |
-| Entries of `failing.md` | 28 open, 6 of them with no program, and 3 notes of the structure |
+| Entries of `failing.md` | 27 open, 6 of them with no program, and 3 notes of the structure |
 
 ## What remains that no failing program shows
 

@@ -1,0 +1,19 @@
+//~ RULE compilation.md#instances
+//~ RULE syntax.md#blocks/bindings
+// A call bound to the tokens it gives back still runs, so the copy that
+// erases the binder it hands to an external is LUS6008.
+(Effects, Event) = std.effects;
+
+external show: function (T: Type = _, x: T, done: List(Event) = _, effects: Effects(done) = _) -> (effects: Effects(done) = _);
+
+hand = function (T: Type = _, x: T, done: List(Event) = _, effects: Effects(done) = _) -> (effects: Effects(done) = _) {
+    show(x = x);
+};
+
+kept = function (n: u64, done: List(Event) = _, effects: Effects(done) = _) -> (effects: Effects(done) = _) {
+    hand(x = n);
+};
+
+erases = function (n: Natural, done: List(Event) = _, effects: Effects(done) = _) -> (effects: Effects(done) = _) {
+    hand(x = n); //~ ERROR LUS6008
+};

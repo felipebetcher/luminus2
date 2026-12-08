@@ -148,6 +148,7 @@ Where they part, form by form:
 | an argument for a binder held `linear` or `free` | code | code | walked | none |
 | an argument, or a constructor's field, for a binder held `tracked` | code (T4, T5) | code | not walked | 3 |
 | an argument for a binder held `ghost` at the instance alone | erased there (T6) | code, for the generic body | not walked | none: D1 decides for the generic body, D4 for the instance |
+| an argument of a call of a tracked function, not held `ghost` | code: a tracked position (T4, T5) | code | not walked: the walk left the whole call | 7, found in B.2.2 |
 | a field of a tuple held `ghost` | open (O3) | erased | walked | 4 |
 | a scrutinee; the arms of a case | T4, T8 | by position | scrutinee walked; one arm or every arm | none |
 | a loop, a join point, an `Open` | code | code | walked | none |

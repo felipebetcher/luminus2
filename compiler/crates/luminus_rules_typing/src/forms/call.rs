@@ -169,7 +169,7 @@ use crate::kernel::readback::shape::ShapeForRules;
 use crate::kernel::typed::TypedForRules;
 use crate::kernel::typed::TypedPartsForRules;
 use crate::kernel::types::TypesForRules;
-use luminus_rules_conversion::checked::ComputedArgument;
+use luminus_rules_conversion::checked::{Builds, ComputedArgument};
 use luminus_rules_conversion::layer::HoldsConverting;
 use luminus_rules_conversion::rules_only::CallsForRules;
 use luminus_rules_conversion::rules_only::CheckedForRules;
@@ -182,7 +182,7 @@ use luminus_rules_use_count::rules_only::ActionForRules;
 use luminus_rules_use_count::rules_only::LogForRules;
 use luminus_rules_use_count::rules_only::LogReadsForRules;
 use luminus_rules_use_count::rules_only::LooksForRules;
-use luminus_terms::{Class, Declaration, Inferable, Kind, Known, Term};
+use luminus_terms::{Class, Inferable, Kind, Known, Term};
 
 use crate::kernel::layer::Typing;
 use crate::kernel::readback::shape::DefaultShape;
@@ -375,15 +375,6 @@ struct Function {
     /// Whether the call is of a tracked function where nothing runs: a
     /// look (`looks.rs`), or no term.
     looks: bool,
-}
-
-/// What a call that builds a value builds it with: a constructor, whose
-/// arguments after the parameters of its type are its fields, or a
-/// former; a tuple is built as a constructor of no parameter.
-#[derive(Clone, Copy)]
-enum Builds {
-    Constructor { parameters: u32 },
-    Former,
 }
 
 /// The rule asks the argument of a binder in its turn: the position of
@@ -1537,14 +1528,7 @@ impl<'s> Typing<'_, 's> {
         let Some(rigid) = callee.member_applied(self.machine.region()) else {
             return Ok(None);
         };
-        let global = rigid.global();
-        if let Some(parameters) = self.converting().constructor_parameters(global)? {
-            return Ok(Some(Builds::Constructor { parameters }));
-        }
-        Ok(match self.machine.declaration(self.writer, global) {
-            Some(Declaration::Former { .. }) => Some(Builds::Former),
-            _ => None,
-        })
+        self.converting().builds(rigid.global())
     }
 
     /// Refuses a call of a member stated `Held` (`held`, `held_bounded`)

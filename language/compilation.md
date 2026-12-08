@@ -1,13 +1,16 @@
 # Compilation
 
-What runs is what is of class `free` or `linear` at the instance. Every binder
-held at `ghost` or `tracked` is erased, and so is every erased definition,
-every tracked function and every token: none is code, and none is in a frame, a
-prototype or a symbol. A call of a total definition whose result has no byte
-and whose body reaches no `external` is no code, and neither is building or
-taking apart a value of no byte ([No size](proofs.md#no-size)). What a
-`constant` computes is computed by the checker
-([Constants and keys](values.md#constants-and-keys)).
+What is held `free` or `linear` at the instance is in the program: it has a
+layout, and a binder of it a place in a frame. Every binder held at `ghost` or
+`tracked` is erased, and so is every erased definition, every tracked function
+and every token: none is code, and none is in a frame, a prototype or a symbol.
+A call is code wherever it stands outside erased or tracked code
+([Rules](theory.md#rules)), whatever the class of what it gives back:
+`puts(text = "hello");` gives back only a token, and runs. A call of a total
+definition whose result has no byte and whose body reaches no `external` is no
+code, and neither is building or taking apart a value of no byte
+([No size](proofs.md#no-size)). What a `constant` computes is computed by the
+checker ([Constants and keys](values.md#constants-and-keys)).
 
 ## Layout
 
