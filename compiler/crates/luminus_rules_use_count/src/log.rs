@@ -797,6 +797,10 @@ pub(crate) enum Event {
         value: Option<Value>,
         computes: Computes,
         place: Spot,
+        /// Where the parts its value reads began, where they were walked
+        /// before it: the arguments of a call that stands as its value
+        /// (`constant_of_call`).
+        since: Option<u32>,
     },
     EnterSubject {
         kind: SubjectKind,

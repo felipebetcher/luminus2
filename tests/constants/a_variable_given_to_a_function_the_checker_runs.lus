@@ -1,0 +1,12 @@
+// values.md, Functions the checker runs: each binder of such a function is
+// a constant, so a variable of the program given to it is LUS2030. The call
+// stands as the value form it computes, which reads that argument: it rests
+// on the error, and is not said stuck too (errors.md, What a run reports).
+//~ RULE values.md#constants-and-keys/functions-the-checker-runs
+square = function (n: u64) -> constant u64 { n };
+given_variable = function (x: u64) -> u64 { square(n = x) }; //~ ERROR LUS2030
+given_literal = function () -> u64 { square(n = 3) };
+// A call whose value is stuck of itself is said stuck, at the call.
+external opaque: function (n: u64) -> u64;
+through_opaque = function (n: u64) -> constant u64 { opaque(n) };
+stuck = function () -> u64 { through_opaque(n = 3) }; //~ ERROR LUS2029

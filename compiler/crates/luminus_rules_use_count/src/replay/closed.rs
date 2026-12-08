@@ -32,9 +32,15 @@
 //! `StuckAt::Path`). A call of a function the checker runs stands on any
 //! path: nothing it does outlives it.
 //!
+//! **The value of a call the checker runs** stands as a constant entered
+//! once its arguments are walked, and reads them: its start is what was
+//! met before its first argument (`Event::EnterConstant`, `since`), so an
+//! argument refused, a variable given to a constant binder, is the one
+//! error said of the call.
+//!
 //! Time: O(1) for each event, beside a value read at the end of a
-//! constant standing. Space: a count for each event, and a bit for each
-//! part left and each binder.
+//! constant standing. Space: four counts for each event, and a bit for
+//! each part left and each binder.
 
 use super::{Analysis, Entered, Paths, Rule, Using};
 use crate::constant::ConstantForRules;
@@ -53,9 +59,11 @@ use luminus_structures::Map;
 pub(super) struct Closed {
     /// How many open parts were met.
     opens: u32,
-    /// How many open parts were met before each event replayed: a part
-    /// whose walk began at an event is closed where none was met since.
-    opens_at: Vec<u32>,
+    /// What was met before each event replayed: a part whose walk began
+    /// at an event is closed where no open part was met since, and a
+    /// constant standing that reads the parts walked from an event on
+    /// rests on what they met.
+    met_at: Vec<Met>,
     /// Whether the part entered at an event was closed, once it is left,
     /// for the statements that bind its value or its fields.
     // tidy(table): no answer: whether the part entered at each event was closed, in one replay of a
@@ -82,10 +90,20 @@ struct Binder {
     refused: bool,
 }
 
-/// What was met before the outermost constant standing in work. A part
-/// that met a fault, a call that is no term, or a constant whose value
-/// was refused is not asked what it computes to, since one error says it.
-#[derive(Clone, Copy)]
+/// What was met before an event: the open parts, and what `Start` reads.
+#[derive(Clone, Copy, Default)]
+struct Met {
+    opens: u32,
+    start: Start,
+}
+
+/// What was met before the outermost constant standing in work, or
+/// before the parts it reads where they were walked before it, as the
+/// arguments of a call the checker runs (`Event::EnterConstant`,
+/// `since`). A part that met a fault, a call that is no term, or a
+/// constant whose value was refused is not asked what it computes to,
+/// since one error says it.
+#[derive(Clone, Copy, Default)]
 struct Start {
     faults: usize,
     new_values: u32,
@@ -96,7 +114,7 @@ impl Closed {
     pub(super) fn new() -> Self {
         Self {
             opens: 0,
-            opens_at: Vec::new(),
+            met_at: Vec::new(),
             closed_parts: Map::default(),
             binders: Vec::new(),
             new_values: 0,
@@ -107,12 +125,19 @@ impl Closed {
         }
     }
 
-    /// The replay comes to the event `index`.
-    pub(super) fn visits(&mut self, index: usize) {
-        if index >= self.opens_at.len() {
-            self.opens_at.resize(index + 1, 0);
+    /// The replay comes to the event `index`, with `faults` said so far.
+    pub(super) fn visits(&mut self, index: usize, faults: usize) {
+        if index >= self.met_at.len() {
+            self.met_at.resize(index + 1, Met::default());
         }
-        self.opens_at[index] = self.opens;
+        self.met_at[index] = Met {
+            opens: self.opens,
+            start: Start {
+                faults,
+                new_values: self.new_values,
+                refused_uses: self.refused_uses,
+            },
+        };
     }
 
     /// Whether the part entered at an event, or whose walk began there,
@@ -120,7 +145,7 @@ impl Closed {
     fn closed(&self, event: u32) -> bool {
         match self.closed_parts.get(&event) {
             Some(closed) => *closed,
-            None => self.opens_at.get(event as usize).copied().unwrap_or(0) == self.opens,
+            None => self.met_at.get(event as usize).map_or(0, |met| met.opens) == self.opens,
         }
     }
 }
@@ -131,17 +156,24 @@ impl<'s> Analysis<'s> for Closed {
         check: &mut Counting<'_, 's>,
         paths: &Paths,
         _blamed: &mut Spot,
+        events: &[Event],
         index: usize,
     ) -> Rule<()> {
         if paths
             .constant
             .is_some_and(|computing| computing.event == index as u32)
         {
-            self.start = Some(Start {
+            let since = match events.get(index) {
+                Some(Event::EnterConstant {
+                    since: Some(since), ..
+                }) => self.met_at.get(*since as usize).map(|met| met.start),
+                _ => None,
+            };
+            self.start = Some(since.unwrap_or(Start {
                 faults: check.count.faults().count(),
                 new_values: self.new_values,
                 refused_uses: self.refused_uses,
-            });
+            }));
         }
         Ok(())
     }
@@ -307,6 +339,7 @@ impl<'s> Counting<'_, 's> {
                 value: Some(value),
                 place,
                 computes,
+                ..
             } => (type_, value, place, computes),
             Event::EnterSubject {
                 kind:

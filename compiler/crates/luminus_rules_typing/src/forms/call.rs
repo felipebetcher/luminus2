@@ -375,6 +375,9 @@ struct Function {
     /// Whether the call is of a tracked function where nothing runs: a
     /// look (`looks.rs`), or no term.
     looks: bool,
+    /// Where its arguments begin in the log: the value of a call the
+    /// checker runs reads them.
+    arguments_begin: Entry,
 }
 
 /// The rule asks the argument of a binder in its turn: the position of
@@ -1085,7 +1088,8 @@ impl<'s> Function {
         // function, stands as the value form it computes
         // (`language/values.md`, Functions the checker runs): it is judged
         // as a constant is, so an address or a token of the checker's
-        // memory never reaches the program.
+        // memory never reaches the program. It stands at the call and
+        // reads its arguments, so what refused one is the call's error.
         // A call of the static cell runs nowhere: it is a cell of static
         // memory where it is the whole value of a definition, whose
         // content is judged there (`brackets.rs`, `definition_ends`), and
@@ -1098,6 +1102,9 @@ impl<'s> Function {
             let value = check.machine.applied(check.writer, function, given)?;
             let entry = check.counting().enter_constant(result, Computes::Always);
             check.count_kept_mut().constant_ends(entry, value, result);
+            check
+                .count_kept_mut()
+                .constant_of_call(entry, self.arguments_begin, place);
             check.count_kept_mut().leave();
         }
         // A call compiled here of a function with instance binders may
@@ -1370,6 +1377,7 @@ impl<'s> Typing<'_, 's> {
                     members,
                     called_through,
                     looks,
+                    arguments_begin: self.count_kept().entry(),
                 };
                 let ends = Ends::Call {
                     function,

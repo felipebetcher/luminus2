@@ -436,6 +436,7 @@ impl<'s> LogForRules<'s> for Counting<'_, 's> {
             value: None,
             computes,
             place,
+            since: None,
         });
         self.count.flow(Standing::Constant {
             computes,

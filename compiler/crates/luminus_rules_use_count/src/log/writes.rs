@@ -616,6 +616,24 @@ impl CountKept {
         }
     }
 
+    /// The constant standing entered at `entry` is the value of the call
+    /// at `place`, entered once its arguments are walked: it stands at
+    /// the call, and reads the parts walked from `since` on, so a part
+    /// among them that met a fault is one its value rests on
+    /// (`replay/closed.rs`, `Start`).
+    pub fn constant_of_call(&mut self, entry: Entry, since: Entry, place: Spot) {
+        if let Some(event) = entry.0
+            && let Some(Event::EnterConstant {
+                since: reads,
+                place: stands,
+                ..
+            }) = self.events.get_mut(event as usize)
+        {
+            *reads = since.0;
+            *stands = place;
+        }
+    }
+
     /// A field a `match` or a statement bound out of a value, with the
     /// mark of its binder; `inside` is the subject it is a field of and
     /// the number of the field.

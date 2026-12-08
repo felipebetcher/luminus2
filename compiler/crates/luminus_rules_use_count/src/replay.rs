@@ -866,6 +866,7 @@ trait Analysis<'s> {
         _check: &mut Counting<'_, 's>,
         _paths: &Paths,
         _blamed: &mut Spot,
+        _events: &[Event],
         _index: usize,
     ) -> Rule<()> {
         Ok(())
@@ -1311,7 +1312,10 @@ impl<'s> Counting<'_, 's> {
             }
             engine.last = at;
             if !engine.owed_only {
-                engine.replay.closed.visits(index);
+                engine
+                    .replay
+                    .closed
+                    .visits(index, self.count.faults().count());
                 if !matches!(events[index], Event::Part { .. }) {
                     self.count
                         .answers_due(engine, Some(self.count.stamps()[index]));
@@ -1383,7 +1387,7 @@ impl<'s> Counting<'_, 's> {
             Event::Nothing | Event::Holding | Event::HoldsNothing => {}
             Event::EnterHeld { type_, mark, to } => {
                 self.enter_held_at(&mut replay.paths, (type_, mark, to), index)?;
-                each_checked!(replay, self, entered(index))?;
+                each_checked!(replay, self, entered(events, index))?;
             }
             Event::EnterConstant {
                 type_,
@@ -1393,7 +1397,7 @@ impl<'s> Counting<'_, 's> {
             } => {
                 replay.blamed = place;
                 self.enter_constant_at(&mut replay.paths, type_, computes, index)?;
-                each_checked!(replay, self, entered(index))?;
+                each_checked!(replay, self, entered(events, index))?;
             }
             Event::EnterResult { type_, place } => {
                 let paths = &mut replay.paths;
@@ -1416,7 +1420,7 @@ impl<'s> Counting<'_, 's> {
                     }
                 };
                 replay.paths.enter(at, index, true);
-                each_checked!(replay, self, entered(index))?;
+                each_checked!(replay, self, entered(events, index))?;
                 if matches!(at, Some(At::Result | At::Once { .. })) {
                     each_checked!(replay, self, result_entered(type_, place))?;
                 }
@@ -1449,7 +1453,7 @@ impl<'s> Counting<'_, 's> {
                         replay.paths.enter(at, index, false);
                     }
                 }
-                each_checked!(replay, self, entered(index))?;
+                each_checked!(replay, self, entered(events, index))?;
             }
             Event::Leave => {
                 if let Some(entered) = replay.paths.leave() {
