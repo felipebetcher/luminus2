@@ -15,7 +15,10 @@
 //! of an address); `ptrtoint` exposes the address too, which only keeps
 //! LLVM from what it could have assumed, and changes no answer.
 //!
-//! A float operation is `fadd`, `fsub`, `fmul`, `fdiv` or `fneg`, or
+//! An order of floats is `fcmp` `olt`, `ole`, `oeq`, which are false
+//! where either is a NaN and hold of -0.0 and +0.0, or `une`, true there
+//! (`floats.lus`, The order). A float operation is `fadd`, `fsub`, `fmul`,
+//! `fdiv` or `fneg`, or
 //! the intrinsic `llvm.copysign`, `llvm.fabs`, `llvm.sqrt` or `llvm.fma`;
 //! a conversion is `sitofp` or `uitofp`, `fpext` or `fptrunc`, and to an
 //! integer `llvm.fptosi.sat` or `llvm.fptoui.sat`. Each is correctly
@@ -40,7 +43,8 @@
 //! for each intrinsic at each width.
 
 use crate::code::function::{
-    Binary, Body, Float, NoWrap, Operands, Operation, Reduction, Unary, Value, Values, Wide,
+    Binary, Body, Float, FloatComparison, NoWrap, Operands, Operation, Reduction, Unary, Value,
+    Values, Wide,
 };
 use crate::code::types::{MachineType, Precision};
 use crate::llvm::text::{predicate, type_text, value_text};
@@ -420,6 +424,24 @@ impl Scalars<'_> {
                     type_text(from),
                     self.operand(operand),
                     type_text(MachineType::Float(to))
+                )
+            }
+            Operation::CompareFloats {
+                comparison,
+                left,
+                right,
+            } => {
+                let predicate = match comparison {
+                    FloatComparison::Before => "olt",
+                    FloatComparison::BeforeOrSame => "ole",
+                    FloatComparison::Same => "oeq",
+                    FloatComparison::NotSame => "une",
+                };
+                format!(
+                    "fcmp {predicate} {} {}, {}",
+                    type_text(self.body.machine_type(left)),
+                    self.operand(left),
+                    self.operand(right)
                 )
             }
             Operation::Choose {

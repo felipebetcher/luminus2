@@ -32,8 +32,8 @@
 
 use crate::code::declarations::{Convention, Data, Function, Symbol};
 use crate::code::function::{
-    Binary, Block, Body, Cases, Comparison, End, Float, Instruction, NoWrap, Operands, Operation,
-    Order, Reduction, Target, Unary, Update, Value, Values, Wide,
+    Binary, Block, Body, Cases, Comparison, End, Float, FloatComparison, Instruction, NoWrap,
+    Operands, Operation, Order, Reduction, Target, Unary, Update, Value, Values, Wide,
 };
 use crate::code::program::Program;
 use crate::code::types::{MachineType, Precision, Width};
@@ -323,6 +323,21 @@ impl BlockWriter<'_, '_> {
         right: Id<Value>,
     ) -> Id<Value> {
         let operation = Operation::Compare {
+            comparison,
+            left,
+            right,
+        };
+        self.one(operation, MachineType::Condition)
+    }
+
+    /// An order of two floats (`Operation::CompareFloats`).
+    pub(crate) fn compare_floats(
+        &mut self,
+        comparison: FloatComparison,
+        left: Id<Value>,
+        right: Id<Value>,
+    ) -> Id<Value> {
+        let operation = Operation::CompareFloats {
             comparison,
             left,
             right,

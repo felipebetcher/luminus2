@@ -457,6 +457,16 @@ impl Verifier<'_> {
                 )?;
                 self.results(results, &[chosen])
             }
+            Operation::CompareFloats { left, right, .. } => {
+                let left = self.float(left, at)?;
+                let right = self.float(right, at)?;
+                self.check(
+                    left == right,
+                    Check::Types,
+                    "an order of floats of two precisions",
+                )?;
+                self.results(results, &[MachineType::Condition])
+            }
             Operation::Compare {
                 comparison,
                 left,

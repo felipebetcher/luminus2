@@ -10,8 +10,8 @@
 
 use crate::code::declarations::{Convention, Function, ScalarFacts, Signature};
 use crate::code::function::{
-    Binary, Body, Comparison, End, Float, NoWrap, Operands, Operation, Order, Reduction, Target,
-    Unary, Update, Value, Values, Wide,
+    Binary, Body, Comparison, End, Float, FloatComparison, NoWrap, Operands, Operation, Order,
+    Reduction, Target, Unary, Update, Value, Values, Wide,
 };
 use crate::code::program::Program;
 use crate::code::types::{MachineType, Precision};
@@ -219,6 +219,19 @@ fn write_operation(
             chosen.index(),
             other.index()
         ),
+        Operation::CompareFloats {
+            comparison,
+            left,
+            right,
+        } => {
+            let name = match comparison {
+                FloatComparison::Before => "before",
+                FloatComparison::BeforeOrSame => "before or same",
+                FloatComparison::Same => "same",
+                FloatComparison::NotSame => "not same",
+            };
+            write!(out, "{name} v{}, v{}", left.index(), right.index())
+        }
         Operation::Compare {
             comparison,
             left,

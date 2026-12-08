@@ -6,6 +6,8 @@
 //! the result whole to a C check that computes the same in plain C. A
 //! value a row owes not to take (a sum past its type, a divisor of zero,
 //! a count past the width, a conversion that does not fit) is not given.
+//! A decision of a comparison is passed as its tag, taken apart by a
+//! `match`, as a variant crosses to no C symbol yet.
 //!
 //! The text is built at `-O0` and at `-O2`, where a fact the row does
 //! not hold would let LLVM change the answer. A row planted wrong is seen
@@ -26,7 +28,7 @@ mod integer_types;
 mod written;
 
 use clang::printed;
-use integer_types::{Type, integer, types};
+use integer_types::{Type, decision, integer, tag, types};
 use luminus_copies::{CType, Declared, Node, Prototype, Row, Slot};
 use luminus_structures::{Id, Map};
 use std::fmt::Write as _;
@@ -49,6 +51,8 @@ enum Shape {
     Wide { operands: usize },
     /// One operand, one result of another type.
     Convert,
+    /// Two operands of one type, and a `Decision`, whose tag C is given.
+    Decision,
 }
 
 /// A row, its shape, the proofs after its operands, and the C that sets
@@ -225,6 +229,34 @@ const INSTRUCTIONS: &[Instruction] = &[
         "__int128 w = (__int128)a - b - c; e0 = (T)w; e1 = (T)(w < 0);",
         a_bit,
     ),
+    instruction(
+        Row::DecideLess,
+        Shape::Decision,
+        0,
+        "e0 = a < b ? 0 : 1;",
+        nothing,
+    ),
+    instruction(
+        Row::DecideLessOrEqual,
+        Shape::Decision,
+        0,
+        "e0 = a <= b ? 0 : 1;",
+        nothing,
+    ),
+    instruction(
+        Row::DecideEqual,
+        Shape::Decision,
+        0,
+        "e0 = a == b ? 0 : 1;",
+        nothing,
+    ),
+    instruction(
+        Row::DecideNotEqual,
+        Shape::Decision,
+        0,
+        "e0 = a != b ? 0 : 1;",
+        nothing,
+    ),
     instruction(Row::Convert, Shape::Convert, 2, "e0 = (R)a;", fits_target),
     instruction(
         Row::WrappingConvert,
@@ -288,7 +320,7 @@ struct Check {
 impl Check {
     fn operand_count(&self) -> usize {
         match self.shape {
-            Shape::Binary => 2,
+            Shape::Binary | Shape::Decision => 2,
             Shape::Unary | Shape::Convert => 1,
             Shape::Wide { operands } => operands,
         }
@@ -297,17 +329,32 @@ impl Check {
     fn result_count(&self) -> usize {
         match self.shape {
             Shape::Wide { .. } => 2,
-            Shape::Binary | Shape::Unary | Shape::Convert => 1,
+            Shape::Binary | Shape::Unary | Shape::Convert | Shape::Decision => 1,
         }
     }
 
+    /// The result of the row: a tuple of its integers, or a decision.
     fn result(&self) -> CType {
-        CType::Record(vec![self.to.c_type(); self.result_count()])
+        match self.shape {
+            Shape::Decision => decision(),
+            Shape::Binary | Shape::Unary | Shape::Convert | Shape::Wide { .. } => {
+                CType::Record(vec![self.to.c_type(); self.result_count()])
+            }
+        }
+    }
+
+    /// What its check is given of the result: the tag of a decision, in a
+    /// tuple, as a variant crosses to no C symbol yet.
+    fn checked(&self) -> CType {
+        match self.shape {
+            Shape::Decision => CType::Record(vec![self.to.c_type()]),
+            Shape::Binary | Shape::Unary | Shape::Convert | Shape::Wide { .. } => self.result(),
+        }
     }
 
     fn keys(&self) -> Vec<u32> {
         match self.shape {
-            Shape::Binary | Shape::Unary => keys(self.from).to_vec(),
+            Shape::Binary | Shape::Unary | Shape::Decision => keys(self.from).to_vec(),
             Shape::Wide { .. } => vec![keys(self.from)[1]],
             Shape::Convert => [keys(self.from), keys(self.to)].concat(),
         }
@@ -340,6 +387,10 @@ fn checks() -> Vec<Check> {
                 Shape::Convert => types().into_iter().filter(|&to| to != from).collect(),
                 Shape::Wide { .. } if from.signed => continue,
                 Shape::Binary | Shape::Unary | Shape::Wide { .. } => vec![from],
+                Shape::Decision => vec![Type {
+                    bytes: 1,
+                    signed: false,
+                }],
             };
             for to in targets {
                 let mut check = Check {
@@ -460,7 +511,7 @@ fn program(checks: &[Check], planted: Option<(Row, Row)>) -> luminus_backend::co
         );
         let mut checker_parameters = vec![int(4, true)];
         checker_parameters.extend(parameters);
-        checker_parameters.push(check.result());
+        checker_parameters.push(check.checked());
         let checker = written.declared(
             Some(luminus_copies::Implementation::Symbol(
                 format!("check_{index}").into_bytes(),
@@ -494,7 +545,11 @@ fn program(checks: &[Check], planted: Option<(Row, Row)>) -> luminus_backend::co
             for &operand in operands {
                 arguments.push(integer(&mut written, operand));
             }
-            arguments.push(written.copies.node(Node::Local(Slot(0))));
+            let made = written.copies.node(Node::Local(Slot(0)));
+            arguments.push(match check.shape {
+                Shape::Decision => tag(&mut written, made),
+                Shape::Binary | Shape::Unary | Shape::Convert | Shape::Wide { .. } => made,
+            });
             statements.push((None, written.call(checker, &arguments)));
             case += 1;
         }
@@ -778,7 +833,7 @@ fn lanes_checks(bits: u32) -> Vec<Lanes> {
                 continue;
             };
             let count = match instruction.shape {
-                Shape::Binary => 2,
+                Shape::Binary | Shape::Decision => 2,
                 Shape::Unary | Shape::Wide { .. } | Shape::Convert => 1,
             };
             // A pair of vectors is given where every pair of lanes is.

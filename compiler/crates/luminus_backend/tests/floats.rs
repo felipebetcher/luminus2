@@ -7,19 +7,23 @@
 //! negative NaN with a payload, a signalling NaN, a third, which rounds,
 //! and integers past the digits of the format.
 //!
+//! A decision of the order is taken apart by a `match` into its tag, 0
+//! for `.Yes`, which is compared with C's comparison.
+//!
 //! The check compares bits. Where C gives a NaN, a row whose text gives
 //! "any NaN" may give another NaN; a row that changes the sign bit and no
 //! other, `to_bits` and the conversions to integers are compared bit for
 //! bit always. The C is built with `-ffp-contract=off`, so it fuses no
 //! product into a sum that the row's text does not, and the program at
-//! `-O0` and at `-O2`. A sum planted as a difference is seen to fail.
+//! `-O0` and at `-O2`. A sum planted as a difference, and a decision of
+//! `<` as one of `<=`, are seen to fail.
 
 mod clang;
 mod integer_types;
 mod written;
 
 use clang::printed;
-use integer_types::{Type, integer, types};
+use integer_types::{Type, decision, integer, tag, types};
 use luminus_copies::{CType, Declared, Implementation, Node, Prototype, Row, Slot};
 use luminus_structures::{Id, Map};
 use std::fmt::Write as _;
@@ -31,6 +35,8 @@ enum Scalar {
     /// A float of these bytes.
     Float(u8),
     Integer(Type),
+    /// A `Decision`, which crosses as its tag, a byte: 0 for `.Yes`.
+    Decision,
 }
 
 impl Scalar {
@@ -39,6 +45,7 @@ impl Scalar {
             Self::Float(4) => "float".to_owned(),
             Self::Float(_) => "double".to_owned(),
             Self::Integer(of) => of.c(),
+            Self::Decision => "uint8_t".to_owned(),
         }
     }
 
@@ -46,6 +53,7 @@ impl Scalar {
         match self {
             Self::Float(bytes) => CType::Float { bytes },
             Self::Integer(of) => of.c_type(),
+            Self::Decision => decision(),
         }
     }
 
@@ -57,6 +65,10 @@ impl Scalar {
                 signed: false,
             },
             Self::Integer(of) => of,
+            Self::Decision => Type {
+                bytes: 1,
+                signed: false,
+            },
         }
     }
 
@@ -120,6 +132,17 @@ impl Scalar {
                 }
                 edges
             }
+            Self::Decision => Vec::new(),
+        }
+    }
+
+    /// The result a row of it gives: a float or an integer in a record
+    /// of one field, as its declaration gives a tuple, and a decision
+    /// whole.
+    fn result(self) -> CType {
+        match self {
+            Self::Float(_) | Self::Integer(_) => CType::Record(vec![self.c_type()]),
+            Self::Decision => self.c_type(),
         }
     }
 }
@@ -212,6 +235,11 @@ fn checks() -> Vec<Check> {
     let mut checks = Vec::new();
     for precision in [SINGLE, DOUBLE] {
         let binary = |row, c| check(row, precision, precision, 2, c, Nan::Any);
+        let decision = |row, c| check(row, precision, Scalar::Decision, 2, c, Nan::Bits);
+        checks.push(decision(Row::DecideBefore, "e0 = a < b ? 0 : 1;"));
+        checks.push(decision(Row::DecideBeforeOrSame, "e0 = a <= b ? 0 : 1;"));
+        checks.push(decision(Row::DecideSame, "e0 = a == b ? 0 : 1;"));
+        checks.push(decision(Row::DecideNotSame, "e0 = a != b ? 0 : 1;"));
         checks.push(binary(Row::FloatSum, "e0 = a + b;"));
         checks.push(binary(Row::FloatDifference, "e0 = a - b;"));
         checks.push(binary(Row::FloatProduct, "e0 = a * b;"));
@@ -402,14 +430,19 @@ fn program(checks: &[Check], planted: Option<(Row, Row)>) -> luminus_backend::co
             _ => check.row,
         };
         let parameters = vec![check.from.c_type(); check.operands];
-        let result = CType::Record(vec![check.to.c_type()]);
+        let result = check.to.result();
         let declared = written.declared(
             row(ran),
             Some(Prototype::new(parameters, None, Some(result.clone()))),
         );
         let mut checker_parameters = vec![int(4, true)];
         checker_parameters.extend(vec![check.from.given().c_type(); check.operands]);
-        checker_parameters.push(result);
+        checker_parameters.push(match check.to {
+            // A variant crosses to no C symbol yet: its tag does, taken
+            // apart by a `match`.
+            Scalar::Decision => CType::Record(vec![int(1, false)]),
+            Scalar::Float(_) | Scalar::Integer(_) => result,
+        });
         let checker = written.declared(
             symbol(format!("check_{index}")),
             Some(Prototype::new(checker_parameters, None, None)),
@@ -432,7 +465,7 @@ fn program(checks: &[Check], planted: Option<(Row, Row)>) -> luminus_backend::co
                         let made = *from_bits.get(&bytes).expect("a from_bits");
                         written.call(made, &[value])
                     }
-                    Scalar::Integer(_) => value,
+                    Scalar::Integer(_) | Scalar::Decision => value,
                 });
             }
             statements.push((Some(Slot(0)), written.call(declared, &arguments)));
@@ -440,7 +473,11 @@ fn program(checks: &[Check], planted: Option<(Row, Row)>) -> luminus_backend::co
             for &operand in operands {
                 arguments.push(integer(&mut written, operand));
             }
-            arguments.push(written.copies.node(Node::Local(Slot(0))));
+            let made = written.copies.node(Node::Local(Slot(0)));
+            arguments.push(match check.to {
+                Scalar::Decision => tag(&mut written, made),
+                Scalar::Float(_) | Scalar::Integer(_) => made,
+            });
             statements.push((None, written.call(checker, &arguments)));
             case += 1;
         }
@@ -459,19 +496,26 @@ fn every_row_of_floats_gives_what_c_gives_at_the_edges_of_each_format() {
     }
 }
 
-/// A sum run as a difference is seen: the check is not blind to a row.
+/// A row run as another is seen: the check is not blind to a row. A sum
+/// run as a difference, and a decision of `<` run as one of `<=`, which
+/// differ only where the floats are the same, as -0.0 and +0.0 are.
 #[test]
 fn a_float_row_planted_wrong_is_seen() {
-    let checks: Vec<Check> = checks()
-        .into_iter()
-        .filter(|check| check.row == Row::FloatSum)
-        .collect();
-    let program = program(&checks, Some((Row::FloatSum, Row::FloatDifference)));
-    let c = c_checks(&checks);
-    for printed in printed("floats_planted", &program, &c, &["-O0"], false) {
-        assert!(
-            !printed.ends_with(" 0 failed\n"),
-            "a sum run as a difference passed:\n{printed}"
-        );
+    for (own, instead) in [
+        (Row::FloatSum, Row::FloatDifference),
+        (Row::DecideBefore, Row::DecideBeforeOrSame),
+    ] {
+        let checks: Vec<Check> = checks()
+            .into_iter()
+            .filter(|check| check.row == own)
+            .collect();
+        let program = program(&checks, Some((own, instead)));
+        let c = c_checks(&checks);
+        for printed in printed("floats_planted", &program, &c, &["-O0"], false) {
+            assert!(
+                !printed.ends_with(" 0 failed\n"),
+                "{own:?} run as {instead:?} passed:\n{printed}"
+            );
+        }
     }
 }

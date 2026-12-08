@@ -254,6 +254,17 @@ pub(crate) enum Reduction {
     },
 }
 
+/// An order of two floats of one precision (`floats.lus`, The order):
+/// each false where either is a NaN, but `NotSame`, which is true there.
+/// -0.0 and +0.0 are the same.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum FloatComparison {
+    Before,
+    BeforeOrSame,
+    Same,
+    NotSame,
+}
+
 /// A memory order of C11 (`language/compilation.md`, Atomics): `.Relaxed`,
 /// `.Acquire`, `.Release`, `.AcquireRelease` for `acq_rel` and
 /// `.Sequential` for `seq_cst`.
@@ -312,6 +323,12 @@ pub(crate) enum Operation {
     },
     Compare {
         comparison: Comparison,
+        left: Id<Value>,
+        right: Id<Value>,
+    },
+    /// Its result is a condition.
+    CompareFloats {
+        comparison: FloatComparison,
         left: Id<Value>,
         right: Id<Value>,
     },

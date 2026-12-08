@@ -800,10 +800,14 @@ roles! {
     BeforeOrSame = "BeforeOrSame": "function (precision: _ = _, a: Float(precision), b: Float(precision)) -> ghost Type"
         operator("<="),
     Same = "Same": "function (precision: _ = _, a: Float(precision), b: Float(precision)) -> ghost Type",
-    DecideBefore = "decide_before": "function (precision: constant _, a: Float(precision), b: Float(precision)) -> Decision(a < b)",
-    DecideBeforeOrSame = "decide_before_or_same": "function (precision: constant _, a: Float(precision), b: Float(precision)) -> Decision(a <= b)",
-    DecideSame = "decide_same": "function (precision: constant _, a: Float(precision), b: Float(precision)) -> Decision(a == b)",
-    DecideNotSame = "decide_not_same": "function (precision: constant _, a: Float(precision), b: Float(precision)) -> Decision(a != b)",
+    DecideBefore = "decide_before": "function (precision: constant _, a: Float(precision), b: Float(precision)) -> Decision(a < b)"
+        row(Row::DecideBefore),
+    DecideBeforeOrSame = "decide_before_or_same": "function (precision: constant _, a: Float(precision), b: Float(precision)) -> Decision(a <= b)"
+        row(Row::DecideBeforeOrSame),
+    DecideSame = "decide_same": "function (precision: constant _, a: Float(precision), b: Float(precision)) -> Decision(a == b)"
+        row(Row::DecideSame),
+    DecideNotSame = "decide_not_same": "function (precision: constant _, a: Float(precision), b: Float(precision)) -> Decision(a != b)"
+        row(Row::DecideNotSame),
     // The traits of the table of instances (`language/tokens.md`).
     Order = "Order": "ghost function (T: Type) -> ghost Type",
     DecidableOrder = "DecidableOrder": "ghost function (T: free Type) -> free Type",

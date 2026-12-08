@@ -82,6 +82,11 @@ pub enum Row {
     IntegerOfFloat,
     FloatOfInteger,
     FloatOfFloat,
+    /// The decisions of the order of `floats.lus`: `.Yes` where it holds.
+    DecideBefore,
+    DecideBeforeOrSame,
+    DecideSame,
+    DecideNotSame,
     /// The operations of `simd.lus` that no operation of an integer
     /// plays lane by lane.
     Splat,

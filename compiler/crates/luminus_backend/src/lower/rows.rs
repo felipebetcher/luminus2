@@ -44,7 +44,9 @@
 //! "rounded towards zero and saturated at the ends of the range of the
 //! type; a NaN is zero", which the saturating conversions of LLVM are.
 //! `to_bits` and `from_bits` move no bit ("the bits stay where they
-//! are"), and a conversion to its own precision is the value.
+//! are"), and a conversion to its own precision is the value. A decision
+//! of the order is `.Yes` where `fcmp` holds: "a < b, a <= b and a == b,
+//! each false where either is a NaN, and a != b, true there".
 //!
 //! The rows of `simd.lus` are the operations of integers lane by lane,
 //! at the vector type the prototype carries: "Each is one instruction or
@@ -55,7 +57,7 @@
 //! Time: O(1) for each row.
 
 use crate::code::function::Value;
-use crate::code::function::{Float, Reduction};
+use crate::code::function::{Float, FloatComparison, Reduction};
 use crate::code::{
     Binary, BlockWriter, Comparison, MachineType, NoWrap, Precision, Unary, Wide, Width,
 };
@@ -121,15 +123,13 @@ fn result_field(prototype: &Prototype) -> Option<&CType> {
     }
 }
 
-/// A decision of a comparison: the tag of `.Yes`, 0, where it holds, and
+/// A decision of a condition: the tag of `.Yes`, 0, where it holds, and
 /// of `.No`, 1, where it does not, at the width of the tag of `Decision`
 /// its prototype gives.
 fn decide(
     writer: &mut BlockWriter<'_, '_>,
     prototype: &Prototype,
-    comparison: Comparison,
-    left: Id<Value>,
-    right: Id<Value>,
+    holds: Id<Value>,
 ) -> Result<Vec<Id<Value>>, &'static str> {
     let tag = match prototype.result() {
         Some(CType::Variant { tag: 1, .. }) => Width::Bits8,
@@ -138,7 +138,6 @@ fn decide(
         Some(CType::Variant { tag: 8, .. }) => Width::Bits64,
         _ => return Err("a decision of no tag"),
     };
-    let holds = writer.compare(comparison, left, right);
     let yes = writer.constant(MachineType::Integer(tag), 0);
     let no = writer.constant(MachineType::Integer(tag), 1);
     Ok(vec![writer.choose(holds, yes, no)])
@@ -182,6 +181,14 @@ pub(super) fn instruction(
     let float = |writer: &mut BlockWriter<'_, '_>, operation| -> Result<_, &'static str> {
         Ok(vec![writer.float(operation, operands)])
     };
+    let compared = |writer: &mut BlockWriter<'_, '_>, comparison| {
+        let holds = writer.compare(comparison, one(0)?, one(1)?);
+        decide(writer, prototype, holds)
+    };
+    let ordered = |writer: &mut BlockWriter<'_, '_>, comparison| {
+        let holds = writer.compare_floats(comparison, one(0)?, one(1)?);
+        decide(writer, prototype, holds)
+    };
     let target_precision = || result_field(prototype).and_then(precision).ok_or(fault);
     let wraps = NoWrap::default();
     // The sign and the width of the first operand, where it is an integer.
@@ -196,6 +203,10 @@ pub(super) fn instruction(
             let (_, to) = result_field(prototype).and_then(integer).ok_or(fault)?;
             vec![writer.bits(one(0)?, MachineType::Integer(to))]
         }
+        (Row::DecideBefore, _) => ordered(writer, FloatComparison::Before)?,
+        (Row::DecideBeforeOrSame, _) => ordered(writer, FloatComparison::BeforeOrSame)?,
+        (Row::DecideSame, _) => ordered(writer, FloatComparison::Same)?,
+        (Row::DecideNotSame, _) => ordered(writer, FloatComparison::NotSame)?,
         (Row::FloatSum, _) => float(writer, Float::Sum)?,
         (Row::FloatDifference, _) => float(writer, Float::Difference)?,
         (Row::FloatProduct, _) => float(writer, Float::Product)?,
@@ -262,26 +273,12 @@ pub(super) fn instruction(
         }
         (Row::Extract, Some(_)) => vec![writer.extract(one(0)?, one(1)?)],
         (Row::Insert, Some(_)) => vec![writer.insert(one(0)?, one(2)?, one(1)?)],
-        (Row::DecideLess, Some((signed, _))) => decide(
-            writer,
-            prototype,
-            Comparison::Less { signed },
-            one(0)?,
-            one(1)?,
-        )?,
-        (Row::DecideLessOrEqual, Some((signed, _))) => decide(
-            writer,
-            prototype,
-            Comparison::LessOrEqual { signed },
-            one(0)?,
-            one(1)?,
-        )?,
-        (Row::DecideEqual, Some(_)) => {
-            decide(writer, prototype, Comparison::Equal, one(0)?, one(1)?)?
+        (Row::DecideLess, Some((signed, _))) => compared(writer, Comparison::Less { signed })?,
+        (Row::DecideLessOrEqual, Some((signed, _))) => {
+            compared(writer, Comparison::LessOrEqual { signed })?
         }
-        (Row::DecideNotEqual, Some(_)) => {
-            decide(writer, prototype, Comparison::NotEqual, one(0)?, one(1)?)?
-        }
+        (Row::DecideEqual, Some(_)) => compared(writer, Comparison::Equal)?,
+        (Row::DecideNotEqual, Some(_)) => compared(writer, Comparison::NotEqual)?,
         (Row::LanesLess, Some((signed, _))) => {
             vec![writer.mask(Comparison::Less { signed }, one(0)?, one(1)?)]
         }

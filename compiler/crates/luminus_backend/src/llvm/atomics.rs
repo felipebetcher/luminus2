@@ -165,6 +165,7 @@ pub(super) fn write(
         | Operation::Undefined(_)
         | Operation::Choose { .. }
         | Operation::Compare { .. }
+        | Operation::CompareFloats { .. }
         | Operation::Call { .. }
         | Operation::CallSymbol { .. }
         | Operation::Binary { .. }

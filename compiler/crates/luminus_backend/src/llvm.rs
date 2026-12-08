@@ -504,6 +504,7 @@ impl Writer<'_> {
                     Operation::DataAddress(data) => Some(format!("@d{}", data.index())),
                     Operation::Undefined(_) => Some("poison".to_owned()),
                     Operation::Compare { .. }
+                    | Operation::CompareFloats { .. }
                     | Operation::Choose { .. }
                     | Operation::Call { .. }
                     | Operation::CallSymbol { .. }
@@ -665,6 +666,7 @@ impl Writer<'_> {
             | Operation::Mask { .. }
             | Operation::Select { .. }
             | Operation::Choose { .. }
+            | Operation::CompareFloats { .. }
             | Operation::Reduce { .. }) => scalars::Scalars {
                 body: self.body,
                 literals: &self.literals,
