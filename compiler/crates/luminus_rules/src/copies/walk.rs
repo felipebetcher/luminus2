@@ -23,6 +23,8 @@
 //! the computed parts cost. Space: one entry of the stack for each part
 //! waiting.
 
+use super::fields::{arguments_of, field_types, type_through};
+use super::primitives::copy_primitive;
 use super::writing::{Placed, Waiting, Work, Writing};
 use super::{CaseWalked, CopyFails, Crossed, Part, Sequence, Stands, Statement};
 use crate::value::{ListItems, LiteralNode};
@@ -36,6 +38,7 @@ use luminus_rules_conversion::rules_only::ClassForRules;
 use luminus_rules_conversion::rules_only::KnownForRules;
 use luminus_rules_conversion::rules_only::TelescopeForRules;
 use luminus_rules_conversion::weak_head::SettledHead;
+use luminus_rules_typing::layer::HoldsTyping;
 use luminus_rules_use_count::layer::HoldsCounting;
 use luminus_rules_use_count::rules_only::CompiledForRules;
 use luminus_rules_use_count::rules_only::ConstantForRules;
@@ -549,7 +552,13 @@ impl<'s> Check<'s> {
             Form::Primitive { primitive, .. } => {
                 let writes = writing.zip(fills);
                 let primitive = primitive.owned();
-                self.copy_primitive((instance, environment, term), primitive, parts, writes)?;
+                copy_primitive(
+                    &mut self.converting(),
+                    (instance, environment, term),
+                    primitive,
+                    parts,
+                    writes,
+                )?;
             }
             // A value seen at another type is that value.
             Form::Cast { value, .. } => parts.push(Part { fills, ..at(value) }),
@@ -1106,7 +1115,7 @@ impl<'s> Check<'s> {
                 let value = self
                     .machine
                     .evaluate(&self.writer, instance, base, environment)?;
-                let type_ = self.type_through((value, known), &fields)?;
+                let type_ = type_through(&mut self.typing(), (value, known), &fields)?;
                 Called::Copy(self.function_written(writing, (closure, type_), work)?)
             }
             (Some(Placed::Slot(slot)), _) if !projected => {
@@ -1271,7 +1280,7 @@ impl<'s> Check<'s> {
                         items: ListItems::Each(items),
                         ..
                     } => {
-                        let values = self.arguments_of(items);
+                        let values = arguments_of(&*self, items);
                         let types = vec![None; values.len()];
                         Node::Items(parts(writing, &values, types))
                     }
@@ -1291,8 +1300,8 @@ impl<'s> Check<'s> {
                     LiteralNode::Offset { .. } => continue,
                 },
                 ValueForm::Tuple(tuple) => {
-                    let values = self.arguments_of(self.machine.region()[tuple].fields());
-                    let types = self.field_types(type_, None, &values)?;
+                    let values = arguments_of(&*self, self.machine.region()[tuple].fields());
+                    let types = field_types(&mut self.typing(), type_, None, &values)?;
                     Node::Tuple(parts(writing, &values, types))
                 }
                 ValueForm::Constructed(_) => {
@@ -1316,8 +1325,8 @@ impl<'s> Check<'s> {
                     else {
                         continue;
                     };
-                    let values = self.arguments_of(fields);
-                    let types = self.field_types(type_, Some(number), &values)?;
+                    let values = arguments_of(&*self, fields);
+                    let types = field_types(&mut self.typing(), type_, Some(number), &values)?;
                     Node::Constructed {
                         constructor: number.raw(),
                         fields: parts(writing, &values, types),
@@ -1341,7 +1350,7 @@ impl<'s> Check<'s> {
                         writing.copies.write(node, Node::Data(data));
                         continue;
                     };
-                    let arguments = self.arguments_of(arguments);
+                    let arguments = arguments_of(&*self, arguments);
                     let Some((callee, nodes)) = self.static_address(
                         (layout, writing, crossed),
                         rigid.mention(),

@@ -77,6 +77,7 @@ mod cases;
 mod cycles;
 mod demand;
 mod fields;
+mod part;
 mod primitives;
 mod walk;
 mod writing;
@@ -85,18 +86,18 @@ pub use build::{BuildStopped, BuildWalked, Root};
 pub use cycles::Cycles;
 
 use crate::admission::check::Check;
-use crate::value::{Environment, RigidNode, Value};
+use crate::value::{RigidNode, Value};
 use luminus_copies::Prototype;
 use luminus_rules_block_in_work::run::CopyStopped;
 use luminus_rules_block_in_work::run::Spot;
 use luminus_rules_block_in_work::run::Wrong;
-use luminus_rules_conversion::class::Held;
 use luminus_rules_use_count::faults::StuckAt;
 use luminus_rules_use_count::layer::HoldsCounting;
 use luminus_rules_use_count::replay::compiled::Copy;
 use luminus_rules_use_count::rules_only::CompiledForRules;
 use luminus_structures::Id;
 use luminus_terms::{Class, Term};
+use part::{Part, Stands};
 
 /// What stops a copy.
 #[derive(Clone, Copy, Debug)]
@@ -162,36 +163,6 @@ pub struct CopiesWalked {
 #[derive(Debug, Default)]
 struct Copies {
     walked: Vec<(Copy, Option<Term>, Option<CopyFails>)>,
-}
-
-/// A part of a body to walk where it runs, in its environment, where it
-/// stands, and the node a build writes it at: none where nothing reads
-/// it, as in a check that is no build.
-#[derive(Clone, Copy)]
-struct Part {
-    term: Term,
-    environment: Environment,
-    stands: Stands,
-    fills: Option<luminus_structures::Id<luminus_copies::Node>>,
-}
-
-/// Where a part stands, as the count's position says it: the type a
-/// value given there has, where the walk knows it, and how a value given
-/// there is held, which the fields of a value built there are held
-/// inside.
-#[derive(Clone, Copy)]
-struct Stands {
-    type_: Option<Value>,
-    held: Held,
-}
-
-impl Stands {
-    /// Where nothing says how a value given is held: alone, as the
-    /// count's position of no type holds it.
-    const UNTYPED: Self = Self {
-        type_: None,
-        held: Held::Linear,
-    };
 }
 
 /// A statement of a sequence, as much of it as the walk reads.

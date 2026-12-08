@@ -10,6 +10,7 @@
 //! Time: each statement once, and each arm walked once. Space: a frame
 //! of the sequence's names, and the parts pushed.
 
+use super::fields::fields_held;
 use super::writing::{Placed, Writing, Written};
 use super::{CaseWalked, CopyFails, Part, Sequence, Stands, Statement};
 use luminus_copies::{Node, Slot};
@@ -17,6 +18,7 @@ use luminus_rules_block_in_work::layer::HoldsWork;
 use luminus_rules_conversion::layer::HoldsConverting;
 use luminus_rules_conversion::rules_only::ConstructorsForRules;
 use luminus_rules_conversion::rules_only::TelescopeForRules;
+use luminus_rules_typing::layer::HoldsTyping;
 use luminus_rules_use_count::layer::HoldsCounting;
 use luminus_rules_use_count::log::Given;
 use luminus_rules_use_count::rules_only::CompiledForRules;
@@ -259,7 +261,13 @@ impl<'s> Check<'s> {
                             Some(Placed::Slot(slot)) => {
                                 let type_ = writing.slot_type(slot);
                                 let count = names as usize;
-                                self.fields_held(type_, None, Some(&projected), count)?
+                                fields_held(
+                                    &mut self.typing(),
+                                    type_,
+                                    None,
+                                    Some(&projected),
+                                    count,
+                                )?
                             }
                             _ => None,
                         };
@@ -763,7 +771,7 @@ impl<'s> Check<'s> {
                         return Ok(Taken::Runs(Some(type_)));
                     };
                     let count = field as usize + 1;
-                    let held = self.fields_held(type_, None, None, count)?;
+                    let held = fields_held(&mut self.typing(), type_, None, None, count)?;
                     match held.as_ref().and_then(|held| held.last()) {
                         Some(&(Some(Held::Linear | Held::Free), field_type)) => type_ = field_type,
                         Some((Some(Held::Ghost | Held::Tracked) | None, _)) => {
@@ -801,9 +809,13 @@ impl<'s> Check<'s> {
         values: Option<&[Value]>,
     ) -> Result<Vec<Id<Node>>, Refusal> {
         let held = match at {
-            Taken::Runs(Some(type_)) => {
-                self.fields_held(type_, Some(constructor), values, fields as usize)?
-            }
+            Taken::Runs(Some(type_)) => fields_held(
+                &mut self.typing(),
+                type_,
+                Some(constructor),
+                values,
+                fields as usize,
+            )?,
             Taken::Runs(None) | Taken::Erased | Taken::Known => None,
         };
         let mut nodes = Vec::with_capacity(fields as usize);
