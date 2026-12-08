@@ -1,6 +1,6 @@
 # Architecture
 
-The compiler is twenty-four crates. A dependency points down this table, and
+The compiler is twenty-nine crates. A dependency points down this table, and
 no crate depends on one below it.
 
 Each crate's manifest declares its group (`[package.metadata.luminus]`),
@@ -19,13 +19,14 @@ its count. The tidy reads this table against the manifests.
 | `luminus_terms` | base | core terms, their constructors, the frozen block | structures |
 | `luminus_universe_levels` | base | universe levels as data: the facts a check keeps, what a block states of them and its check, the ranks | terms, structures |
 | `luminus_values` | base | values and their evaluation: values and their nodes, environments, the region and what a reading read, the state of a check and the machine (`evaluate/`), collection, numbers as values | universe_levels, terms, structures |
+| `luminus_copies` | base | the erased copies of a build as data: each copy that runs with only what runs in its body, the declared functions it calls with their C prototypes, the constants it holds, and how a value crosses to C (`CType`) | terms, structures |
 | `luminus_rules_block_in_work` | rules | the lowest layer of the rules: the block in work with its open entries, the rows and rules of computation in force, what a rule answers and refuses, and the view of these parts of the check | values, universe_levels, terms, structures |
 | `luminus_rules_conversion` | rules | the second layer of the rules: weak head, the rules of computation in force and the steps a comparison opens (`reduction/`), conversion and what it leaves blocked (`comparison/`), what conversion asks of a type (`types/`), and the reading of numbers (`arithmetic/`) | rules_block_in_work, values, universe_levels, terms, structures |
-| `luminus_rules_layout` | rules | how a type lies in memory: `layout(T)` and `rep(T, v)`, the externals conversion opens and does not define, which it reaches through the two functions the check is made with (`Externals`), and how a value crosses to C | rules_conversion, rules_block_in_work, values, terms, structures |
+| `luminus_rules_layout` | rules | how a type lies in memory: `layout(T)` and `rep(T, v)`, the externals conversion opens and does not define, which it reaches through the two functions the check is made with (`Externals`), and how a value crosses to C | rules_conversion, rules_block_in_work, copies, values, terms, structures |
 | `luminus_rules_use_count` | rules | the third layer of the rules: the log of the count of uses, its one replay and the analyses it calls, looks | rules_layout, rules_conversion, rules_block_in_work, values, terms, structures |
 | `luminus_rules_typing` | rules | the fourth layer of the rules: `Typed`, `Expected` and the steps, which only it makes, the brackets, the open entries, quote and what may not end (`kernel/`), the rules of memory cells (`cells/`), every other rule of a form (`forms/`), and the driver of a finished term (`finished/`) | rules_use_count, rules_layout, rules_conversion, rules_block_in_work, values, terms, structures |
 | `luminus_rules_writer` | rules | the fifth layer of the rules: the solution of an unknown, a proof, the call of the rules over values a proposer asks, whether a lemma states a rule | rules_typing, rules_use_count, rules_layout, rules_conversion, rules_block_in_work, values, terms, structures |
-| `luminus_rules` | rules, facade | the top of the rules: the end of a statement and of a block, admission, positivity, copies, crossing to C; the check whole and what the other crates use of the rules; the blocks of a run that stood | rules_writer, rules_typing, rules_use_count, rules_layout, rules_conversion, rules_block_in_work, values, universe_levels, terms, structures |
+| `luminus_rules` | rules, facade | the top of the rules: the end of a statement and of a block, admission, positivity, copies, crossing to C; the check whole and what the other crates use of the rules; the blocks of a run that stood | rules_writer, rules_typing, rules_use_count, rules_layout, rules_conversion, rules_block_in_work, copies, values, universe_levels, terms, structures |
 | `luminus_diagnostics` | base | errors as data, and how one is written | structures |
 | `luminus_syntax` | syntax | tokens and the tree of the source | diagnostics, structures |
 | `luminus_abstract_syntax` | source | the reduced form of the source, which the checker reads, and where each part of it was written | syntax, structures |

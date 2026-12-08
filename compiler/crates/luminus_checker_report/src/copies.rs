@@ -67,7 +67,7 @@ pub fn said<'s, C: crate::printer::Says<'s>>(
             .found_by("compilation.md"));
             continue;
         };
-        if let Some(&(_, refused)) = prototype.refusals().first() {
+        if let Some(&(_, refused)) = luminus_rules::refusals(&prototype).first() {
             let text = match refused {
                 CrossingRefused::Array => {
                     "the copy this call makes passes an array by value to a C function"

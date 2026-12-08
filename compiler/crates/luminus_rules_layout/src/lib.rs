@@ -1,6 +1,6 @@
 //! How a type lies in memory: `layout(T)` and `rep(T, v)`, the externals
 //! conversion opens and does not define (`luminus_rules_conversion`,
-//! `Externals`), and how a value crosses to C (`CType`).
+//! `Externals`), and how a value crosses to C (`luminus_copies`, `CType`).
 //!
 //! It computes over conversion's view (`Converting`): each operation is a
 //! function that takes the view, and calls weak head, the class and the
@@ -17,7 +17,7 @@ mod layout_node;
 mod records;
 mod rep;
 
-pub use layout::{CType, Laid, Laying, Stuck, TagBytes, Words, lanes_counted, lanes_of_count};
+pub use layout::{Laid, Laying, Stuck, TagBytes, Words, lanes_counted, lanes_of_count};
 pub use layout::{lays_out, tag_bytes};
 pub use layout_node::{LayoutField, LayoutNode, ScalarField, ScalarKind, layout_node, scalar_kind};
 

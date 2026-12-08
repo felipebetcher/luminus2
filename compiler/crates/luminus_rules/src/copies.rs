@@ -67,8 +67,8 @@ mod walk;
 pub use cycles::Cycles;
 
 use crate::admission::check::Check;
-use crate::crossing::Prototype;
 use crate::value::{Environment, RigidNode, Value};
+use luminus_copies::Prototype;
 use luminus_rules_block_in_work::run::CopyStopped;
 use luminus_rules_block_in_work::run::Spot;
 use luminus_rules_block_in_work::run::Wrong;

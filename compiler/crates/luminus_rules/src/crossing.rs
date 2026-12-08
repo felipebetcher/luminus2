@@ -19,10 +19,10 @@
 //! function.
 //!
 //! **The prototype** is the binders that have bytes, in order, how many
-//! of them stand before `...`, and the result where it has bytes. Two
-//! declarations of one symbol agree where they are equal but after `...`,
-//! where each call passes what it passes (`Prototype::agrees`; LUS6006,
-//! `luminus_cli`).
+//! of them stand before `...`, and the result where it has bytes
+//! (`luminus_copies`, `Prototype`). Two declarations of one symbol agree
+//! where they are equal but after `...`, where each call passes what it
+//! passes (`Prototype::agrees`; LUS6006, `luminus_cli`).
 //!
 //! **What does not cross** (`refusals`): an array by value, as a binder
 //! or the result (LUS6010), a vector of other than 8 or 16 bytes, alone
@@ -41,21 +41,10 @@ use luminus_terms::{Class, Kind};
 
 use crate::admission::check::Check;
 use crate::value::{RigidNode, Value};
+use luminus_copies::{CType, Prototype};
 use luminus_rules_block_in_work::run::{Refusal, Wrong};
 use luminus_rules_conversion::class::Answer;
-use luminus_rules_layout::CType;
 use luminus_rules_layout::rules_only::LayoutForRules;
-
-/// The C type of a declared function that runs.
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
-pub struct Prototype {
-    /// The binders that have bytes, in order.
-    parameters: Vec<CType>,
-    /// How many of `parameters` stand before `...`, where it is written.
-    variadic: Option<usize>,
-    /// The result, none where it has no byte.
-    result: Option<CType>,
-}
 
 /// Where a prototype holds what does not cross.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -77,44 +66,70 @@ pub enum CrossingRefused {
     Vector,
 }
 
-impl Prototype {
-    /// The parameters before `...`, all where none is written.
-    fn named(&self) -> &[CType] {
-        &self.parameters[..self.variadic.unwrap_or(self.parameters.len())]
-    }
-
-    /// Whether two declarations of one symbol agree: on the parameters
-    /// before `...`, all where none is written, on where `...` stands and
-    /// on the result. What a call gives after `...` is its own.
-    #[must_use]
-    pub fn agrees(&self, other: &Self) -> bool {
-        self.variadic == other.variadic
-            && self.named() == other.named()
-            && self.result == other.result
-    }
-
-    /// What does not cross, with where it stands, in order.
-    #[must_use]
-    pub fn refusals(&self) -> Vec<(Place, CrossingRefused)> {
-        let mut refused = Vec::new();
-        for (number, parameter) in self.parameters.iter().enumerate() {
-            if matches!(parameter, CType::Array(..)) {
-                refused.push((Place::Parameter(number), CrossingRefused::Array));
-            } else if parameter.holds_vector_that_does_not_cross() {
-                refused.push((Place::Parameter(number), CrossingRefused::Vector));
-            } else if self.variadic.is_some_and(|before| number >= before) && parameter.promoted() {
-                refused.push((Place::Parameter(number), CrossingRefused::Promoted));
-            }
+/// What of a prototype does not cross, with where it stands, in order.
+#[must_use]
+pub fn refusals(prototype: &Prototype) -> Vec<(Place, CrossingRefused)> {
+    let mut refused = Vec::new();
+    let variadic = prototype.variadic();
+    for (number, parameter) in prototype.parameters().iter().enumerate() {
+        if matches!(parameter, CType::Array(..)) {
+            refused.push((Place::Parameter(number), CrossingRefused::Array));
+        } else if holds_vector_that_does_not_cross(parameter) {
+            refused.push((Place::Parameter(number), CrossingRefused::Vector));
+        } else if variadic.is_some_and(|before| number >= before) && promoted(parameter) {
+            refused.push((Place::Parameter(number), CrossingRefused::Promoted));
         }
-        match &self.result {
-            Some(CType::Array(..)) => refused.push((Place::Result, CrossingRefused::Array)),
-            Some(result) if result.holds_vector_that_does_not_cross() => {
-                refused.push((Place::Result, CrossingRefused::Vector));
-            }
-            _ => {}
-        }
-        refused
     }
+    match prototype.result() {
+        Some(CType::Array(..)) => refused.push((Place::Result, CrossingRefused::Array)),
+        Some(result) if holds_vector_that_does_not_cross(result) => {
+            refused.push((Place::Result, CrossingRefused::Vector));
+        }
+        _ => {}
+    }
+    refused
+}
+
+/// Whether C promotes a value of a C type given after `...`: an integer
+/// narrower than an `int`, a `Byte` or a `float`; a struct, the C of a
+/// record, a tuple or a variant, is passed as it is.
+fn promoted(c: &CType) -> bool {
+    match c {
+        CType::Number { bytes, .. } => *bytes < 4,
+        CType::Byte => true,
+        CType::Float { bytes } => *bytes == 4,
+        CType::Address
+        | CType::Vector { .. }
+        | CType::Array(..)
+        | CType::Unaligned(_)
+        | CType::Record(_)
+        | CType::Variant { .. } => false,
+    }
+}
+
+/// Whether a C type holds, alone or at any depth of a struct, a vector of
+/// other than 8 or 16 bytes, which no target passes as it passes those:
+/// System V puts one of 32 bytes in memory without AVX and in registers
+/// with it, and AAPCS64 has short vectors of 8 and 16 bytes alone.
+// tidy(ends): a layout, a tree it owns
+fn holds_vector_that_does_not_cross(c: &CType) -> bool {
+    let mut work = vec![c];
+    while let Some(c) = work.pop() {
+        match c {
+            CType::Vector {
+                lane_bytes, count, ..
+            } => {
+                if !matches!(u64::from(*lane_bytes) * count, 8 | 16) {
+                    return true;
+                }
+            }
+            CType::Array(element, _) | CType::Unaligned(element) => work.push(element),
+            CType::Record(fields) => work.extend(fields),
+            CType::Variant { records, .. } => work.extend(records),
+            CType::Number { .. } | CType::Byte | CType::Float { .. } | CType::Address => {}
+        }
+    }
+    false
 }
 
 /// A prototype with the binder each parameter is, by its number among
@@ -204,11 +219,7 @@ impl<'s> Check<'s> {
             _ => Some(across(laid.c.ok_or(Wrong::malformed())?)),
         };
         Ok(Some(Crossing {
-            prototype: Prototype {
-                parameters,
-                variadic: before,
-                result,
-            },
+            prototype: Prototype::new(parameters, before, result),
             binders,
         }))
     }

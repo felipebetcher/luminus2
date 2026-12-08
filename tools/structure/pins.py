@@ -94,6 +94,8 @@ PINS = [
      "not split yet; a file is split along its sections when its concern is organised"),
     ("files_over_1500_lines", "luminus_rules_typing", 5,
      "not split yet; a file is split along its sections when its concern is organised"),
+    ("item_knot", "luminus_copies", 3,
+     "a body calls copies: a node names its callee, a copy, whose body is a node"),
     ("item_knot", "luminus_checker", 284,
      "a cycle of items not cut yet; the organising steps cut the knots. A `match` checked against a "
      "binder not fixed yet waits for it (`matches.rs`, `match_checked`), a door of the walk. A press "
@@ -137,6 +139,9 @@ PINS = [
      "a recursive data type: the forms of a value (`ValueForm`, held by the struct `Value`) and "
      "the nodes that hold values (`value.rs`, `nodes/`)"),
     ("item_knot", "luminus_rules_writer", 7, "a cycle of items not cut yet; the organising steps cut the knots"),
+    ("items_nobody_names", "luminus_copies", 24,
+     "the interface of the erased copies, which the walk of copies writes in B.3.4 and the "
+     "backend reads"),
     ("items_nobody_names", "luminus_rules_layout", 1,
      "what the layout_nodes! macro writes for each call, which another call reads"),
     ("items_nobody_names", "luminus_structures", 2,
@@ -213,6 +218,9 @@ PINS = [
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
     ("modules_in_cycles", "luminus_rules_writer", 2,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
+    ("pub_items_only_own_crate", "luminus_copies", 9,
+     "the interface of the erased copies, which the walk of copies writes in B.3.4 and the "
+     "backend reads"),
     ("pub_items_only_own_crate", "luminus_cache", 26,
      "the interface of a crate no crate uses yet, which its root re-exports"),
     ("pub_items_only_own_crate", "luminus_checker", 8,

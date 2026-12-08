@@ -288,6 +288,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "luminus_copies"
+version = "0.0.0"
+dependencies = [
+ "luminus_structures",
+ "luminus_terms",
+]
+
+[[package]]
 name = "luminus_decision_procedures"
 version = "0.0.0"
 dependencies = [
@@ -318,6 +326,7 @@ dependencies = [
 name = "luminus_rules"
 version = "0.0.0"
 dependencies = [
+ "luminus_copies",
  "luminus_rules_block_in_work",
  "luminus_rules_conversion",
  "luminus_rules_layout",
@@ -355,6 +364,7 @@ dependencies = [
 name = "luminus_rules_layout"
 version = "0.0.0"
 dependencies = [
+ "luminus_copies",
  "luminus_rules_block_in_work",
  "luminus_rules_conversion",
  "luminus_structures",

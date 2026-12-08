@@ -40,8 +40,9 @@ use luminus_terms::arithmetic::Form;
 use luminus_terms::{Class, Known, Table};
 use luminus_values::value::ValueForm;
 
-use crate::layout::{CType, Laid, Laying, Words, laid_empty, laid_node, laid_number, stuck_on};
+use crate::layout::{Laid, Laying, Words, laid_empty, laid_node, laid_number, stuck_on};
 use crate::layout_node::LayoutNode;
+use luminus_copies::CType;
 use luminus_rules_block_in_work::layer::ReadsWork;
 use luminus_rules_block_in_work::run::Wrong;
 use luminus_rules_conversion::arithmetic::numbers::Numeric;

@@ -12,6 +12,7 @@ group = "rules"
 workspace = true
 
 [dependencies]
+luminus_copies = { workspace = true }
 luminus_terms = { workspace = true }
 luminus_values = { workspace = true }
 luminus_structures = { workspace = true }

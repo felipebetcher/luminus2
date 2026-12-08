@@ -42,7 +42,7 @@ pub fn declared(
     let statement = check.checker.here.statement();
     let refusals = crossing
         .as_ref()
-        .map(|crossing| crossing.prototype.refusals())
+        .map(|crossing| luminus_rules::refusals(&crossing.prototype))
         .unwrap_or_default();
     for (place, refused) in refusals {
         let Some(crossing) = &crossing else {
