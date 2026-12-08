@@ -1,0 +1,417 @@
+diff --git a/compiler/crates/luminus_checker_theories/src/decided.rs b/compiler/crates/luminus_checker_theories/src/decided.rs
+index ba6650fd8..8ff36cdb8 100644
+--- a/compiler/crates/luminus_checker_theories/src/decided.rs
++++ b/compiler/crates/luminus_checker_theories/src/decided.rs
+@@ -105,7 +105,41 @@ use luminus_names::role_table::Role;
+ /// it (`driver.rs`): the goal and its hypotheses read, the problem
+ /// searched, and the `decided` term of the hypotheses its certificate
+ /// names.
++thread_local! {
++    static PROBE_CLOSED: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
++    static PROBE_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
++}
++static PROBE_OUT: std::sync::Mutex<Option<std::fs::File>> = std::sync::Mutex::new(None);
++
+ pub fn arithmetic(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
++    let Ok(path) = std::env::var("LUMINUS_PROBE_ASKS") else {
++        return arithmetic_asked(check, goal);
++    };
++    let block = check.checker() as *const _ as usize;
++    let depth = PROBE_DEPTH.get();
++    PROBE_DEPTH.set(depth + 1);
++    let started = std::time::Instant::now();
++    let answer = arithmetic_asked(check, goal);
++    let took = started.elapsed().as_micros();
++    PROBE_DEPTH.set(depth);
++    let closed = PROBE_CLOSED.with(|last| last.borrow_mut().take()).unwrap_or_else(|| "-".to_owned());
++    let outcome = match &answer {
++        Ok(Answer::Proved(_)) => "proved",
++        Ok(Answer::Fails(_)) => "fails",
++        Ok(Answer::NotMine) => "not_mine",
++        Ok(Answer::Waits(_)) => "waits",
++        Err(_) => "stopped",
++    };
++    let line = format!("ask\t{block:x}\t{depth}\t{outcome}\t{took}\t{closed}\n");
++    let mut out = PROBE_OUT.lock().unwrap();
++    let out = out.get_or_insert_with(|| {
++        std::fs::OpenOptions::new().create(true).append(true).open(path).unwrap()
++    });
++    std::io::Write::write_all(out, line.as_bytes()).unwrap();
++    answer
++}
++
++fn arithmetic_asked(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<Answer> {
+     let hypotheses = goal.hypotheses(check)?;
+     let answer = from_hypotheses(check, goal, hypotheses)?;
+     // An equation of a type with a view the reading does not read is
+@@ -255,6 +289,8 @@ fn from_hypotheses(
+                 };
+                 let named = alone.named(&read);
+                 if named.len() == used.len() {
++                    let shown = format!("{:?}", closed.goal());
++                    PROBE_CLOSED.with(|last| *last.borrow_mut() = Some(shown));
+                     break (closed, certificate.to_words());
+                 }
+                 used = named.into_iter().map(|place| used[place]).collect();
+diff --git a/compiler/crates/luminus_cli/src/check.rs b/compiler/crates/luminus_cli/src/check.rs
+index 6006b45dd..b68794930 100644
+--- a/compiler/crates/luminus_cli/src/check.rs
++++ b/compiler/crates/luminus_cli/src/check.rs
+@@ -1073,6 +1073,7 @@ fn check_file(
+     let mut region = Region::new();
+     let mut admissions = admissions.beside();
+     for block in blocks(&statements) {
++        let started = std::time::Instant::now();
+         let (checked_block, used) = check_block(
+             &statements,
+             &block,
+@@ -1083,6 +1084,20 @@ fn check_file(
+             &mut admissions,
+         );
+         region = used;
++        if let (Ok(path), Some(frozen)) = (std::env::var("LUMINUS_PROBE"), checked_block.block()) {
++            static OUT: std::sync::Mutex<Option<std::fs::File>> = std::sync::Mutex::new(None);
++            let mut lines = String::new();
++            let name = format!("{}|{}", sources.path(file), sources.module(file));
++            frozen.probe(&name, &mut lines);
++            let stands = checked_block.stands();
++            let took = started.elapsed().as_micros();
++            let lines = lines.replace('\n', &format!("\t{stands}\t{took}\n"));
++            let mut out = OUT.lock().unwrap();
++            let out = out.get_or_insert_with(|| {
++                std::fs::OpenOptions::new().create(true).append(true).open(path).unwrap()
++            });
++            std::io::Write::write_all(out, lines.as_bytes()).unwrap();
++        }
+         let place = |place: luminus_names::Place| {
+             let written = place.written_in(&statements);
+             at(bytes_of(written.statement, written.at))
+diff --git a/compiler/crates/luminus_terms/src/declaration.rs b/compiler/crates/luminus_terms/src/declaration.rs
+index 30302159b..1b5d819b1 100644
+--- a/compiler/crates/luminus_terms/src/declaration.rs
++++ b/compiler/crates/luminus_terms/src/declaration.rs
+@@ -350,7 +350,7 @@ pub struct Written {
+ }
+ 
+ /// How a member gives its value (`Declaration::giving`).
+-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
++#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+ pub enum Giving {
+     /// A definition, its body written or not yet: a call of it unfolds
+     /// once the body is there.
+diff --git a/compiler/crates/luminus_terms/src/lib.rs b/compiler/crates/luminus_terms/src/lib.rs
+index f9c82b504..a95b1106d 100644
+--- a/compiler/crates/luminus_terms/src/lib.rs
++++ b/compiler/crates/luminus_terms/src/lib.rs
+@@ -15,6 +15,7 @@ mod handles;
+ mod inferable;
+ mod known;
+ mod levels;
++mod probe;
+ mod read;
+ mod scope;
+ mod share;
+diff --git a/compiler/crates/luminus_terms/src/probe.rs b/compiler/crates/luminus_terms/src/probe.rs
+new file mode 100644
+index 000000000..5f75f930c
+--- /dev/null
++++ b/compiler/crates/luminus_terms/src/probe.rs
+@@ -0,0 +1,298 @@
++//! A probe, not part of the compiler: the shape of each member and of
++//! each decided goal of a frozen block, hashed with no name, and a
++//! mention as the member it names. Kept as a patch in
++//! `scratchpad/cache/`.
++
++use std::collections::HashMap;
++use std::hash::{DefaultHasher, Hash, Hasher};
++use std::sync::{Arc, Mutex};
++
++use luminus_structures::Id;
++
++use crate::block::Block;
++use crate::handles::Target;
++use crate::share::children;
++use crate::store::{Node, StatementKind, Tag, head_count, statement_kind, unpack_target};
++
++/// The identity of each block met, held alive so that no address is
++/// reused for another.
++static BLOCKS: Mutex<Option<HashMap<usize, (Arc<Block>, u64)>>> = Mutex::new(None);
++
++fn identity_of(block: &Arc<Block>) -> u64 {
++    let key = Arc::as_ptr(block) as usize;
++    if let Some(map) = BLOCKS.lock().unwrap().as_ref() {
++        if let Some((_, hash)) = map.get(&key) {
++            return *hash;
++        }
++    }
++    let hash = Hashing::new(block).block_hash();
++    BLOCKS
++        .lock()
++        .unwrap()
++        .get_or_insert_with(HashMap::new)
++        .insert(key, (Arc::clone(block), hash));
++    hash
++}
++
++struct Hashing<'b> {
++    block: &'b Block,
++    memo: Vec<Option<u64>>,
++}
++
++impl<'b> Hashing<'b> {
++    fn new(block: &'b Block) -> Self {
++        Self {
++            block,
++            memo: vec![None; block.store.nodes.len()],
++        }
++    }
++
++    fn block_hash(&mut self) -> u64 {
++        let mut hasher = DefaultHasher::new();
++        for (index, entry) in self.block.store.members.iter().enumerate() {
++            index.hash(&mut hasher);
++            if let Some(entry) = entry {
++                let (type_, body) = self.member(entry);
++                type_.hash(&mut hasher);
++                body.hash(&mut hasher);
++                entry.declaration.giving().hash(&mut hasher);
++            }
++        }
++        hasher.finish()
++    }
++
++    fn member(&mut self, entry: &crate::store::Entry) -> (u64, Option<u64>) {
++        let declaration = entry.declaration;
++        let type_ = self.node(declaration.type_().0);
++        let body = declaration.definition().map(|(_, body)| self.node(body.0));
++        (type_, body)
++    }
++
++    /// The hash of a node: its tag, its field, each word of its record but
++    /// a name, and each child by its own hash.
++    fn node(&mut self, id: Id<Node>) -> u64 {
++        if let Some(hash) = self.memo[id.index()] {
++            return hash;
++        }
++        // A loop over an explicit stack: a term may nest deep.
++        let mut stack = vec![(id, false)];
++        while let Some((at, expanded)) = stack.pop() {
++            if self.memo[at.index()].is_some() {
++                continue;
++            }
++            let node = self.block.store.nodes[at];
++            let record = self.record(node);
++            if !expanded {
++                stack.push((at, true));
++                for (_, child) in &record.children {
++                    if self.memo[child.index()].is_none() {
++                        stack.push((*child, false));
++                    }
++                }
++                continue;
++            }
++            let hash = self.close(node, &record);
++            self.memo[at.index()] = Some(hash);
++        }
++        self.memo[id.index()].unwrap()
++    }
++
++    fn close(&self, node: Node, record: &Record) -> u64 {
++        let mut hasher = DefaultHasher::new();
++        let tag = node.tag();
++        (tag as u8).hash(&mut hasher);
++        match tag {
++            Tag::Mention => {
++                match unpack_target(node.field()) {
++                    Target::Own(member) => {
++                        0u8.hash(&mut hasher);
++                        member.0.hash(&mut hasher);
++                    }
++                    Target::Imported(import) => {
++                        let (block, member) = self.block.imported(import);
++                        1u8.hash(&mut hasher);
++                        identity_of(block).hash(&mut hasher);
++                        member.0.hash(&mut hasher);
++                    }
++                }
++                node.payload.hash(&mut hasher);
++            }
++            Tag::Variable | Tag::Sort | Tag::Unknown => {
++                node.head.hash(&mut hasher);
++                node.payload.hash(&mut hasher);
++            }
++            _ => {
++                node.field().hash(&mut hasher);
++                let extra = &self.block.store.extra[node.payload as usize..];
++                let mut child = 0;
++                for (at, word) in extra[..record.length].iter().enumerate() {
++                    if record.names.contains(&at) {
++                        continue;
++                    }
++                    if child < record.children.len() && record.children[child].0.0 == at {
++                        let (position, id) = record.children[child];
++                        if position.1 {
++                            (word & 0xf).hash(&mut hasher);
++                        }
++                        self.memo[id.index()].unwrap().hash(&mut hasher);
++                        child += 1;
++                    } else {
++                        word.hash(&mut hasher);
++                    }
++                }
++            }
++        }
++        hasher.finish()
++    }
++
++    fn record(&self, node: Node) -> Record {
++        let tag = node.tag();
++        if matches!(tag, Tag::Variable | Tag::Mention | Tag::Sort | Tag::Unknown) {
++            return Record::default();
++        }
++        let extra = &self.block.store.extra[node.payload as usize..];
++        let (found, _) = children(node, extra);
++        let mut children: Vec<((usize, bool), Id<Node>)> = found
++            .iter()
++            .map(|child| {
++                let word = extra[child.at as usize];
++                let word = if child.packed {
++                    crate::store::default_word(word) - 1
++                } else {
++                    word
++                };
++                (
++                    (child.at as usize, child.packed),
++                    Id::from_word(word).expect("a child is a node"),
++                )
++            })
++            .collect();
++        children.sort_by_key(|((at, _), _)| *at);
++        let mut names = Vec::new();
++        let length;
++        match tag {
++            Tag::FunctionType | Tag::Function | Tag::TupleType => {
++                let count = head_count(extra[0]) as usize;
++                for binder in 0..count {
++                    names.push(3 + 3 * binder);
++                }
++                length = 2 + 3 * count;
++            }
++            Tag::Branch => {
++                let count = extra[0] as usize;
++                for name in 0..count {
++                    names.push(3 + name);
++                }
++                length = 3 + (extra[0] + extra[1]) as usize;
++            }
++            Tag::Sequence => {
++                let mut at = 4;
++                for _ in 0..extra[2] {
++                    let count = head_count(extra[at]) as usize;
++                    match statement_kind(extra[at]) {
++                        StatementKind::Bind => {
++                            names.push(at + 2);
++                            at += 5;
++                        }
++                        StatementKind::Open => {
++                            for name in 0..count {
++                                names.push(at + 2 + name);
++                            }
++                            at += 2 + count;
++                        }
++                        StatementKind::Join => {
++                            names.push(at + 2);
++                            at += 5 + count;
++                        }
++                        StatementKind::Case => {
++                            let hypotheses = extra[at + 1] as usize;
++                            let arms = at + 5;
++                            let pairs = 2 * extra[arms + 1] as usize;
++                            let end = arms + 2 + pairs;
++                            for name in 0..count {
++                                names.push(end + name);
++                            }
++                            at = end + count + hypotheses;
++                        }
++                    }
++                }
++                length = at;
++            }
++            _ => {
++                length = record_length(node, extra);
++            }
++        }
++        Record {
++            children,
++            names,
++            length,
++        }
++    }
++}
++
++fn record_length(node: Node, extra: &[u32]) -> usize {
++    match node.tag() {
++        Tag::Application => 2 + extra[1] as usize,
++        Tag::Match => 5 + 2 * extra[4] as usize,
++        Tag::Tuple => 1 + extra[0] as usize,
++        Tag::Projection => 2,
++        Tag::Number | Tag::Offset => 3 + extra[2] as usize,
++        Tag::List => 2 + extra[1] as usize,
++        Tag::Primitive => 4 + extra[3] as usize,
++        Tag::Cast | Tag::Ap => 4,
++        Tag::Decided => 3 + extra[2] as usize,
++        _ => 0,
++    }
++}
++
++#[derive(Default)]
++struct Record {
++    children: Vec<((usize, bool), Id<Node>)>,
++    names: Vec<usize>,
++    length: usize,
++}
++
++impl Block {
++    /// Lines of the probe for this block of `program`: one for the
++    /// block, one for each member, one for each decided goal.
++    pub fn probe(self: &Arc<Self>, program: &str, out: &mut String) {
++        use std::fmt::Write;
++        let block = identity_of(self);
++        let mut hashing = Hashing::new(self);
++        writeln!(out, "block\t{block:016x}\t{program}").unwrap();
++        let mut imported: Vec<u64> = self.imports().map(identity_of).collect();
++        imported.sort_unstable();
++        imported.dedup();
++        for import in imported {
++            writeln!(out, "edge\t{block:016x}\t{import:016x}\t{program}").unwrap();
++        }
++        for entry in self.store.members.iter().flatten() {
++            let (type_, body) = hashing.member(entry);
++            let proof = entry.stated.gives_proof;
++            let body = body.map_or("-".to_owned(), |body| format!("{body:016x}"));
++            let nodes = self.store.nodes.len();
++            writeln!(
++                out,
++                "member\t{type_:016x}\t{body}\t{proof}\t{:?}\t{nodes}\t{program}",
++                entry.declaration.giving()
++            )
++            .unwrap();
++        }
++        for index in 0..self.store.nodes.len() {
++            let id = Id::from_index(index);
++            let node = self.store.nodes[id];
++            if node.tag() == Tag::Decided {
++                let extra = &self.block_extra(node);
++                let goal = Id::from_word(extra[0]).expect("a goal is a node");
++                let goal = hashing.node(goal);
++                let words = extra[2];
++                let whole = hashing.node(id);
++                writeln!(out, "decided\t{goal:016x}\t{whole:016x}\t{words}\t{program}").unwrap();
++            }
++        }
++    }
++
++    fn block_extra(&self, node: Node) -> &[u32] {
++        &self.store.extra[node.payload as usize..]
++    }
++}
