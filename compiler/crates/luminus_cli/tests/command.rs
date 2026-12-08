@@ -420,8 +420,10 @@ fn run_takes_no_other_target_and_no_output() {
 
 #[test]
 fn a_form_the_lowering_does_not_write_yet_is_lus9004() {
-    let path = temporary("binary_search.ll").display().to_string();
-    let program = "../examples/binary_search.lus";
+    // `arc_shared` holds a function value, which the lowering does not
+    // write yet (row B.9 of the plan).
+    let path = temporary("arc_shared.ll").display().to_string();
+    let program = "../examples/arc_shared.lus";
     let (status, written) = run(&["build"], &["--emit-ir", "-o", &path], program);
     assert_eq!(status, 1, "{written}");
     assert!(written.contains("error[LUS9004]"), "{written}");

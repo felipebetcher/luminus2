@@ -133,7 +133,7 @@ wrong = function (one: u64, nan: u64, tiny: u32, count: i64) -> u64 {
     wrong
 };
 
-main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
     // On literals each operation that gives a float or an integer computes,
     // and the checker holds its value: 2^24 + 3 is a tie between two
     // floats of `f32`, and goes to the even one, 2^24 + 4.
@@ -185,7 +185,7 @@ main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
     counts: Array(i64, 1) = [16777219];
     found = wrong(one = words[0], nan = words[1], tiny = singles[0], count = counts[0]);
     match found == 0 {
-        .Yes { puts(text = "every operation was used"); }
+        .Yes { puts(text = "every operation was used"); } //~ PRINTS every operation was used
         .No { puts(text = "an operation is wrong"); }
     };
 };

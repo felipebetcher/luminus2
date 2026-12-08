@@ -24,8 +24,6 @@ pub enum Form {
     /// A call of a declared function of the library the backend's table
     /// has no row for.
     NoRow,
-    /// A call of `exit`, whose `u64` status C takes as an `int`.
-    Exit,
     /// A tuple or a value of a constructor where nothing says its shape.
     Record,
     /// A variant of no tag crossing from C, whose niche its C type does
@@ -84,11 +82,6 @@ impl Form {
                 "a declared function of the library with no row of the backend's table",
                 "compilation.md#declared-functions",
                 "B.9, B.10 or B.14, whichever adds its row",
-            ),
-            Self::Exit => (
-                "`exit`, whose status crosses to C as an `int`",
-                "compilation.md#declared-functions",
-                "B.9",
             ),
             Self::Record => (
                 "a tuple or a value of a constructor of no shape the copies keep",

@@ -383,7 +383,7 @@ read = function (
     (got, token = held)
 };
 
-main = function (effects: Effects(.Nil)) -> Exited {
+main = function (effects: Effects(.Nil)) -> Exited { //~ RUN status=7
     cells: Array(u64, 4) = [5, 6, 7, 8];
     (name = table, token = whole) = logical.start(
         law = slots(4),

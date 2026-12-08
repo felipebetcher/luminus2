@@ -46,7 +46,7 @@
 use crate::code::Paused;
 use crate::code::declarations::Function;
 use crate::code::function::{Block, Value};
-use crate::code::{BlockWriter, FunctionBuilder, MachineType};
+use crate::code::{BlockWriter, FunctionBuilder, MachineType, NoWrap, Width};
 use crate::lower::built::{Built, Given, bits, given_leaves, number_bits, number_of};
 use crate::lower::laid::{Kind, Laid, Laids, Shaped};
 use crate::lower::memory::{self, Access};
@@ -282,6 +282,18 @@ impl<'a, 'program> Walk<'a, 'program> {
                 arguments,
                 laid,
             } => self.memory(access, layout, element, arguments, laid),
+            Work::End { symbol } => {
+                let status = leaves(vec![self.take_one()?]);
+                let [status] = status[..] else {
+                    return Err(NotLowered::Fault("a status of other than one word"));
+                };
+                // C converts the status to its `int`: its low 32 bits.
+                let mut writer = self.writer()?;
+                let status = writer.convert(status, Width::Bits32, false, NoWrap::default());
+                writer.call_symbol(symbol, &[status]);
+                writer.unreachable();
+                Ok(())
+            }
             Work::CallCopy {
                 function,
                 arguments,
@@ -873,7 +885,19 @@ impl<'a, 'program> Walk<'a, 'program> {
                 };
                 return text_bytes(copies, text).map(Some);
             }
-            Some(Runs::Row(Row::Exit)) => return Err(refused(Form::Exit)),
+            Some(Runs::Exit(symbol)) => {
+                let [status] = given[..] else {
+                    return Err(NotLowered::Fault("an exit of other than one status"));
+                };
+                self.work.push(Work::End { symbol: *symbol });
+                let word = self.laids.of_c(&luminus_copies::CType::Number {
+                    bytes: 8,
+                    signed: false,
+                })?;
+                self.work
+                    .push(Work::Lower(status, Expect::Laid(word), Exit::Push));
+                return Ok(None);
+            }
             Some(Runs::Instruction {
                 row,
                 prototype,

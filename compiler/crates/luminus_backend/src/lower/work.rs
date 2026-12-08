@@ -103,6 +103,10 @@ pub(super) enum Work {
         arguments: usize,
         laid: Option<Id<Laid>>,
     },
+    /// End the process: call `exit` with the status the last value is.
+    End {
+        symbol: Id<Symbol>,
+    },
     /// Call a function of the program with the last values.
     CallCopy {
         function: Id<Function>,

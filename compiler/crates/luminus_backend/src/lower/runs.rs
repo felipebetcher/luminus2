@@ -37,6 +37,9 @@ const INT: CType = CType::Number {
 pub(super) enum Runs {
     /// A row lowered in place.
     Row(Row),
+    /// `exit`: C's function of that name, given the status as an `int`,
+    /// after which the path has ended.
+    Exit(Id<Symbol>),
     /// A row that is an instruction, at the sign and the width of the
     /// operands of its prototype, its keys by their place among its
     /// binders, and the layout of each of its `Type` arguments in order,
@@ -66,7 +69,7 @@ pub(super) fn declare_symbols(
     implementations: &[Option<Implementation>],
     program: &mut Program,
 ) -> Vec<Runs> {
-    let mut call = |name: &[u8], prototype: &Prototype, kept| Runs::Call {
+    let call = |program: &mut Program, name: &[u8], prototype: &Prototype, kept| Runs::Call {
         symbol: program.symbol(name, prototype.clone()),
         prototype: prototype.clone(),
         kept,
@@ -79,13 +82,16 @@ pub(super) fn declare_symbols(
                 // `puts` is the C function of that name (`compilation.md`,
                 // Declared functions), which gives an `int`.
                 (Some(Implementation::Row(Row::Puts)), _) => call(
+                    program,
                     b"puts",
                     &Prototype::new(vec![CType::Address], None, Some(INT)),
                     false,
                 ),
-                (Some(Implementation::Row(row @ (Row::Exit | Row::TextAddress))), _) => {
-                    Runs::Row(row)
+                // `exit` is C's, which takes an `int` and never returns.
+                (Some(Implementation::Row(Row::Exit)), _) => {
+                    Runs::Exit(program.symbol(b"exit", Prototype::new(vec![INT], None, None)))
                 }
+                (Some(Implementation::Row(Row::TextAddress)), _) => Runs::Row(Row::TextAddress),
                 (Some(Implementation::Row(row)), Some(prototype)) => Runs::Instruction {
                     row,
                     prototype: prototype.clone(),
@@ -98,7 +104,7 @@ pub(super) fn declare_symbols(
                 },
                 (Some(Implementation::Row(_)), None) => Runs::NoPrototype,
                 (Some(Implementation::Symbol(name)), Some(prototype)) => {
-                    call(&name, prototype, true)
+                    call(program, &name, prototype, true)
                 }
                 (Some(Implementation::Symbol(_)), None) => Runs::NoPrototype,
                 (None, _) => Runs::NoRow,

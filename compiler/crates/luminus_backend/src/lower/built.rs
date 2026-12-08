@@ -144,6 +144,15 @@ fn field_leaves(
     given: Given,
 ) -> Result<Vec<Id<Value>>, &'static str> {
     let fault = "an instruction that gives other than its result";
+    // A value of no byte is nothing, whatever a row gives: as a decision
+    // the program computes where it is compiled, whose type has one
+    // constructor that can be built, and that one of no field
+    // (`language/compilation.md`, Layout).
+    if shaped.is_none_or(|shaped| shaped.leaves.is_empty())
+        && !matches!(given, Given::Leaves(ref leaves) if !leaves.is_empty())
+    {
+        return Ok(Vec::new());
+    }
     let (condition, chosen, other) = match given {
         Given::Fields(_) => return Err("a record inside a record a row gives"),
         Given::Leaves(leaves) => {

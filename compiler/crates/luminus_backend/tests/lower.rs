@@ -171,14 +171,6 @@ fn each_form_not_lowered_yet_is_refused_by_its_form() {
     );
     assert_eq!(
         refused(|written| {
-            let exit = written.declared(row(Row::Exit), None);
-            let status = written.number(false, &[3]);
-            written.call(exit, &[status])
-        }),
-        Form::Exit
-    );
-    assert_eq!(
-        refused(|written| {
             let declared = written.declared(Some(Implementation::Symbol(b"f".to_vec())), None);
             written.call(declared, &[])
         }),

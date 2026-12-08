@@ -67,7 +67,7 @@ settle = function (
     (got = loaded, last = left)
 };
 
-main = function (effects: Effects(.Nil)) -> Exited {
+main = function (effects: Effects(.Nil)) -> Exited { //~ RUN status=10
     counter: u64 = 0;
     // The whole access to `counter` goes into the cell. Nothing is published
     // under the view of its first write.
@@ -87,7 +87,7 @@ main = function (effects: Effects(.Nil)) -> Exited {
     atomic.at_elimination(saw = here_2, kept = lent_2);
     nine: atomic.swapped(value = 5, desired = 9, ok = swapped_first) == 9 = match swapped_first {
         .Yes {
-            puts(text = "5 is swapped for 9");
+            puts(text = "5 is swapped for 9"); //~ PRINTS 5 is swapped for 9
             .Reflexivity
         }
         .No(refutation = not) { match not(found_first) { } }
@@ -112,7 +112,7 @@ main = function (effects: Effects(.Nil)) -> Exited {
             match never { }
         }
         .No {
-            puts(text = "9 is not 5, and stays");
+            puts(text = "9 is not 5, and stays"); //~ PRINTS 9 is not 5, and stays
             .Reflexivity
         }
     };

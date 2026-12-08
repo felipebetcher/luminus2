@@ -67,7 +67,7 @@ finite = function (x: f64) -> Decision(Finite(.Double, bits_of(x))) {
     }
 };
 
-main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
     words: Array(u64, 3) = [4613937818241073152, 4611686018427387904, 4591870180066957722];
     (x = a) = from_bits(precision = .Double, bits = words[0]);
     (x = b) = from_bits(precision = .Double, bits = words[1]);
@@ -80,7 +80,7 @@ main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
                         .Yes(proof = finite_c) {
                             total = bounded(a, b);
                             (r = fused) = once(a, b, c);
-                            puts(text = "computed with their proofs");
+                            puts(text = "computed with their proofs"); //~ PRINTS computed with their proofs
                         }
                         .No { puts(text = "not finite"); }
                     }
