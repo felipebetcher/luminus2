@@ -132,6 +132,7 @@ dependencies = [
 name = "luminus_backend"
 version = "0.0.0"
 dependencies = [
+ "luminus_copies",
  "luminus_structures",
  "luminus_target",
 ]

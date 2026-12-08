@@ -13,6 +13,7 @@ use luminus_backend::code::{
 };
 use luminus_backend::llvm::llvm_text;
 use luminus_cli::{Linked, Output, clang};
+use luminus_copies::{CType, Prototype};
 use luminus_structures::Id;
 use luminus_target::Target;
 use std::path::PathBuf;
@@ -213,7 +214,14 @@ fn unreachable_and_never_null(program: &mut Program) {
 /// `main`, a C entry, that calls `puts` with a string of the data and
 /// gives 0.
 fn says_hello(program: &mut Program) {
-    let puts = program.symbol(b"puts", &[MachineType::Address], &[INT]);
+    let int = CType::Number {
+        bytes: 4,
+        signed: true,
+    };
+    let puts = program.symbol(
+        b"puts",
+        Prototype::new(vec![CType::Address], None, Some(int)),
+    );
     let hello = program.data(b"hello\0");
     let main = declare(program, "main", &[], &[INT], Convention::C);
     let (mut builder, entry) = FunctionBuilder::new(program, main).expect("declared");

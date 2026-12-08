@@ -13,21 +13,37 @@
 //! whose tail calls are `musttail`. The facts are written through one
 //! function, `scalar_attributes`.
 //!
-//! What is not written yet is refused, never guessed: a C call or entry
-//! with an integer narrower than 32 bits, whose sign the C convention
-//! reads (`signext`, `zeroext`) and the form does not hold until the C
-//! types come (B.11).
+//! A C symbol is declared once by its name, at the prototype's crossing
+//! on the target (`c_abi.rs`). A call of one stores what crosses as a
+//! struct into a slot of the entry block, scalar by scalar at its
+//! offset, and loads from it the parts the ABI passes, or passes its
+//! address; a result comes back through a slot the same way. This is
+//! what `clang` writes for C, and LLVM keeps the scalars in registers
+//! (SROA).
 //!
-//! Time: O(the values, instructions, operands and blocks of the program).
-//! Space: the text, one literal or none for each value of a function,
-//! and the incoming edges of each of its blocks.
+//! What is not written yet is refused, never guessed: a C entry with an
+//! integer narrower than 32 bits, whose sign the C convention reads
+//! (`signext`, `zeroext`) and an entry does not hold until the lowering
+//! gives it its prototype.
+//!
+//! Time: O(the values, instructions, operands and blocks of the program,
+//! and the scalars of each C call). Space: the text, one literal or none
+//! for each value of a function, and the incoming edges of each of its
+//! blocks.
 
-use crate::code::declarations::{Convention, Function, ScalarFacts};
-use crate::code::function::{Body, Comparison, End, Operands, Operation, Value};
+mod arm64;
+mod c_abi;
+mod x86_64;
+
+use crate::code::c_layout::{CLayout, c_layout};
+use crate::code::declarations::{Convention, Function, ScalarFacts, Symbol};
+use crate::code::function::{Body, Comparison, End, Operands, Operation, Value, Values};
 use crate::code::program::Program;
 use crate::code::types::{MachineType, Width};
 use crate::target::{data_layout, triple};
-use luminus_structures::Id;
+use c_abi::{Crossed, Crossing, Part, Shape, float_text};
+use luminus_copies::{CType, Prototype};
+use luminus_structures::{Id, Map};
 use luminus_target::Target;
 use std::fmt::Write as _;
 
@@ -70,36 +86,194 @@ pub fn llvm_text(program: &Program, target: Target) -> Result<String, NotEmitted
             Escaped(object.bytes())
         );
     }
+    let mut shapes = Vec::new();
+    let mut declared: Map<&[u8], &Symbol> = Map::new();
     for symbol in program.symbols() {
         let Some(symbol) = program.symbol_of(symbol) else {
             continue;
         };
-        let Some(signature) = program.signature_of(symbol.signature()) else {
-            continue;
+        let refused = |reason| NotEmitted {
+            name: String::from_utf8_lossy(symbol.name()).into_owned(),
+            reason,
         };
-        let name = String::from_utf8_lossy(symbol.name()).into_owned();
-        crosses_to_c(&name, signature.parameters(), signature.results())?;
-        let parameters: Vec<&str> = signature
-            .parameters()
-            .iter()
-            .map(|&t| type_text(t))
-            .collect();
-        let _ = writeln!(
-            out,
-            "\ndeclare {} @\"{}\"({}) nounwind",
-            results_type(signature.results()),
-            Escaped(symbol.name()),
-            parameters.join(", ")
-        );
+        let shape = shape(symbol.prototype(), target).ok_or_else(|| {
+            refused("a number, a float or a vector of a size no type of the machine has crosses")
+        })?;
+        match declared.get(symbol.name()) {
+            Some(kept) if !kept.prototype().agrees(symbol.prototype()) => {
+                return Err(refused(
+                    "two prototypes of the symbol do not agree, which the rules refuse (LUS6006)",
+                ));
+            }
+            Some(_) => {}
+            None => {
+                declared.insert(symbol.name(), symbol);
+                let declaration = Declaration::of(&shape);
+                let _ = writeln!(
+                    out,
+                    "\ndeclare {}{} @\"{}\"({}) nounwind",
+                    declaration.attributes,
+                    declaration.result,
+                    Escaped(symbol.name()),
+                    declaration.parameters(true).join(", ")
+                );
+            }
+        }
+        shapes.push(shape);
     }
     for function in program.functions() {
-        function_text(program, function, &mut out)?;
+        function_text(program, &shapes, function, &mut out)?;
     }
     Ok(out)
 }
 
-/// A C call or entry passes no integer narrower than 32 bits: C reads its
-/// sign there, which the form does not hold yet.
+/// How a call of a C function of `prototype` crosses on `target`, none
+/// where a type has no layout of the machine.
+fn shape(prototype: &Prototype, target: Target) -> Option<Shape> {
+    let laid = |c_type: &CType| c_layout(c_type);
+    let result = match prototype.result() {
+        Some(c_type) => Some((c_type, laid(c_type)?)),
+        None => None,
+    };
+    let parameters = prototype
+        .parameters()
+        .iter()
+        .map(|c_type| Some((c_type, laid(c_type)?)))
+        .collect::<Option<Vec<_>>>()?;
+    let (crossed, crossings) = match target {
+        Target::Arm64Apple => arm64::crossings(result.as_ref(), &parameters)?,
+        Target::X86_64Linux => x86_64::crossings(result.as_ref(), &parameters)?,
+    };
+    let named = prototype.variadic().unwrap_or(parameters.len());
+    let parameters = parameters
+        .into_iter()
+        .zip(crossings)
+        .map(|((_, layout), crossing)| Crossed { layout, crossing })
+        .collect();
+    Some(Shape {
+        parameters,
+        named,
+        variadic: prototype.variadic().is_some(),
+        result: result
+            .zip(crossed)
+            .map(|((_, layout), crossing)| Crossed { layout, crossing }),
+    })
+}
+
+/// What a declaration of a C function of a shape says of the types its
+/// convention passes.
+struct Declaration {
+    /// The attributes of the result: how it is widened.
+    attributes: &'static str,
+    result: String,
+    /// The type of each parameter, then its attributes.
+    parameters: Vec<(String, String)>,
+    variadic: bool,
+}
+
+impl Declaration {
+    fn of(shape: &Shape) -> Self {
+        let mut parameters = Vec::new();
+        let (attributes, result) = match shape
+            .result
+            .as_ref()
+            .map(|result| (result, &result.crossing))
+        {
+            None => ("", "void".to_owned()),
+            Some((_, Crossing::Scalar { text, extension })) => {
+                let attributes = match *extension {
+                    " signext" => "signext ",
+                    " zeroext" => "zeroext ",
+                    _ => "",
+                };
+                (attributes, (*text).to_owned())
+            }
+            Some((_, Crossing::Parts(parts))) => ("", parts_type(parts)),
+            Some((result, Crossing::Memory { align, .. })) => {
+                parameters.push((
+                    "ptr".to_owned(),
+                    format!(" sret([{} x i8]) align {align}", result.layout.size),
+                ));
+                ("", "void".to_owned())
+            }
+        };
+        for crossed in &shape.parameters[..shape.named] {
+            match &crossed.crossing {
+                Crossing::Scalar { text, extension } => {
+                    parameters.push(((*text).to_owned(), (*extension).to_owned()));
+                }
+                Crossing::Parts(parts) => {
+                    parameters.extend(parts.iter().map(|part| (part.text.clone(), String::new())));
+                }
+                Crossing::Memory { byval: true, align } => parameters.push((
+                    "ptr".to_owned(),
+                    format!(" byval([{} x i8]) align {align}", crossed.layout.size),
+                )),
+                Crossing::Memory { byval: false, .. } => {
+                    parameters.push(("ptr".to_owned(), String::new()));
+                }
+            }
+        }
+        Self {
+            attributes,
+            result,
+            parameters,
+            variadic: shape.variadic,
+        }
+    }
+
+    /// Each parameter, with its attributes or as its type alone, and
+    /// `...` where it stands.
+    fn parameters(&self, attributes: bool) -> Vec<String> {
+        let mut written: Vec<String> = self
+            .parameters
+            .iter()
+            .map(|(text, attribute)| {
+                if attributes {
+                    format!("{text}{attribute}")
+                } else {
+                    text.clone()
+                }
+            })
+            .collect();
+        if self.variadic {
+            written.push("...".to_owned());
+        }
+        written
+    }
+}
+
+/// The type of parts given back together: the one, or the literal
+/// struct of several.
+fn parts_type(parts: &[Part]) -> String {
+    match parts {
+        [one] => one.text.clone(),
+        several => {
+            let texts: Vec<&str> = several.iter().map(|part| part.text.as_str()).collect();
+            format!("{{ {} }}", texts.join(", "))
+        }
+    }
+}
+
+/// The bytes a slot holds: the value's, and those the parts read past it.
+fn extent(layout: &CLayout, parts: &[Part]) -> u64 {
+    parts
+        .iter()
+        .map(|part| part.offset + part.bytes)
+        .fold(layout.size, u64::max)
+}
+
+/// The alignment of a byte at an offset of a slot, which is aligned to 16.
+fn alignment_at(offset: u64) -> u64 {
+    if offset == 0 {
+        16
+    } else {
+        (1 << offset.trailing_zeros()).min(16)
+    }
+}
+
+/// A C entry takes and gives no integer narrower than 32 bits: C reads
+/// its sign there, which an entry does not hold yet.
 fn crosses_to_c(
     name: &str,
     parameters: &[MachineType],
@@ -137,15 +311,25 @@ impl std::fmt::Display for Escaped<'_> {
     }
 }
 
-fn type_text(machine_type: MachineType) -> &'static str {
-    match machine_type {
-        MachineType::Integer(Width::Bits8) | MachineType::Byte => "i8",
-        MachineType::Integer(Width::Bits16) => "i16",
-        MachineType::Integer(Width::Bits32) => "i32",
-        MachineType::Integer(Width::Bits64) => "i64",
-        MachineType::Address | MachineType::Code => "ptr",
-        MachineType::Condition => "i1",
+/// The LLVM type of a machine type.
+#[derive(Clone, Copy)]
+struct TypeText(MachineType);
+
+impl std::fmt::Display for TypeText {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.0 {
+            MachineType::Integer(width) => write!(out, "i{}", width.bits()),
+            MachineType::Byte => write!(out, "i8"),
+            MachineType::Float(precision) => write!(out, "{}", float_text(precision)),
+            MachineType::Vector { lane, lanes } => write!(out, "<{lanes} x i{}>", lane.bits()),
+            MachineType::Address | MachineType::Code => write!(out, "ptr"),
+            MachineType::Condition => write!(out, "i1"),
+        }
     }
+}
+
+fn type_text(machine_type: MachineType) -> String {
+    TypeText(machine_type).to_string()
 }
 
 /// The type of what a function gives: `void`, its one type, or a
@@ -153,9 +337,9 @@ fn type_text(machine_type: MachineType) -> &'static str {
 fn results_type(results: &[MachineType]) -> String {
     match results {
         [] => "void".to_owned(),
-        [one] => type_text(*one).to_owned(),
+        [one] => type_text(*one),
         several => {
-            let types: Vec<&str> = several.iter().map(|&t| type_text(t)).collect();
+            let types: Vec<String> = several.iter().map(|&t| type_text(t)).collect();
             format!("{{ {} }}", types.join(", "))
         }
     }
@@ -197,7 +381,12 @@ fn scalar_attributes(machine_type: MachineType, facts: ScalarFacts) -> String {
             }
         }
         MachineType::Address if !holds_zero => attributes.push_str(" nonnull"),
-        MachineType::Address | MachineType::Byte | MachineType::Code | MachineType::Condition => {}
+        MachineType::Address
+        | MachineType::Byte
+        | MachineType::Float(_)
+        | MachineType::Vector { .. }
+        | MachineType::Code
+        | MachineType::Condition => {}
     }
     attributes
 }
@@ -214,7 +403,11 @@ fn convention_text(convention: Convention) -> &'static str {
 
 struct Writer<'a> {
     program: &'a Program,
+    /// How a call of each C symbol crosses, by its id.
+    shapes: &'a [Shape],
     body: &'a Body,
+    /// The slots of the C calls, written at the head of the entry block.
+    slots: String,
     /// The literal each value is where it is used, none for one with a
     /// name.
     literals: Vec<Option<String>>,
@@ -223,6 +416,7 @@ struct Writer<'a> {
 
 fn function_text(
     program: &Program,
+    shapes: &[Shape],
     function: Id<Function>,
     out: &mut String,
 ) -> Result<(), NotEmitted> {
@@ -282,7 +476,9 @@ fn function_text(
     );
     let mut writer = Writer {
         program,
+        shapes,
         body,
+        slots: String::new(),
         literals: vec![None; body.value_count()],
         out,
     };
@@ -305,7 +501,11 @@ impl Writer<'_> {
                     Operation::Constant { machine_type, bits } => match machine_type {
                         MachineType::Integer(width) => Some(literal(bits, width).to_string()),
                         MachineType::Byte => Some(literal(bits, Width::Bits8).to_string()),
-                        MachineType::Address | MachineType::Code | MachineType::Condition => None,
+                        MachineType::Float(_)
+                        | MachineType::Vector { .. }
+                        | MachineType::Address
+                        | MachineType::Code
+                        | MachineType::Condition => None,
                     },
                     Operation::DataAddress(data) => Some(format!("@d{}", data.index())),
                     Operation::Compare { .. }
@@ -358,8 +558,12 @@ impl Writer<'_> {
                 incoming[target.block.index()].push((block.index(), target.arguments));
             }
         }
+        let mut entry_at = self.out.len();
         for block in self.body.blocks() {
             let _ = writeln!(self.out, "b{}:", block.index());
+            if block == self.body.entry() {
+                entry_at = self.out.len();
+            }
             let written = self.body.block(block);
             if block != self.body.entry() {
                 for (place, parameter) in written.parameters().iter().enumerate() {
@@ -384,6 +588,8 @@ impl Writer<'_> {
             }
             self.end(block.index(), results);
         }
+        let slots = std::mem::take(&mut self.slots);
+        self.out.insert_str(entry_at, &slots);
     }
 
     fn instruction(&mut self, index: usize) {
@@ -430,14 +636,201 @@ impl Writer<'_> {
                 );
             }
             Operation::CallSymbol { symbol, arguments } => {
-                let name = self
-                    .program
-                    .symbol_of(symbol)
-                    .map_or(&[][..], |symbol| symbol.name());
-                let callee = format!("@\"{}\"", Escaped(name));
-                self.call(index, "", &callee, arguments, results);
+                self.c_call(index, symbol, arguments, results);
             }
         }
+    }
+
+    /// A call of a C symbol: what crosses as a struct stored into a slot
+    /// and read back as the parts its ABI passes, or passed by the slot's
+    /// address; the result read from a slot the same way.
+    fn c_call(&mut self, index: usize, symbol: Id<Symbol>, arguments: Operands, results: Values) {
+        let (Some(shape), Some(name)) = (
+            self.shapes.get(symbol.index()),
+            self.program.symbol_of(symbol).map(Symbol::name),
+        ) else {
+            return;
+        };
+        let declaration = Declaration::of(shape);
+        let operands = self.body.operands(arguments);
+        let mut given = Vec::new();
+        if let Some(result) = &shape.result
+            && let Crossing::Memory { align, .. } = result.crossing
+        {
+            let slot = self.slot(index, "r", result.layout.size);
+            given.push(format!(
+                "ptr sret([{} x i8]) align {align} {slot}",
+                result.layout.size
+            ));
+        }
+        let mut taken = 0;
+        for (place, crossed) in shape.parameters.iter().enumerate() {
+            let count = crossed.layout.scalars.len();
+            let Some(values) = operands.get(taken..taken + count) else {
+                return;
+            };
+            taken += count;
+            let label = place.to_string();
+            match &crossed.crossing {
+                Crossing::Scalar { text, extension } => {
+                    let value = self.converted(values[0], text, &format!("%a{index}.{place}"));
+                    given.push(format!("{text}{extension} {value}"));
+                }
+                Crossing::Parts(parts) => {
+                    let slot = self.slot(index, &label, extent(&crossed.layout, parts));
+                    self.store(&slot, &crossed.layout, values);
+                    for (part_place, part) in parts.iter().enumerate() {
+                        let at = self.address(&slot, part.offset, &format!("p{part_place}"));
+                        let _ = writeln!(
+                            self.out,
+                            "  {slot}.l{part_place} = load {}, ptr {at}, align {}",
+                            part.text,
+                            alignment_at(part.offset)
+                        );
+                        given.push(format!("{} {slot}.l{part_place}", part.text));
+                    }
+                }
+                Crossing::Memory { byval, align } => {
+                    let size = crossed.layout.size;
+                    let slot = self.slot(index, &label, size);
+                    self.store(&slot, &crossed.layout, values);
+                    given.push(if *byval {
+                        format!("ptr byval([{size} x i8]) align {align} {slot}")
+                    } else {
+                        format!("ptr {slot}")
+                    });
+                }
+            }
+        }
+        let callee = if shape.variadic {
+            format!(
+                "{} ({})",
+                declaration.result,
+                declaration.parameters(false).join(", ")
+            )
+        } else {
+            declaration.result.clone()
+        };
+        let call = format!(
+            "call {}{callee} @\"{}\"({})",
+            declaration.attributes,
+            Escaped(name),
+            given.join(", ")
+        );
+        let Some(result) = &shape.result else {
+            let _ = writeln!(self.out, "  {call}");
+            return;
+        };
+        match &result.crossing {
+            Crossing::Scalar { text, .. } => {
+                let Some(value) = results.get(0) else {
+                    return;
+                };
+                let program = type_text(self.body.machine_type(value));
+                if program == *text {
+                    let _ = writeln!(self.out, "  %v{} = {call}", value.index());
+                } else {
+                    let _ = writeln!(
+                        self.out,
+                        "  %a{index}.r = {call}\n  %v{} = bitcast {text} %a{index}.r to {program}",
+                        value.index()
+                    );
+                }
+            }
+            Crossing::Parts(parts) => {
+                let _ = writeln!(self.out, "  %a{index}.r = {call}");
+                let slot = self.slot(index, "r", extent(&result.layout, parts));
+                let returned = parts_type(parts);
+                for (place, part) in parts.iter().enumerate() {
+                    let value = if parts.len() == 1 {
+                        format!("%a{index}.r")
+                    } else {
+                        let _ = writeln!(
+                            self.out,
+                            "  %a{index}.r{place} = extractvalue {returned} %a{index}.r, {place}"
+                        );
+                        format!("%a{index}.r{place}")
+                    };
+                    let at = self.address(&slot, part.offset, &format!("p{place}"));
+                    let _ = writeln!(
+                        self.out,
+                        "  store {} {value}, ptr {at}, align {}",
+                        part.text,
+                        alignment_at(part.offset)
+                    );
+                }
+                self.load(&slot, &result.layout, results);
+            }
+            Crossing::Memory { .. } => {
+                let _ = writeln!(self.out, "  {call}");
+                let slot = format!("%s{index}.r");
+                self.load(&slot, &result.layout, results);
+            }
+        }
+    }
+
+    /// A slot of the entry block of at least these bytes, aligned to 16.
+    fn slot(&mut self, index: usize, label: &str, bytes: u64) -> String {
+        let slot = format!("%s{index}.{label}");
+        let _ = writeln!(
+            self.slots,
+            "  {slot} = alloca [{} x i8], align 16",
+            bytes.div_ceil(16).max(1) * 16
+        );
+        slot
+    }
+
+    /// The address of an offset of a slot.
+    fn address(&mut self, slot: &str, offset: u64, label: &str) -> String {
+        if offset == 0 {
+            return slot.to_owned();
+        }
+        let _ = writeln!(
+            self.out,
+            "  {slot}.{label} = getelementptr inbounds i8, ptr {slot}, i64 {offset}"
+        );
+        format!("{slot}.{label}")
+    }
+
+    /// Each scalar of a layout stored at its offset of a slot.
+    fn store(&mut self, slot: &str, layout: &CLayout, values: &[Id<Value>]) {
+        for (place, (scalar, &value)) in layout.scalars.iter().zip(values).enumerate() {
+            let at = self.address(slot, scalar.offset, &format!("s{place}"));
+            let _ = writeln!(
+                self.out,
+                "  store {}, ptr {at}, align {}",
+                self.typed(value),
+                alignment_at(scalar.offset)
+            );
+        }
+    }
+
+    /// Each result of a call loaded from its scalar's offset of a slot.
+    fn load(&mut self, slot: &str, layout: &CLayout, results: Values) {
+        for (place, (scalar, value)) in layout.scalars.iter().zip(results.iter()).enumerate() {
+            let at = self.address(slot, scalar.offset, &format!("v{place}"));
+            let _ = writeln!(
+                self.out,
+                "  %v{} = load {}, ptr {at}, align {}",
+                value.index(),
+                TypeText(scalar.machine_type),
+                alignment_at(scalar.offset)
+            );
+        }
+    }
+
+    /// A value as an LLVM type of its bits: itself, or a `bitcast` of a
+    /// vector to the C vector of its size.
+    fn converted(&mut self, value: Id<Value>, text: &str, name: &str) -> String {
+        if type_text(self.body.machine_type(value)) == text {
+            return self.operand(value);
+        }
+        let _ = writeln!(
+            self.out,
+            "  {name} = bitcast {} to {text}",
+            self.typed(value)
+        );
+        name.to_owned()
     }
 
     fn call(
@@ -446,7 +839,7 @@ impl Writer<'_> {
         convention: &str,
         callee: &str,
         arguments: Operands,
-        results: crate::code::function::Values,
+        results: Values,
     ) {
         let types: Vec<MachineType> = results
             .iter()

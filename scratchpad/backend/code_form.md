@@ -120,9 +120,14 @@ looks a variable up backwards through the graph (read: sections 1 and 2).
 We have no variable to look up.
 
 **Functions and calls.** A call of a function of the program is an
-instruction with any number of results. A call of a C symbol carries, for
-each C parameter, its C type (the rules' `CType`) and the scalars of its
-value; the LLVM emitter turns that into the target's ABI. A call through
+instruction with any number of results. A C symbol is held at a
+prototype, the rules' `CType` of each parameter and of the result, one
+symbol for each name and prototype, so a variadic function is one at each
+prototype its declarations give; its signature is the scalars of each
+value, in the order of their offsets. A call of one carries those
+scalars, and the LLVM emitter writes them where the target's ABI reads
+them. A symbol a variant crosses to has no signature until the lowering
+gives a variant's slots, and a call of it is refused. A call through
 a code address carries a signature. Each function has a convention:
 
 - *internal* (`fastcc`): every copy outside a cycle of tail calls;

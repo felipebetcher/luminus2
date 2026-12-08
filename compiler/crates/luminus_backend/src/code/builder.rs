@@ -254,13 +254,15 @@ impl BlockWriter<'_, '_> {
         )
     }
 
-    /// A call of a C symbol, with the results of its signature.
+    /// A call of a C symbol, with the results of its signature: none
+    /// where it has none, which the verifier refuses.
     pub fn call_symbol(&mut self, symbol: Id<Symbol>, arguments: &[Id<Value>]) -> Values {
         let results = self
             .builder
             .program
             .symbol_of(symbol)
-            .and_then(|symbol| self.builder.program.signature_of(symbol.signature()))
+            .and_then(Symbol::signature)
+            .and_then(|signature| self.builder.program.signature_of(signature))
             .map(|signature| signature.results().to_vec())
             .unwrap_or_default();
         let arguments = self.builder.operands(arguments);

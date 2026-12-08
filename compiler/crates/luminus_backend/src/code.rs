@@ -14,6 +14,7 @@
 //! tidy(costless): the modules of the form
 
 mod builder;
+pub(crate) mod c_layout;
 pub(crate) mod declarations;
 pub(crate) mod function;
 mod print;
@@ -26,5 +27,5 @@ pub use declarations::{Convention, Cycle, Declared, Function, FunctionFacts, Ran
 pub use function::Comparison;
 pub use print::{text_of_function, text_of_program};
 pub use program::Program;
-pub use types::{MachineType, Width};
+pub use types::{MachineType, Precision, Width};
 pub use verify::{Check, Refusal, define};

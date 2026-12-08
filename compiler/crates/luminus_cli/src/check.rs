@@ -1291,9 +1291,15 @@ fn check_file(
     (found, names.finish(), own)
 }
 
+/// The C of prototypes and `clang`'s declarations of them, which the
+/// emitter's tests read too.
+#[cfg(test)]
+#[path = "../../luminus_backend/tests/c_prototypes/mod.rs"]
+mod c_prototypes;
+
 #[cfg(test)]
 mod tests {
-    use super::{Base, run};
+    use super::{Base, c_prototypes, run};
     use crate::Sources;
     use luminus_copies::{Implementation, Row};
     use luminus_names::names::Stands;
@@ -1353,6 +1359,60 @@ mod tests {
         assert_eq!(
             implementation_of("declares_close.lus", "close"),
             Some(Implementation::Symbol(b"close".to_vec()))
+        );
+    }
+
+    /// Every declared function of `tests/externals` that crosses to C is
+    /// declared as `clang` declares its C prototype, on each target: the
+    /// prototype the run keeps for it, which a call of it crosses at once
+    /// the lowering writes the call.
+    #[test]
+    fn every_declared_function_of_the_externals_crosses_as_clang_declares_it() {
+        let repository = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../..")
+            .canonicalize()
+            .expect("the repository");
+        let externals = repository.join("tests/externals");
+        let mut programs: Vec<(Vec<(String, PathBuf)>, PathBuf)> = Vec::new();
+        for entry in std::fs::read_dir(&externals).expect("the folder is read") {
+            let path = entry.expect("an entry").path();
+            if path.extension().is_some_and(|extension| extension == "lus") {
+                programs.push((Vec::new(), path));
+            } else if path.join("main.lus").is_file() {
+                programs.push((
+                    vec![("app".to_owned(), path.join("app"))],
+                    path.join("main.lus"),
+                ));
+            }
+        }
+        programs.sort();
+        let mut prototypes = Vec::new();
+        for (roots, file) in programs {
+            let mut roots = roots;
+            roots.push(("std".to_owned(), repository.join("library")));
+            let sources = Sources::load(&roots, &[file], &Map::default(), Target::Arm64Apple, 1)
+                .expect("the files are read");
+            let base = Base::none(Limits::default());
+            let run = run(&sources, &base.admissions(), &base);
+            for found in &run.found {
+                for symbol in &found.symbols {
+                    let crosses = luminus_rules::refusals(&symbol.prototype).is_empty();
+                    if crosses && !prototypes.contains(&symbol.prototype) {
+                        prototypes.push(symbol.prototype.clone());
+                    }
+                }
+            }
+        }
+        assert!(prototypes.len() >= 20, "{} prototypes", prototypes.len());
+        let folder = repository.join("compiler/target/tmp");
+        std::fs::create_dir_all(&folder).expect("the folder is made");
+        let (compared, parted) = c_prototypes::parted(&prototypes, &folder, "externals");
+        assert_eq!(compared, prototypes.len() * Target::ALL.len());
+        assert!(
+            parted.is_empty(),
+            "{} of {compared} declarations part from clang's:\n{}",
+            parted.len(),
+            parted.join("\n")
         );
     }
 }

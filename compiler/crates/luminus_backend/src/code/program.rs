@@ -14,9 +14,11 @@
 //! shape, beside hashing its words. Space: the objects once each, and 8
 //! bytes a slot of each intern table.
 
+use crate::code::c_layout::c_layout;
 use crate::code::declarations::{Data, Declared, Function, ScalarFacts, Signature, Symbol};
 use crate::code::function::Body;
 use crate::code::types::MachineType;
+use luminus_copies::{CType, Prototype};
 use luminus_structures::{Id, InternTable, Table, hash_words};
 
 /// A program of the code form.
@@ -72,23 +74,38 @@ impl Program {
         id
     }
 
-    /// The C symbol of that name. A name has one signature: the first
-    /// given is kept, and a call at another one is refused by the
-    /// verifier.
-    pub fn symbol(
-        &mut self,
-        name: &[u8],
-        parameters: &[MachineType],
-        results: &[MachineType],
-    ) -> Id<Symbol> {
+    /// The C symbol of that name at that prototype, one for each pair.
+    /// Its signature is the leaves of each parameter and of the result
+    /// (`c_layout.rs`). Two prototypes of a name that do not agree are
+    /// refused by the emitter, as the rules refuse them (LUS6006).
+    pub fn symbol(&mut self, name: &[u8], prototype: Prototype) -> Id<Symbol> {
         let hash = hash_bytes(name);
         let symbols = &self.symbols;
-        if let Some(found) = self.symbol_names.find(hash, |id| symbols[id].name == name) {
+        if let Some(found) = self.symbol_names.find(hash, |id| {
+            symbols[id].name == name && symbols[id].prototype == prototype
+        }) {
             return found;
         }
-        let signature = self.signature(parameters, results);
+        let leaves = |c_type: &CType| c_layout(c_type).and_then(|layout| layout.leaves());
+        let mut parameters = Vec::new();
+        let mut crosses = true;
+        for c_type in prototype.parameters() {
+            match leaves(c_type) {
+                Some(leaves) => parameters.extend(leaves),
+                None => crosses = false,
+            }
+        }
+        let results = match prototype.result() {
+            Some(c_type) => leaves(c_type),
+            None => Some(Vec::new()),
+        };
+        let signature = match results {
+            Some(results) if crosses => Some(self.signature(&parameters, &results)),
+            _ => None,
+        };
         let id = self.symbols.push(Symbol {
             name: name.to_vec(),
+            prototype,
             signature,
         });
         self.symbol_names.insert(hash, id);

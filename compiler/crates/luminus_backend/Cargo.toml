@@ -12,5 +12,6 @@ group = "base"
 workspace = true
 
 [dependencies]
+luminus_copies = { workspace = true }
 luminus_structures = { workspace = true }
 luminus_target = { workspace = true }

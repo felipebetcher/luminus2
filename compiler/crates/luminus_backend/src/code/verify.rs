@@ -184,7 +184,11 @@ impl Verifier<'_> {
                 let highest = match machine_type {
                     MachineType::Integer(width) => width.highest(),
                     MachineType::Address => u64::MAX,
-                    MachineType::Byte | MachineType::Code | MachineType::Condition => 0,
+                    MachineType::Float(_)
+                    | MachineType::Vector { .. }
+                    | MachineType::Byte
+                    | MachineType::Code
+                    | MachineType::Condition => 0,
                 };
                 let inside = highest != 0 && range.low <= highest && range.high <= highest;
                 self.check(
@@ -395,7 +399,11 @@ impl Verifier<'_> {
                 let highest = match machine_type {
                     MachineType::Integer(width) => Some(width.highest()),
                     MachineType::Byte => Some(u64::from(u8::MAX)),
-                    MachineType::Address | MachineType::Code | MachineType::Condition => None,
+                    MachineType::Float(_)
+                    | MachineType::Vector { .. }
+                    | MachineType::Address
+                    | MachineType::Code
+                    | MachineType::Condition => None,
                 };
                 let fits = highest.is_some_and(|highest| bits <= highest);
                 self.check(
@@ -449,11 +457,20 @@ impl Verifier<'_> {
                 self.results(results, signature.results())
             }
             Operation::CallSymbol { symbol, arguments } => {
-                let signature = self
+                let symbol = self
                     .program
                     .symbol_of(symbol)
-                    .and_then(|symbol| self.program.signature_of(symbol.signature()))
                     .ok_or_else(|| self.refuse(Check::Exists, "a symbol not of the program"))?;
+                let signature = symbol
+                    .signature()
+                    .and_then(|signature| self.program.signature_of(signature))
+                    .ok_or_else(|| {
+                        self.refuse(
+                            Check::Types,
+                            "a call of a C symbol a variant or a value held in memory crosses to, \
+                             which the code form passes once the lowering writes them",
+                        )
+                    })?;
                 self.given(self.operands(arguments), signature.parameters(), at)?;
                 self.results(results, signature.results())
             }

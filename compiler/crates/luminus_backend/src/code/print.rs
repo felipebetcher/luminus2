@@ -11,7 +11,7 @@
 use crate::code::declarations::{Convention, Function, ScalarFacts, Signature};
 use crate::code::function::{Body, Comparison, End, Operands, Operation, Target, Value, Values};
 use crate::code::program::Program;
-use crate::code::types::MachineType;
+use crate::code::types::{MachineType, Precision};
 use luminus_structures::Id;
 use std::fmt::{self, Write};
 
@@ -38,8 +38,12 @@ fn write_program(program: &Program, out: &mut String) -> fmt::Result {
             continue;
         };
         write!(out, "symbol {}", String::from_utf8_lossy(symbol.name()))?;
-        if let Some(signature) = program.signature_of(symbol.signature()) {
-            write_signature(signature, &[], out)?;
+        match symbol
+            .signature()
+            .and_then(|signature| program.signature_of(signature))
+        {
+            Some(signature) => write_signature(signature, &[], out)?,
+            None => write!(out, " (not called until the lowering writes what crosses)")?,
         }
         writeln!(out)?;
     }
@@ -146,6 +150,9 @@ fn write_signature(signature: &Signature, facts: &[ScalarFacts], out: &mut Strin
 fn write_type(machine_type: MachineType, out: &mut String) -> fmt::Result {
     match machine_type {
         MachineType::Integer(width) => write!(out, "i{}", width.bits()),
+        MachineType::Float(Precision::Single) => write!(out, "f32"),
+        MachineType::Float(Precision::Double) => write!(out, "f64"),
+        MachineType::Vector { lane, lanes } => write!(out, "i{}x{lanes}", lane.bits()),
         MachineType::Byte => write!(out, "byte"),
         MachineType::Address => write!(out, "address"),
         MachineType::Code => write!(out, "code"),

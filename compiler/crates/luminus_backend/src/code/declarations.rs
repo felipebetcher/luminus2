@@ -7,6 +7,7 @@
 //! Every question here is O(1); hashing a signature is O(its types).
 
 use crate::code::types::MachineType;
+use luminus_copies::Prototype;
 use luminus_structures::{Id, hash_words};
 
 /// The types a function or a C symbol takes and gives.
@@ -109,10 +110,16 @@ impl Function {
     }
 }
 
-/// A C function the program calls, by the name the linker reads.
+/// A C function the program calls, by the name the linker reads, at one
+/// prototype: a variadic one is called at the prototype of each
+/// declaration, which agree before `...`.
 pub struct Symbol {
     pub(super) name: Vec<u8>,
-    pub(super) signature: Id<Signature>,
+    pub(super) prototype: Prototype,
+    /// The leaves of each parameter in order, and of the result: none
+    /// where a variant or a value of more leaves than the code form holds
+    /// crosses, which a call waits on.
+    pub(super) signature: Option<Id<Signature>>,
 }
 
 impl Symbol {
@@ -120,7 +127,11 @@ impl Symbol {
         &self.name
     }
 
-    pub(crate) fn signature(&self) -> Id<Signature> {
+    pub(crate) fn prototype(&self) -> &Prototype {
+        &self.prototype
+    }
+
+    pub(crate) fn signature(&self) -> Option<Id<Signature>> {
         self.signature
     }
 }

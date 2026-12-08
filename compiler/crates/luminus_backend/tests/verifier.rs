@@ -4,8 +4,10 @@
 
 use luminus_backend::code::{
     Check, Comparison, Convention, Cycle, Declared, Function, FunctionBuilder, FunctionFacts,
-    MachineType, Program, Range, ScalarFacts, Width, define, text_of_function, text_of_program,
+    MachineType, Precision, Program, Range, ScalarFacts, Width, define, text_of_function,
+    text_of_program,
 };
+use luminus_copies::{CType, Prototype};
 use luminus_structures::Id;
 
 const WORD: MachineType = MachineType::Integer(Width::Bits64);
@@ -199,7 +201,7 @@ fn a_refused_function_is_printed_with_its_blocks() {
 fn a_program_is_printed_with_its_symbols_data_and_functions() {
     let mut program = Program::new();
     let int = MachineType::Integer(Width::Bits32);
-    let puts = program.symbol(b"puts", &[MachineType::Address], &[int]);
+    let puts = program.symbol(b"puts", puts_prototype());
     let greeting = program.data(b"hi\0");
     let main = program.declare(Declared {
         name: "main".to_owned(),
@@ -223,5 +225,80 @@ fn a_program_is_printed_with_its_symbols_data_and_functions() {
          \n\
          function main() -> (i32) c {\n\
          b0():\n  v0 = address of d0\n  v1 = call symbol puts(v0)\n  v2 = constant i32 0\n  return v2\n}\n"
+    );
+}
+
+/// C's `int puts(const char *)`.
+fn puts_prototype() -> Prototype {
+    Prototype::new(
+        vec![CType::Address],
+        None,
+        Some(CType::Number {
+            bytes: 4,
+            signed: true,
+        }),
+    )
+}
+
+/// A call of a C symbol a variant crosses to waits on the lowering's
+/// slots of a variant: the symbol has no signature, and the call is
+/// refused.
+#[test]
+fn a_call_of_a_symbol_a_variant_crosses_to_is_refused() {
+    let mut program = Program::new();
+    let option = CType::Variant {
+        records: vec![CType::Record(vec![CType::Address]), CType::Record(vec![])],
+        size: 8,
+        align: 8,
+        tag: 0,
+    };
+    let takes = program.symbol(b"takes", Prototype::new(vec![option], None, None));
+    let main = program.declare(Declared {
+        name: "main".to_owned(),
+        parameters: vec![],
+        results: vec![],
+        convention: Convention::C,
+        facts: FunctionFacts::default(),
+    });
+    let (mut builder, entry) = FunctionBuilder::new(&program, main).expect("declared");
+    let mut writer = builder.open(entry);
+    let _ = writer.call_symbol(takes, &[]);
+    writer.give(&[]);
+    let body = builder.finish().expect("every block written");
+    let refused = define(&mut program, main, body).expect_err("the call waits");
+    assert_eq!(refused.check, Check::Types);
+}
+
+/// A float is a value of the code form: a function takes one and passes
+/// it to C's `sqrtf`, which gives one back.
+#[test]
+fn a_float_crosses_to_c_as_itself() {
+    let mut program = Program::new();
+    let single = MachineType::Float(Precision::Single);
+    let float = CType::Float { bytes: 4 };
+    let sqrtf = program.symbol(
+        b"sqrtf",
+        Prototype::new(vec![float.clone()], None, Some(float)),
+    );
+    let root = program.declare(Declared {
+        name: "root".to_owned(),
+        parameters: vec![(single, ScalarFacts::default())],
+        results: vec![single],
+        convention: Convention::C,
+        facts: FunctionFacts::default(),
+    });
+    let (mut builder, entry) = FunctionBuilder::new(&program, root).expect("declared");
+    let mut writer = builder.open(entry);
+    let x = writer.parameters().get(0).expect("a parameter");
+    let root_of_x = writer.call_symbol(sqrtf, &[x]).get(0).expect("a result");
+    writer.give(&[root_of_x]);
+    let body = builder.finish().expect("every block written");
+    assert_eq!(define(&mut program, root, body), Ok(()));
+    assert_eq!(
+        text_of_program(&program),
+        "symbol sqrtf(f32) -> (f32)\n\
+         \n\
+         function root(f32) -> (f32) c {\n\
+         b0(v0: f32):\n  v1 = call symbol sqrtf(v0)\n  return v1\n}\n"
     );
 }
