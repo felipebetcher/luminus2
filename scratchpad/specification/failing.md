@@ -488,23 +488,58 @@ Sized = type (n: Natural) { Small(x: u8): Self(0), Large(y: u16): Self(1) };
 indexed = function () -> Plain(Sized(0)) { _ };                      // LUS3005
 ```
 
-**The index.** `Sized` needs no tag, so it is laid out with no tag, at the
-size of its largest record, at every index (compilation.md, Layout). It
-cannot be laid out at `Sized(0)` as `Small` alone: `Sized(n)` and
-`Sized(0)` convert where `n` is `0`, and their layouts must be equal.
-`Valid` asks `whole(layout(T))`, which is `.No` at `.Untagged`
-(proofs.md, `Valid`; `bytes.lus`, `whole`). So `Plain(Sized(0))` holding
-needs `whole` to read an untagged layout through its records, as it reads
-a tagged one: the type fixes the record, since at each index at most one
-constructor fits. That is sound. But `layout_apart` (`bytes.lus`), an
-`external` that `model/` proves, gives `apart_in` from `whole`, and
-`apart_in` is `.No` at `.Untagged` too. Three lemmas rest on that
-(`value_reads_from_its_window`, `value_is_exact_window`,
-`value_reads_alike_from_same_bytes`, each `match laid { }`). The change
-reaches the sentence of `whole`, `whole` and `apart_in`, the three
-lemmas, the proof of `layout_apart` in `model/`, and the walk of `Plain`
-(`judgment.rs`, `former`), which would read the one constructor that
-fits the arguments.
+**Why it is refused.** `Sized` needs no tag, so it is laid out with no
+tag, at the size of its largest record, at every index (compilation.md,
+Layout): `Sized(n)` and `Sized(0)` convert where `n` is `0`, and their
+layouts must be equal. `Valid` asks `whole(layout(T))`, which is `.No` at
+`.Untagged` (`bytes.lus`, `whole`), and the walk of `Plain` fails at
+`ConstructorsLaid::Untagged` (`judgment.rs`). The text says both:
+proofs.md, `Valid`, "`whole(layout)` is `.Yes` where [...] no type of
+several constructors without a tag", and proofs.md, `Plain`, "a type
+with no tag whose indices tell its constructors apart [...] are not".
+
+**The design.** An untagged layout is chosen only where the indices tell
+the constructors apart, so the type fixes the record, as a tag fixes it
+in the bytes. `whole` reads an untagged layout through its records, as
+it reads a tagged one; what holds the value is its type and its record:
+
+- `whole`, `.Untagged(constructors, _, _) { self(constructors) }`, in
+  `bytes.lus` and `model/theories/layout.v`.
+- `apart_in`, `.Untagged(constructors, size, _)`: the arm of `.Tagged`
+  with no tag and `start` 0, `both(equal(from, 0), both(at_most(size,
+  room), self(constructors, value, 0, size)))`, in both.
+- The three lemmas (`value_reads_from_its_window`,
+  `value_is_exact_window`, `value_reads_alike_from_same_bytes`): each
+  `.Untagged` arm, now `match laid { }`, becomes the `.Tagged` arm with
+  `start` 0 and no tag read. `Reads` and `serialize` at `.Untagged`
+  already read and write the record of the value's own constructor at
+  0 (`Reads`, `fit(size, serialize(constructors, value, 0))`), so no arm
+  reads a choice off the bytes. None of the three says two values are
+  one.
+- `layout_apart` in `model/`: `ty_view_apart` at the untagged type. The
+  model's untagged type is one per constructor (`variants.v`,
+  `untagged_rep R Rs j v` asks `ctors_index v = j`), so the view of its
+  value is the record of `j`, apart in `untagged_size`, as a constructor
+  of a tagged type is past its tag. The readers of `whole` in
+  `model/theories/std/bytes.v` (`kept_bytes`, `as_value`, line 262 on,
+  and `ty_whole_heights`) read the record of `j` there, and need the same
+  arm.
+- The walk of `Plain` (`judgment.rs`, `former`): at
+  `ConstructorsLaid::Untagged(built)`, the one constructor `built` leaves
+  at the arguments (rule 5, `constructor_built`) is read by its fields,
+  as `Alone` is; none, or more than one, or one that waits, fails as now.
+  The rule of a decided judgment then computes `whole` of the layout and
+  agrees (`definition_agrees`).
+- The hole of `Valid` (proofs.md, `Valid`, The hole): at a type with no
+  tag, the value is the constructor the type's arguments leave, read as
+  the walk reads it.
+- `tests/judgments/plain.lus`: `pair: Plain(Pair(.Yes))` holds, and
+  `not_whole`, with the proof of `Empty` it starts, is refused. A test
+  of `Plain(Sized(0))`, accepted, and of `Plain(Sized(n))`, LUS3005.
+
+**What stops it.** The two sentences of proofs.md above refuse it as
+written, and the hole of `Valid` names no constructor of a type with no
+tag: the code follows when the text says the three.
 
 ### D4. A shell that crosses a meeting, its `taken` naming a token that crosses before it
 
