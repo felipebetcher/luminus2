@@ -57,9 +57,9 @@ set it on every turn of the search (read: fix `1861cc0f2`).
 order of their offsets, each its own SSA value. A projection is no
 instruction. MLton's SSA selects from tuples and flattens them (read:
 `ssa-tree.sig`, `Select`; `deep-flatten.fun` and `local-flatten.fun` by
-name only). A value of more leaves than the bound of
-`luminus_backend/src/lib.rs` (4,096) is held in a slot and passed by its
-address. The lowering reads that bound in one place.
+name only). A value of more leaves than the bound (4,096) is held in a
+slot and passed by its address. The lowering reads that bound in one
+place (`code/c_layout.rs`, `MOST_LEAVES`).
 
 **A variant is the scalars of its layout.** There is no variant type and
 no `make` instruction. The lowering reads the shape the rules chose:
@@ -201,8 +201,10 @@ The lowering is one loop over a stack of work, as the walk of copies is.
 A block is opened, written to its end and closed, so only one is open at
 a time and its instructions stay contiguous. A block that jumps name
 before it is written (the join after a `match`, a loop's head and its
-end of a turn, a label) is reserved with its parameters where its
-construct begins, and the block open there is its claimed dominator.
+end of a turn, a label) is reserved with its parameters at the first
+jump to it, and the block open where its construct began is its claimed
+dominator: a join no path reaches is never made. A block left to write
+another is paused and taken up where it stopped.
 That is lexical scope: what a scope binds dominates what is written
 inside it (Appel, read). Every jump to it comes from inside the
 construct, so from a descendant of that block. Nothing recurses on the thread's stack, so a body of a hundred
