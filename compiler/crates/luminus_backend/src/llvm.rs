@@ -22,12 +22,13 @@
 //! Space: the text, one literal or none for each value of a function,
 //! and the incoming edges of each of its blocks.
 
-use crate::Target;
 use crate::code::declarations::{Convention, Function, ScalarFacts};
 use crate::code::function::{Body, Comparison, End, Operands, Operation, Value};
 use crate::code::program::Program;
 use crate::code::types::{MachineType, Width};
+use crate::target::{data_layout, triple};
 use luminus_structures::Id;
+use luminus_target::Target;
 use std::fmt::Write as _;
 
 /// What the emitter does not write yet, and where.
@@ -55,8 +56,8 @@ impl std::fmt::Display for NotEmitted {
 /// The first function or C symbol the emitter does not write yet.
 pub fn llvm_text(program: &Program, target: Target) -> Result<String, NotEmitted> {
     let mut out = String::new();
-    let _ = writeln!(out, "target datalayout = \"{}\"", target.data_layout());
-    let _ = writeln!(out, "target triple = \"{}\"", target.triple());
+    let _ = writeln!(out, "target datalayout = \"{}\"", data_layout(target));
+    let _ = writeln!(out, "target triple = \"{}\"", triple(target));
     for data in program.data_objects() {
         let Some(object) = program.data_of(data) else {
             continue;

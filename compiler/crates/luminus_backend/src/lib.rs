@@ -29,6 +29,4 @@
 
 pub mod code;
 pub mod llvm;
-mod target;
-
-pub use target::Target;
+pub mod target;

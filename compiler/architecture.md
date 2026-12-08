@@ -1,6 +1,6 @@
 # Architecture
 
-The compiler is twenty-nine crates. A dependency points down this table, and
+The compiler is thirty crates. A dependency points down this table, and
 no crate depends on one below it.
 
 Each crate's manifest declares its group (`[package.metadata.luminus]`),
@@ -16,6 +16,7 @@ its count. The tidy reads this table against the manifests.
 | Crate | Group | Holds | Depends on |
 |---|---|---|---|
 | `luminus_structures` | base | the structures every crate uses | nothing |
+| `luminus_target` | base | the targets a run checks and builds for: their list, their names, the machine the compiler was built for | nothing |
 | `luminus_terms` | base | core terms, their constructors, the frozen block | structures |
 | `luminus_universe_levels` | base | universe levels as data: the facts a check keeps, what a block states of them and its check, the ranks | terms, structures |
 | `luminus_values` | base | values and their evaluation: values and their nodes, environments, the region and what a reading read, the state of a check and the machine (`evaluate/`), collection, numbers as values | universe_levels, terms, structures |
@@ -42,8 +43,8 @@ its count. The tidy reads this table against the manifests.
 | `luminus_checker_tokens` | checker | the search for tokens and the stages, what they keep and their view | checker_search, checker_propositions, checker_goals, checker_asking, checker_report, checker_state, names, abstract_syntax, rules, diagnostics, structures |
 | `luminus_checker` | checker, facade | the source into terms: the walk over the source, the top of the checker | checker_tokens, checker_search, checker_goals, checker_asking, checker_report, checker_state, names, abstract_syntax, universe_levels, rules, diagnostics, structures |
 | `luminus_cache` | base | bytes under the hash of a question, which no crate uses yet | nothing |
-| `luminus_backend` | base | erasure and code: the code form, the targets, and LLVM text | structures |
-| `luminus_cli` | run | the program `luminus`, and the driver of `clang` | checker, names, rules, backend, abstract_syntax, syntax, diagnostics, structures |
+| `luminus_backend` | base | erasure and code: the code form, and LLVM text with what it tells of each target | target, structures |
+| `luminus_cli` | run | the program `luminus`, and the driver of `clang` | checker, names, rules, backend, target, abstract_syntax, syntax, diagnostics, structures |
 
 The checker checks: it turns the source into terms, searches and
 proposes. The rules decide: each is written once, in `luminus_rules`,

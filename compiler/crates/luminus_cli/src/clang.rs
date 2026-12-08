@@ -13,7 +13,8 @@
 //!
 //! Time: one run of `clang`. Space: what it says on its standard error.
 
-use luminus_backend::Target;
+use luminus_backend::target::triple;
+use luminus_target::Target;
 use std::fmt;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -75,7 +76,10 @@ pub fn clang(
 ) -> Result<(), ClangFailed> {
     let mut command = Command::new("clang");
     command
-        .arg(format!("--target={}", target.triple()))
+        .arg(format!("--target={}", triple(target)))
+        // The Apple triple of the text names no version of the system, and
+        // `clang` overrides it with the one it links for, which is meant:
+        // that warning alone is turned off.
         .args(["-O2", "-ffp-contract=off", "-Wno-override-module"])
         .args(["-x", "ir", "-", "-x", "none"])
         .args(&linked.inputs)

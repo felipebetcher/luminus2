@@ -55,8 +55,8 @@ use luminus_names::{Reached, Role, Roles, reaches, roles_declared};
 use luminus_structures::Lines;
 
 use crate::in_parallel;
-use luminus_backend::Target;
 use luminus_structures::{Map, Set};
+use luminus_target::Target;
 
 /// The root whose `prelude` and `fixed_integers` are in scope in every
 /// file, and whose files may declare roles.

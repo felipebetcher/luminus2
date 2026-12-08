@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use luminus_rules::{Budget, Limits};
 
-use luminus_backend::Target;
+use luminus_target::Target;
 
 /// The rounds of `--fix` where the command sets none: a bound that only
 /// stops a compiler whose fixes bring each other back, as ruff's 100.

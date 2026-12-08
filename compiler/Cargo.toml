@@ -35,6 +35,7 @@ luminus_universe_levels = { path = "crates/luminus_universe_levels" }
 luminus_values = { path = "crates/luminus_values" }
 luminus_copies = { path = "crates/luminus_copies" }
 luminus_backend = { path = "crates/luminus_backend" }
+luminus_target = { path = "crates/luminus_target" }
 luminus_rules_block_in_work = { path = "crates/luminus_rules_block_in_work" }
 luminus_rules_conversion = { path = "crates/luminus_rules_conversion" }
 luminus_rules_layout = { path = "crates/luminus_rules_layout" }

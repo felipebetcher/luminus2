@@ -1234,12 +1234,12 @@ fn check_file(
 mod tests {
     use super::{Base, run};
     use crate::Sources;
-    use luminus_backend::Target;
     use luminus_copies::{Implementation, Row};
     use luminus_names::names::Stands;
     use luminus_names::outside::implementation;
     use luminus_rules::Limits;
     use luminus_structures::Map;
+    use luminus_target::Target;
     use std::path::PathBuf;
 
     /// How each declared function `hello.lus` reaches runs, as the run

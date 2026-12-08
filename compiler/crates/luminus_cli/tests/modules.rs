@@ -16,11 +16,11 @@
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
-use luminus_backend::Target;
 use luminus_cli::{Base, Sources, check};
 use luminus_diagnostics::Sources as _;
 use luminus_rules::Limits;
 use luminus_structures::Map;
+use luminus_target::Target;
 
 /// A folder of this test's own, emptied.
 fn folder(name: &str) -> PathBuf {

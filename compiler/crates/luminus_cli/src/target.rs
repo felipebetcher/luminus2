@@ -12,12 +12,11 @@
 //! `rustc` takes the triple it was built with and Go its `runtime.GOOS`:
 //! a machine that is no target has none, and a run there names one.
 //!
-//! The targets and what LLVM is told of each are the backend's
-//! (`luminus_backend`, `target.rs`); this writes the module.
+//! The targets are `luminus_target`'s; this writes the module.
 //!
 //! Time and space: O(1).
 
-use luminus_backend::Target;
+use luminus_target::Target;
 
 /// The name of the constructor of a target in the module.
 fn constructor(target: Target) -> &'static str {

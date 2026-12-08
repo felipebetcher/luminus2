@@ -133,6 +133,7 @@ name = "luminus_backend"
 version = "0.0.0"
 dependencies = [
  "luminus_structures",
+ "luminus_target",
 ]
 
 [[package]]
@@ -287,6 +288,7 @@ dependencies = [
  "luminus_rules",
  "luminus_structures",
  "luminus_syntax",
+ "luminus_target",
 ]
 
 [[package]]
@@ -425,6 +427,10 @@ dependencies = [
  "luminus_diagnostics",
  "luminus_structures",
 ]
+
+[[package]]
+name = "luminus_target"
+version = "0.0.0"
 
 [[package]]
 name = "luminus_terms"

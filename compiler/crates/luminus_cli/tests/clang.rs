@@ -7,7 +7,6 @@
 //!
 //! What `clang` writes goes under `compiler/target/tmp`.
 
-use luminus_backend::Target;
 use luminus_backend::code::{
     Comparison, Convention, Cycle, Declared, Function, FunctionBuilder, FunctionFacts, MachineType,
     Program, Range, ScalarFacts, Width, define,
@@ -15,6 +14,7 @@ use luminus_backend::code::{
 use luminus_backend::llvm::llvm_text;
 use luminus_cli::{Linked, Output, clang};
 use luminus_structures::Id;
+use luminus_target::Target;
 use std::path::PathBuf;
 
 const WORD: MachineType = MachineType::Integer(Width::Bits64);
