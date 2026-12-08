@@ -1612,23 +1612,6 @@ to their binders for five holes. Each of its meetings under
 0.2 s, and the twelve costliest pieces of `memory/` are all its: the
 folder takes ten minutes where `tokens/` takes three. Not read further.
 
-## A copy of the live list across a claim
-
-Three copies of the live list are kept and read later: a meeting's
-`starts`, read at its first end; what crosses, read at each later end;
-and the tokens a join point carries, read at each row that calls it
-(`luminus_checker`, `meeting.rs`, `paths_begin`; `crossing.rs`,
-`fixed`; `shared_bodies.rs`). A copy goes stale where a part walked
-later, standing before its point, is taken up after it and spends a
-token the copy holds. What crosses is made after the press, where no
-request on the path waits. The starts and the carried tokens are made
-before it: a request before the `match` whose moves wait, its token
-claimed, leaves that token in them, and the press at the first end
-places its moves before the point. Read again at their point (a mark
-of a part walked later, the list asked there), the copies were the same
-at each of 5,281 reads of the quick run and of the five programs
-`pairs.sh` runs whole. No program has the case. Not written yet.
-
 ## A part asked of several pieces, compared by `q <= p`
 
 Where several pieces are held and a request fixes its part, each piece
