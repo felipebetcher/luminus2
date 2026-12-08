@@ -163,7 +163,11 @@ prototype of the declared function that plays it, and carries only the
 facts its text gives (`lower/rows.rs`). A byte and an 8-bit integer go
 between each other by `bits`, a `bitcast` of `i8` to `i8`; the number of
 an address is `ptrtoint`, which exposes more than `address` does, as
-LLVM 21 has no `ptrtoaddr`.
+LLVM 21 has no `ptrtoaddr`. A row of `floats.lus` reads its precision
+the same way and is one float instruction or intrinsic with no flag of
+fast math, as no sentence of the library gives one. A row of `simd.lus`
+is the operation of integers at the vector type its prototype carries,
+or `splat`, a lane read or written, a mask, `select` or a reduction.
 
 **Data.** Read-only constants and string literals, each object once by
 its bytes and the addresses inside it; cells of static memory; declared
