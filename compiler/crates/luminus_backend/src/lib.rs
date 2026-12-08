@@ -19,8 +19,9 @@
 //!   backend tells LLVM as `noalias`, `readonly`, `dereferenceable` and
 //!   `nonnull`. None changes what a program means, and `luminus build
 //!   --no-attributes` drops them.
-//! - The backend lays out types by its own code and refuses to build where
-//!   it differs from a `layout` that computes (LUS9003), a defect of the
-//!   compiler.
+//! - A type is laid out by the rules' `layout` alone, which the backend
+//!   reads from the erased copies. What finds a wrong layout is `clang`:
+//!   the offsets and sizes of each type a C program can name are compared
+//!   with what `clang` gives them, on each target.
 //!
 //! tidy(costless): no code yet: what the backend decides for the target

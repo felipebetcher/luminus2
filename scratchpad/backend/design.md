@@ -5,13 +5,14 @@ is built yet. This document is to be read whole and decided from.
 
 ## Bottom line
 
-- **The old backend.** Write its lowering again. Port the parts under the
-  lowering, which never read the old core: the runtime IR, the LLVM
-  emitter, the C ABI and the driver of `clang`. 67 of its fixes went into
-  the lowering, which read the old core terms and repeated rules the new
-  compiler holds once (erasure, instances, layout). The parts under it
-  import only one another and took 23 fixes in all, 9 of them made
-  together with the lowering.
+- **The old backend.** Nothing of it is copied or ported; it is evidence
+  only. The lowering read the old core terms and repeated rules the new
+  compiler holds once (erasure, instances, layout): 67 of its fixes went
+  there. The code form gets a design of its own (B.5 of
+  `scratchpad/plan.md`), and the LLVM emitter, the C ABI and the driver
+  of `clang` are written here, each read against what `clang` does.
+- **The layout.** One, the rules' `layout(T)`, read from the erased
+  copies, and checked against `clang`'s `offsetof` and `sizeof`.
 - **How LLVM is reached.** The backend writes LLVM IR as text and hands it
   to `clang -O2`, which optimizes, assembles and links. The compiler links
   no LLVM library. This machine needs nothing more: `/usr/bin/clang` is
@@ -43,8 +44,9 @@ is built yet. This document is to be read whole and decided from.
   them and throws them away. One copy for each instance (`failing.md`, E4). What
   a scalar is in the machine, which the rules' `Layout` does not say. Later,
   the facts of accesses that `noalias` needs.
-- **The moves.** Six, about 30,000 lines in all: 4,000 to 5,000 in the
-  rules and the command, the rest in the backend. The first program,
+- **The moves.** Six. Move 1 is about 4,000 to 5,000 lines in the rules
+  and the command; moves 2 to 6 are not sized until the code form's
+  design (B.5). The first program,
   `hello.lus`, runs at the end of move 2. `binary_search.lus` runs at the
   end of move 3, and runs as fast as its C at the end of move 4.
 
@@ -118,32 +120,27 @@ earlier loads on arm64".
   erased copies (section 3). Its rules are worth reading as a list of the
   cases met: a loop meets its back edges in one block, a tail call inside
   a cycle is a jump, a value of more than 4,096 leaves is held in a slot.
-- **Port: the code form.** `rir.rs` and `rir/verify.rs`: the types,
-  instructions and verifier are target-level and hold. Rename to whole
-  words (`Ty`, `Lay`, `dec`, `FuncId` and `Rmw` break `CLAUDE.md`'s rule
-  on names), and drop the references to `lang.md` sections that no longer
-  exist. Keep `print`, which serves `luminus dump code`. Leave `parse`
-  (4,557 lines) and `interp` (2,380 lines) until a test needs them: here
-  a test is a Luminus program (`tests/CLAUDE.md`). The interpreter's
-  strict mode is the strongest check that a fact is true. It is a later
-  choice (section 7).
-- **Port: the LLVM emitter, the ABI and the driver.** `llvm/`, `abi/` and
-  `driver.rs` hold what the target asks, and each was checked against
-  `clang` (`abi/mod.rs` header: "`clang` is the specification here";
-  `tests/lus_backend/abi.rs` compares each answer with the `declare` line
-  `clang -S -emit-llvm` writes, on both triples).
-- **Do not port: `layout.rs`.** The new `lib.rs` says the backend lays out
-  types by its own code and refuses to build where that differs from
-  `layout` (LUS9003). The design here reverses that line. The rules' `layout(T)`
-  is computed at every copy anyway (`copies.rs`: "a binder that runs ...
-  has a layout"). The `Layout` of the prelude holds offsets, tags, the
-  niche and its values (`library/prelude.lus`, `Layout`), so the backend
-  reads it from the erased copies. A second layout in Rust is a second
-  copy of a rule. What finds a wrong layout is the comparison with the C
-  compiler, which the old tests already made (`tests/lus_backend/layout.rs`
-  prints `offsetof` through `clang`). That test is kept.
-- **Port: the benchmarks.** `bench/*.lus` and `bench/*.c` with
-  `run.sh`, once the programs are written in the new language.
+- **Nothing else is copied or ported.** The rest of the old backend is
+  evidence, read for the cases it met and the faults it fixed, and
+  nothing of its code is taken. The new backend's parts are designed and
+  written here:
+  - **The code form** gets its own design (B.5). The old runtime IR is
+    one answer to read beside MLton's SSA and Cranelift's blocks.
+  - **The LLVM emitter, the C ABI and the driver** are written here. Each
+    is checked as the old ones were, against `clang`: an answer of the
+    ABI against the `declare` line `clang -S -emit-llvm` writes, on both
+    triples (the old `abi/mod.rs` header: "`clang` is the specification
+    here").
+  - **The layout is the rules' alone.** The rules' `layout(T)` is
+    computed at every copy anyway (`copies.rs`: "a binder that runs ...
+    has a layout"). The `Layout` of the prelude holds offsets, tags, the
+    niche and its values (`library/prelude.lus`, `Layout`), so the
+    backend reads it from the erased copies. A second layout in Rust
+    would be a second copy of a rule. What finds a wrong layout is a
+    comparison with the C compiler: for each type a C program can name,
+    `offsetof` and `sizeof` printed through `clang`.
+  - **The benchmarks** are written again in the new language, with
+    their C beside them.
 
 ## 2. How LLVM is reached
 
@@ -238,8 +235,9 @@ Text IR, given to `clang -O2`. The reasons:
   C; whoever emits LLVM does (read: `qbe/doc/llvm.txt`, "LLVM does NOT
   provide full C compatibility for you"; rustc's
   `rustc_target/src/callconv`, `aarch64.rs` 209 lines and `x86_64.rs`
-  338; the old `abi/mod.rs` header). For our two targets that is the old
-  `abi/`, 1,691 lines, ported with its comparison against `clang`. Emitting
+  338; the old `abi/mod.rs` header). For our two targets that is a
+  classification written here (the old `abi/` took 1,691 lines), checked
+  against `clang`. Emitting
   C would get it free; it is the one thing C would give that LLVM does
   not.
 
@@ -319,7 +317,8 @@ pays nothing for it.
 
 ### The code form
 
-The old runtime IR, renamed: first order, monomorphic, SSA with block
+Its design is B.5 of `scratchpad/plan.md`, and is not made here. What
+the lowering needs of it: first order, monomorphic, SSA with block
 parameters. A value is its scalars: a record is its leaves, and a
 variant is its tag and its leaves. A value of more than 4,096 leaves is
 held in a slot and passed by its address (`luminus_backend` `lib.rs`).
@@ -573,7 +572,9 @@ written again.
 
 ## 6. The moves
 
-Sizes are estimates from the old code, scaled for what the rules now do.
+Move 1's size is an estimate; its rows are sized from the reading of
+`copies.rs` ("The erased copies, read"). Moves 2 to 6 are not sized
+until the code form's design (B.5).
 
 **Move 1. The build and the erased copies.** First, alone, B11:
 `luminus build` checks the root as a build (`luminus_cli`:
@@ -588,28 +589,28 @@ keeps its copies with no error. Size: about 4,000 to 5,000 lines in 12
 to 16 files (`luminus_rules`, `luminus_copies`, `luminus_cli`,
 `compiler/architecture.md`, the tidy's walls).
 
-**Move 2. The first program runs.** The code form, ported and renamed
-(`code.rs`, `code/verify.rs`, `code/print.rs`: the subset of integers,
-addresses, calls and returns). The lowering of sequences, calls, string
+**Move 2. The first program runs.** The code form of B.5, its verifier
+and its printer, for the subset of integers, addresses, calls and
+returns. The lowering of sequences, calls, string
 literals and declared C functions taking scalars. The LLVM emitter and
-the driver, ported for that subset. `main` as the C `main`. A mark for
+the driver, written for that subset. `main` as the C `main`. A mark for
 the runner, of what a built program prints and its exit status, and
 `tests/CLAUDE.md` to say it. A run with no `clang` fails; it never
 passes.
 Ends at: `luminus run --root std=library examples/hello.lus` prints
-`hello` and `world`. Size: about 5,000 to 6,000 lines, 12 files.
+`hello` and `world`. Not sized until B.5.
 
 **Move 3. Control, values, memory.** The table of instructions of
 `fixed_integers.lus` (by roles). `match` as a `switch`. Variants as
 scalars in the tag, niche and untagged shapes. Loops in place, with one
 end of a turn. Join points and labels. Calls between copies. Tail calls
 in cycles (`tailcc`, `musttail`). `Pointer`, `read`, `write`, `index`,
-`slice`, `alloca`, cells, array literals. The C ABI for structs, ported
-from `abi/` with its comparison against `clang`. Constants in read-only
+`slice`, `alloca`, cells, array literals. The C ABI for structs, written
+here and checked against `clang`. Constants in read-only
 data.
 Ends at: `binary_search.lus` runs, and so do `bits`, `widths`, `words`,
 `tagged`, `table`, `slots`, `same_cell`, `lend`, `error` and `heap`.
-Size: about 9,000 to 11,000 lines.
+Not sized until B.5.
 
 **Move 4. As fast as C.** The pass that puts a matched callee in place.
 The facts from proofs, in one place, with `--no-attributes` and the test
@@ -617,7 +618,7 @@ that runs each program both ways. The measure of section 4, with the
 examples that have a C counterpart and the old `bench/` written again.
 Ends at: `binary_search.lus` at 1.00 of its C or under, in instructions
 retired, as the prototype says it can be. A table of every benchmark
-against C. Size: about 3,000 to 4,000 lines, and the benchmark programs.
+against C. Not sized until B.5.
 
 **Move 5. The rest of `compilation.md`.** Floats, vectors, atomics with
 the arm64 rules, `spawn` and `join`, static cells and declared values,
@@ -627,13 +628,13 @@ elided.
 Ends at: every example builds, and every example that runs on this
 machine runs (`floating`, `lanes`, `counter`, `flag`, `halves`,
 `mutex_counter`, `arc_shared`, `seq_cell`, `exposed`, `files`).
-`register.lus` writes a device, so it is built and not run. Size: about
-8,000 to 10,000 lines.
+`register.lus` writes a device, so it is built and not run. Not sized until
+B.5.
 
 **Move 6. The facts of accesses.** The rule of section 5, item 6, in the
 rules, read by the backend as `noalias`, `readonly` and
 `dereferenceable`. Measured against the benchmarks, with and without.
-Size: about 1,500 to 2,500 lines.
+Not sized until B.5.
 
 Not in a move yet: debug information (DWARF in the same text, positions
 through `luminus_structures::Lines`), running on `x86_64-linux`, which
@@ -650,11 +651,6 @@ costs more than it.
   program. Each has a reason outside it: clang's shape for C, GHC's case
   of a known constructor, and the library's own comment. Move 4 measures
   them on every benchmark.
-- **That reading the rules' layout is right, against `lib.rs`.** `lib.rs`
-  chose a second layout in the backend, checked against the rules'. This
-  design reads the rules' layout and checks against `clang`. If the
-  owner wants two implementations as a cross-check, `layout.rs` ports in
-  about 1,500 lines.
 - **Whether a test of facts needs the interpreter.** Running each program
   with and without facts finds a false fact only where it changes the
   output. The old interpreter's strict mode traps wherever a fact is
