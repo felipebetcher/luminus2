@@ -698,6 +698,80 @@ where the final run places the part; the answers to `before` checked,
 the reason of `written_cell`; and the cost, which reads 1.7 to 2.4 times
 the index's events and is not yet less than the index's.
 
+### Account 4.5: the driver at every point, checked, and its cost
+
+On the branch `feat/search-driver-beside-index`, five commits after
+4.4's. What was read first, in each part:
+
+**The points it did not reach.** The 4,823 questions and the 2,172
+answers were all asked at the end of a record being written, inside a
+part walked apart. None was a part placed elsewhere. They had two
+kinds:
+
+| Kind | Questions | What the final run does there |
+|---|---|---|
+| A class waits at a scope's end (`close`, `whole_by_fields` in `replay/uses.rs`), and the driver stopped | 4,147 at an `EndBranch`, 12 at an `EndFunction` | reads on: the class is decided once the part is taken |
+| A record taken back and made again under the same number, and the driver read the old one (`examples/lanes.lus`) | 664 | reads the new one |
+
+The first now reads on and keeps the class as one that waited
+(`Waited::Unknown`), asked again where the walk decides it. The second
+reads a stamp on each record (`Record.made`), never given twice: a
+record with another stamp is read again. The final run confirms the
+driver's answers of both kinds, so neither is a finding.
+
+**Every answer checked.** The final count checks the driver's answer
+to `path_spent_before`, `path_spent_through_field`,
+`path_opened_into_names` and `path_bound_at` where the index's is
+checked. `on_the_path` and its claim stay unchecked: they choose which
+paths the walk tries, and say nothing the final count reads.
+
+`loops/written_cell.lus`, the 90 `before` answers: the index is right.
+`access` is used at line 13, `mutable a.dereference = i`, in the second
+branch of the `else` (event 107). The token the loop binds for the
+next turn comes after (event 139). The driver read the use as made at
+the join of the two branches: `branches_end` filled the slot with the
+join's time (`fill`, `replay/uses.rs`). That was a defect of the uses'
+clock, and the final count had it too. A use joined at the end of a
+`match` now keeps the time of the last branch that used it
+(`joined_at`). The binding's question read the walk's last event in
+place of its own; it now reads its own (`walked_apart` from `bound`,
+`tokens/stream.lus`).
+
+**The cost counted alone.** `ONE_ACCOUNT_44=alone`: every question
+reads the driver, the index answers none (0 times on the quick run),
+and nothing prints. 1,859.50 G, against 1,404.08 G with the account
+off. Where it went, on the quick run's 212,957 questions:
+
+| Work | Count |
+|---|---|
+| Events read | 394,409: about 190,000 once, 204,400 again after going back |
+| Going back, by cause (times; events read again) | take-up 4,431, 130,935; subject 1,000, 41,664; end of writing 198,210, 21,248; before a part about 847, 7,900; waited 124, 1,793; placed 92, 863; cut 0 |
+| Records looked at for those placed nowhere yet | 2,274,810,113, about 10,700 a question, to find 3.5 |
+
+Running that look twice cost 323 G more, so it was 323 G of the 456 G.
+The structure: the driver keeps only the records it reads. A record
+comes onto the list where it is made, gets its first event or is
+written again, and leaves where it is said or left empty. A cut looks
+at all of them again. 65 lines added, 36 removed. It looks at 7.0 M
+records in all, 33 a question. The quick run alone is now 1,405.56 G:
++0.11% against the account off, +0.15% against 4.4's 1,403.43 G. The
+events read again are about half of those read, and they cost at most
+the 1.49 G the driver alone costs over the index. Reading them once is
+not worth a structure.
+
+| End | Before | After |
+|---|---|---|
+| The driver parts from the final count | 2,180 | 0 |
+| Questions where it does not stand | 4,823 | 0 |
+| Programs that change what they say with its answers used | 1 | 0 |
+| Questions no replay checks | 6 | 2 |
+| The quick run's instructions, the driver alone, against `main` | +32.5% | +0.15% |
+
+The index still parts in 514 answers (all `field`), and the driver is
+right in all 514. `memory/fields.lus` and
+`tokens/an_address_fixed_later.lus`, under `pairs=all` with the driver
+alone, fail 0 checks (6 each without it).
+
 ### The commits, in order
 
 Each leaves `main` passing (the quick run, `pairs.sh` on the folders
