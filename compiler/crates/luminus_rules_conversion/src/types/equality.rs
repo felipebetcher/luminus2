@@ -1037,7 +1037,7 @@ impl<'s> Converting<'_, 's> {
     ) -> Answer<Row> {
         let (mut left, mut right) = (telescopes(self)?, telescopes(self)?);
         let fields = count - parameters;
-        let types = self.machine.values().reserve(fields as usize);
+        let held = self.machine.values().reserve(4 * fields as usize);
         for field in 0..fields {
             let (before, after) = (self.parameter(&left)?, self.parameter(&right)?);
             let one = self.field_of_side(sides[0], field)?;
@@ -1046,18 +1046,24 @@ impl<'s> Converting<'_, 's> {
             // (`cast.rs`), so a field whose type reads no field before it
             // is not cast: the rows of a value many constructors deep then
             // hold no cast inside a cast at each.
-            let seen = if self.one_shape_as_written(before, after)? {
-                one
+            let before = if self.one_shape_as_written(before, after)? {
+                after
             } else {
-                self.cast_value(before, after, one)
+                before
             };
-            let equal = self.equal_at(former, after, seen, other)?;
-            self.machine.values().give(types, field, equal);
+            for (position, value) in [before, after, one, other].into_iter().enumerate() {
+                let at = 4 * field + position as u32;
+                self.machine.values().give(held, at, value);
+            }
             self.give(&mut left, one)?;
             self.give(&mut right, other)?;
         }
         let telescope = telescopes(self)?;
-        let row = RowNode::Fields { types, parameters };
+        let row = RowNode::Sides {
+            former,
+            sides: held,
+            parameters,
+        };
         Ok(Row::Fields(
             self.telescope_with_row(telescope, row),
             parameters,

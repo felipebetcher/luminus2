@@ -80,7 +80,7 @@ pub(crate) const COUNTS: &[(&str, Group, u32)] = &[
     ("decides answered_by_search", Group::Checker, 4),
     ("decides opens_attempt", Group::Checker, 3),
     ("decides bound_equations", Group::Rules, 4),
-    ("decides bound_with_type", Group::Rules, 5),
+    ("decides bound_with_type", Group::Rules, 6),
     ("decides branch_with", Group::Rules, 5),
     ("decides builder_decided", Group::Rules, 3),
     ("decides by_stages", Group::Checker, 1),

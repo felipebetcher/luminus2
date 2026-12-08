@@ -332,6 +332,33 @@ impl<'s> Converting<'_, 's> {
 
     /// The values of a run, each standing under constructors where
     /// `under_constructors`.
+    /// What the proof of the cast of a field of a row of two sides is
+    /// written with (`CastProof::OfRow`): the binders of the fields, what
+    /// the row's binders were given, and the fields of each side before
+    /// the field cast.
+    fn mentions_of_row_proof(
+        &mut self,
+        walk: &mut Walk<'_>,
+        (row, fields, given): (crate::value::Over, crate::value::Closure, Arguments),
+    ) -> Result<Mentions, Wrong> {
+        let Some((_, sides, parameters)) = self.machine.region()[row].sides() else {
+            return Err(Wrong::malformed());
+        };
+        let node = self.machine.region()[fields];
+        let mut mentions = self.mentions_term(walk, node)?;
+        mentions = mentions.and(self.mentions_arguments(walk, given, false)?);
+        for field in 0..given.count().saturating_sub(parameters) {
+            for position in [2, 3] {
+                let Some(value) = self.machine.region().argument(sides, 4 * field + position)
+                else {
+                    return Err(Wrong::malformed());
+                };
+                mentions = mentions.and(self.mentions(walk, value, false)?);
+            }
+        }
+        Ok(mentions)
+    }
+
     fn mentions_arguments(
         &mut self,
         walk: &mut Walk<'_>,
@@ -544,11 +571,20 @@ impl<'s> MentionsForRules<'s> for Converting<'_, 's> {
                             Head::Cast(cast) => {
                                 let cast = check.machine.region()[cast];
                                 let mut mentions = Mentions::No;
+                                let given = match cast.proof() {
+                                    Some(crate::value::CastProof::Given(proof)) => Some(proof),
+                                    Some(crate::value::CastProof::OfRow { row, fields, given }) => {
+                                        let written = (row, fields, given);
+                                        mentions = check.mentions_of_row_proof(walk, written)?;
+                                        None
+                                    }
+                                    None => None,
+                                };
                                 for part in [
                                     Some(cast.from()),
                                     Some(cast.to()),
                                     Some(cast.value()),
-                                    cast.proof(),
+                                    given,
                                     match cast.seen() {
                                         Some(crate::value::Seen::Sized(statement)) => {
                                             Some(statement)

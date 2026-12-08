@@ -325,7 +325,7 @@ pub enum HeadShape<'s> {
         from: Value,
         to: Value,
         value: Value,
-        proof: Option<Value>,
+        proof: Option<crate::value::CastProof>,
         /// Where the cast is a list of cells seen as an array: how it
         /// was written.
         seen: Option<crate::value::Seen>,

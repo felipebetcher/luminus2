@@ -10,8 +10,7 @@ use crate::kernel::entries::{ReadAs, ReadsBack};
 use crate::kernel::layer::LayerReadsForRules;
 use crate::kernel::layer::Typing;
 use crate::kernel::readback::quote::Escape;
-use crate::kernel::readback::quote::Target;
-use crate::kernel::readback::quote::quote_naming;
+use crate::kernel::readback::quote::quote_stated;
 use crate::kernel::reads::TypingReads;
 use crate::kernel::scope::Sequence;
 use crate::kernel::steps::in_attempt::InAttempt;
@@ -88,7 +87,7 @@ impl<'s> Typing<'_, 's> {
     /// # Errors
     ///
     /// `Malformed` where `naming` gives no local for such a level.
-    fn environment_naming(
+    pub(super) fn environment_naming(
         &mut self,
         naming: &[(crate::value::Local, luminus_terms::BinderLevel)],
     ) -> Result<Environment, Wrong> {
@@ -471,8 +470,16 @@ impl<'s> WritesForRules<'s> for Typing<'_, 's> {
         type_: Value,
         naming: &[(crate::value::Local, luminus_terms::BinderLevel)],
     ) -> Result<Term, Refusal> {
-        match quote_naming(self, value, Target::Here, naming, &mut Vec::new()) {
-            Ok(term) => Ok(term),
+        match quote_stated(self, value, naming) {
+            // The casts of rows the quote wrote with their proofs are
+            // read by the rules of `cast` and of `ap` (`RowCast`).
+            Ok((term, casts)) => {
+                for cast in casts {
+                    let read = ReadAs::Checked(cast.to);
+                    let _read = self.read_at(cast.term, cast.environment, read, false)?;
+                }
+                Ok(term)
+            }
             Err(Escape::Waits(on)) => {
                 // The entry stands where the writer does, under the
                 // rule's binders, which its scope holds; its value is

@@ -743,13 +743,15 @@ impl Elimination {
 
 /// A value of the type `from` seen at the type `to`. The proof that the
 /// two are equal is kept for whoever writes the cast back as a term, and
-/// no rule reads it: a cast that a rule made on the way has none.
+/// no rule reads it: a cast that a rule made on the way has none, but
+/// the cast of a field of the row of an `Equal`, which says where its
+/// proof comes from.
 #[derive(Clone, Copy, Debug)]
 pub struct CastNode {
     pub(crate) from: Value,
     pub(crate) to: Value,
     pub(crate) value: Value,
-    pub(crate) proof: Option<Value>,
+    pub(crate) proof: Option<CastProof>,
     /// Of a list of cells seen as an array, a cast from the array type to
     /// itself, and how it was written, so that it is written back so.
     pub(crate) seen: Option<Seen>,
@@ -763,7 +765,7 @@ impl CastNode {
         from: Value,
         to: Value,
         value: Value,
-        proof: Option<Value>,
+        proof: Option<CastProof>,
         seen: Option<Seen>,
     ) -> Self {
         Self {
@@ -783,7 +785,7 @@ impl CastNode {
 
     #[inline]
     #[must_use]
-    pub fn proof(&self) -> Option<Value> {
+    pub fn proof(&self) -> Option<CastProof> {
         self.proof
     }
 
@@ -804,6 +806,27 @@ impl CastNode {
     pub fn value(&self) -> Value {
         self.value
     }
+}
+
+/// Where the proof of a cast comes from.
+#[derive(Clone, Copy, Debug)]
+pub enum CastProof {
+    /// The proof the cast was written with.
+    Given(Value),
+    /// The cast of the field of the left side to the type the field has
+    /// under the right side's fields before it, in the row of an `Equal`
+    /// over the fields of a tuple type or of a constructor
+    /// (`RowNode::Sides`). Its proof is `ap` of the field's type, a
+    /// function of the fields before it, at the equalities of those
+    /// fields, which no value holds and the quote writes. `fields` is the
+    /// closure the fields are the binders of, and `given` what the row's
+    /// binders were given: the parameters, then the equalities of the
+    /// fields before.
+    OfRow {
+        row: Over,
+        fields: Closure,
+        given: Arguments,
+    },
 }
 
 /// How a list of cells seen as an array was written: its value is the
@@ -865,7 +888,7 @@ impl RowNode {
                 left,
                 right,
             } => Some((former, left, right)),
-            Self::Fields { .. } | Self::Over { .. } => None,
+            Self::Fields { .. } | Self::Sides { .. } | Self::Over { .. } => None,
         }
     }
 
@@ -875,7 +898,21 @@ impl RowNode {
     pub fn fields(self) -> Option<(Arguments, u32)> {
         match self {
             Self::Fields { types, parameters } => Some((types, parameters)),
-            Self::Pointwise { .. } | Self::Over { .. } => None,
+            Self::Pointwise { .. } | Self::Sides { .. } | Self::Over { .. } => None,
+        }
+    }
+
+    /// A row of the fields of two sides: the `Equal`, the run of four
+    /// values for each field, and how many parameters are given. O(1).
+    #[must_use]
+    pub fn sides(self) -> Option<(RigidNode, Arguments, u32)> {
+        match self {
+            Self::Sides {
+                former,
+                sides,
+                parameters,
+            } => Some((former, sides, parameters)),
+            Self::Pointwise { .. } | Self::Fields { .. } | Self::Over { .. } => None,
         }
     }
 
@@ -890,7 +927,7 @@ impl RowNode {
                 right,
                 part,
             } => Some((former, sort, left, right, part)),
-            Self::Pointwise { .. } | Self::Fields { .. } => None,
+            Self::Pointwise { .. } | Self::Fields { .. } | Self::Sides { .. } => None,
         }
     }
 }
@@ -911,6 +948,21 @@ pub enum RowNode {
     /// `parameters` binders are given: the type of each field is one of
     /// a run of types found when the row was opened.
     Fields { types: Arguments, parameters: u32 },
+    /// Over the fields of a tuple type or of a constructor, whose first
+    /// `parameters` binders are given: the type of each field is the
+    /// `Equal`, at its type under the right side's fields before it, of
+    /// the left side's field cast there and of the right side's field.
+    /// `sides` holds four values for each field: its type under the left
+    /// side's fields before it, under the right side's, and the field of
+    /// each side. A field whose two types are one as written holds the
+    /// second twice, and is not cast. The cast is made where the binders
+    /// before the field are given, so that it says its proof
+    /// (`CastProof::OfRow`).
+    Sides {
+        former: RigidNode,
+        sides: Arguments,
+        parameters: u32,
+    },
     /// A part of the equality of two types of one shape, as a type over
     /// binders of the first type, the second type read with those
     /// binders each cast to the type it has there (`Part`). The two

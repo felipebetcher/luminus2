@@ -623,7 +623,12 @@ impl<'s> State<'s> {
                         from: type_,
                         to: type_,
                         value: self.argument(work, instance, cells.term(), environment)?,
-                        proof: Some(self.argument(work, instance, proof, environment)?),
+                        proof: Some(crate::value::CastProof::Given(self.argument(
+                            work,
+                            instance,
+                            proof,
+                            environment,
+                        )?)),
                         seen: Some(crate::value::Seen::Sized(self.argument(
                             work,
                             instance,
@@ -749,7 +754,12 @@ impl<'s> State<'s> {
                     from: self.argument(work, instance, from, environment)?,
                     to: self.argument(work, instance, to, environment)?,
                     value: self.argument(work, instance, value, environment)?,
-                    proof: Some(self.argument(work, instance, proof.term(), environment)?),
+                    proof: Some(crate::value::CastProof::Given(self.argument(
+                        work,
+                        instance,
+                        proof.term(),
+                        environment,
+                    )?)),
                     seen: None,
                 };
                 self.region.nodes.cast(node)

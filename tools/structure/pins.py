@@ -140,10 +140,14 @@ PINS = [
     ("item_knot", "luminus_names", 6, "a cycle of items not cut yet; the organising steps cut the knots"),
     ("item_knot", "luminus_rules", 10, "a cycle of items not cut yet; the organising steps cut the knots"),
     ("item_knot", "luminus_terms", 2, "a cycle of items not cut yet; the organising steps cut the knots"),
-    ("item_knot", "luminus_rules_typing", 39, "a cycle of items not cut yet; the organising steps cut the knots"),
-    ("item_knot", "luminus_values", 22,
+    ("item_knot", "luminus_rules_typing", 69,
+     "a cycle of items not cut yet; the organising steps cut the knots. The writer reads a cast "
+     "of a row it wrote back with its proof by the driver of a finished term (`stated_value`), "
+     "whose walk reaches the rules that write values back (`matching.rs`)"),
+    ("item_knot", "luminus_values", 23,
      "a recursive data type: the forms of a value (`ValueForm`, held by the struct `Value`) and "
-     "the nodes that hold values (`value.rs`, `nodes/`)"),
+     "the nodes that hold values (`value.rs`, `nodes/`), the proof of a cast among them "
+     "(`CastProof`)"),
     ("item_knot", "luminus_rules_writer", 7, "a cycle of items not cut yet; the organising steps cut the knots"),
     ("items_nobody_names", "luminus_rules_layout", 1,
      "what the layout_nodes! macro writes for each call, which another call reads"),

@@ -96,11 +96,56 @@ impl<'s> Converting<'_, 's> {
                 .argument(types, field)
                 .ok_or(Wrong::malformed());
         }
+        if let Some(row) = telescope.row
+            && let Some((former, sides, parameters)) = self.machine.region()[row].sides()
+        {
+            return self.field_of_sides(telescope, row, (former, sides, parameters));
+        }
         let binder = self.next_binder(telescope)?;
         let instance = self.machine.region()[telescope.closure].instance();
         Ok(self
             .machine
             .evaluate(self.writer, instance, binder.type_, Self::inside(telescope))?)
+    }
+
+    /// The type of the next field of a row of the fields of two sides
+    /// (`RowNode::Sides`): the `Equal`, at the field's type under the
+    /// right side's fields before it, of the left side's field cast there
+    /// and of the right side's field. The cast says its proof: `ap` of
+    /// the field's type over the fields before it, at the equalities the
+    /// telescope was given for them (`CastProof::OfRow`). O(1).
+    fn field_of_sides(
+        &mut self,
+        telescope: &Telescope,
+        row: crate::value::Over,
+        (former, sides, parameters): (RigidNode, Arguments, u32),
+    ) -> Result<Value, Wrong> {
+        let field = telescope
+            .given
+            .checked_sub(parameters)
+            .filter(|field| 4 * *field < sides.count())
+            .ok_or(Wrong::ArgumentCount)?;
+        let region = self.machine.region();
+        let held = |position: u32| region.argument(sides, 4 * field + position);
+        let (Some(before), Some(after), Some(one), Some(other)) =
+            (held(0), held(1), held(2), held(3))
+        else {
+            return Err(Wrong::malformed());
+        };
+        // A field whose two types are one as written holds the second
+        // twice, and is not cast.
+        let seen = if before == after {
+            one
+        } else {
+            let proof = crate::value::CastProof::OfRow {
+                row,
+                fields: telescope.closure,
+                given: self.given(telescope),
+            };
+            let cast = crate::value::CastNode::new(before, after, one, Some(proof), None);
+            self.machine.values().cast(cast)
+        };
+        self.equal_at(former, after, seen, other)
     }
 
     /// Gives the next binder a new variable of its type.

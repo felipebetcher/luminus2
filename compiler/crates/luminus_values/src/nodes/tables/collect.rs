@@ -367,7 +367,14 @@ impl CastNode {
         visitor.value(&mut self.from);
         visitor.value(&mut self.to);
         visitor.value(&mut self.value);
-        optional(&mut self.proof, visitor);
+        match &mut self.proof {
+            Some(crate::value::CastProof::Given(proof)) => visitor.value(proof),
+            Some(crate::value::CastProof::OfRow { fields, given, .. }) => {
+                visitor.closure(fields);
+                visitor.arguments(given);
+            }
+            None => {}
+        }
         if let Some(crate::value::Seen::Sized(statement)) = &mut self.seen {
             visitor.value(statement);
         }

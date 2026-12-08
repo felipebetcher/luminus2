@@ -48,6 +48,13 @@
 //! stands at the depth of the unknown's scope and each variable is checked
 //! against that scope in O(1) (`luminus_checker_state`, `checker.rs`).
 //!
+//! A cast of a field of the row of an `Equal` says where its proof comes
+//! from, and is written with the proof: `ap` of a family the quote writes,
+//! the field's type as a function of the tuple of the fields before it,
+//! along the tuple of their equalities (`cast_of_row`). No rule made that
+//! term, so the writer reads it by the rules of `cast` and of `ap`
+//! (`stated_value`).
+//!
 //! A value written where the rules infer, as what an elimination takes
 //! apart, is of the class of a term that infers (`luminus_terms`,
 //! `inferable.rs`): a local written as its value that only checks, and the
@@ -60,8 +67,9 @@
 //! callee, and for each such call what it names and its shape; the class of a term written where the rules infer,
 //! O(the statements down the results of its sequences); a case written
 //! over its variable again adds the values of the frames copied, and a
-//! neutral opened to leave a scope what it opens to, once. Space: the
-//! term, and the neutrals that escaped.
+//! neutral opened to leave a scope what it opens to, once; the cast of a
+//! field of a row, the fields before it.
+//! Space: the term, and the neutrals that escaped.
 
 use crate::kernel::entries::OpenEntriesForRules;
 use crate::kernel::readback::shape::ShapeForRules;
@@ -70,6 +78,7 @@ use crate::kernel::reads::TypingReads;
 use crate::kernel::types::TypesForRules;
 use luminus_rules_block_in_work::layer::HoldsWork;
 use luminus_rules_conversion::layer::HoldsConverting;
+use luminus_rules_conversion::rules_only::EqualityForRules;
 use luminus_rules_conversion::rules_only::KnownForRules;
 use luminus_rules_conversion::rules_only::LevelForRules;
 use luminus_rules_conversion::rules_only::NumberLayersForRules;
@@ -256,6 +265,19 @@ struct Quote {
     /// key of a copy, whose code does not read universe levels
     /// (`quote_over_variables`).
     unsited: bool,
+    /// The casts of fields of rows written with their proofs, where the
+    /// quote may write them (`quote_stated`); none elsewhere, where such
+    /// a cast escapes.
+    casts: Option<Vec<RowCast>>,
+}
+
+/// A cast of a field of a row the quote wrote with its proof
+/// (`cast_of_row`), which no rule made: whoever writes the term reads it
+/// by the rules, at the type it casts to, in the environment beside it.
+pub(super) struct RowCast {
+    pub(super) term: Term,
+    pub(super) to: Value,
+    pub(super) environment: Environment,
 }
 
 /// The calls a decided goal writes as binders of its own, each judged
@@ -336,6 +358,7 @@ pub fn quote_settled<'s>(
         lifted: None,
         running: 0,
         unsited: false,
+        casts: None,
     };
     let computing = check
         .machine
@@ -358,6 +381,36 @@ pub fn quote_naming<'s>(
     naming: &[(Local, BinderLevel)],
     named: &mut Vec<Local>,
 ) -> Result<Term, Escape> {
+    quote_with_casts(check, value, (target, naming), named, None).map(|(term, _)| term)
+}
+
+/// A value written as a term of the scope now, where each of the locals
+/// of `naming` is written as the binder at the level beside it, as
+/// `quote_naming` writes it, and a cast of a field of a row with its
+/// proof: those casts come back with the term, for the writer to read
+/// (`stated_value`).
+pub(super) fn quote_stated<'s>(
+    check: &mut Typing<'_, 's>,
+    value: Value,
+    naming: &[(Local, BinderLevel)],
+) -> Result<(Term, Vec<RowCast>), Escape> {
+    let named = &mut Vec::new();
+    quote_with_casts(
+        check,
+        value,
+        (Target::Here, naming),
+        named,
+        Some(Vec::new()),
+    )
+}
+
+fn quote_with_casts<'s>(
+    check: &mut Typing<'_, 's>,
+    value: Value,
+    (target, naming): (Target, &[(Local, BinderLevel)]),
+    named: &mut Vec<Local>,
+    casts: Option<Vec<RowCast>>,
+) -> Result<(Term, Vec<RowCast>), Escape> {
     let mut state = Quote {
         target,
         hidden: Vec::new(),
@@ -377,10 +430,11 @@ pub fn quote_naming<'s>(
         lifted: None,
         running: 0,
         unsited: false,
+        casts,
     };
     let term = state.write(check, value);
     named.append(&mut state.named);
-    term
+    Ok((term?, state.casts.unwrap_or_default()))
 }
 
 /// Writes a value as a term of the scope of an unknown, where the builder
@@ -413,6 +467,7 @@ pub fn quote_within<'s>(
         lifted: None,
         running: 0,
         unsited: false,
+        casts: None,
     }
     .write(check, value)
 }
@@ -452,6 +507,7 @@ pub fn quote_closed<'s>(
         lifted: Some(std::mem::take(lifted)),
         running: 0,
         unsited: false,
+        casts: None,
     };
     let written = quote.write(check, value);
     if let Some(back) = quote.lifted {
@@ -488,6 +544,7 @@ pub fn quote_renamed<'s>(
         lifted: None,
         running: 0,
         unsited: false,
+        casts: None,
     }
     .write(check, value)
 }
@@ -531,6 +588,7 @@ pub fn quote_over_spine<'s>(
         lifted: None,
         running: 0,
         unsited: false,
+        casts: None,
     };
     let builder = Quote::builder(check);
     let depth = builder.unknown_depth(unknown);
@@ -590,6 +648,7 @@ pub fn quote_over_locals<'s>(
         lifted: None,
         running: 0,
         unsited: false,
+        casts: None,
     };
     let depth = Quote::builder(check).depth();
     let term = state.binders_after(check, type_, Binders::FunctionType, closed);
@@ -637,6 +696,7 @@ pub fn quote_over_variables<'s>(
         lifted: None,
         running: 0,
         unsited: true,
+        casts: None,
     };
     let depth = Quote::builder(check).depth();
     let term = state.over_variables(check, values, variables);
@@ -699,6 +759,7 @@ pub fn quote_abstracting<'s>(
         lifted: None,
         running: 0,
         unsited: false,
+        casts: None,
     };
     state.through = through.iter().copied().collect();
     let family = state.write(check, type_)?;
@@ -1715,6 +1776,151 @@ impl Quote {
         Ok(builder.bound_with_type(term, type_term))
     }
 
+    /// The cast of a field of a row of two sides (`CastProof::OfRow`),
+    /// written with its proof (`language/theory.md`, Equality): `ap` of
+    /// the family, a function of the tuple of the fields before the field
+    /// to the field's type there, at the tuples of the two sides' fields
+    /// before it, along the tuple of the equalities given for them. No
+    /// rule made the term: it is kept for the writer to read by the rules
+    /// of `cast` and of `ap` (`RowCast`), and written only where the
+    /// quote keeps such casts, in the scope now: elsewhere it escapes, as
+    /// a cast with no proof does. O(the fields before the field, each
+    /// written).
+    // tidy(decides bound_with_type): the family of the `ap` of a cast of a row, at its function type,
+    // and the tuple of the equalities before the field, at their `Equal`
+    fn cast_of_row<'s>(
+        &mut self,
+        check: &mut Typing<'_, 's>,
+        (from, to, value): (Value, Value, Value),
+        (row, fields, given): (crate::value::Over, crate::value::Closure, Arguments),
+    ) -> Result<Term, Escape> {
+        if self.casts.is_none()
+            || !matches!(self.target, Target::Here)
+            || self.defines
+            || self.read.is_some()
+        {
+            return Err(Escape::OutOfScope);
+        }
+        let Some((former, sides, parameters)) = check.machine.region()[row].sides() else {
+            return Err(Wrong::malformed().into());
+        };
+        let field = given
+            .count()
+            .checked_sub(parameters)
+            .ok_or(Wrong::malformed())?;
+        let held = |check: &mut Typing<'_, 's>, run, position| {
+            check
+                .machine
+                .region()
+                .argument(run, position)
+                .ok_or(Wrong::malformed())
+        };
+        let opened = |check: &mut Typing<'_, 's>| -> Result<luminus_rules_conversion::telescope::Telescope, Escape> {
+            let mut telescope = check.converting().telescope_of(fields)?;
+            for position in 0..parameters {
+                let parameter = held(check, given, position)?;
+                check.converting().give(&mut telescope, parameter)?;
+            }
+            Ok(telescope)
+        };
+        // The tuple type of the fields before the field.
+        let mut telescope = opened(check)?;
+        let bound = self.bound.len();
+        let mut binders = Vec::with_capacity(field as usize);
+        for _ in 0..field {
+            let shape = check.binder_shape(&telescope)?;
+            let type_ = check.converting().parameter(&telescope)?;
+            let type_ = check.nested(|check| self.value(check, type_));
+            let local = check.converting().bind(&mut telescope)?;
+            let builder = Self::builder(check);
+            let variable = builder.bind();
+            self.bound.push((local, variable.level()));
+            let name = shape.name.map(|name| builder.name(&name));
+            binders.push((
+                variable,
+                Binder {
+                    type_: type_?,
+                    name,
+                    mark: shape.mark,
+                    constant: shape.constant,
+                    default: Default::Written,
+                },
+            ));
+        }
+        self.bound.truncate(bound);
+        let before = Self::builder(check).tuple_type(&binders).term();
+        let environment = check.environment_naming(&self.bound)?;
+        let before_type = check.working().evaluate(before, environment)?;
+        // The family, over a variable of that type: the field's type with
+        // the fields before read from the variable.
+        let tuple = check.machine.values().local(before_type);
+        let mut inside = opened(check)?;
+        for position in 0..field {
+            let projected = check
+                .machine
+                .project(check.writer, Value::local(tuple), position)?;
+            check.converting().give(&mut inside, projected)?;
+        }
+        let field_type = check.converting().parameter(&inside)?;
+        let Some(sort) = check.type_of_value(field_type)? else {
+            return Err(Wrong::malformed().into());
+        };
+        let binder = |type_| Binder {
+            type_,
+            name: None,
+            mark: Some(luminus_terms::Class::Ghost),
+            constant: false,
+            default: Default::Written,
+        };
+        let erased = luminus_terms::Kinded::Is(Kind::Erased);
+        let mut over_tuple = |check: &mut Typing<'_, 's>, value| {
+            let variable = Self::builder(check).bind();
+            self.bound.push((tuple, variable.level()));
+            let written = check.nested(|check| self.value(check, value));
+            self.bound.truncate(bound);
+            Ok::<_, Escape>((variable, written?))
+        };
+        let (variable, body) = over_tuple(check, field_type)?;
+        let family = Self::builder(check).function(erased, &[(variable, binder(before))], body);
+        let (variable, sort) = over_tuple(check, sort)?;
+        let builder = Self::builder(check);
+        let family_type = builder.function_type(erased, &[(variable, binder(before))], sort);
+        let family = builder.bound_with_type(family, family_type.term());
+        // The two sides' fields before the field, and their equalities.
+        let tuple_of = |check: &mut Typing<'_, 's>, run, start, step| {
+            let mut values = Vec::with_capacity(field as usize);
+            for position in 0..field {
+                values.push(held(check, run, start + step * position)?);
+            }
+            let values = check.converting().values(&values);
+            Ok::<_, Wrong>(check.machine.values().tuple(values))
+        };
+        let left = tuple_of(check, sides, 2, 4)?;
+        let right = tuple_of(check, sides, 3, 4)?;
+        let equalities = tuple_of(check, given, parameters, 1)?;
+        let proved = check
+            .converting()
+            .equal_at(former, before_type, left, right)?;
+        let mut part =
+            |check: &mut Typing<'_, 's>, value| check.nested(|check| self.value(check, value));
+        let (left, right) = (part(check, left)?, part(check, right)?);
+        let (equalities, proved) = (part(check, equalities)?, part(check, proved)?);
+        let (from, to_written) = (part(check, from)?, part(check, to)?);
+        let value = part(check, value)?;
+        let builder = Self::builder(check);
+        let proof = builder.bound_with_type(equalities, proved);
+        let proof = builder.ap(family, left, right, proof);
+        let cast = builder.cast(from, to_written, proof, value).term();
+        let environment = check.environment_naming(&self.bound)?;
+        let written = RowCast {
+            term: cast,
+            to,
+            environment,
+        };
+        self.casts.get_or_insert_default().push(written);
+        Ok(cast)
+    }
+
     fn unknown<'s>(
         &mut self,
         check: &mut Typing<'_, 's>,
@@ -1938,9 +2144,19 @@ impl Quote {
                     if let Some(Seen::Array) = seen {
                         return self.array(check, to, value);
                     }
-                    // A cast a rule made on the way holds no proof: no
-                    // term says it.
-                    let proof = proof.ok_or(Escape::OutOfScope)?;
+                    let proof = match proof {
+                        Some(crate::value::CastProof::Given(proof)) => proof,
+                        Some(crate::value::CastProof::OfRow { row, fields, given }) => {
+                            return self.cast_of_row(
+                                check,
+                                (from, to, value),
+                                (row, fields, given),
+                            );
+                        }
+                        // A cast a rule made on the way holds no proof: no
+                        // term says it.
+                        None => return Err(Escape::OutOfScope),
+                    };
                     let mut part = |check: &mut Typing<'_, 's>, value| {
                         check.nested(|check| self.value(check, value))
                     };

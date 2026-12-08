@@ -21,9 +21,8 @@ would touch, a guess from the reading, not a fix tried.
 | B20 | A loop bound with no type inside a block or a loop, its type fixed by what follows | LUS9003 at `decision.rs:407` in a block; LUS4018 in a loop | not read | unknown | needs reading | neither |
 | B2 | M2: an entry that waits for its type and holds a call | LUS4008; now with a program | read: the place of the search for `read = _` holds its moves, so `settle_reserved` makes the whole place a new value | 3 to 5 files, 200 lines or more | the first design built and proved wrong (a part known alone leaves a later part typed by the name); designed again in the entry: the name's projections compute from a value kept on its node, as a field left to a call | a cache: the answer follows when an unknown is solved |
 | B3 | R: a record opened into names before a loop that reads it whole | LUS4018, the same | read: `loops/handed.rs`, `handed_locals` | 2 files, about 100 lines | needs a design | neither |
-| B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | read: `sliced.rs`, `cut_by`, and `request.rs`, `decided`: no equation of two addresses of two types | 4 or 5 files, past 400 lines by the reading | designed (`b6-design.md`); waits on B15 | neither |
+| B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | read: `sliced.rs`, `cut_by`, and `request.rs`, `decided`: no equation of two addresses of two types | 4 or 5 files, past 400 lines by the reading | designed (`b6-design.md`) | neither |
 | B9 | A turn that ticks a log of the program's own monoid, then `spend` | LUS2001, the same | read in part: `log_entries.rs`, `as_join` | 2 or 3 files, unknown | needs a design | a cache: one term, two values by when it was evaluated |
-| B15 | `(e, .Reflexivity)` given where the equality of two such tuples is asked | LUS9003 at `writes.rs:512` | read: `fields_row` casts a field with no proof, which `construct` writes back through `written_back` | 5 files, 300 to 500 lines | the design of F.8 proved wrong: the proof is an `ap` whose family no rule can make; designed again below | neither |
 | C5 | A value whose type waits, a token in scope at its meeting, and a later statement that asks the token | LUS4018 there, where the text says LUS2025 or LUS2002 of the value first | probed: the token waits at the meeting of the value until its type is known | unknown | needs reading | neither |
 | C6 | A `match` on a comparison of two numbers with no type, given to a `break` | LUS9003, "this reads what is not known yet", where the text says LUS2002 | not read | unknown | needs reading | neither |
 | C7 | A request in a loop's body that asks the index at a log as it was at the entry, where a call of the loop adds to the log | LUS2001 at the call that adds | read: the end of the request's statement keeps the part (`kept_where_requests_wait`); a request left to wait breaks the reading of the next call's path (probed) | 3 files or more | needs a design | neither |
@@ -175,8 +174,9 @@ proof of the equation; written by hand with the prelude's `cast`, the
 rules refused it twice: decided equality did not prove `(r, .Reflexivity)`
 equal to `(m, e)`, which it now does (`tuple_head` reads a tuple's
 positions as a constructor's), and the tuple of their equality written
-out is a fault of the compiler (B15). The checker's cast would be checked
-by the same rules, so B15 comes first. What grew: the family over the
+out is accepted (`tests/equality/the_equality_of_two_tuples_written_out.lus`):
+the quote writes the cast of a field with `ap` of its family, and the
+writer reads it by the rules of `cast` and `ap`. What grew: the family over the
 pair written as a solved hole (a tuple type of a value, its fields read
 in its body, a `cast` and a `congruence` inside), the two tuples and
 their proof named in front, a cast in front from planned casts, and the
@@ -313,71 +313,6 @@ lacks constructors (`declarations.rs`, `former_ends`, `former_owed`):
 
 The tests: the program above, accepted; with `Kept(byte: u8)`, LUS2014
 at the `match`.
-
-## Messages and warnings
-
-### B15. The equality of two such tuples written out
-
-LUS9003, "what the compiler reads at
-`luminus_rules_typing/src/kernel/readback/writes.rs:512` is malformed",
-at `.Reflexivity` in `equal = (e, .Reflexivity)`. The text accepts it:
-the equality at a tuple type is the tuple of the equalities of the
-fields, "the field of `a` is cast along `ap` of its type over the
-earlier fields" (theory.md, Equality), here a proof of `r == m`, and
-"Two proofs of one proposition convert" (theory.md, Conversion).
-
-Read, with the trace of the fault: `construct`
-(`luminus_checker`, `constructors.rs`) checks `.Reflexivity` against
-the row's second field, `Equal(T = r == m, cast(...), e)`, and takes its
-parameters from that type through `written_back`. The cast there is the
-one `fields_row` (`luminus_rules_conversion`, `equality.rs`) made with no
-proof (`cast_value`), since the row's types are one run of values found
-when the row is opened (`RowNode::Fields`), over no binder. The quote
-refuses a cast with no proof, "no term says it" (`quote.rs`), and
-`stated_value` makes that the fault. `give_cast`, the rows of two types
-of one shape, makes the same cast. Given in the field as `_`, or at the
-top as `e == f`, it passes: nothing is written back.
-
-The fix at the cause: the row of the fields is a telescope over the
-equalities of the fields before each, and each field's cast is along a
-proof a term says. F.8 was designed so, in 3 files of conversion and of
-the values, and that design proved wrong in where the proof comes from.
-The proof that the field's type under the left side's fields is the one
-under the right side's is `ap` of a family, a function of one binder, the
-tuple of the fields before it, to the field's type there, at the tuple
-of the equalities given before (theory.md, Equality). No rule can make
-that family: a value that is a function is a closure over a term, and no
-term of any block is the field's type as a function of the fields before
-it. A new form of value would be read by about 45 files, `copies/` among
-them. What can make it is the quote, which writes the family as a term
-of the block in work where it writes the cast: it binds the tuple, reads
-the field's type with the fields read from it, and writes `ap` and the
-cast. So the cast's node keeps where its proof comes from (the row, the
-field, the equalities given before it) in place of no proof
-(`luminus_values`, `nodes.rs`, `CastNode`, and what the collection of the
-region traces); the row's type of a field is made where the telescope is
-given the equalities before it (`equality.rs`, `fields_row`, and
-`telescope.rs`, `parameter`); and the quote writes it (`quote.rs`). 5
-files, 300 to 500 lines. `give_cast`, of two types of one shape, is not
-covered: its part is over the binders of the first type, and the
-equalities of the binders before are other parts of its row, not given
-there.
-
-```
-(Pointer, at_offset) = std.memory;
-external Holding: function (T: Type = _, at: Pointer(T), c: ghost T) -> ghost Type;
-recounted = function (n: Natural, at: Pointer(Array(u64, n)), i: Natural, r: Natural, m: Natural, e: r == m,
-    c: ghost Array(u64, r), tail: Holding(at_offset(at, i, count = r), c)) -> Unit {
-    moved = cast(
-        T = (k: Natural, h: r == k),
-        from = (k = r, h = .Reflexivity),
-        to = (k = m, h = e),
-        Family = function (p: (k: Natural, h: r == k)) -> Type { Holding(at_offset(at, i, count = p.k), cast(Family = function (j: Natural) -> Type { Array(u64, j) }, value = c, equal = p.h)) },
-        value = tail,
-        equal = (e, .Reflexivity));   // LUS9003
-    .()
-};
-```
 
 ## Where the text decided and the compiler does not follow
 

@@ -1,0 +1,29 @@
+// The equality of two tuples written out: the second field is cast along
+// `ap` of its type over the first, at the equality given for it.
+
+(Pointer, at_offset) = std.memory;
+external Holding: function (T: Type = _, at: Pointer(T), c: ghost T) -> ghost Type;
+recounted = function (n: Natural, at: Pointer(Array(u64, n)), i: Natural, r: Natural, m: Natural, e: r == m,
+    c: ghost Array(u64, r), tail: Holding(at_offset(at, i, count = r), c)) -> Unit {
+    moved = cast(
+        T = (k: Natural, h: r == k),
+        from = (k = r, h = .Reflexivity),
+        to = (k = m, h = e),
+        Family = function (p: (k: Natural, h: r == k)) -> Type { Holding(at_offset(at, i, count = p.k), cast(Family = function (j: Natural) -> Type { Array(u64, j) }, value = c, equal = p.h)) },
+        value = tail,
+        equal = (e, .Reflexivity));
+    .()
+};
+
+// A field whose type reads the two fields before it: its family is over
+// the tuple of both.
+twice = function (r: Natural, m: Natural, e: r == m) -> Unit {
+    moved = cast(
+        T = (k: Natural, l: Natural, h: k == l),
+        from = (k = r, l = r, h = .Reflexivity),
+        to = (k = m, l = m, h = .Reflexivity),
+        Family = function (p: (k: Natural, l: Natural, h: k == l)) -> Type { Unit },
+        value = .(),
+        equal = (e, e, .Reflexivity));
+    moved
+};
