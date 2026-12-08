@@ -2000,8 +2000,13 @@ impl Quote {
                         node.environment(),
                     )?;
                     // Read where it is written: the block states what its
-                    // reading reads.
-                    check.decided_reads(value, locals, &certificate)?;
+                    // reading reads. A decided term of the block in work
+                    // was read in it by its rule, which made the term,
+                    // and the goal is closed: written back into the same
+                    // block, it reads nothing the block does not state.
+                    if node.instance() != check.machine.root() {
+                        check.decided_reads(value, locals, &certificate)?;
+                    }
                     let goal = check.nested(|check| self.value(check, value))?;
                     let builder = Self::builder(check);
                     builder.decided(goal, locals, &certificate).term()
