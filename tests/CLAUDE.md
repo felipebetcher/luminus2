@@ -21,6 +21,15 @@ are its roots (`app/shapes.lus` is `app.shapes`), or `main.lus` lists
 them, `//~ ROOT outer=tree`. A program marked `//~ BUILD` is checked as
 the root of a build and defines `main`.
 
+**Programs that run.** A program marked `//~ RUN` is a build too, and is
+made into a program for this machine and run. It must exit with status
+0, or with `N` where it is marked `//~ RUN status=N`, and print exactly
+the lines it marks, in the order of the file, each `//~ PRINTS text` one
+line of standard output: a program that marks none prints nothing. The
+mark stands on the line that prints, where one does. This is how Go's
+tests marked `// run` are held, with the lines in the program rather than
+in a file beside it. A machine that is no target runs no program.
+
 **The rule a program is for.** A program names the rules of `language/`
 it is for, each by a mark `//~ RULE syntax.md#match/refinement`.
 

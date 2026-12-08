@@ -469,7 +469,8 @@ roles! {
     EndCell = "end_cell" known(Known::EndCell),
     Text = "Text": "free Type",
     TextOf = "text_of": "ghost function (bytes: List(FixedInteger(.Unsigned, .Bits8))) -> Text",
-    TextAddress = "text_address" known(Known::StaticAddress),
+    TextAddress = "text_address" known(Known::StaticAddress)
+        row(Row::TextAddress),
     TextFrozen = "text_frozen": "function (bytes: constant List(FixedInteger(.Unsigned, .Bits8))) -> Frozen(text_address(bytes), text_of(bytes))",
     ConstantAddress = "constant_address" known(Known::StaticAddress),
     ConstantFrozen = "constant_frozen": "function (T: Type = _, value: constant T) -> Frozen(constant_address(value), value)",

@@ -9,13 +9,15 @@
 //! its folder has its own or lists its roots.
 //!
 //! The compiler is called as a library, in this process: no process is
-//! started for a program and no output is parsed, so a program costs what
-//! checking it costs. A panic of the compiler is caught and is the
+//! started to check a program and no output is parsed, so a program
+//! costs what checking it costs. A program marked to run is built and
+//! run as a process of its own (`ran.rs`). A panic of the compiler is caught and is the
 //! failure of its program, as in compiletest's executor.
 
 // Each test uses a part of this.
 #![allow(dead_code)]
 
+pub(crate) mod ran;
 pub(crate) mod twice;
 
 use std::fmt::Write;
@@ -475,14 +477,18 @@ pub(crate) struct Program {
     pub(crate) paths: Vec<PathBuf>,
     pub(crate) files: Vec<PathBuf>,
     /// The path the program is built from, the root module whose `main`
-    /// runs, where it is marked `//~ BUILD`.
+    /// runs, where it is marked `//~ BUILD` or `//~ RUN`.
     pub(crate) built: Option<PathBuf>,
 }
 
-/// Whether a text marks its file the root module of a build.
+/// Whether a text marks its file the root module of a build: `BUILD`,
+/// or `RUN`, which is built to run.
 fn marks_build(text: &str) -> bool {
-    text.lines()
-        .any(|line| line.split("//~").skip(1).any(|mark| mark.trim() == BUILD))
+    text.lines().any(|line| {
+        line.split("//~")
+            .skip(1)
+            .any(|mark| mark.trim() == BUILD || ran::is_run(mark))
+    })
 }
 
 /// The mark of the root module of a build.
@@ -768,11 +774,14 @@ pub(crate) fn marks(file: &Path, text: &str) -> Result<Vec<Mark>, String> {
     for (index, line) in text.lines().enumerate() {
         let number = index as u32 + 1;
         for mark in line.split("//~").skip(1) {
-            // A root the program lists, a build, and a rule the program
-            // is for are no marks of what is reported.
+            // A root the program lists, a build, a rule the program is
+            // for, and what a program that runs does are no marks of what
+            // is reported.
             if mark.trim_start().starts_with("ROOT ")
                 || mark.trim_start().starts_with("RULE ")
                 || mark.trim() == BUILD
+                || ran::is_run(mark)
+                || ran::is_prints(mark)
             {
                 continue;
             }

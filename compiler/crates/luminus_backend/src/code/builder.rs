@@ -66,7 +66,7 @@ pub struct Unwritten(pub Id<Block>);
 
 /// Writes the body of a declared function of a program.
 pub struct FunctionBuilder<'program> {
-    program: &'program Program,
+    program: &'program mut Program,
     convention: Convention,
     blocks: Vec<BlockInWork>,
     instructions: Table<Instruction>,
@@ -90,15 +90,16 @@ impl<'program> FunctionBuilder<'program> {
     /// parameters are those of its signature; none where the function is
     /// not of the program.
     #[must_use]
-    pub fn new(program: &'program Program, function: Id<Function>) -> Option<(Self, Reserved)> {
+    pub fn new(program: &'program mut Program, function: Id<Function>) -> Option<(Self, Reserved)> {
         let declared = program.function(function)?;
         let parameters = program
             .signature_of(declared.signature())?
             .parameters()
             .to_vec();
+        let convention = declared.convention();
         let mut builder = Self {
             program,
-            convention: declared.convention(),
+            convention,
             blocks: Vec::new(),
             instructions: Table::new(),
             values: Table::new(),
@@ -217,6 +218,13 @@ impl BlockWriter<'_, '_> {
 
     pub fn data_address(&mut self, data: Id<Data>) -> Id<Value> {
         self.one(Operation::DataAddress(data), MachineType::Address)
+    }
+
+    /// The address of the object of these bytes, laid in the program's
+    /// data once for each run of bytes (`Program::data`).
+    pub(crate) fn address_of_bytes(&mut self, bytes: &[u8]) -> Id<Value> {
+        let data = self.builder.program.data(bytes);
+        self.data_address(data)
     }
 
     pub fn compare(

@@ -461,7 +461,7 @@ fn calls(called: &[(usize, &Prototype)]) -> Program {
             convention: Convention::C,
             facts: FunctionFacts::default(),
         });
-        let (mut builder, entry) = FunctionBuilder::new(&program, test).expect("declared");
+        let (mut builder, entry) = FunctionBuilder::new(&mut program, test).expect("declared");
         let mut writer = builder.open(entry);
         let mut arguments = Vec::new();
         for j in 0..prototype.parameters().len() {

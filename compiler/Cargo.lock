@@ -135,6 +135,7 @@ dependencies = [
  "luminus_copies",
  "luminus_structures",
  "luminus_target",
+ "luminus_terms",
 ]
 
 [[package]]

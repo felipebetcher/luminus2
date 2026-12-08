@@ -2,7 +2,8 @@
 //! (`luminus_copies`). Each copy is a line with its id, its member and its
 //! frame, then a line for each statement of its body and one for its
 //! value; each declared function a copy calls is a line with its
-//! prototype.
+//! prototype and how it runs, its row of the backend's table or its C
+//! symbol.
 //!
 //! A node is written as the source would write the value: a call is its
 //! callee and one argument for each binder, `_` for one that is erased; a
@@ -19,7 +20,7 @@
 //! Time: O(the nodes of the copies, and the digits of their numbers).
 //! Space: a stack of the work waiting, and the text.
 
-use luminus_copies::{Callee, Copies, List, Node, Owner};
+use luminus_copies::{Callee, Copies, Implementation, List, Node, Owner};
 use luminus_structures::Id;
 
 /// What waits to be written.
@@ -31,7 +32,11 @@ enum Work {
 
 /// The copies and the declared functions, each on its lines, a member
 /// named by `name`.
-pub(crate) fn written(copies: &Copies, name: &dyn Fn(&Owner) -> String) -> String {
+pub(crate) fn written(
+    copies: &Copies,
+    implementations: &[Option<Implementation>],
+    name: &dyn Fn(&Owner) -> String,
+) -> String {
     let mut out = String::new();
     for (id, copy) in copies.each_copy() {
         out.push_str(&format!(
@@ -74,9 +79,17 @@ pub(crate) fn written(copies: &Copies, name: &dyn Fn(&Owner) -> String) -> Strin
                 let result = prototype
                     .result()
                     .map_or_else(|| "void".to_owned(), |result| format!("{result:?}"));
-                out.push_str(&format!(": ({}) -> {result}\n", parameters.join(", ")));
+                out.push_str(&format!(": ({}) -> {result}", parameters.join(", ")));
             }
-            None => out.push_str(": no prototype\n"),
+            None => out.push_str(": no prototype"),
+        }
+        match implementations.get(index).cloned().flatten() {
+            Some(Implementation::Row(row)) => out.push_str(&format!(", the row {row:?}\n")),
+            Some(Implementation::Symbol(symbol)) => out.push_str(&format!(
+                ", the C symbol {}\n",
+                String::from_utf8_lossy(&symbol)
+            )),
+            None => out.push_str(", no row and no symbol\n"),
         }
     }
     out

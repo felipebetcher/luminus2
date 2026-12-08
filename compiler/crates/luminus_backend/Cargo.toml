@@ -15,3 +15,6 @@ workspace = true
 luminus_copies = { workspace = true }
 luminus_structures = { workspace = true }
 luminus_target = { workspace = true }
+
+[dev-dependencies]
+luminus_terms = { workspace = true }

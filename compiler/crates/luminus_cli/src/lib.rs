@@ -4,6 +4,7 @@
 //! tidy(costless): the modules of the crate
 
 mod arguments;
+mod build;
 mod check;
 mod clang;
 mod command;
@@ -14,6 +15,7 @@ mod parallel;
 mod sources;
 mod target;
 
+pub use build::{NotBuilt, executable};
 pub use check::{Base, Frozen, NotChecked, Report, check, check_syntax, check_with};
 pub use clang::{ClangFailed, Linked, Output, clang};
 pub use command::run;

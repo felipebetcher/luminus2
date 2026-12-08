@@ -53,7 +53,9 @@
 //!   asks (`language/errors.md`, Fixes): what was fixed is gone, and the
 //!   round brings no error that has no fix;
 //! - each tuning of the run reports what the check as written reports;
-//! - each diagnostic names the one section of its rule it was found by.
+//! - each diagnostic names the one section of its rule it was found by;
+//! - a program marked to run prints what its marks say and exits with its
+//!   status (`runner::ran`).
 //!
 //! A program `runner::OWED` lists is known to fail as written, at the
 //! lines it lists: the net passes where exactly those fail, each at
@@ -818,6 +820,7 @@ fn written(
         }
     }
     fixes_hold(program, checked, tunings, &mut how)?;
+    how.push_str(&runner::ran::runs_as_marked(checked)?);
     Ok((how, owing))
 }
 

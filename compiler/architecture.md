@@ -43,7 +43,7 @@ its count. The tidy reads this table against the manifests.
 | `luminus_checker_tokens` | checker | the search for tokens and the stages, what they keep and their view | checker_search, checker_propositions, checker_goals, checker_asking, checker_report, checker_state, names, abstract_syntax, rules, diagnostics, structures |
 | `luminus_checker` | checker, facade | the source into terms: the walk over the source, the top of the checker | checker_tokens, checker_search, checker_goals, checker_asking, checker_report, checker_state, names, abstract_syntax, universe_levels, rules, diagnostics, structures |
 | `luminus_cache` | base | bytes under the hash of a question, which no crate uses yet | nothing |
-| `luminus_backend` | base | erasure and code: the code form, and LLVM text with what it tells of each target and the C ABI of each | copies, target, structures |
+| `luminus_backend` | base | erasure and code: the code form, lowered from the erased copies, and LLVM text with what it tells of each target and the C ABI of each | copies, target, structures |
 | `luminus_cli` | run | the program `luminus`, and the driver of `clang` | checker, names, rules, copies, backend, target, abstract_syntax, syntax, diagnostics, structures |
 
 The checker checks: it turns the source into terms, searches and
@@ -1816,8 +1816,12 @@ admission is LUS7001 at the member refused. A run reports what the files
 of its paths say, and of a file it reaches only through a root, the errors
 a definition of those files rests on, found by a walk through the blocks
 that did not stand. No thread of a run is sized: a walk that nests
-grows its own stack (Depth). The stages to come enter
-inside `check`, and what builds a program takes a report with no error.
+grows its own stack (Depth). The report of a build holds what the
+backend lowers it from (`Build`): the erased copies, the copy of `main`,
+and how each declared function the copies call runs, read from the
+roles and symbols of its names. What builds a program takes a report
+with no error: `build.rs` lowers it, writes its LLVM text, and has
+`clang` link it.
 The command line is one function, `run`, from the arguments to what is
 written and the exit status. A run keeps nothing for the next: each
 checks its modules, or takes them from a `Base` checked earlier in the
@@ -1827,10 +1831,12 @@ The runner of the tests (`luminus_cli/tests/programs.rs`) calls `check`
 in its own process for every program of `tests/`, and `check_syntax` for
 those of `tests/syntax/`, on every thread, and
 compares the report with the marks of the program. No process is started
-and no output is read back, so what is checked once, as the library
+to check a program and no output is read back, so what is checked once, as the library
 is, can be shared by every program. A base within other limits over
 another (`Base::within`) takes from it the modules of the roots given,
 so a program checked again under a tuning can take the library as its
 check as written left it. Every program is given the root
 `std` at `library/`, and a program of several files is a folder
-(`tests/CLAUDE.md`).
+(`tests/CLAUDE.md`). A program marked to run is built by `clang` and
+run as a process of its own, and what it prints and its exit status
+are held against its marks (`runner/ran.rs`).

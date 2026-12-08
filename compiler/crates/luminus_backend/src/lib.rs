@@ -1,5 +1,5 @@
-//! Erasure and code: the code form (`code`), made from the erased copies,
-//! and written as LLVM text (`llvm`) for a target (`target.rs`).
+//! Erasure and code: the code form (`code`), made from the erased copies
+//! (`lower`), and written as LLVM text (`llvm`) for a target (`target.rs`).
 //!
 //! It takes `Admitted` blocks. What it decides for the target, which no
 //! program can observe, is here; what a program observes is
@@ -29,4 +29,5 @@
 
 pub mod code;
 pub mod llvm;
+pub mod lower;
 pub mod target;

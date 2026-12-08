@@ -28,7 +28,7 @@ fn declare(
 fn a_branch_and_its_join_are_written_with_their_dominators() {
     let mut program = Program::new();
     let function = declare(&mut program, "least", Convention::Internal);
-    let (mut builder, entry) = FunctionBuilder::new(&program, function).expect("declared");
+    let (mut builder, entry) = FunctionBuilder::new(&mut program, function).expect("declared");
     let mut writer = builder.open(entry);
     let [a, b] = [0, 1].map(|place| writer.parameters().get(place).expect("two parameters"));
     let join = writer.reserve(&[WORD]);
@@ -57,7 +57,7 @@ fn a_branch_and_its_join_are_written_with_their_dominators() {
 fn a_block_reserved_and_never_written_is_refused() {
     let mut program = Program::new();
     let function = declare(&mut program, "lost", Convention::Internal);
-    let (mut builder, entry) = FunctionBuilder::new(&program, function).expect("declared");
+    let (mut builder, entry) = FunctionBuilder::new(&mut program, function).expect("declared");
     let mut writer = builder.open(entry);
     let lost = writer.reserve(&[]);
     let lost_block = lost.block();
@@ -77,7 +77,7 @@ fn a_call_of_its_cycle_given_back_is_a_tail_call() {
         (odd, "  tail call odd(v0, v1)\n"),
         (outside, "  v2 = call outside(v0, v1)\n  return v2\n"),
     ] {
-        let (mut builder, entry) = FunctionBuilder::new(&program, even).expect("declared");
+        let (mut builder, entry) = FunctionBuilder::new(&mut program, even).expect("declared");
         let mut writer = builder.open(entry);
         let arguments: Vec<_> = writer.parameters().iter().collect();
         let results = writer.call(callee, &arguments);

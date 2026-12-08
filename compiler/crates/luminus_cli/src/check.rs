@@ -62,8 +62,9 @@
 //! file
 
 use luminus_checker::check_block;
-use luminus_copies::Copies;
+use luminus_copies::{Copies, Copy, Implementation};
 use luminus_diagnostics::{Code, Diagnostic, File, Location, Message, Severity, Value};
+use luminus_names::outside::implementation;
 use luminus_names::{
     Below, Failure, Gives, Header, Module, Names, Program, Stands, blocks, written,
 };
@@ -75,7 +76,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use crate::Sources;
 use crate::order::{Order, order};
 use crate::parallel::in_order;
-use luminus_structures::{Map, Set};
+use luminus_structures::{Id, Map, Set};
 
 /// What could not be checked: a definition, behind the name of its
 /// module, and the first name it mentions that has no type; or a module
@@ -104,9 +105,20 @@ pub struct Report {
     /// Each module the run checked or took, in the order of the run, by
     /// its name, with what its check froze.
     modules: Vec<(String, Frozen)>,
-    /// The erased copies of a build, where its root module's `main`
-    /// stood.
-    copies: Option<Arc<Copies>>,
+    /// What the backend lowers a build from, where its root module's
+    /// `main` stood.
+    build: Option<Build>,
+}
+
+/// What the backend lowers a build from: its erased copies, the copy of
+/// `main`, and how each declared function the copies call runs, by its
+/// id (`luminus_names`, `outside.rs`, `implementation`), with the file
+/// of `main`.
+pub(crate) struct Build {
+    pub(crate) copies: Arc<Copies>,
+    pub(crate) main: Option<Id<Copy>>,
+    pub(crate) implementations: Vec<Option<Implementation>>,
+    pub(crate) file: File,
 }
 
 /// The blocks the check of a file froze, in the order of the file: each
@@ -148,11 +160,10 @@ impl Report {
         &self.modules
     }
 
-    /// The erased copies of a build, none in a check that is no build or
-    /// where `main` did not stand.
-    #[must_use]
-    pub(crate) fn copies(&self) -> Option<&Copies> {
-        self.copies.as_deref()
+    /// What the backend lowers a build from, none in a check that is no
+    /// build or where `main` did not stand.
+    pub(crate) fn build(&self) -> Option<&Build> {
+        self.build.as_ref()
     }
 
     /// Whether the run fails: it has an error, or a warning that counts as
@@ -262,7 +273,7 @@ fn sorted(
         taken: 0,
         of_roots: Vec::new(),
         modules: Vec::new(),
-        copies: None,
+        build: None,
     }
 }
 
@@ -667,8 +678,37 @@ impl Run {
                 (sources.module(*file).to_owned(), frozen)
             })
             .collect();
-        report.copies = self.found.iter_mut().find_map(|found| found.copies.take());
+        report.build = self.order.files.iter().find_map(|&file| {
+            let copies = self.found[file.index()].copies.take()?;
+            let module = self.modules[file.index()].as_ref()?;
+            Some(built(copies, module, &self.program, file))
+        });
         report
+    }
+}
+
+/// What the backend lowers a build from: the copy of `main`, the one
+/// whose member the root module names `main`, and how each declared
+/// function the copies call runs. O(the copies and the declared
+/// functions).
+fn built(copies: Arc<Copies>, root: &Module, program: &Program, file: File) -> Build {
+    let names = root.names();
+    let main = copies.each_copy().find_map(|(id, copy)| {
+        let owner = copy.owner()?;
+        let (_, name) = names.written(owner.block.as_ref()?, owner.member)?;
+        (name == luminus_checker::MAIN).then_some(id)
+    });
+    let implementations = (0..copies.declared_count())
+        .map(|index| {
+            let owner = &copies.declared(Id::from_index(index)).owner;
+            implementation(names, program, owner.block.as_ref()?, owner.member)
+        })
+        .collect();
+    Build {
+        copies,
+        main,
+        implementations,
+        file,
     }
 }
 
@@ -980,8 +1020,8 @@ pub(crate) fn dump_copies(sources: &Sources, limits: Limits) -> (Report, Option<
     };
     let report = run.report(sources);
     let dumped = report
-        .copies()
-        .map(|copies| crate::dump_copies::written(copies, &name));
+        .build()
+        .map(|build| crate::dump_copies::written(&build.copies, &build.implementations, &name));
     (report, dumped)
 }
 

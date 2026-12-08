@@ -12,7 +12,10 @@ use luminus_diagnostics::{
 };
 
 use crate::arguments::{self, Check, Command, Format, USAGE};
-use crate::{Base, Checked, Ended, ReadError, Report, Sources, available_threads, fix};
+use crate::{
+    Base, Checked, ClangFailed, Ended, NotBuilt, ReadError, Report, Sources, available_threads, fix,
+};
+use luminus_backend::code::text_of_program;
 use luminus_structures::Map;
 
 /// The run has no error.
@@ -20,7 +23,8 @@ use luminus_structures::Map;
 const PASSED: u8 = 0;
 /// The files have an error.
 const FAILED: u8 = 1;
-/// The command was used wrongly, or a file could not be read.
+/// The command was used wrongly, a file could not be read, or `clang`
+/// could not be run.
 const WRONG_USE: u8 = 2;
 
 /// Runs the command of `arguments`, which are those after the name of the
@@ -114,29 +118,177 @@ pub fn run(arguments: &[String], output: &mut dyn Write, errors: &mut dyn Write)
             }
         }
         Command::Build(arguments) => {
-            let mut sources = match load(&arguments, &Map::default()) {
-                Ok(sources) => sources,
-                Err(error) => {
-                    let _ = writeln!(errors, "luminus: {error}");
-                    return WRONG_USE;
-                }
+            let (sources, report) = match checked_build(&arguments, "build", errors) {
+                Ok(checked) => checked,
+                Err(status) => return status,
             };
-            if !arguments.paths.iter().all(|root| sources.build(root)) {
-                let _ = writeln!(errors, "luminus: `build` takes a file, the root module");
-                return WRONG_USE;
-            }
-            let report = Base::none(arguments.limits).check(&sources);
             write_report(&report, &sources, arguments.format, &mut written);
             if report.fails(arguments.deny_warnings) {
                 FAILED
             } else {
-                let _ = writeln!(errors, "luminus: the build checks; no code is made yet");
-                PASSED
+                built(&arguments, &report, &sources, &mut written, errors)
+            }
+        }
+        Command::Run(arguments) => {
+            let (sources, report) = match checked_build(&arguments, "run", errors) {
+                Ok(checked) => checked,
+                Err(status) => return status,
+            };
+            write_report(&report, &sources, arguments.format, &mut written);
+            if report.fails(arguments.deny_warnings) {
+                FAILED
+            } else {
+                ran(&arguments, &report, &sources, &mut written, errors)
+            }
+        }
+        Command::DumpCode(arguments) => {
+            let (sources, report) = match checked_build(&arguments, "dump code", errors) {
+                Ok(checked) => checked,
+                Err(status) => return status,
+            };
+            write_report(&report, &sources, arguments.format, &mut written);
+            if report.fails(false) {
+                FAILED
+            } else {
+                match crate::build::code(&report) {
+                    Ok(program) => {
+                        written.push_str(&text_of_program(&program));
+                        PASSED
+                    }
+                    Err(not) => not_built(not, &sources, arguments.format, &mut written, errors),
+                }
             }
         }
     };
     let _ = output.write_all(written.as_bytes());
     status
+}
+
+/// The files of a command over one root module, checked as a build, or
+/// the exit status where they cannot be read or the path is no file.
+fn checked_build(
+    arguments: &Check,
+    command: &str,
+    errors: &mut dyn Write,
+) -> Result<(Sources, Report), u8> {
+    let mut sources = match load(arguments, &Map::default()) {
+        Ok(sources) => sources,
+        Err(error) => {
+            let _ = writeln!(errors, "luminus: {error}");
+            return Err(WRONG_USE);
+        }
+    };
+    if !arguments.paths.iter().all(|root| sources.build(root)) {
+        let _ = writeln!(errors, "luminus: `{command}` takes a file, the root module");
+        return Err(WRONG_USE);
+    }
+    let report = Base::none(arguments.limits).check(&sources);
+    Ok((sources, report))
+}
+
+/// Writes why a build made no program, and gives the exit status.
+fn not_built(
+    not: NotBuilt,
+    sources: &Sources,
+    format: Format,
+    written: &mut String,
+    errors: &mut dyn Write,
+) -> u8 {
+    match not {
+        NotBuilt::NoBuild => {
+            let _ = writeln!(errors, "luminus: the build holds no copy of `main`");
+            FAILED
+        }
+        NotBuilt::Stopped(diagnostic) => {
+            match format {
+                Format::Text => write_text(&diagnostic, sources, written),
+                Format::Json => {
+                    write_json(&diagnostic, sources, written);
+                    written.push('\n');
+                }
+            }
+            FAILED
+        }
+        NotBuilt::Clang(failed @ ClangFailed::Missing(_)) => {
+            let _ = writeln!(errors, "luminus: {failed}");
+            WRONG_USE
+        }
+        NotBuilt::Clang(failed @ ClangFailed::Refused(_)) => {
+            let _ = writeln!(errors, "luminus: {failed}");
+            FAILED
+        }
+    }
+}
+
+/// `build` of a checked build: the program, or its LLVM text with
+/// `--emit-ir`, at `-o` or else at the name of the file without its
+/// extension, in the folder the command runs in.
+fn built(
+    arguments: &Check,
+    report: &Report,
+    sources: &Sources,
+    written: &mut String,
+    errors: &mut dyn Write,
+) -> u8 {
+    let name = arguments.paths[0]
+        .file_stem()
+        .map_or_else(|| PathBuf::from("main"), PathBuf::from);
+    if !arguments.emit_ir {
+        let path = arguments.output.clone().unwrap_or(name);
+        return match crate::executable(report, arguments.target, &path) {
+            Ok(()) => PASSED,
+            Err(not) => not_built(not, sources, arguments.format, written, errors),
+        };
+    }
+    let path = arguments
+        .output
+        .clone()
+        .unwrap_or_else(|| name.with_extension("ll"));
+    let text = match crate::build::text(report, arguments.target) {
+        Ok(text) => text,
+        Err(not) => return not_built(not, sources, arguments.format, written, errors),
+    };
+    match std::fs::write(&path, text) {
+        Ok(()) => PASSED,
+        Err(error) => {
+            let _ = writeln!(errors, "luminus: cannot write {}: {error}", path.display());
+            WRONG_USE
+        }
+    }
+}
+
+/// `run` of a checked build: the program made in the folder of temporary
+/// files, run, and removed; what it writes is the run's, and its exit
+/// status too.
+fn ran(
+    arguments: &Check,
+    report: &Report,
+    sources: &Sources,
+    written: &mut String,
+    errors: &mut dyn Write,
+) -> u8 {
+    let path = std::env::temp_dir().join(format!("luminus-run-{}", std::process::id()));
+    if let Err(not) = crate::executable(report, arguments.target, &path) {
+        return not_built(not, sources, arguments.format, written, errors);
+    }
+    let finished = std::process::Command::new(&path).output();
+    let _ = std::fs::remove_file(&path);
+    let finished = match finished {
+        Ok(finished) => finished,
+        Err(error) => {
+            let _ = writeln!(errors, "luminus: the program did not start: {error}");
+            return FAILED;
+        }
+    };
+    written.push_str(&String::from_utf8_lossy(&finished.stdout));
+    let _ = errors.write_all(&finished.stderr);
+    match finished.status.code() {
+        Some(code) => u8::try_from(code & 0xFF).unwrap_or(FAILED),
+        None => {
+            let _ = writeln!(errors, "luminus: the program was ended by a signal");
+            FAILED
+        }
+    }
 }
 
 /// Writes what a check reports in the form asked: each diagnostic, then

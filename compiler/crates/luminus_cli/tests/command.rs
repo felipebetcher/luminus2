@@ -5,8 +5,10 @@
 //! run is for its target, which `std.target` names (`language/
 //! library.md`, The target), and has no root `--root` does not give;
 //! `build` checks its file as the root module of a build (`language/
-//! library.md`, `main`), and `dump copies` writes the copies it runs
-//! (`language/compilation.md`, Instances).
+//! library.md`, `main`) and makes its program, `run` runs it, `dump
+//! copies` writes the copies it runs (`language/compilation.md`,
+//! Instances) and `dump code` the program they lower to; a form the
+//! lowering does not write yet is LUS9004 (`language/errors.md`).
 
 use std::path::{Path, PathBuf};
 
@@ -306,7 +308,8 @@ fn dump_core_writes_a_branch_by_its_constructor_a_field_by_its_name_and_the_lowe
 fn build_checks_its_file_as_the_root_of_a_build() {
     // Each of these asks, in `main`, for a token a build enters it under:
     // the `Mask` of the first thread, or the access to a static cell. As
-    // the root of a build each checks, as the runner checks it.
+    // the root of a build each checks, as the runner checks it, and stops
+    // only where the lowering does not write a form yet.
     for example in [
         "arc_shared",
         "counter",
@@ -317,9 +320,13 @@ fn build_checks_its_file_as_the_root_of_a_build() {
         "seq_cell",
     ] {
         let program = format!("../examples/{example}.lus");
-        let (status, written) = run(&["build"], &[], &program);
-        assert_eq!(status, 0, "{example}: {written}");
-        assert!(written.contains("no code is made yet"), "{written}");
+        let (_, written) = run(&["dump", "code"], &[], &program);
+        let errors = written.matches("error[").count();
+        assert_eq!(
+            errors,
+            written.matches("error[LUS9004]").count(),
+            "{example}: {written}"
+        );
         let (status, written) = check(&[], &program);
         assert_eq!(status, 1, "{example}: {written}");
         assert!(written.contains("error[LUS4018]"), "{example}: {written}");
@@ -337,6 +344,89 @@ fn build_takes_one_file_and_no_fix() {
     assert_eq!(status, 2, "{written}");
 }
 
+/// A file under the folder of temporary files of the tests.
+fn temporary(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name)
+}
+
+#[test]
+fn dump_code_writes_main_as_the_c_entry_and_its_two_calls_of_puts() {
+    let (status, written) = run(&["dump", "code"], &[], "../examples/hello.lus");
+    assert_eq!(status, 0, "{written}");
+    assert!(
+        written.starts_with("symbol puts(address) -> (i32)\n"),
+        "{written}"
+    );
+    assert!(
+        written.contains("function main() -> (i32) c {"),
+        "{written}"
+    );
+    assert_eq!(written.matches("call symbol puts").count(), 2, "{written}");
+}
+
+#[test]
+fn build_makes_the_program_or_writes_its_llvm_text() {
+    let text = temporary("hello.ll");
+    let path = text.display().to_string();
+    let (status, written) = run(
+        &["build"],
+        &["--emit-ir", "-o", &path],
+        "../examples/hello.lus",
+    );
+    assert_eq!(status, 0, "{written}");
+    let text = std::fs::read_to_string(&text).expect("the text is written");
+    assert!(text.contains("define i32 @\"main\"()"), "{text}");
+    assert!(text.contains("c\"hello\\00\""), "{text}");
+    let Some(host) = luminus_target::Target::host() else {
+        return;
+    };
+    let program = temporary("hello");
+    let path = program.display().to_string();
+    let (status, written) = run(
+        &["build"],
+        &["--target", host.name(), "-o", &path],
+        "../examples/hello.lus",
+    );
+    assert_eq!(status, 0, "{written}");
+    let ran = std::process::Command::new(&program)
+        .output()
+        .expect("it runs");
+    assert_eq!(String::from_utf8_lossy(&ran.stdout), "hello\nworld\n");
+}
+
+#[test]
+fn run_prints_what_the_program_prints_and_gives_its_status() {
+    if luminus_target::Target::host().is_none() {
+        return;
+    }
+    let (status, written) = run(&["run"], &[], "../examples/hello.lus");
+    assert_eq!((status, written.as_str()), (0, "hello\nworld\n"));
+}
+
+#[test]
+fn run_takes_no_other_target_and_no_output() {
+    let other = match luminus_target::Target::host() {
+        Some(luminus_target::Target::Arm64Apple) => "x86_64-linux",
+        _ => "arm64-apple",
+    };
+    let program = "../examples/hello.lus";
+    let (status, written) = run(&["run"], &["--target", other], program);
+    assert_eq!(status, 2, "{written}");
+    let (status, written) = run(&["run"], &["-o", "hello"], program);
+    assert_eq!(status, 2, "{written}");
+    let (status, written) = run(&["dump", "code"], &["--emit-ir"], program);
+    assert_eq!(status, 2, "{written}");
+}
+
+#[test]
+fn a_form_the_lowering_does_not_write_yet_is_lus9004() {
+    let path = temporary("binary_search.ll").display().to_string();
+    let program = "../examples/binary_search.lus";
+    let (status, written) = run(&["build"], &["--emit-ir", "-o", &path], program);
+    assert_eq!(status, 1, "{written}");
+    assert!(written.contains("error[LUS9004]"), "{written}");
+}
+
 #[test]
 fn dump_copies_writes_main_with_only_what_runs() {
     // `puts(text = "hello");` runs, a call of a declared function whose
@@ -351,6 +441,11 @@ fn dump_copies_writes_main_with_only_what_runs() {
 ";
     assert!(written.starts_with(expected), "{written}");
     assert!(!written.contains("unwritten"), "{written}");
+    // How each declared function runs is handed beside the copies.
+    assert!(
+        written.contains("declared #0 puts: (Address) -> void, the row Puts\n"),
+        "{written}"
+    );
     let (status, written) = run(
         &["dump", "copies"],
         &["../examples/counter.lus"],

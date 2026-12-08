@@ -8,9 +8,9 @@
 
 (Effects, puts) = std.effects;
 
-main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
     // A string literal is the address of its bytes, and they are read through
     // the fact that nobody writes them (lang.md 2.11).
-    puts(text = "hello");
-    puts(text = "world");
+    puts(text = "hello"); //~ PRINTS hello
+    puts(text = "world"); //~ PRINTS world
 };

@@ -15,17 +15,21 @@ use luminus_target::Target;
 // that held
 const ROUNDS: u32 = 100;
 
-/// How the command is used. A command to come, as `run`, is one more line
-/// here and one more variant of `Command`.
+/// How the command is used. A command to come is one more line here and
+/// one more variant of `Command`.
 pub(crate) const USAGE: &str = "\
 usage: luminus check [--root NAME=DIRECTORY]... [--target TARGET]
                      [--budget NAME=N]... [--format text|json]
                      [--deny-warnings] [--fix] PATH...
        luminus build [--root NAME=DIRECTORY]... [--target TARGET]
                      [--budget NAME=N]... [--format text|json]
-                     [--deny-warnings] FILE
+                     [--deny-warnings] [-o OUT] [--emit-ir] FILE
+       luminus run [--root NAME=DIRECTORY]... [--budget NAME=N]...
+                   [--format text|json] [--deny-warnings] FILE
        luminus dump core [--root NAME=DIRECTORY]... [--target TARGET]
                          [--budget NAME=N]... PATH...
+       luminus dump code [--root NAME=DIRECTORY]... [--target TARGET]
+                         [--budget NAME=N]... FILE
        luminus dump copies [--root NAME=DIRECTORY]... [--target TARGET]
                            [--budget NAME=N]... FILE
        luminus codes
@@ -41,7 +45,12 @@ check   reports the errors and the warnings of the files; a PATH that is a
         files the paths name, each round checked again, at most rounds
         rounds, 100 where no budget sets it
 build   checks FILE as `check` does, as the root module of a build, the
-        file that holds `main`; it makes no code yet
+        file that holds `main`, and makes the program, OUT or else the
+        name of FILE without its extension; with --emit-ir, it writes the
+        LLVM text of the program, OUT or else that name with .ll; making
+        the program needs `clang`
+run     builds FILE as `build` does, for this machine, and runs the
+        program: what it writes and its exit status are the run's
 dump core
         checks the files as `check` does, and writes each definition of
         the files the paths name as the core holds it: every call by its
@@ -50,9 +59,14 @@ dump copies
         checks FILE as `build` does, and writes the copies the build
         runs from `main`, with only what runs left in them, and the
         declared functions they call with their C prototypes
+dump code
+        checks FILE as `build` does, and writes the program the copies
+        lower to, in the code form between the copies and LLVM
 codes   lists every code with what it names and the sections of its rule
 
-exit status: 0 with no error, 1 with an error in the files, 2 on a wrong use
+exit status: 0 with no error, 1 with an error in the files or of the build,
+2 on a wrong use or where `clang` cannot be run; `run` gives the status
+of the program once it runs
 ";
 
 /// What a run was asked to do.
@@ -61,6 +75,10 @@ pub(crate) enum Command {
     /// `build`, with the arguments of `check`, but `--fix` and its
     /// rounds, and one path, the root module.
     Build(Check),
+    /// `run`, with the arguments of `build`, for this machine.
+    Run(Check),
+    /// `dump code`, with the arguments of `build`.
+    DumpCode(Check),
     /// `dump core`, with the arguments of `check`, but `--fix` and its
     /// rounds.
     DumpCore(Check),
@@ -82,6 +100,10 @@ pub(crate) struct Check {
     /// Whether the fixes are applied, and in how many rounds at most.
     pub(crate) fix: bool,
     pub(crate) rounds: u32,
+    /// Where `build` writes, where `-o` says.
+    pub(crate) output: Option<PathBuf>,
+    /// Whether `build` writes the LLVM text and not the program.
+    pub(crate) emit_ir: bool,
     pub(crate) paths: Vec<PathBuf>,
 }
 
@@ -114,33 +136,49 @@ pub(crate) fn read(arguments: &[String]) -> Result<Command, WrongUse> {
                 Ok(Command::DumpCore(check))
             }
             Some((copies, rest)) if copies == "copies" => {
-                let check = checked("dump copies", rest)?;
-                if check.fix {
-                    return wrong("`dump copies` takes no `--fix`".to_owned());
-                }
-                if check.paths.len() != 1 {
-                    return wrong("`dump copies` takes one file, the root module".to_owned());
-                }
-                Ok(Command::DumpCopies(check))
+                Ok(Command::DumpCopies(of_build("dump copies", rest)?))
             }
-            _ => wrong("`dump` takes `core` or `copies`".to_owned()),
+            Some((code, rest)) if code == "code" => {
+                Ok(Command::DumpCode(of_build("dump code", rest)?))
+            }
+            _ => wrong("`dump` takes `core`, `copies` or `code`".to_owned()),
         },
         "check" => Ok(Command::Check(checked("check", rest)?)),
-        "build" => {
-            let check = checked("build", rest)?;
-            if check.fix {
-                return wrong("`build` takes no `--fix`".to_owned());
+        "build" => Ok(Command::Build(of_build("build", rest)?)),
+        "run" => {
+            let check = of_build("run", rest)?;
+            if Target::host() != Some(check.target) {
+                return wrong(
+                    "`run` runs on this machine, and takes no other `--target`".to_owned(),
+                );
             }
-            if check.paths.len() > 1 {
-                return wrong("`build` takes one file, the root module".to_owned());
-            }
-            Ok(Command::Build(check))
+            Ok(Command::Run(check))
         }
         other => wrong(format!("unknown command `{other}`")),
     }
 }
 
-/// The arguments of `check`, which `build` and `dump core` take too, the
+/// The arguments of a command over one root module: those of `check`
+/// with no `--fix`, and `-o` and `--emit-ir` for `build` alone.
+fn of_build(command: &str, rest: &[String]) -> Result<Check, WrongUse> {
+    let check = checked(command, rest)?;
+    if check.fix {
+        return Err(WrongUse(format!("`{command}` takes no `--fix`")));
+    }
+    if check.paths.len() != 1 {
+        return Err(WrongUse(format!(
+            "`{command}` takes one file, the root module"
+        )));
+    }
+    if command != "build" && (check.output.is_some() || check.emit_ir) {
+        return Err(WrongUse(format!(
+            "`{command}` takes no `-o` or `--emit-ir`"
+        )));
+    }
+    Ok(check)
+}
+
+/// The arguments of `check`, which the other commands take too, the
 /// command named for what it says of a wrong use.
 fn checked(command: &str, rest: &[String]) -> Result<Check, WrongUse> {
     let wrong = |text: String| Err(WrongUse(text));
@@ -153,6 +191,8 @@ fn checked(command: &str, rest: &[String]) -> Result<Check, WrongUse> {
         limits: Limits::default(),
         fix: false,
         rounds: ROUNDS,
+        output: None,
+        emit_ir: false,
         paths: Vec::new(),
     };
     let mut rest = rest.iter();
@@ -160,6 +200,11 @@ fn checked(command: &str, rest: &[String]) -> Result<Check, WrongUse> {
         match argument.as_str() {
             "--deny-warnings" => check.deny_warnings = true,
             "--fix" => check.fix = true,
+            "--emit-ir" => check.emit_ir = true,
+            "-o" => match rest.next() {
+                Some(path) => check.output = Some(PathBuf::from(path)),
+                None => return wrong("`-o` takes a path".to_owned()),
+            },
             "--target" => match rest.next().and_then(|name| Target::named(name)) {
                 Some(named) => target = Some(named),
                 None => {

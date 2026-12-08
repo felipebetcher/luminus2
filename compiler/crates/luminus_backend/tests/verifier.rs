@@ -28,7 +28,7 @@ fn declare(program: &mut Program, convention: Convention, facts: ScalarFacts) ->
 fn a_function_written_right_is_defined() {
     let mut program = Program::new();
     let function = declare(&mut program, Convention::Internal, ScalarFacts::default());
-    let (mut builder, entry) = FunctionBuilder::new(&program, function).expect("declared");
+    let (mut builder, entry) = FunctionBuilder::new(&mut program, function).expect("declared");
     let mut writer = builder.open(entry);
     let [a, b] = [0, 1].map(|place| writer.parameters().get(place).expect("two parameters"));
     let join = writer.reserve(&[WORD]);
@@ -50,7 +50,7 @@ fn a_function_written_right_is_defined() {
 fn a_jump_from_outside_the_claimed_subtree_is_refused_by_dominators() {
     let mut program = Program::new();
     let function = declare(&mut program, Convention::Internal, ScalarFacts::default());
-    let (mut builder, entry) = FunctionBuilder::new(&program, function).expect("declared");
+    let (mut builder, entry) = FunctionBuilder::new(&mut program, function).expect("declared");
     let mut writer = builder.open(entry);
     let a = writer.parameters().get(0).expect("a parameter");
     let left = writer.reserve(&[]);
@@ -73,7 +73,7 @@ fn a_jump_from_outside_the_claimed_subtree_is_refused_by_dominators() {
 fn a_block_no_edge_reaches_is_refused_by_reached() {
     let mut program = Program::new();
     let function = declare(&mut program, Convention::Internal, ScalarFacts::default());
-    let (mut builder, entry) = FunctionBuilder::new(&program, function).expect("declared");
+    let (mut builder, entry) = FunctionBuilder::new(&mut program, function).expect("declared");
     let mut writer = builder.open(entry);
     let a = writer.parameters().get(0).expect("a parameter");
     let alone = writer.reserve(&[]);
@@ -88,7 +88,7 @@ fn a_block_no_edge_reaches_is_refused_by_reached() {
 fn a_value_of_one_side_used_on_the_other_is_refused_by_uses() {
     let mut program = Program::new();
     let function = declare(&mut program, Convention::Internal, ScalarFacts::default());
-    let (mut builder, entry) = FunctionBuilder::new(&program, function).expect("declared");
+    let (mut builder, entry) = FunctionBuilder::new(&mut program, function).expect("declared");
     let mut writer = builder.open(entry);
     let a = writer.parameters().get(0).expect("a parameter");
     let join = writer.reserve(&[WORD]);
@@ -113,7 +113,7 @@ fn a_value_of_one_side_used_on_the_other_is_refused_by_uses() {
 fn a_comparison_of_two_widths_is_refused_by_types() {
     let mut program = Program::new();
     let function = declare(&mut program, Convention::Internal, ScalarFacts::default());
-    let (mut builder, entry) = FunctionBuilder::new(&program, function).expect("declared");
+    let (mut builder, entry) = FunctionBuilder::new(&mut program, function).expect("declared");
     let mut writer = builder.open(entry);
     let a = writer.parameters().get(0).expect("a parameter");
     let narrow = writer.constant(MachineType::Integer(Width::Bits32), 1);
@@ -128,7 +128,7 @@ fn a_comparison_of_two_widths_is_refused_by_types() {
 fn a_tail_call_out_of_a_cycle_is_refused_by_tail_calls() {
     let mut program = Program::new();
     let function = declare(&mut program, Convention::Internal, ScalarFacts::default());
-    let (mut builder, entry) = FunctionBuilder::new(&program, function).expect("declared");
+    let (mut builder, entry) = FunctionBuilder::new(&mut program, function).expect("declared");
     let writer = builder.open(entry);
     let [a, b] = [0, 1].map(|place| writer.parameters().get(place).expect("two parameters"));
     writer.tail_call(function, &[a, b]);
@@ -151,7 +151,7 @@ fn a_range_past_the_width_is_refused_by_facts() {
         convention: Convention::Internal,
         facts: FunctionFacts::default(),
     });
-    let (mut builder, entry) = FunctionBuilder::new(&program, function).expect("declared");
+    let (mut builder, entry) = FunctionBuilder::new(&mut program, function).expect("declared");
     builder.open(entry).give(&[]);
     let body = builder.finish().expect("every block written");
     let refusal = define(&mut program, function, body).expect_err("refused");
@@ -162,7 +162,7 @@ fn a_range_past_the_width_is_refused_by_facts() {
 fn data_not_of_the_program_is_refused_by_exists() {
     let mut program = Program::new();
     let function = declare(&mut program, Convention::Internal, ScalarFacts::default());
-    let (mut builder, entry) = FunctionBuilder::new(&program, function).expect("declared");
+    let (mut builder, entry) = FunctionBuilder::new(&mut program, function).expect("declared");
     let mut writer = builder.open(entry);
     let a = writer.parameters().get(0).expect("a parameter");
     let _ = writer.data_address(Id::from_index(3));
@@ -180,7 +180,7 @@ fn a_refused_function_is_printed_with_its_blocks() {
         Convention::Cycle(Cycle(0)),
         ScalarFacts::default(),
     );
-    let (mut builder, entry) = FunctionBuilder::new(&program, function).expect("declared");
+    let (mut builder, entry) = FunctionBuilder::new(&mut program, function).expect("declared");
     let mut writer = builder.open(entry);
     let a = writer.parameters().get(0).expect("a parameter");
     let alone = writer.reserve(&[]);
@@ -210,7 +210,7 @@ fn a_program_is_printed_with_its_symbols_data_and_functions() {
         convention: Convention::C,
         facts: FunctionFacts::default(),
     });
-    let (mut builder, entry) = FunctionBuilder::new(&program, main).expect("declared");
+    let (mut builder, entry) = FunctionBuilder::new(&mut program, main).expect("declared");
     let mut writer = builder.open(entry);
     let address = writer.data_address(greeting);
     let _ = writer.call_symbol(puts, &[address]);
@@ -260,7 +260,7 @@ fn a_call_of_a_symbol_a_variant_crosses_to_is_refused() {
         convention: Convention::C,
         facts: FunctionFacts::default(),
     });
-    let (mut builder, entry) = FunctionBuilder::new(&program, main).expect("declared");
+    let (mut builder, entry) = FunctionBuilder::new(&mut program, main).expect("declared");
     let mut writer = builder.open(entry);
     let _ = writer.call_symbol(takes, &[]);
     writer.give(&[]);
@@ -287,7 +287,7 @@ fn a_float_crosses_to_c_as_itself() {
         convention: Convention::C,
         facts: FunctionFacts::default(),
     });
-    let (mut builder, entry) = FunctionBuilder::new(&program, root).expect("declared");
+    let (mut builder, entry) = FunctionBuilder::new(&mut program, root).expect("declared");
     let mut writer = builder.open(entry);
     let x = writer.parameters().get(0).expect("a parameter");
     let root_of_x = writer.call_symbol(sqrtf, &[x]).get(0).expect("a result");

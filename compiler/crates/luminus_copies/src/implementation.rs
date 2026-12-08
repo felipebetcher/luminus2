@@ -20,6 +20,10 @@ pub enum Row {
     Puts,
     /// Ends the process with a status: C's `exit`.
     Exit,
+    /// The address of the bytes of its constant argument, with one zero
+    /// after them, in read-only static data: one datum for each distinct
+    /// list of bytes of a program.
+    TextAddress,
 }
 
 /// How a declared function runs.
