@@ -136,7 +136,7 @@ pub fn check_block<'s>(
         check.checker.rules.within(run);
         let diagnostics = check.checker.said.said().len();
         let declared = check.checker.members.places().len();
-        let outcome = statement(&mut check, &mut exports);
+        let outcome = statement(&mut check, &mut exports).map_err(Stop::from);
         statement_ends(&mut check, outcome, diagnostics, declared);
         // A definition alone in its cycle with no list is walked again,
         // its function as one that calls itself (`measure.rs`, `again`).

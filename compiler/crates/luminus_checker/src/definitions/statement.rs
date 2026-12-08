@@ -13,7 +13,7 @@ use crate::definitions::definition::{
 };
 use crate::definitions::roles::{RoleOwed, defined_ahead, state_role};
 use crate::definitions::types::type_definition;
-use crate::walk::entries::not_built;
+use crate::walk::entries::{form_walked, not_built};
 use crate::walk::root::Walking;
 use luminus_abstract_syntax::{Declaring, Name, Node, StatementForm};
 use luminus_checker_asking::view::HoldsAsking;
@@ -24,6 +24,7 @@ use luminus_checker_state::checker::{
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::members::Own;
 use luminus_checker_state::resolve::{no_field, stands_for};
+use luminus_checker_state::waited::Ending;
 use luminus_checker_state::waited::{AnswerOrWait, Waited};
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_names::marks::{Marking, marking};
@@ -119,7 +120,25 @@ fn new_name<'s>(check: &mut Checker<'s>, name: Name) -> Stopping<&'s str> {
     Ok(written)
 }
 
-pub(super) fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping<()> {
+/// A statement of a definition's block, one form, walked through the
+/// form's door (`form_walked`) at the part it walks first: the value of a
+/// binding or a definition, the type of a declaration. So it returns no
+/// wait, and one that leaves the form is said there.
+pub(super) fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Ending<()> {
+    let statement = check.checker.here.statement();
+    let at = match statement.statement(statement.root()) {
+        StatementForm::Binding { value, .. } | StatementForm::Definition { value, .. } => value,
+        StatementForm::Declaration { declared_type, .. }
+        | StatementForm::External { declared_type, .. } => declared_type,
+        StatementForm::Write { .. } | StatementForm::Expression(_) | StatementForm::Error => {
+            statement.root()
+        }
+    };
+    form_walked(check, at, |check| form(check, exports))
+}
+
+/// The walk of the one form of a statement of a definition's block.
+fn form<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping<()> {
     let first = luminus_checker_state::checker::unknowns(&mut check.checker).made();
     let (statement, index) = (
         check.checker.here.statement(),
