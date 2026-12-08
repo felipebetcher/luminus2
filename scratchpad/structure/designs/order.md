@@ -819,3 +819,109 @@ waits to the end of its statement. What follows the meeting in the
 statement reads the token it leaves, where it stands. That is the wall
 of §9 again, and the 21 programs of Order 5 meet it. No program was
 written for a later entry that changes the meeting; this is argued.
+
+# Part three: Order 8, the steps of a drain in the order written
+
+Read on `main` at `bced371ab`: `unknowns.rs` whole (`wake`,
+`ready_push`, `woken_new`, `wait`, `wait_new`, `next_ready`,
+`drain_since`, the floor of an attempt, `clear_ready`); the three drains
+(`woken.rs` of the askers, `stages.rs` of the stages, `walk/steps.rs` of
+the walk, with `take_up_alone` and `take_up_chosen`); the walk's points
+of a drain (`entries.rs`, `infer_meeting` and `check_against`, each
+draining what woke since its part began, `part_ends`; `drain` from 0 at
+the ends of a definition, a function, a meeting, a measure); the marks of
+`woken_so_far` (`heads.rs`, `checked.rs`, `loop_heads.rs`,
+`definition.rs`); `Woken` (`run.rs`) and the runner's tunings.
+
+## How a drain takes its steps now
+
+- A step is made by `wait_new` or `woken_new`, and its number is its
+  place in `steps`, the order it was made in its statement. A step that
+  waits again keeps its number (`wait`), as a walk kept on what it still
+  reads does (`TakenUp::Kept`). A stage that waits again, and a
+  comparison handed back, are new steps.
+- `wake` moves an unknown's list into the queue of each crate, all under
+  one wake number (`woke`), turned to the order they waited (Order 1).
+  `woken_new` queues one step under a wake of its own.
+- A drain of crate `by` takes from its own queue and the ones below,
+  above the floor of the innermost attempt, and only wakes since its
+  mark. `LastFirst` takes the last wake, so a step woken by a step taken
+  up is taken next: it nests under it. `FirstFirst` takes the first wake
+  since the mark.
+- **What rests on the nesting.** The mark, the floor and the cost.
+  - The mark keeps a drain at a part's end (`part_ends`) to what woke
+    inside the part: that is a filter, by wake, and holds under any
+    order among what passes it.
+  - The floor keeps an attempt from taking what woke before it: also a
+    filter, by place in the queue.
+  - The cost: `LastFirst` finds its step in O(the steps of the last
+    wake). `FirstFirst` finds it by a binary search, and both remove it
+    from a `Vec`, O(the steps after it).
+  - Nothing reads which order took a step: no mark, no attempt and no
+    answer is kept by the nesting. The default is `LastFirst` because it
+    is the one that nests, as a recursive elaborator would: not for a
+    rule.
+
+## The three answers
+
+1. **The key is the place of the step in the order written: its number,
+   under the step that was being taken up where it was made.** A step
+   made where the walk stands outside every step taken up is made in the
+   walk's order, which is the order written, and its number says it. A
+   part given last is the rule's own order (`given_last`), and its step is
+   made where the rule reads it: the number keeps that. A step made while
+   another is taken up (a walk that waits again inside, a stage or a
+   comparison its rules make) is written inside that step, so it comes
+   before every step written after the one taken up. Its key is the
+   chain of the steps being taken up where it was made, then its number,
+   compared from the outermost. A walk taken up by its choice at an end
+   (`take_up_chosen`) is a step taken up too, and what it makes is under
+   it. A stage that waits again and a comparison handed back are new
+   steps, under whatever was taken up where they were made: their
+   number is where the work stood, which is the order written of what
+   made them.
+2. **One order across the three queues, within what a drain may take.**
+   A drain takes, among the steps it may take (its own and below, since
+   its mark, above the floor), the one with the least key, whichever
+   queue holds it. It cannot take a step of a crate above: an asker
+   cannot run a walk. So a walk woken earlier waits for the next drain of
+   the walk, and a step taken while a step with a lesser key waits
+   elsewhere is taken out of its turn. That is what the way checks
+   (below), not what the order hides.
+3. **What is left for `Woken`.** Once this is in, `LastFirst` and
+   `FirstFirst` take the same steps in the same order, so one goes:
+   `Woken` keeps `AtOnce` (each drain takes what it may, at once) and
+   `AtStatementEnd`. `AtStatementEnd` changes when a step is taken, not
+   which first: held, a step taken up after its statement sees what the
+   rest of the statement fixed. `woken_two.lus` and `woken_content.lus`
+   wake their two `match`es in the last part of their statement, so
+   under `AtStatementEnd` they are taken at its end in the same order:
+   one verdict, the order written's.
+
+## The check of the way after it
+
+`answered_in_order_written` faults today inside any step taken up. After
+the move a step taken up in its turn is read in the order written, so
+the reason it checks becomes: every step being taken up around the walk
+was taken in its turn, no step waiting in any queue having a lesser key
+where it was taken. A stack in `Unknowns` holds the steps being taken up
+(their keys come from it) and how many of them were taken out of their
+turn; a wait met by the way where that count is not 0 is LUS9003 at its
+place. The count of Order 7 run again says how many reaches stand inside
+a step taken up, and how many inside one taken out of its turn.
+
+## The move, and its cost
+
+- `unknowns.rs`: a field `under` on each step, the step being taken up
+  where it was made; a stack of the steps being taken up, with the count
+  of those out of their turn; `next_ready` takes the least key among
+  what the drain may take, and says whether it was the least of all;
+  `wake` no longer turns the list around, since the key orders it.
+- `run.rs`: `Woken` loses `FirstFirst`, and `LastFirst` is `AtOnce`.
+- The runner: the tunings lose the check under `FirstFirst`.
+- `take_up_chosen` pushes its step on the stack.
+- Cost: a pick scans what the drain may take, and compares keys, O(the
+  steps of the chains) each: O(the steps waiting × the depth of steps
+  taken up) for a pick, where `LastFirst` was O(the steps of a wake).
+  The queues hold the steps of one statement. The quick run's
+  instructions say what it costs.
