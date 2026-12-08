@@ -36,10 +36,10 @@ Decided by the owner:
 
 | Task | Size | Ends when |
 |---|---|---|
-| C.0: each file parsed once in a process | Not started. About 150 lines | `luminus_abstract_syntax` under 3% of the busy samples of the quick run (18.7%) |
-| C.1: a check twice gives the same bytes | Not started. A test, about 150 lines, and what it finds | every block of the quick run has the same bytes checked twice, with 1 thread and with 4: partings 0 |
-| C.2: module records | Not started. About 700 lines | a quick run with nothing edited checks 0 modules |
-| C.3: interfaces, and the cut at a lemma's statement | Not started. About 250 lines | an edit of a library lemma's proof checks again about 2% of the run (64%) |
+| C.0: each file parsed once in a process | Done, `004cee210`, 77 lines in, 19 out. The quick run: 1,422.9 G instructions before, 1,160.2 G after | `luminus_abstract_syntax` 1.2% of the busy samples of the quick run (18.7%) |
+| C.1: a check twice gives the same bytes | Done, `b649a6792`, 261 lines in, 7 out: the switch `twice` of the runner, which compares the levels too | 9,674 blocks of 885 modules, 31 of the library, checked twice with 1 thread and with 4: partings 0 |
+| C.2: module records | Stopped before any code: about 1,700 lines, not 700. A record must give back the whole module a check makes, not its blocks and its report alone (`scratchpad/cache/design.md`, 8, move 1). The owner chooses: these records, records of a program's report alone (about 650 lines, which give the backend no blocks), or neither | a quick run with nothing edited checks 0 modules |
+| C.3: interfaces, and the cut at a lemma's statement | Not started. About 250 lines, after C.2 | an edit of a library lemma's proof checks again about 2% of the run (64%) |
 
 ## What the compiler still gets wrong
 

@@ -502,21 +502,56 @@ its text, so every run that reaches the file reads it once.
 The moves of the cache, each whole and measured on its own:
 
 **1. Module records.** Makes `Base` persistent, with `Kept` keyed by
-content in place of pointers.
+content in place of pointers. A module taken from a record must be the
+module its check makes: the `Module` its names are (`luminus_names`,
+`Names::add` reads every field of a `CheckedBlock`), and the `Found` of
+its file. So the record holds more than the blocks and the report.
 - Parts:
-  - the compiler's identity: a build script, about 80 lines;
-  - the module key: about 60 lines;
-  - the record of `Found` and the blocks' bytes: about 150 lines;
-  - the one admission of a block read back, in `luminus_rules`: about
-    50 lines;
-  - the wiring in `Base`: about 150 lines;
-  - the costs printed (taken, checked, bytes read and written, values
-    a key): about 50 lines;
-  - the tests of Trust (cold equals warm, 1 equals 4 threads, the
-    switch): about 150 lines.
-- Size: about 700 lines in all.
+  - the compiler's identity: a build script of `luminus_cli` over the
+    path dependencies of `luminus_checker`, read from the manifests,
+    and the files `check.rs` reaches by `crate::` paths, with
+    `Cargo.lock`, `rustc -vV`, the target and the profile. So
+    `luminus_backend`, `luminus_cache` and the command's other files are
+    not in it. With a test of that list: about 150 lines;
+  - the levels and the paths they name, in a block's bytes, which
+    write neither today (`bytes.rs`, FORMAT 19): about 120 lines;
+  - the blocks of a module in the order of its file, each import as a
+    module, a place there and a member: about 100 lines;
+  - what `Names::add` reads beside a block: the exports and what an
+    alias stands for, the constructors, the roles and those read, the
+    instances and their slots (keyed by block addresses today), the
+    instances that failed, the symbols with their C prototypes, the
+    operations of numbers, the places, what was not checked: about
+    350 lines;
+  - the rules its lemmas state (`Stood`: an `Arc<Rule>` of terms, keys
+    and written positions, and an order of assignments), written, or
+    made again by `rule_stands`: about 150 lines;
+  - the blocks of shapes a check sets apart (`CheckedBlock::shapes`),
+    read back into the one table of shapes of the run: about 120 lines;
+  - the `Found` of the file: diagnostics with notes, edits and
+    sections, each template a `&'static str` read from a table of the
+    templates, and the blocks that failed, keyed by addresses today:
+    about 250 lines;
+  - an `Admitted` for a block read back, one function of
+    `luminus_rules`, and the set of blocks a run stands on: about 80
+    lines;
+  - the key, the reads and writes in `Base`, a store under
+    `compiler/target/` for the tests, none for the runs that compare
+    tunings, and the costs printed: about 250 lines;
+  - the tests of Trust: cold equals warm over the quick run, 1 thread
+    equals 4 (`twice` with the store), the switch that checks behind
+    every hit: about 150 lines.
+- Size: about 1,700 lines in all. The first count, 700, took a record
+  to be the blocks and the report.
 - Ends at: a quick run with nothing edited checks 0 modules. The rows
   "nothing" and "one test" of point 7.
+- Smaller, about 650 lines: a record of a program's report alone, its
+  diagnostics and what it could not check, keyed by the Merkle of the
+  run's files. A quick run with nothing edited then checks 0 modules,
+  and an edit of one test checks that test and the library once in the
+  process. It gives no blocks, so a program that must be lowered (the
+  backend's tests) is checked as today. Move 2 still applies: a module
+  checked writes its interface identity beside it.
 
 **2. Interfaces and the cut.** The identity of a module becomes its
 interface hash.
