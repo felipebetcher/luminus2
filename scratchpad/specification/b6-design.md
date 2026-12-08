@@ -1,6 +1,9 @@
 # B6: a range equal to the token only by arithmetic
 
-The design of the fix of `failing.md`, B6.
+The design of the fix of `failing.md`, B6. It gives another reason than
+the text's: the text proves the address the same by decided equality,
+whose congruence casts a later argument along the equation (proofs.md,
+Decided equality), and writes no family over a pair (`failing.md`, B6).
 
 ## The cause
 

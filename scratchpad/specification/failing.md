@@ -20,7 +20,7 @@ would touch, a guess from the reading, not a fix tried.
 | B19 | A loop given as an argument of a call | LUS9003, "the checker gave a rule a part walked in another place" | not read | unknown | needs reading | neither |
 | B20 | A loop bound with no type inside a block or a loop, its type fixed by what follows | LUS9003 at `decision.rs:407` in a block; LUS4018 in a loop | not read | unknown | needs reading | neither |
 | B3 | R: a record opened into names before a loop that reads it whole | LUS4018, the same | read: `loops/handed.rs`, `handed_locals` | 2 files, about 100 lines | needs a design | neither |
-| B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | read: `sliced.rs`, `cut_by`, and `request.rs`, `decided`: no equation of two addresses of two types | 4 or 5 files, past 400 lines by the reading | designed (`b6-design.md`) | neither |
+| B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | read: `sliced.rs`, `cut_by`, and `request.rs`, `decided`: no equation of two addresses of two types | 4 or 5 files, past 400 lines by the reading | the design of `b6-design.md` gives another reason than the text's; needs a design | neither |
 | B9 | A turn that ticks a log of the program's own monoid, then `spend` | LUS2001, the same | read in part: `log_entries.rs`, `as_join` | 2 or 3 files, unknown | needs a design | a cache: one term, two values by when it was evaluated |
 | C5 | A value whose type waits, a token in scope at its meeting, and a later statement that asks the token | LUS4018 there, where the text says LUS2025 or LUS2002 of the value first | probed: the token waits at the meeting of the value until its type is known | unknown | needs reading | neither |
 | C6 | A `match` on a comparison of two numbers with no type, given to a `break` | LUS9003, "this reads what is not known yet", where the text says LUS2002 | not read | unknown | needs reading | neither |
@@ -74,9 +74,18 @@ with the piece proved the same, cast along the equation of the two counts
 (tokens.md, The address; proofs.md, Equal types), so no piece is left.
 The count stands in the type of the range and of its content, so the cast
 is along a family over the count, which no cast the search writes reads.
-The design is `b6-design.md`: the token cast along `ap` of a family over
-the count and the proof that it is the token's, in place of the cut,
-about 200 lines. The second program needs no hypothesis beyond `i < n`.
+`b6-design.md` casts the token along `ap` of a family over the count and
+the proof that it is the token's, which the checker writes, in place of
+the cut. That is a proof, but not the text's reason. The text proves the
+address asked the same as the token's "by conversion, then by Decided
+equality, whatever the type of the argument" (tokens.md, The search), and
+decided equality takes congruence so: "Where a later parameter's type
+mentions a position whose arguments differ, the later argument of one call
+is cast along the equation and compared with the other's" (proofs.md,
+Decided equality; Equal types says the same of a value cast). So the fix
+is in decided equality, at two addresses of two types and at the content
+whose type reads the count, and the design is to be written again there.
+The second program needs no hypothesis beyond `i < n`.
 
 Read further in F.4 (`scratchpad/plan.md`), which stopped before any
 code. The cause is not the cut: a token at the range asked, with its count
