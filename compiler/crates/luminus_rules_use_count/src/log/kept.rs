@@ -319,6 +319,15 @@ impl CountKept {
         self.records.get(record as usize).map(|record| record.made)
     }
 
+    /// The records whose first event is at `from` or after, in the order
+    /// of the log. O(the events since).
+    pub(crate) fn first_written_since(&self, from: u32) -> impl Iterator<Item = u32> + '_ {
+        (from..self.events.len() as u32).filter_map(|index| {
+            let record = self.owner[index as usize];
+            (self.records[record as usize].first == index).then_some(record)
+        })
+    }
+
     /// Whether a record is being written. O(the records being written).
     pub(crate) fn being_written(&self, record: u32) -> bool {
         self.writing.contains(&record)

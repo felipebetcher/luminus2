@@ -65,11 +65,12 @@ pub(crate) struct SearchDriver {
     waited: Option<(u32, Waited)>,
     /// Where it stopped at a refusal, to read again at the next question.
     stopped: Option<u32>,
-    /// The records placed nowhere yet, each with the record it was
-    /// opened inside and whether nothing is counted there, and how many
-    /// records it looked at for them (`CountKept::unplaced`).
+    /// The records it reads placed nowhere yet, in their order, each
+    /// with the record it was opened inside and whether nothing is
+    /// counted there (`CountKept::unplaced`); the records looked at for
+    /// them at the last question, and the records seen.
     unplaced: Vec<(u32, u32, bool)>,
-    candidates: Vec<(u32, u32, bool)>,
+    looked: u32,
     seen: u32,
     /// The stamp of the last record seen (`CountKept::record_made`).
     seen_made: u32,
@@ -179,7 +180,7 @@ impl SearchDriver {
             open: Vec::new(),
             branches_ended: Vec::new(),
             unplaced: Vec::new(),
-            candidates: Vec::new(),
+            looked: 0,
             seen: 0,
             seen_made: 0,
             events: 0,
@@ -274,44 +275,63 @@ impl SearchDriver {
 }
 
 impl<'s> Counting<'_, 's> {
-    /// Brings the list of the records placed nowhere yet up to the log:
-    /// the records added since, and those of the list placed since; all
-    /// of them again after a cut, which may take a placement back, and
-    /// where a record was taken back and made again in its place.
-    /// O(the records added, and the list), O(the records) after a cut.
+    /// Brings the list of the records it reads unplaced up to the log:
+    /// each placed nowhere yet, walked inside no part given up, and with
+    /// an event or being written. A record comes onto the list where it
+    /// is made, gets its first event or is written again, and leaves it
+    /// where it is said, or left empty. All are looked at again after a
+    /// cut, which may open a record again, and where a record was taken
+    /// back and made again in its place. O(the list, the records and the
+    /// events added since, and the records being written); O(the
+    /// records) after a cut.
     fn unplaced_now(&self, driver: &mut SearchDriver, cut: bool) {
-        let records = self.count.records().len() as u32;
+        let count = &self.count;
+        let records = count.records().len() as u32;
+        let read = |record: u32| {
+            let erased = count.unplaced(record)?;
+            let within = count.records()[record as usize].within;
+            (!count.stands_nowhere(record)
+                && (count.record_first(record).is_some() || count.being_written(record)))
+            .then_some((record, within, erased))
+        };
         // A record taken back since takes the last one seen with it, and
         // one made again in its place has another stamp.
         let remade =
-            driver.seen > 1 && self.count.record_made(driver.seen - 1) != Some(driver.seen_made);
-        if cut || records < driver.seen || remade {
-            driver.candidates.clear();
-            driver.seen = 1;
-        }
-        // One placed, or standing nowhere with a part given up, stays so
-        // until a cut.
-        let count = &self.count;
-        driver.candidates.retain(|&(record, _, _)| {
-            count.unplaced(record).is_some() && !count.stands_nowhere(record)
-        });
-        for record in driver.seen..records {
-            if let Some(erased) = count.unplaced(record)
-                && !count.stands_nowhere(record)
+            driver.seen > 1 && count.record_made(driver.seen - 1) != Some(driver.seen_made);
+        let seen = if cut || records < driver.seen || remade {
+            driver.unplaced.clear();
+            1
+        } else {
+            driver
+                .unplaced
+                .retain(|&(record, _, _)| read(record).is_some());
+            driver.seen
+        };
+        let mut looked = driver.unplaced.len() as u32;
+        // A record seen before comes on where it got its first event or
+        // is written again; the list keeps the order of the records.
+        let written = (seen > 1)
+            .then(|| count.first_written_since(driver.read))
+            .into_iter()
+            .flatten();
+        for record in written.chain(count.writing().iter().copied()) {
+            looked += 1;
+            if (1..seen).contains(&record)
+                && let Some(unplaced) = read(record)
+                && let Err(at) = driver
+                    .unplaced
+                    .binary_search_by_key(&record, |&(record, _, _)| record)
             {
-                let within = count.records()[record as usize].within;
-                driver.candidates.push((record, within, erased));
+                driver.unplaced.insert(at, unplaced);
             }
         }
+        for record in seen..records {
+            looked += 1;
+            driver.unplaced.extend(read(record));
+        }
+        driver.looked = looked;
         driver.seen = records;
-        driver.seen_made = self.count.record_made(records - 1).unwrap_or(0);
-        // An empty record matters only where it is being written.
-        driver.unplaced.clear();
-        driver
-            .unplaced
-            .extend(driver.candidates.iter().copied().filter(|&(record, _, _)| {
-                count.record_first(record).is_some() || count.being_written(record)
-            }));
+        driver.seen_made = count.record_made(records - 1).unwrap_or(0);
     }
 
     /// What the driver says of a question asked where the search stands:
@@ -416,7 +436,7 @@ impl<'s> Counting<'_, 's> {
                 driver.steps.len(),
                 driver.early.len(),
                 driver.ends.len(),
-                driver.candidates.len(),
+                driver.looked,
                 driver.branches_ended.len(),
                 driver.engine.returns.len()
             );
