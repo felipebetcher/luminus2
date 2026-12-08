@@ -177,13 +177,21 @@ impl Rows {
             .iter()
             .map(|(name, _, _)| statement.text(*name))
             .collect();
-        // A copy of the live list, read at each row that calls the join.
-        // A request on the path that waits and is taken up after this
-        // point would leave in it a token its moves spent, as at the start
-        // of a meeting's paths (`meeting.rs`, `paths_begin`). Read again at
-        // this point, the tokens were the same at each of 598 reads of the
-        // quick run and of the programs `pairs.sh` runs whole.
-        let carried = crate::loops::handed::carried(check, body, &texts)?;
+        // The join's binders: its body is written here against them, so
+        // they are read here, where it is bound, and each row that calls
+        // it hands them. A request on the path that waits and claims a
+        // token handed here is pressed first, so its moves, which stand in
+        // front of its statement, are taken before the tokens are read
+        // (`meeting.rs`, `pressed_where_claimed`): nothing walked later is
+        // placed before this point.
+        let mut carried = crate::loops::handed::carried(check, body, &texts)?;
+        let places: Vec<(luminus_rules::Local, Vec<u32>)> = carried
+            .iter()
+            .map(|handed| (handed.origin, Vec::new()))
+            .collect();
+        if crate::meetings::meeting::pressed_where_claimed(check, &places)? {
+            carried = crate::loops::handed::carried(check, body, &texts)?;
+        }
         let at = writing.statement.clone();
         let local =
             luminus_checker_tokens::in_front::write_in_front(check, at, (), |check, ()| {

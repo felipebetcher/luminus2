@@ -1,0 +1,47 @@
+// A request that waits claims its token, and its moves stand in front of
+// its statement, whatever is written after it (`language/tokens.md`, A
+// request that waits). A `match` whose rows share a body writes it once,
+// handed the tokens of the scope: what it is handed is read where the
+// claim still holds, so the claim is pressed there, and the body is
+// handed what the moves left, as each row without a shared body leaves
+// it. `?n` is fixed where the definition ends, and pressing fixes it.
+
+(Pointer, Access, Part) = std.memory;
+
+Sized = type (size: Natural) { Make };
+add = function (a: Natural, b: Natural) -> Natural {
+    match a { .Zero { b } .Successor(p) { .Successor(self(p, b)) } }
+};
+half_of = function (n: Natural) -> Part { match n { .Zero { 1/2 } .Successor(m) { 1/2 } } };
+external at_most: function (n: Natural, sized: Sized(add(n, 2)), p: Part) -> half_of(n) <= p;
+external keep: function (at: Pointer(u64), v: ghost u64 = _, p: Part, h: Access(at, v, part = p) = _);
+Flag = free type { A, B, C };
+
+// `keep` waits for `big`, and splits `h` then: the rows `.A | .B` and
+// `.C` leave its rest alike.
+shared = function (at: Pointer(u64), v: ghost u64, k: Natural, sized: Sized(add(k, 2)), p: Part, h: Access(at, v, part = p), flag: Flag)
+    -> (left: Access(at, v, part = _), x: u64) {
+    big = at_most(n = _, sized = sized, p = p);
+    keep(at = at, p = 1/3); //~ RULE tokens.md#the-search-for-tokens/a-request-that-waits
+    x: u64 = match flag { .A | .B { 0 } .C { 1 } }; //~ RULE syntax.md#where-paths-meet
+    (left = _, x = x)
+};
+
+// The shared body first in the source: the same.
+shared_first = function (at: Pointer(u64), v: ghost u64, k: Natural, sized: Sized(add(k, 2)), p: Part, h: Access(at, v, part = p), flag: Flag)
+    -> (left: Access(at, v, part = _), x: u64) {
+    big = at_most(n = _, sized = sized, p = p);
+    keep(at = at, p = 1/3);
+    x: u64 = match flag { .C { 1 } .A | .B { 0 } };
+    (left = _, x = x)
+};
+
+// A claim taken on one row only leaves another part than the rows that
+// take none: the paths do not leave one token (LUS4019 at the end), with
+// a shared body as without one.
+one_row = function (at: Pointer(u64), v: ghost u64, k: Natural, sized: Sized(add(k, 2)), p: Part, h: Access(at, v, part = p), flag: Flag)
+    -> (left: Access(at, v, part = _), x: u64) {
+    big = at_most(n = _, sized = sized, p = p);
+    x: u64 = match flag { .A | .B { 0 } .C { keep(at = at, p = 1/3); 1 } }; //~ ERROR LUS4019
+    (left = _, x = x)
+};

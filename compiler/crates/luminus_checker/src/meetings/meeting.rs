@@ -667,6 +667,27 @@ pub(crate) fn pressed(check: &mut Walking<'_>) -> Stopping<()> {
     })
 }
 
+/// The requests that wait on the path to here, pressed where a reading
+/// here takes a place a claim of one of them holds (`places`, each a
+/// local and a path in it): a reading of what a claim takes presses it
+/// where it stands (`language/tokens.md`, A request that waits), as a
+/// later request that the claimed token could answer does
+/// (`luminus_checker_tokens`, `waiting.rs`, `blocking`).
+/// Whether it pressed, so the reader reads again.
+/// Time: O(the places times the claims), and the press where one holds.
+pub(crate) fn pressed_where_claimed(
+    check: &mut Walking<'_>,
+    places: &[(luminus_rules::Local, Vec<u32>)],
+) -> Stopping<bool> {
+    let claimed = places.iter().any(|(local, path)| {
+        luminus_checker_tokens::waits::waiting::claim_holds_in(&mut check.tokens(), *local, path)
+    });
+    if claimed {
+        pressed(check)?;
+    }
+    Ok(claimed)
+}
+
 /// An end once its value is made and its cells ended: what crosses
 /// answered, then a step that waits for the meeting to be decided.
 /// `reach` is what was asked before the value was walked, and whether

@@ -725,6 +725,21 @@ pub(crate) fn claimed(check: &mut Tokens<'_, '_>, local: Local, path: &[u32]) ->
         .map(|claim| claim.until)
 }
 
+/// Whether a claim that holds here is on a token at or below `path` in
+/// `local`, or in a local that stands for the same one outside (a
+/// binder of a join point or a loop): a reading of that place reads
+/// what the claim takes, so it presses the claim first
+/// (`luminus_checker`, `meeting.rs`, `pressed_where_claimed`).
+/// O(the claims).
+pub fn claim_holds_in(check: &mut Tokens<'_, '_>, local: Local, path: &[u32]) -> bool {
+    let origin = check.checker.scope.origin_of(local);
+    holding(check).iter().any(|claim| {
+        claim.token.as_ref().is_some_and(|token| {
+            check.checker.scope.origin_of(token.local) == origin && token.path.starts_with(path)
+        })
+    })
+}
+
 /// The claim a request waits on: the latest that holds here on what may
 /// be a token of its former, at an address not proved apart from the one
 /// asked; with the token claimed, where one is. A claim whose type has no
