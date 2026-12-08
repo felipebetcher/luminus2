@@ -1,0 +1,34 @@
+// found.lus
+// `Found` of binary_search.lus, an Option of an index with its proof, against
+// the C file's -1: ten million searches of the example's nine numbers, for
+// the keys 0 to 799 in turn, the index found or 9 summed, as found.c.
+
+(Effects, exit, Exited) = std.effects;
+(binary_search, Sorted) = examples.binary_search;
+
+main = function (effects: Effects(.Nil)) -> Exited {
+    numbers: Array(u64, 9) = [0, 1, 2, 2, 4, 65, 83, 99, 782];
+    in_order: Sorted(T = u64, less = Less, items = [0, 1, 2, 2, 4, 65, 83, 99, 782]) =
+        .Step(_, .Step(_, .Step(_, .Step(_, .Step(_, .Step(_, .Step(_, .Step(_, .One))))))));
+    turn: u64 = 0;
+    total: u64 = 0;
+    summed: u64 = loop searches {
+        .Yes = turn < 10000000 else {
+            .No { total }
+        };
+        (found = place) = binary_search(
+            values = numbers.pointer,
+            count = 9,
+            key = turn % 800,
+            sorted = in_order,
+        );
+        index: u64 = match place {
+            .Some(value = at) { at.index }
+            .None { 9 }
+        };
+        mutable total = wrapping_sum(a = total, b = index).sum;
+        mutable turn = turn + 1;
+        searches()
+    };
+    exit(status = summed % 256)
+};
