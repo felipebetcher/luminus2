@@ -174,6 +174,8 @@ pub(super) fn write(
         | Operation::Unary { .. }
         | Operation::Convert { .. }
         | Operation::Wide { .. }
+        | Operation::Overflowing { .. }
+        | Operation::FloatClass { .. }
         | Operation::Bits { .. }
         | Operation::NumberOfAddress(_)
         | Operation::Float { .. }

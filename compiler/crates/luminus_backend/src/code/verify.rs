@@ -40,8 +40,8 @@
 
 use crate::code::declarations::{Convention, Function, Signature};
 use crate::code::function::{
-    Block, Body, Comparison, End, NoWrap, Operands, Operation, Order, Target, Unary, Value, Values,
-    Wide,
+    Binary, Block, Body, Comparison, End, NoWrap, Operands, Operation, Order, Target, Unary, Value,
+    Values, Wide,
 };
 use crate::code::program::Program;
 use crate::code::types::{MachineType, Width};
@@ -520,11 +520,34 @@ impl Verifier<'_> {
                 self.given(self.operands(arguments), signature.parameters(), at)?;
                 self.results(results, signature.results())
             }
+            Operation::Binary {
+                operation: Binary::And | Binary::Or,
+                left,
+                right,
+            } if self.used(left, at)? == MachineType::Condition => {
+                let right = self.used(right, at)?;
+                self.check(
+                    right == MachineType::Condition,
+                    Check::Types,
+                    "an operation of two types",
+                )?;
+                self.results(results, &[MachineType::Condition])
+            }
             Operation::Binary { left, right, .. } => {
                 let left = self.integers(left, at)?;
                 let right = self.used(right, at)?;
                 self.check(left == right, Check::Types, "an operation of two types")?;
                 self.results(results, &[left])
+            }
+            Operation::Overflowing { left, right, .. } => {
+                let left = self.integer(left, at)?;
+                let right = self.used(right, at)?;
+                self.check(left == right, Check::Types, "an operation of two types")?;
+                self.results(results, &[left, MachineType::Condition])
+            }
+            Operation::FloatClass { operand, .. } => {
+                self.float(operand, at)?;
+                self.results(results, &[MachineType::Condition])
             }
             Operation::Unary { operation, operand } => {
                 let operand = self.integers(operand, at)?;

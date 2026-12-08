@@ -32,8 +32,9 @@
 
 use crate::code::declarations::{Convention, Data, Function, Symbol};
 use crate::code::function::{
-    Binary, Block, Body, Cases, Comparison, End, Float, FloatComparison, Instruction, NoWrap,
-    Operands, Operation, Order, Reduction, Target, Unary, Update, Value, Values, Wide,
+    Binary, Block, Body, Cases, Comparison, End, Float, FloatClass, FloatComparison, Instruction,
+    NoWrap, Operands, Operation, Order, Overflow, Reduction, Target, Unary, Update, Value, Values,
+    Wide,
 };
 use crate::code::program::Program;
 use crate::code::types::{MachineType, Precision, Width};
@@ -636,6 +637,35 @@ impl BlockWriter<'_, '_> {
     /// A fence (`Operation::Fence`).
     pub fn fence(&mut self, order: Order) {
         self.write(Operation::Fence(order), &[]);
+    }
+
+    /// An operation that may pass its width, and whether it does
+    /// (`Operation::Overflowing`).
+    pub(crate) fn overflowing(
+        &mut self,
+        operation: Overflow,
+        signed: bool,
+        left: Id<Value>,
+        right: Id<Value>,
+    ) -> Values {
+        let word = self.type_of(left);
+        self.write(
+            Operation::Overflowing {
+                operation,
+                signed,
+                left,
+                right,
+            },
+            &[word, MachineType::Condition],
+        )
+    }
+
+    /// Whether a float is of a class (`Operation::FloatClass`).
+    pub(crate) fn float_class(&mut self, class: FloatClass, operand: Id<Value>) -> Id<Value> {
+        self.one(
+            Operation::FloatClass { class, operand },
+            MachineType::Condition,
+        )
     }
 
     /// An operation that gives two words: the low one, then the one above.

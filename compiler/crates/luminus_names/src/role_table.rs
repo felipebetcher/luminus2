@@ -373,6 +373,8 @@ roles! {
     // admits (`luminus_rules_use_count`, `replay/region.rs`).
     Opened = "Opened": "function (name: _, kind: Kind, thread: ThreadId, bound: Bound) -> tracked Type"
         known(Known::Opened),
+    MemoryOrder = "MemoryOrder" constructors(enumerations::MemoryOrder::NAMES),
+    UpdateOperation = "ReadModifyWrite" constructors(enumerations::UpdateOperation::NAMES),
     Fence = "fence" known(Known::Instruction(Instruction::Atomic)),
     Load = "load" known(Known::Instruction(Instruction::Atomic)),
     Store = "store" known(Known::Instruction(Instruction::Atomic)),
@@ -584,6 +586,22 @@ roles! {
         row(Row::SumWithCarry),
     DifferenceWithBorrow = "difference_with_borrow": "function (width: constant Width = _, a: FixedInteger(.Unsigned, width), b: FixedInteger(.Unsigned, width), borrow: FixedInteger(.Unsigned, width), bit: _ = _) -> (difference: FixedInteger(.Unsigned, width), borrow_out: FixedInteger(.Unsigned, width), same: _)"
         row(Row::DifferenceWithBorrow),
+    CheckedSum = "checked_sum": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> _"
+        row(Row::CheckedSum),
+    CheckedDifference = "checked_difference": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> _"
+        row(Row::CheckedDifference),
+    CheckedProduct = "checked_product": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> _"
+        row(Row::CheckedProduct),
+    CheckedQuotient = "checked_quotient": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> _"
+        row(Row::CheckedQuotient),
+    CheckedRemainder = "checked_remainder": "function (sign: constant Sign, width: constant Width, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> _"
+        row(Row::CheckedRemainder),
+    CheckedShiftLeft = "checked_shift_left": "function (sign: constant Sign, width: constant Width, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> _"
+        row(Row::CheckedShiftLeft),
+    CheckedShiftRight = "checked_shift_right": "function (sign: constant Sign, width: constant Width, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> _"
+        row(Row::CheckedShiftRight),
+    CheckedConvert = "checked_convert": "function (from_sign: constant Sign = _, from_width: constant Width = _, sign: constant Sign, width: constant Width, x: FixedInteger(from_sign, from_width)) -> _"
+        row(Row::CheckedConvert),
     WrappingConvert = "wrapping_convert": "function (from_sign: constant Sign = _, from_width: constant Width = _, sign: constant Sign, width: constant Width, x: FixedInteger(from_sign, from_width)) -> (to: FixedInteger(sign, width), same: _)"
         row(Row::WrappingConvert),
     FixedIntegerLess = "FixedIntegerLess": "function (sign: Sign = _, width: Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> proposition Type",
@@ -686,6 +704,16 @@ roles! {
         row(Row::FusedMultiplyAdd),
     ToPrecision = "to_precision": "function (from: constant _ = _, precision: constant _, x: Float(from)) -> (result: Float(precision), same: _)"
         row(Row::FloatOfFloat),
+    IsNegative = "is_negative": "function (precision: constant _ = _, x: Float(precision)) -> _"
+        row(Row::IsNegative),
+    IsNan = "is_nan": "function (precision: constant _ = _, x: Float(precision)) -> _"
+        row(Row::IsNan),
+    IsInfinite = "is_infinite": "function (precision: constant _ = _, x: Float(precision)) -> _"
+        row(Row::IsInfinite),
+    IsZero = "is_zero": "function (precision: constant _ = _, x: Float(precision)) -> _"
+        row(Row::IsZero),
+    IsSubnormal = "is_subnormal": "function (precision: constant _ = _, x: Float(precision)) -> _"
+        row(Row::IsSubnormal),
     FloatLiteral = "float_literal": "function (precision: constant _, single: FixedInteger(.Unsigned, .Bits32), double: FixedInteger(.Unsigned, .Bits64)) -> Float(precision)",
     // The vectors of `simd.lus`: the former and the count of its lanes,
     // which `layout` reads, the lanes a vector is known by, and what a

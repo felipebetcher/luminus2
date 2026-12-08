@@ -148,8 +148,10 @@ PINS = [
     ("items_nobody_names", "luminus_structures", 2,
      "`is_empty` beside a public `len`, which clippy asks for"),
     ("items_nobody_names", "luminus_terms", 4, "`is_empty` beside a public `len`, which clippy asks for"),
-    ("items_nobody_names", "luminus_values", 18,
-     "what the enumeration! and constructors! macros write for each call, which another call reads"),
+    ("items_nobody_names", "luminus_values", 24,
+     "what the enumeration! and constructors! macros write for each call, which another call reads; "
+     "`MemoryOrder` and `UpdateOperation`, whose `NAMES` their roles read and whose numbers the "
+     "backend reads once a call marks its keys"),
     ("modules_in_cycles", "luminus_checker", 76,
      "cycles of modules not cut yet; the move of the walk into folders by concept and the split "
      "of its long files put their modules in the cycle they were in"),

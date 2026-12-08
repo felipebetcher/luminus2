@@ -44,7 +44,8 @@
 use crate::code::Paused;
 use crate::code::declarations::{Function, Symbol};
 use crate::code::function::{Block, Value};
-use crate::code::{BlockWriter, FunctionBuilder, MachineType, Width};
+use crate::code::{BlockWriter, FunctionBuilder, MachineType};
+use crate::lower::built::{Built, Given, given_leaves, integer_width, number_bits};
 use crate::lower::laid::{Kind, Laid, Laids, Shaped};
 use crate::lower::not_lowered::{Form, NotLowered, waits};
 use crate::lower::rows;
@@ -325,11 +326,17 @@ impl<'a, 'program> Walk<'a, 'program> {
     }
 
     fn writer(&mut self) -> Result<BlockWriter<'_, 'program>, NotLowered> {
+        Ok(self.writer_and_shapes()?.0)
+    }
+
+    /// A writer where the path goes, and the shapes laid, which a value
+    /// is written at.
+    fn writer_and_shapes(&mut self) -> Result<(BlockWriter<'_, 'program>, &Laids), NotLowered> {
         let paused = self
             .current
             .take()
             .ok_or(NotLowered::Fault("a value made where no path goes"))?;
-        Ok(self.builder.resume(paused))
+        Ok((self.builder.resume(paused), self.laids))
     }
 
     fn push(&mut self, leaves: Vec<Id<Value>>, laid: Option<Id<Laid>>) {
@@ -398,10 +405,9 @@ impl<'a, 'program> Walk<'a, 'program> {
                     return Err(NotLowered::Fault("an instruction of no row"));
                 };
                 let given = leaves(self.take(arguments)?);
-                let expected =
-                    laid.map_or_else(Vec::new, |laid| self.laids.get(laid).leaves.clone());
-                let mut writer = self.writer()?;
-                let results = rows::instruction(&mut writer, *row, prototype, &given, &expected);
+                let (mut writer, laids) = self.writer_and_shapes()?;
+                let results = rows::instruction(&mut writer, *row, prototype, &given)
+                    .and_then(|given| given_leaves(&mut writer, laids, laid, given));
                 self.current = Some(writer.pause());
                 self.push(results.map_err(NotLowered::Fault)?, laid);
                 Ok(())
@@ -817,51 +823,17 @@ impl<'a, 'program> Walk<'a, 'program> {
         Ok(())
     }
 
-    /// The leaves of a variant from the record of its constructor: the
-    /// tag, or the number of the niche, and every slot it does not write
-    /// undefined.
+    /// The leaves of a variant from the record of its constructor.
     fn construct(&mut self, laid: Id<Laid>, constructor: usize) -> Result<(), NotLowered> {
         let record = self.take_one()?;
-        let shaped = self.laids.get(laid);
-        let Shaped::Variant { kind, constructors } = &shaped.shape else {
-            return Err(NotLowered::Fault("a constructor of no variant"));
+        let (mut writer, laids) = self.writer_and_shapes()?;
+        let built = Built {
+            constructor,
+            leaves: record.leaves,
         };
-        let kind = *kind;
-        let slots = constructors
-            .get(constructor)
-            .ok_or(NotLowered::Fault("a constructor its type does not have"))?
-            .slots
-            .clone();
-        let types = shaped.leaves.clone();
-        let mut writer = self.writer()?;
-        let mut leaves: Vec<Option<Id<Value>>> = vec![None; types.len()];
-        for (&slot, &leaf) in slots.iter().zip(&record.leaves) {
-            leaves[slot] = Some(leaf);
-        }
-        let numbered = match kind {
-            Kind::Tagged => Some((0, constructor as u128)),
-            Kind::Niche { leaf, held, low } if constructor != held => {
-                let other = if constructor < held {
-                    constructor
-                } else {
-                    constructor - 1
-                };
-                Some((leaf, low + other as u128))
-            }
-            Kind::Niche { .. } | Kind::Untagged => None,
-        };
-        if let Some((leaf, number)) = numbered {
-            let machine_type = types[leaf];
-            let bits = number_bits(number, machine_type)?;
-            leaves[leaf] = Some(writer.constant(machine_type, bits));
-        }
-        let leaves = leaves
-            .into_iter()
-            .zip(&types)
-            .map(|(leaf, &machine_type)| leaf.unwrap_or_else(|| writer.undefined(machine_type)))
-            .collect();
+        let leaves = given_leaves(&mut writer, laids, Some(laid), Given::Built(built));
         self.current = Some(writer.pause());
-        self.push(leaves, Some(laid));
+        self.push(leaves.map_err(NotLowered::Fault)?, Some(laid));
         Ok(())
     }
 
@@ -1473,23 +1445,4 @@ fn bits(words: &[u32], negative: bool, machine_type: MachineType) -> Result<u64,
         magnitude
     };
     Ok(bits & width.highest())
-}
-
-/// A number of a tag or a niche at its integer type, modulo its width.
-fn number_bits(number: u128, machine_type: MachineType) -> Result<u64, NotLowered> {
-    let width = integer_width(machine_type)?;
-    let cut = number & u128::from(width.highest());
-    u64::try_from(cut).map_err(|_| NotLowered::Fault("a number past its width"))
-}
-
-fn integer_width(machine_type: MachineType) -> Result<Width, NotLowered> {
-    match machine_type {
-        MachineType::Integer(width) => Ok(width),
-        MachineType::Byte => Ok(Width::Bits8),
-        MachineType::Float(_)
-        | MachineType::Vector { .. }
-        | MachineType::Address
-        | MachineType::Code
-        | MachineType::Condition => Err(waits(Form::NumberOfNoWidth)),
-    }
 }

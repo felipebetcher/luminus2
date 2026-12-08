@@ -47,6 +47,7 @@ use luminus_copies::{Callee, Copies, Copy, Implementation, Node};
 use luminus_structures::{Id, Map, strongly_connected};
 
 mod body;
+mod built;
 mod laid;
 mod not_lowered;
 mod rows;

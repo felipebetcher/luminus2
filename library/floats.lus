@@ -190,7 +190,7 @@ public external copy_sign: function (precision: constant Precision = _, x: Float
 
 // Whether the sign bit of `x` is set: of -0.0 and of a NaN with its sign set
 // too.
-#[operation_on_values]
+#[role(is_negative), operation_on_values]
 public external is_negative: function (precision: constant Precision = _, x: Float(precision))
     -> Decision(sign_bit(precision, bits_of(x)) == 1);
 
@@ -198,19 +198,19 @@ public external is_negative: function (precision: constant Precision = _, x: Flo
 // Each reads the fields, whatever the sign. The proof or the refutation is
 // free: Dec is a tag.
 
-#[operation_on_values]
+#[role(is_nan), operation_on_values]
 public external is_nan: function (precision: constant Precision = _, x: Float(precision))
     -> Decision(class_of(precision, bits_of(x)) == .Nan);
 
-#[operation_on_values]
+#[role(is_infinite), operation_on_values]
 public external is_infinite: function (precision: constant Precision = _, x: Float(precision))
     -> Decision(class_of(precision, bits_of(x)) == .Infinite);
 
-#[operation_on_values]
+#[role(is_zero), operation_on_values]
 public external is_zero: function (precision: constant Precision = _, x: Float(precision))
     -> Decision(class_of(precision, bits_of(x)) == .Zero);
 
-#[operation_on_values]
+#[role(is_subnormal), operation_on_values]
 public external is_subnormal: function (precision: constant Precision = _, x: Float(precision))
     -> Decision(class_of(precision, bits_of(x)) == .Subnormal);
 

@@ -620,7 +620,7 @@ public external wrapping_product: function (
 // gives up knows why, and on literals the checker reduces it to one side or
 // the other with no rule of its own.
 
-#[operation_on_values]
+#[role(checked_sum), operation_on_values]
 public external checked_sum: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -628,7 +628,7 @@ public external checked_sum: function (
     b: FixedInteger(sign, width),
 ) -> Result((sum: FixedInteger(sign, width), same: Is(.Sum, sum, a, b)), Misses(.Sum, a, b));
 
-#[operation_on_values]
+#[role(checked_difference), operation_on_values]
 public external checked_difference: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -636,7 +636,7 @@ public external checked_difference: function (
     b: FixedInteger(sign, width),
 ) -> Result((difference: FixedInteger(sign, width), same: Is(.Difference, difference, a, b)), Misses(.Difference, a, b));
 
-#[operation_on_values]
+#[role(checked_product), operation_on_values]
 public external checked_product: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -644,7 +644,7 @@ public external checked_product: function (
     b: FixedInteger(sign, width),
 ) -> Result((product: FixedInteger(sign, width), same: Is(.Product, product, a, b)), Misses(.Product, a, b));
 
-#[operation_on_values]
+#[role(checked_quotient), operation_on_values]
 public external checked_quotient: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -655,7 +655,7 @@ public external checked_quotient: function (
     DivisionMisses(a, b),
 );
 
-#[operation_on_values]
+#[role(checked_remainder), operation_on_values]
 public external checked_remainder: function (
     sign: constant Sign,
     width: constant Width,
@@ -666,7 +666,7 @@ public external checked_remainder: function (
     DivisionMisses(a, b),
 );
 
-#[operation_on_values]
+#[role(checked_shift_left), operation_on_values]
 public external checked_shift_left: function (
     sign: constant Sign,
     width: constant Width,
@@ -680,7 +680,7 @@ public external checked_shift_left: function (
     ShiftMisses(b),
 );
 
-#[operation_on_values]
+#[role(checked_shift_right), operation_on_values]
 public external checked_shift_right: function (
     sign: constant Sign,
     width: constant Width,
@@ -895,7 +895,7 @@ public ConvertMisses = function (sign: Sign, width: Width, x: Integer) -> ghost 
     function (fits: range_low(sign, width) <= x) -> Not(x < range_high(sign, width))
 };
 
-#[operation_on_values]
+#[role(checked_convert), operation_on_values]
 public external checked_convert: function (
     from_sign: constant Sign = _,
     from_width: constant Width = _,

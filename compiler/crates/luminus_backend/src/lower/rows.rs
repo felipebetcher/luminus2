@@ -48,6 +48,23 @@
 //! of the order is `.Yes` where `fcmp` holds: "a < b, a <= b and a == b,
 //! each false where either is a NaN, and a != b, true there".
 //!
+//! A checked form "decides when the program runs what its operator
+//! owes. Its `.Error` carries the refutation": `.Error` where what the
+//! operator owes fails, else `.Ok` of the result. A sum, a difference and
+//! a product are `llvm.sadd.with.overflow` and its kin at their sign. A
+//! division misses where the divisor is zero, and on a signed type where
+//! it is -1 under the lowest value; a shift where the count is not below
+//! the width, or on a signed type below zero; a conversion where the
+//! value does not fit the target. Each divides or shifts by an operand
+//! that never misses, chosen where the given one does, so no instruction
+//! is ever given what it is not defined on. A class of a float "reads
+//! the fields, whatever the sign", and `is_negative` reads the sign bit.
+//!
+//! A row that gives a variant, a decision or a result, names a
+//! constructor and the leaves of its record, or two of them and the
+//! condition that chooses (`Given`): the body lays them at the variant's
+//! shape, as it lays a constructor the program writes.
+//!
 //! The rows of `simd.lus` are the operations of integers lane by lane,
 //! at the vector type the prototype carries: "Each is one instruction or
 //! intrinsic of LLVM on its vector type, and `splat`, a comparison and
@@ -57,10 +74,11 @@
 //! Time: O(1) for each row.
 
 use crate::code::function::Value;
-use crate::code::function::{Float, FloatComparison, Reduction};
+use crate::code::function::{Float, FloatClass, FloatComparison, Overflow, Reduction};
 use crate::code::{
     Binary, BlockWriter, Comparison, MachineType, NoWrap, Precision, Unary, Wide, Width,
 };
+use crate::lower::built::{Built, Given};
 use luminus_copies::{CType, Prototype, Row};
 use luminus_structures::Id;
 
@@ -112,6 +130,18 @@ fn precision(c_type: &CType) -> Option<Precision> {
     }
 }
 
+/// The first field of the record of `.Ok` of the `Result` a prototype
+/// gives.
+fn ok_field(prototype: &Prototype) -> Option<&CType> {
+    let CType::Variant { records, .. } = prototype.result()? else {
+        return None;
+    };
+    let CType::Record(fields) = records.get(Constructor::Ok.number())? else {
+        return None;
+    };
+    fields.first()
+}
+
 /// The one field of the record a prototype gives.
 fn result_field(prototype: &Prototype) -> Option<&CType> {
     let CType::Record(fields) = prototype.result()? else {
@@ -123,24 +153,139 @@ fn result_field(prototype: &Prototype) -> Option<&CType> {
     }
 }
 
-/// A decision of a condition: the tag of `.Yes`, 0, where it holds, and
-/// of `.No`, 1, where it does not, at the width of the tag of `Decision`
-/// its prototype gives.
-fn decide(
+/// The constructors of `Decision` and of `Result` a row builds, by the
+/// numbers their roles fix: a library that orders them otherwise is
+/// refused where it declares them (`luminus_values`, `enumerations.rs`,
+/// `DecisionForm` and `ResultSide`; LUS1015).
+#[derive(Clone, Copy)]
+enum Constructor {
+    Yes,
+    No,
+    Ok,
+    Error,
+}
+
+impl Constructor {
+    fn number(self) -> usize {
+        match self {
+            Self::Yes | Self::Ok => 0,
+            Self::No | Self::Error => 1,
+        }
+    }
+
+    /// The constructor with the leaves of its record.
+    fn of(self, leaves: Vec<Id<Value>>) -> Built {
+        Built {
+            constructor: self.number(),
+            leaves,
+        }
+    }
+}
+
+/// A decision of a condition: `.Yes` where it holds, else `.No`, each of
+/// no leaf.
+fn decide(holds: Id<Value>) -> Given {
+    Given::Chosen {
+        condition: holds,
+        chosen: Constructor::Yes.of(Vec::new()),
+        other: Constructor::No.of(Vec::new()),
+    }
+}
+
+/// A checked form: `.Error`, of no leaf, where `misses` holds, else
+/// `.Ok` of the result.
+fn checked(misses: Id<Value>, result: Id<Value>) -> Given {
+    Given::Chosen {
+        condition: misses,
+        chosen: Constructor::Error.of(Vec::new()),
+        other: Constructor::Ok.of(vec![result]),
+    }
+}
+
+/// An integer of a width of these bits, cut to the width.
+fn word(writer: &mut BlockWriter<'_, '_>, width: Width, bits: u64) -> Id<Value> {
+    let mask = u64::MAX >> (64 - width.bits());
+    writer.constant(MachineType::Integer(width), bits & mask)
+}
+
+/// A checked division: `.Error` where the divisor is zero, or on a
+/// signed type -1 under the lowest value, else the quotient or the
+/// remainder by a divisor that is never one of those.
+fn checked_division(
     writer: &mut BlockWriter<'_, '_>,
-    prototype: &Prototype,
-    holds: Id<Value>,
-) -> Result<Vec<Id<Value>>, &'static str> {
-    let tag = match prototype.result() {
-        Some(CType::Variant { tag: 1, .. }) => Width::Bits8,
-        Some(CType::Variant { tag: 2, .. }) => Width::Bits16,
-        Some(CType::Variant { tag: 4, .. }) => Width::Bits32,
-        Some(CType::Variant { tag: 8, .. }) => Width::Bits64,
-        _ => return Err("a decision of no tag"),
+    (a, b): (Id<Value>, Id<Value>),
+    (signed, width): (bool, Width),
+    operation: Binary,
+) -> Given {
+    let zero = word(writer, width, 0);
+    let mut misses = writer.compare(Comparison::Equal, b, zero);
+    if signed {
+        let lowest = word(writer, width, 1 << (width.bits() - 1));
+        let minus_one = word(writer, width, u64::MAX);
+        let at_lowest = writer.compare(Comparison::Equal, a, lowest);
+        let by_minus_one = writer.compare(Comparison::Equal, b, minus_one);
+        let both = writer.binary(Binary::And, at_lowest, by_minus_one);
+        misses = writer.binary(Binary::Or, misses, both);
+    }
+    let one = word(writer, width, 1);
+    let divisor = writer.choose(misses, one, b);
+    let result = writer.binary(operation, a, divisor);
+    checked(misses, result)
+}
+
+/// A checked shift: `.Error` where the count is not below the width, or
+/// is below zero, which read unsigned is above it; else the shift by a
+/// count that is.
+fn checked_shift(
+    writer: &mut BlockWriter<'_, '_>,
+    (a, b): (Id<Value>, Id<Value>),
+    width: Width,
+    operation: Binary,
+) -> Given {
+    let bits = word(writer, width, u64::from(width.bits()));
+    let misses = writer.compare(Comparison::LessOrEqual { signed: false }, bits, b);
+    let zero = word(writer, width, 0);
+    let count = writer.choose(misses, zero, b);
+    let result = writer.binary(operation, a, count);
+    checked(misses, result)
+}
+
+/// A checked conversion: the bits at the target's width, `.Error` where
+/// they are not the value. The value is kept where, cut to a narrower
+/// width, the bits read back at the source's width are the source, and
+/// where, between two signs, the one of them that is signed is not below
+/// zero.
+fn checked_convert(
+    writer: &mut BlockWriter<'_, '_>,
+    x: Id<Value>,
+    (signed, of): (bool, Width),
+    (target_signed, to): (bool, Width),
+) -> Given {
+    let wraps = NoWrap::default();
+    let result = if to == of {
+        x
+    } else {
+        writer.convert(x, to, signed, wraps)
     };
-    let yes = writer.constant(MachineType::Integer(tag), 0);
-    let no = writer.constant(MachineType::Integer(tag), 1);
-    Ok(vec![writer.choose(holds, yes, no)])
+    let mut misses = if to.bits() < of.bits() {
+        let back = writer.convert(result, of, target_signed, wraps);
+        Some(writer.compare(Comparison::NotEqual, back, x))
+    } else {
+        None
+    };
+    if signed != target_signed {
+        let (read, width) = if signed { (x, of) } else { (result, to) };
+        let zero = word(writer, width, 0);
+        let below = writer.compare(Comparison::Less { signed: true }, read, zero);
+        misses = Some(match misses {
+            Some(lost) => writer.binary(Binary::Or, lost, below),
+            None => below,
+        });
+    }
+    match misses {
+        Some(misses) => checked(misses, result),
+        None => Given::Built(Constructor::Ok.of(vec![result])),
+    }
 }
 
 /// What the operations that cannot pass their width carry: `nuw` on an
@@ -152,8 +297,8 @@ fn fits(signed: bool) -> NoWrap {
     }
 }
 
-/// The leaves of a call of a row that is an instruction, at the sign
-/// and the width of its operands, each one leaf.
+/// What a call of a row that is an instruction gives, at the sign and
+/// the width of its operands, each one leaf.
 ///
 /// # Errors
 ///
@@ -165,8 +310,7 @@ pub(super) fn instruction(
     row: Row,
     prototype: &Prototype,
     operands: &[Id<Value>],
-    expected: &[MachineType],
-) -> Result<Vec<Id<Value>>, &'static str> {
+) -> Result<Given, &'static str> {
     let fault = "an operation over scalars given what its row does not take";
     let one = |place: usize| operands.get(place).copied().ok_or(fault);
     let binary = |writer: &mut BlockWriter<'_, '_>, operation| -> Result<_, &'static str> {
@@ -182,12 +326,19 @@ pub(super) fn instruction(
         Ok(vec![writer.float(operation, operands)])
     };
     let compared = |writer: &mut BlockWriter<'_, '_>, comparison| {
-        let holds = writer.compare(comparison, one(0)?, one(1)?);
-        decide(writer, prototype, holds)
+        Ok(decide(writer.compare(comparison, one(0)?, one(1)?)))
     };
     let ordered = |writer: &mut BlockWriter<'_, '_>, comparison| {
-        let holds = writer.compare_floats(comparison, one(0)?, one(1)?);
-        decide(writer, prototype, holds)
+        Ok(decide(writer.compare_floats(comparison, one(0)?, one(1)?)))
+    };
+    let classed =
+        |writer: &mut BlockWriter<'_, '_>, class| Ok(decide(writer.float_class(class, one(0)?)));
+    let overflowing = |writer: &mut BlockWriter<'_, '_>, operation, signed| {
+        let results = writer.overflowing(operation, signed, one(0)?, one(1)?);
+        match (results.get(0), results.get(1)) {
+            (Some(result), Some(passes)) => Ok(checked(passes, result)),
+            _ => Err(fault),
+        }
     };
     let target_precision = || result_field(prototype).and_then(precision).ok_or(fault);
     let wraps = NoWrap::default();
@@ -203,10 +354,25 @@ pub(super) fn instruction(
             let (_, to) = result_field(prototype).and_then(integer).ok_or(fault)?;
             vec![writer.bits(one(0)?, MachineType::Integer(to))]
         }
-        (Row::DecideBefore, _) => ordered(writer, FloatComparison::Before)?,
-        (Row::DecideBeforeOrSame, _) => ordered(writer, FloatComparison::BeforeOrSame)?,
-        (Row::DecideSame, _) => ordered(writer, FloatComparison::Same)?,
-        (Row::DecideNotSame, _) => ordered(writer, FloatComparison::NotSame)?,
+        (Row::DecideBefore, _) => return ordered(writer, FloatComparison::Before),
+        (Row::DecideBeforeOrSame, _) => return ordered(writer, FloatComparison::BeforeOrSame),
+        (Row::DecideSame, _) => return ordered(writer, FloatComparison::Same),
+        (Row::DecideNotSame, _) => return ordered(writer, FloatComparison::NotSame),
+        (Row::IsNan, _) => return classed(writer, FloatClass::Nan),
+        (Row::IsInfinite, _) => return classed(writer, FloatClass::Infinite),
+        (Row::IsZero, _) => return classed(writer, FloatClass::Zero),
+        (Row::IsSubnormal, _) => return classed(writer, FloatClass::Subnormal),
+        (Row::IsNegative, _) => {
+            let width = match prototype.parameters().first().and_then(precision) {
+                Some(Precision::Single) => Width::Bits32,
+                Some(Precision::Double) => Width::Bits64,
+                None => return Err(fault),
+            };
+            let bits = writer.bits(one(0)?, MachineType::Integer(width));
+            let zero = word(writer, width, 0);
+            let below = writer.compare(Comparison::Less { signed: true }, bits, zero);
+            return Ok(decide(below));
+        }
         (Row::FloatSum, _) => float(writer, Float::Sum)?,
         (Row::FloatDifference, _) => float(writer, Float::Difference)?,
         (Row::FloatProduct, _) => float(writer, Float::Product)?,
@@ -273,12 +439,57 @@ pub(super) fn instruction(
         }
         (Row::Extract, Some(_)) => vec![writer.extract(one(0)?, one(1)?)],
         (Row::Insert, Some(_)) => vec![writer.insert(one(0)?, one(2)?, one(1)?)],
-        (Row::DecideLess, Some((signed, _))) => compared(writer, Comparison::Less { signed })?,
-        (Row::DecideLessOrEqual, Some((signed, _))) => {
-            compared(writer, Comparison::LessOrEqual { signed })?
+        (Row::DecideLess, Some((signed, _))) => {
+            return compared(writer, Comparison::Less { signed });
         }
-        (Row::DecideEqual, Some(_)) => compared(writer, Comparison::Equal)?,
-        (Row::DecideNotEqual, Some(_)) => compared(writer, Comparison::NotEqual)?,
+        (Row::DecideLessOrEqual, Some((signed, _))) => {
+            return compared(writer, Comparison::LessOrEqual { signed });
+        }
+        (Row::DecideEqual, Some(_)) => return compared(writer, Comparison::Equal),
+        (Row::DecideNotEqual, Some(_)) => return compared(writer, Comparison::NotEqual),
+        (Row::CheckedSum, Some((signed, _))) => {
+            return overflowing(writer, Overflow::Sum, signed);
+        }
+        (Row::CheckedDifference, Some((signed, _))) => {
+            return overflowing(writer, Overflow::Difference, signed);
+        }
+        (Row::CheckedProduct, Some((signed, _))) => {
+            return overflowing(writer, Overflow::Product, signed);
+        }
+        (Row::CheckedQuotient, Some(integer)) => {
+            let operation = Binary::Quotient { signed: integer.0 };
+            return Ok(checked_division(
+                writer,
+                (one(0)?, one(1)?),
+                integer,
+                operation,
+            ));
+        }
+        (Row::CheckedRemainder, Some(integer)) => {
+            let operation = Binary::Remainder { signed: integer.0 };
+            return Ok(checked_division(
+                writer,
+                (one(0)?, one(1)?),
+                integer,
+                operation,
+            ));
+        }
+        (Row::CheckedShiftLeft, Some((_, width))) => {
+            return Ok(checked_shift(
+                writer,
+                (one(0)?, one(1)?),
+                width,
+                Binary::ShiftLeft,
+            ));
+        }
+        (Row::CheckedShiftRight, Some((signed, width))) => {
+            let operation = Binary::ShiftRight { signed };
+            return Ok(checked_shift(writer, (one(0)?, one(1)?), width, operation));
+        }
+        (Row::CheckedConvert, Some(source)) => {
+            let target = ok_field(prototype).and_then(integer).ok_or(fault)?;
+            return Ok(checked_convert(writer, one(0)?, source, target));
+        }
         (Row::LanesLess, Some((signed, _))) => {
             vec![writer.mask(Comparison::Less { signed }, one(0)?, one(1)?)]
         }
@@ -318,9 +529,5 @@ pub(super) fn instruction(
             }
         }
     };
-    let given_back = leaves.iter().map(|&leaf| writer.machine_type(leaf));
-    if !given_back.eq(expected.iter().copied()) {
-        return Err(fault);
-    }
-    Ok(leaves)
+    Ok(Given::Leaves(leaves))
 }

@@ -174,8 +174,13 @@ an address is `ptrtoint`, which exposes more than `address` does, as
 LLVM 21 has no `ptrtoaddr`. A row of `floats.lus` reads its precision
 the same way and is one float instruction or intrinsic with no flag of
 fast math, as no sentence of the library gives one. A decision, of
-integers or of floats, is one comparison, `icmp` or `fcmp`, and the tag
-of `.Yes` or of `.No` chosen by it. A row of `simd.lus`
+integers or of floats, is one comparison, `icmp` or `fcmp`, or a class
+of a float, `llvm.is.fpclass`, and the tag of `.Yes` or of `.No` chosen
+by it. A checked form is the operation and a condition that it misses:
+`llvm.sadd.with.overflow` and its kin (`Overflowing`), or comparisons
+joined by `and` and `or` of conditions, which a condition is never a
+leaf to need otherwise; the leaves of `.Ok` and of `.Error` are chosen
+by it leaf by leaf, at the result's shape. A row of `simd.lus`
 is the operation of integers at the vector type its prototype carries,
 or `splat`, a lane read or written, a mask, `select` or a reduction.
 

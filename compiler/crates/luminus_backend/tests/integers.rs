@@ -7,7 +7,10 @@
 //! value a row owes not to take (a sum past its type, a divisor of zero,
 //! a count past the width, a conversion that does not fit) is not given.
 //! A decision of a comparison is passed as its tag, taken apart by a
-//! `match`, as a variant crosses to no C symbol yet.
+//! `match`, as a variant crosses to no C symbol yet; a checked form's
+//! `Result` as its tag and the field of `.Ok`, which C computes with
+//! `__builtin_add_overflow` and its kin, and exactly in 128 bits for a
+//! conversion. A checked form is given every value at the edges.
 //!
 //! The text is built at `-O0` and at `-O2`, where a fact the row does
 //! not hold would let LLVM change the answer. A row planted wrong is seen
@@ -53,6 +56,9 @@ enum Shape {
     Convert,
     /// Two operands of one type, and a `Decision`, whose tag C is given.
     Decision,
+    /// Operands of one type, two or one, and a `Result` of one field of
+    /// the target's type, whose tag and field C is given.
+    Checked { operands: usize },
 }
 
 /// A row, its shape, the proofs after its operands, and the C that sets
@@ -259,6 +265,62 @@ const INSTRUCTIONS: &[Instruction] = &[
     ),
     instruction(Row::Convert, Shape::Convert, 2, "e0 = (R)a;", fits_target),
     instruction(
+        Row::CheckedSum,
+        Shape::Checked { operands: 2 },
+        0,
+        "e0 = __builtin_add_overflow(a, b, &e1);",
+        nothing,
+    ),
+    instruction(
+        Row::CheckedDifference,
+        Shape::Checked { operands: 2 },
+        0,
+        "e0 = __builtin_sub_overflow(a, b, &e1);",
+        nothing,
+    ),
+    instruction(
+        Row::CheckedProduct,
+        Shape::Checked { operands: 2 },
+        0,
+        "e0 = __builtin_mul_overflow(a, b, &e1);",
+        nothing,
+    ),
+    instruction(
+        Row::CheckedQuotient,
+        Shape::Checked { operands: 2 },
+        0,
+        "e0 = b == 0 || ((T)-1 < 0 && a == (T)((U)1 << (W - 1)) && b == (T)-1); if (!e0) e1 = (T)(a / b);",
+        nothing,
+    ),
+    instruction(
+        Row::CheckedRemainder,
+        Shape::Checked { operands: 2 },
+        0,
+        "e0 = b == 0 || ((T)-1 < 0 && a == (T)((U)1 << (W - 1)) && b == (T)-1); if (!e0) e1 = (T)(a % b);",
+        nothing,
+    ),
+    instruction(
+        Row::CheckedShiftLeft,
+        Shape::Checked { operands: 2 },
+        0,
+        "e0 = (U)b >= W; if (!e0) e1 = (T)(U)((uint64_t)(U)a << b);",
+        nothing,
+    ),
+    instruction(
+        Row::CheckedShiftRight,
+        Shape::Checked { operands: 2 },
+        0,
+        "e0 = (U)b >= W; if (!e0) e1 = (T)(a >> b);",
+        nothing,
+    ),
+    instruction(
+        Row::CheckedConvert,
+        Shape::Checked { operands: 1 },
+        0,
+        "e0 = (__int128)(R)a != (__int128)a; if (!e0) e1 = (R)a;",
+        nothing,
+    ),
+    instruction(
         Row::WrappingConvert,
         Shape::Convert,
         0,
@@ -322,21 +384,23 @@ impl Check {
         match self.shape {
             Shape::Binary | Shape::Decision => 2,
             Shape::Unary | Shape::Convert => 1,
-            Shape::Wide { operands } => operands,
+            Shape::Wide { operands } | Shape::Checked { operands } => operands,
         }
     }
 
     fn result_count(&self) -> usize {
         match self.shape {
-            Shape::Wide { .. } => 2,
+            Shape::Wide { .. } | Shape::Checked { .. } => 2,
             Shape::Binary | Shape::Unary | Shape::Convert | Shape::Decision => 1,
         }
     }
 
-    /// The result of the row: a tuple of its integers, or a decision.
+    /// The result of the row: a tuple of its integers, a decision, or a
+    /// result.
     fn result(&self) -> CType {
         match self.shape {
             Shape::Decision => decision(),
+            Shape::Checked { .. } => result(self.to),
             Shape::Binary | Shape::Unary | Shape::Convert | Shape::Wide { .. } => {
                 CType::Record(vec![self.to.c_type(); self.result_count()])
             }
@@ -344,10 +408,12 @@ impl Check {
     }
 
     /// What its check is given of the result: the tag of a decision, in a
-    /// tuple, as a variant crosses to no C symbol yet.
+    /// tuple, and the tag of a result and its field, as a variant crosses
+    /// to no C symbol yet.
     fn checked(&self) -> CType {
         match self.shape {
             Shape::Decision => CType::Record(vec![self.to.c_type()]),
+            Shape::Checked { .. } => CType::Record(vec![int(1, false), self.to.c_type()]),
             Shape::Binary | Shape::Unary | Shape::Convert | Shape::Wide { .. } => self.result(),
         }
     }
@@ -355,8 +421,9 @@ impl Check {
     fn keys(&self) -> Vec<u32> {
         match self.shape {
             Shape::Binary | Shape::Unary | Shape::Decision => keys(self.from).to_vec(),
+            Shape::Checked { operands: 2 } => keys(self.from).to_vec(),
             Shape::Wide { .. } => vec![keys(self.from)[1]],
-            Shape::Convert => [keys(self.from), keys(self.to)].concat(),
+            Shape::Convert | Shape::Checked { .. } => [keys(self.from), keys(self.to)].concat(),
         }
     }
 }
@@ -385,8 +452,11 @@ fn checks() -> Vec<Check> {
         for from in types() {
             let targets = match instruction.shape {
                 Shape::Convert => types().into_iter().filter(|&to| to != from).collect(),
+                Shape::Checked { operands: 1 } => types(),
                 Shape::Wide { .. } if from.signed => continue,
-                Shape::Binary | Shape::Unary | Shape::Wide { .. } => vec![from],
+                Shape::Binary | Shape::Unary | Shape::Wide { .. } | Shape::Checked { .. } => {
+                    vec![from]
+                }
                 Shape::Decision => vec![Type {
                     bytes: 1,
                     signed: false,
@@ -419,19 +489,34 @@ fn c_checks(checks: &[Check]) -> String {
     let mut c = c_start();
     for (index, check) in checks.iter().enumerate() {
         let (t, r) = (check.from.c(), check.to.c());
-        let fields: String = (0..check.result_count())
-            .map(|field| format!(" {r} v{field};"))
-            .collect();
+        let fields: String = match check.shape {
+            Shape::Checked { .. } => format!(" uint8_t v0; {r} v1;"),
+            Shape::Binary
+            | Shape::Unary
+            | Shape::Wide { .. }
+            | Shape::Convert
+            | Shape::Decision => (0..check.result_count())
+                .map(|field| format!(" {r} v{field};"))
+                .collect(),
+        };
         let _ = writeln!(c, "struct result_{index} {{{fields} }};");
         let names = ["a", "b", "c"];
         let parameters: String = names[..check.operand_count()]
             .iter()
             .map(|name| format!(", {t} {name}"))
             .collect();
-        let differs = (0..check.result_count())
-            .map(|field| format!("r.v{field} != e{field}"))
-            .collect::<Vec<_>>()
-            .join(" || ");
+        let differs = match check.shape {
+            // The field of `.Error` is no value.
+            Shape::Checked { .. } => "r.v0 != e0 || (e0 == 0 && r.v1 != e1)".to_owned(),
+            Shape::Binary
+            | Shape::Unary
+            | Shape::Wide { .. }
+            | Shape::Convert
+            | Shape::Decision => (0..check.result_count())
+                .map(|field| format!("r.v{field} != e{field}"))
+                .collect::<Vec<_>>()
+                .join(" || "),
+        };
         let _ = writeln!(
             c,
             "void check_{index}(int32_t number{parameters}, struct result_{index} r) {{\n  \
@@ -548,13 +633,57 @@ fn program(checks: &[Check], planted: Option<(Row, Row)>) -> luminus_backend::co
             let made = written.copies.node(Node::Local(Slot(0)));
             arguments.push(match check.shape {
                 Shape::Decision => tag(&mut written, made),
+                Shape::Checked { .. } => tag_and_field(&mut written, made),
                 Shape::Binary | Shape::Unary | Shape::Convert | Shape::Wide { .. } => made,
             });
             statements.push((None, written.call(checker, &arguments)));
             case += 1;
         }
     }
-    written.main(&statements, 1).expect("lowered")
+    written.main(&statements, 2).expect("lowered")
+}
+
+/// The C type of a `Result` of one integer and an error of no byte: its
+/// tag, a byte, then the integer at its alignment.
+fn result(of: Type) -> CType {
+    let bytes = u64::from(of.bytes);
+    CType::Variant {
+        records: vec![CType::Record(vec![of.c_type()]), CType::Record(Vec::new())],
+        size: 2 * bytes.max(1),
+        align: bytes,
+        tag: 1,
+    }
+}
+
+/// The `Result` a node is, taken apart by a `match` into its tag, 0 for
+/// `.Ok` and 1 for `.Error`, and the field of `.Ok`, zero for `.Error`.
+fn tag_and_field(written: &mut Written, result: Id<Node>) -> Id<Node> {
+    let field = written.copies.node(Node::Local(Slot(1)));
+    let fields = written.copies.list(&[field]);
+    let tag = integer(written, 0);
+    let value = written.copies.node(Node::Local(Slot(1)));
+    let parts = written.copies.list(&[tag, value]);
+    let body = written.copies.node(Node::Tuple(parts));
+    let ok = written.copies.node(Node::Arm {
+        constructor: Some(0),
+        fields,
+        body,
+    });
+    let fields = written.copies.list(&[]);
+    let tag = integer(written, 1);
+    let value = integer(written, 0);
+    let parts = written.copies.list(&[tag, value]);
+    let body = written.copies.node(Node::Tuple(parts));
+    let error = written.copies.node(Node::Arm {
+        constructor: Some(1),
+        fields,
+        body,
+    });
+    let arms = written.copies.list(&[ok, error]);
+    written.copies.node(Node::Match {
+        scrutinee: result,
+        arms,
+    })
 }
 
 #[test]
@@ -573,19 +702,28 @@ fn every_row_of_fixed_integers_gives_what_c_gives_at_its_edges() {
     }
 }
 
-/// A sum run as a difference is seen: the check is not blind to a row.
+/// A row run as another is seen: the check is not blind to a row. A
+/// sum run as a difference, a checked sum as a checked product, which
+/// differ in the result and in where it fits, and a checked quotient as
+/// a checked remainder, which misses where it does.
 #[test]
 fn a_row_planted_wrong_is_seen() {
-    let checks: Vec<Check> = checks()
-        .into_iter()
-        .filter(|check| check.row == Row::Sum)
-        .collect();
-    let program = program(&checks, Some((Row::Sum, Row::Difference)));
-    for printed in printed("planted", &program, &c_checks(&checks), &["-O0"], false) {
-        assert!(
-            !printed.ends_with(" 0 failed\n"),
-            "a sum run as a difference passed:\n{printed}"
-        );
+    for (own, instead) in [
+        (Row::Sum, Row::Difference),
+        (Row::CheckedSum, Row::CheckedProduct),
+        (Row::CheckedQuotient, Row::CheckedRemainder),
+    ] {
+        let checks: Vec<Check> = checks()
+            .into_iter()
+            .filter(|check| check.row == own)
+            .collect();
+        let program = program(&checks, Some((own, instead)));
+        for printed in printed("planted", &program, &c_checks(&checks), &["-O0"], false) {
+            assert!(
+                !printed.ends_with(" 0 failed\n"),
+                "{own:?} run as {instead:?} passed:\n{printed}"
+            );
+        }
     }
 }
 
@@ -835,6 +973,7 @@ fn lanes_checks(bits: u32) -> Vec<Lanes> {
             let count = match instruction.shape {
                 Shape::Binary | Shape::Decision => 2,
                 Shape::Unary | Shape::Wide { .. } | Shape::Convert => 1,
+                Shape::Checked { operands } => operands,
             };
             // A pair of vectors is given where every pair of lanes is.
             let cases = every(&(0..6).collect::<Vec<i128>>(), count)

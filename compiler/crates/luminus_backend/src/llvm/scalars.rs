@@ -15,6 +15,11 @@
 //! of an address); `ptrtoint` exposes the address too, which only keeps
 //! LLVM from what it could have assumed, and changes no answer.
 //!
+//! An operation of integers that may pass its width is
+//! `llvm.sadd.with.overflow` and its kin at the sign it is read at.
+//!
+//! A class of a float is `llvm.is.fpclass` of the class at both signs,
+//! which reads the bits and raises no exception of a NaN that signals.
 //! An order of floats is `fcmp` `olt`, `ole`, `oeq`, which are false
 //! where either is a NaN and hold of -0.0 and +0.0, or `une`, true there
 //! (`floats.lus`, The order). A float operation is `fadd`, `fsub`, `fmul`,
@@ -43,8 +48,8 @@
 //! for each intrinsic at each width.
 
 use crate::code::function::{
-    Binary, Body, Float, FloatComparison, NoWrap, Operands, Operation, Reduction, Unary, Value,
-    Values, Wide,
+    Binary, Body, Float, FloatClass, FloatComparison, NoWrap, Operands, Operation, Overflow,
+    Reduction, Unary, Value, Values, Wide,
 };
 use crate::code::types::{MachineType, Precision};
 use crate::llvm::text::{predicate, type_text, value_text};
@@ -264,6 +269,33 @@ impl Scalars<'_> {
                 self.wide(operation, operands, results);
                 return;
             }
+            Operation::Overflowing {
+                operation,
+                signed,
+                left,
+                right,
+            } => {
+                self.overflowing(operation, signed, left, right, results);
+                return;
+            }
+            Operation::FloatClass { class, operand } => {
+                let machine_type = self.body.machine_type(operand);
+                // The classes of LangRef's `llvm.is.fpclass`, each at both
+                // signs: bit 0 and 1 the NaNs, 2 and 9 the infinities, 4
+                // and 7 the subnormals, 5 and 6 the zeros.
+                let mask = match class {
+                    FloatClass::Nan => "3",
+                    FloatClass::Infinite => "516",
+                    FloatClass::Zero => "96",
+                    FloatClass::Subnormal => "144",
+                };
+                let name = format!("llvm.is.fpclass.{}", suffix(machine_type));
+                let arguments = [
+                    (type_text(machine_type), self.operand(operand)),
+                    ("i32".to_owned(), mask.to_owned()),
+                ];
+                self.intrinsic(&name, MachineType::Condition, &arguments)
+            }
             Operation::Bits { operand, to } => format!(
                 "bitcast {} {} to {}",
                 type_text(self.body.machine_type(operand)),
@@ -470,6 +502,49 @@ impl Scalars<'_> {
             | Operation::Fence(_) => return,
         };
         let _ = writeln!(self.out, "  %v{result} = {line}");
+    }
+
+    /// An operation that may pass its width: `llvm.sadd.with.overflow`
+    /// and its kin, whose two results are read by `extractvalue`.
+    fn overflowing(
+        &mut self,
+        operation: Overflow,
+        signed: bool,
+        left: Id<Value>,
+        right: Id<Value>,
+        results: Values,
+    ) {
+        let (Some(word), Some(passes)) = (results.get(0), results.get(1)) else {
+            return;
+        };
+        let machine_type = self.body.machine_type(left);
+        let text = type_text(machine_type);
+        let sign = if signed { "s" } else { "u" };
+        let name = match operation {
+            Overflow::Sum => "add",
+            Overflow::Difference => "sub",
+            Overflow::Product => "mul",
+        };
+        let pair = format!("{{ {text}, i1 }}");
+        let intrinsic = format!("llvm.{sign}{name}.with.overflow.{}", suffix(machine_type));
+        self.intrinsics
+            .insert(format!("declare {pair} @{intrinsic}({text}, {text})"));
+        let word = word.index();
+        let _ = writeln!(
+            self.out,
+            "  %v{word}.pair = call {pair} @{intrinsic}({text} {}, {text} {})",
+            self.operand(left),
+            self.operand(right)
+        );
+        let _ = writeln!(
+            self.out,
+            "  %v{word} = extractvalue {pair} %v{word}.pair, 0"
+        );
+        let _ = writeln!(
+            self.out,
+            "  %v{} = extractvalue {pair} %v{word}.pair, 1",
+            passes.index()
+        );
     }
 
     /// A wide operation: its operands extended to twice their width, the

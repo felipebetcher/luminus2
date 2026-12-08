@@ -41,6 +41,7 @@
 // read_modify_write and that of a fence admit any order: a fence at .Relaxed
 // is no step.
 
+#[role(MemoryOrder)]
 public MemoryOrder = ghost type { public Relaxed, public Acquire, public Release, public AcquireRelease, public Sequential };
 
 // Whether a read at that order acquires, and whether a write at that order
@@ -943,6 +944,7 @@ public external compare_exchange: function (
 // as the order is: it is closed at every call, and it chooses the instruction.
 // An add and an add that wraps are one instruction: they differ in what the
 // add owes.
+#[role(ReadModifyWrite)]
 public ReadModifyWrite = ghost type { public Sum, public WrappingSum, public Difference, public Or, public And };
 
 // What the cell holds after the update, from what it held and `by`.

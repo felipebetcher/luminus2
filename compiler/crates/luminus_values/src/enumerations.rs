@@ -2,7 +2,8 @@
 //! by their place: the sign and the width of an integer, the precision
 //! of a float, a `Bool`, the `Natural`, the `Integer`, a `List`, a
 //! `Content`, an `Option`, a `Result`, a `Decision`, the bound of a mask,
-//! the kind of an invariant and why a value of bytes is kept. Each is an
+//! the kind of an invariant, why a value of bytes is kept, the order of an
+//! atomic instruction and the operation of an update in place. Each is an
 //! enum of one table, which numbers its constructors and names them. A
 //! constructor's number is a `ConstructorNumber`, which a literal cannot
 //! match and which only this table makes from a number
@@ -238,5 +239,29 @@ enumeration! {
     KeptForm {
         0 Alone,
         1 Exact,
+    }
+}
+
+enumeration! {
+    /// `MemoryOrder` of `atomic.lus`: the orders of C11, a key of each
+    /// atomic instruction.
+    MemoryOrder {
+        0 Relaxed,
+        1 Acquire,
+        2 Release,
+        3 AcquireRelease,
+        4 Sequential,
+    }
+}
+
+enumeration! {
+    /// `ReadModifyWrite` of `atomic.lus`: the operation of an update in
+    /// place, a key of `read_modify_write`.
+    UpdateOperation {
+        0 Sum,
+        1 WrappingSum,
+        2 Difference,
+        3 Or,
+        4 And,
     }
 }

@@ -10,8 +10,8 @@
 
 use crate::code::declarations::{Convention, Function, ScalarFacts, Signature};
 use crate::code::function::{
-    Binary, Body, Comparison, End, Float, FloatComparison, NoWrap, Operands, Operation, Order,
-    Reduction, Target, Unary, Update, Value, Values, Wide,
+    Binary, Body, Comparison, End, Float, FloatClass, FloatComparison, NoWrap, Operands, Operation,
+    Order, Overflow, Reduction, Target, Unary, Update, Value, Values, Wide,
 };
 use crate::code::program::Program;
 use crate::code::types::{MachineType, Precision};
@@ -330,6 +330,29 @@ fn write_operation(
             };
             write!(out, "{name}")?;
             write_arguments(body, operands, out)
+        }
+        Operation::Overflowing {
+            operation,
+            signed,
+            left,
+            right,
+        } => {
+            let name = match operation {
+                Overflow::Sum => "overflowing sum",
+                Overflow::Difference => "overflowing difference",
+                Overflow::Product => "overflowing product",
+            };
+            let sign = if signed { "signed" } else { "unsigned" };
+            write!(out, "{name} {sign} v{}, v{}", left.index(), right.index())
+        }
+        Operation::FloatClass { class, operand } => {
+            let name = match class {
+                FloatClass::Nan => "is nan",
+                FloatClass::Infinite => "is infinite",
+                FloatClass::Zero => "is zero",
+                FloatClass::Subnormal => "is subnormal",
+            };
+            write!(out, "{name} v{}", operand.index())
         }
         Operation::Bits { operand, to } => {
             write!(out, "bits v{} as ", operand.index())?;

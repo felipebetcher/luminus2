@@ -7,8 +7,9 @@
 //! negative NaN with a payload, a signalling NaN, a third, which rounds,
 //! and integers past the digits of the format.
 //!
-//! A decision of the order is taken apart by a `match` into its tag, 0
-//! for `.Yes`, which is compared with C's comparison.
+//! A decision of the order, of the sign and of a class is taken apart by
+//! a `match` into its tag, 0 for `.Yes`, which is compared with C's
+//! comparison, `signbit`, `isnan`, `isinf` and `fpclassify`.
 //!
 //! The check compares bits. Where C gives a NaN, a row whose text gives
 //! "any NaN" may give another NaN; a row that changes the sign bit and no
@@ -240,6 +241,15 @@ fn checks() -> Vec<Check> {
         checks.push(decision(Row::DecideBeforeOrSame, "e0 = a <= b ? 0 : 1;"));
         checks.push(decision(Row::DecideSame, "e0 = a == b ? 0 : 1;"));
         checks.push(decision(Row::DecideNotSame, "e0 = a != b ? 0 : 1;"));
+        let class = |row, c| check(row, precision, Scalar::Decision, 1, c, Nan::Bits);
+        checks.push(class(Row::IsNegative, "e0 = signbit(a) ? 0 : 1;"));
+        checks.push(class(Row::IsNan, "e0 = isnan(a) ? 0 : 1;"));
+        checks.push(class(Row::IsInfinite, "e0 = isinf(a) ? 0 : 1;"));
+        checks.push(class(Row::IsZero, "e0 = fpclassify(a) == FP_ZERO ? 0 : 1;"));
+        checks.push(class(
+            Row::IsSubnormal,
+            "e0 = fpclassify(a) == FP_SUBNORMAL ? 0 : 1;",
+        ));
         checks.push(binary(Row::FloatSum, "e0 = a + b;"));
         checks.push(binary(Row::FloatDifference, "e0 = a - b;"));
         checks.push(binary(Row::FloatProduct, "e0 = a * b;"));
@@ -497,13 +507,15 @@ fn every_row_of_floats_gives_what_c_gives_at_the_edges_of_each_format() {
 }
 
 /// A row run as another is seen: the check is not blind to a row. A sum
-/// run as a difference, and a decision of `<` run as one of `<=`, which
-/// differ only where the floats are the same, as -0.0 and +0.0 are.
+/// run as a difference, a decision of `<` run as one of `<=`, which
+/// differ only where the floats are the same, as -0.0 and +0.0 are, and
+/// a zero taken for a subnormal.
 #[test]
 fn a_float_row_planted_wrong_is_seen() {
     for (own, instead) in [
         (Row::FloatSum, Row::FloatDifference),
         (Row::DecideBefore, Row::DecideBeforeOrSame),
+        (Row::IsZero, Row::IsSubnormal),
     ] {
         let checks: Vec<Check> = checks()
             .into_iter()

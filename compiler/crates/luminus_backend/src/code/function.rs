@@ -142,7 +142,8 @@ pub(crate) struct NoWrap {
     pub(crate) signed: bool,
 }
 
-/// An operation of two integers of one width, which gives one of it.
+/// An operation of two integers of one width, which gives one of it;
+/// `And` and `Or` of two conditions too, which give one.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Binary {
     Sum(NoWrap),
@@ -254,6 +255,25 @@ pub(crate) enum Reduction {
     },
 }
 
+/// An operation of two integers of one width whose exact result may
+/// pass the width: it gives the result modulo pow2 of the width, then
+/// whether the exact result passes the range of its sign.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Overflow {
+    Sum,
+    Difference,
+    Product,
+}
+
+/// A class of a float, whatever its sign (`floats.lus`, `class_of`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum FloatClass {
+    Nan,
+    Infinite,
+    Zero,
+    Subnormal,
+}
+
 /// An order of two floats of one precision (`floats.lus`, The order):
 /// each false where either is a NaN, but `NotSame`, which is true there.
 /// -0.0 and +0.0 are the same.
@@ -362,6 +382,20 @@ pub(crate) enum Operation {
     },
     /// Its operands, two or three, in the pool.
     Wide { operation: Wide, operands: Operands },
+    /// Its results are the word modulo pow2 of the width, then a
+    /// condition, true where the exact result is outside the range of
+    /// the sign.
+    Overflowing {
+        operation: Overflow,
+        signed: bool,
+        left: Id<Value>,
+        right: Id<Value>,
+    },
+    /// Its result is a condition, true where the float is of the class.
+    FloatClass {
+        class: FloatClass,
+        operand: Id<Value>,
+    },
     /// The same bits at another type of their size: a byte and an
     /// integer of 8 bits.
     Bits { operand: Id<Value>, to: MachineType },

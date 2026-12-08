@@ -55,6 +55,16 @@ pub enum Row {
     DifferenceWithBorrow,
     Convert,
     WrappingConvert,
+    /// The checked forms of `fixed_integers.lus`: `.Ok` of the result
+    /// where the operation owes nothing it does not have, else `.Error`.
+    CheckedSum,
+    CheckedDifference,
+    CheckedProduct,
+    CheckedQuotient,
+    CheckedRemainder,
+    CheckedShiftLeft,
+    CheckedShiftRight,
+    CheckedConvert,
     /// The byte that is a `u8`, and the `u8` of a byte: the same bits.
     ByteOfNumber,
     NumberOfByte,
@@ -87,6 +97,13 @@ pub enum Row {
     DecideBeforeOrSame,
     DecideSame,
     DecideNotSame,
+    /// The sign and the classes of `floats.lus`: `.Yes` where the float
+    /// has its sign bit set or is of the class.
+    IsNegative,
+    IsNan,
+    IsInfinite,
+    IsZero,
+    IsSubnormal,
     /// The operations of `simd.lus` that no operation of an integer
     /// plays lane by lane.
     Splat,
