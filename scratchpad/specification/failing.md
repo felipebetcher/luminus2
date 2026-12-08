@@ -22,7 +22,7 @@ built, its copy would call a C function with a binder left out.
 | # | What | Today | Cause | Size | Difficulty | Matters for |
 |---|---|---|---|---|---|---|
 | A1 | A mend beside a token neither proved the same nor apart | accepted; the text says LUS4008 | read: `address.rs`, `by_address` reports a doubt only where nothing answers | 2 files, 100 to 200 lines | the text must decide first | neither: right at run time |
-| A3 | A copy reached only through a call whose result is held at `tracked` or `ghost` | accepted; the text says LUS6008 | probed and read: the walk of copies walks a bound value, and an argument, only where its binder is held `linear` or `free` (`copies/cases.rs`, `copy_sequence`; `copies/walk.rs`, `copy_call`) | 3 to 5 files; the rule is designed in `scratchpad/backend/what_runs.md` | needs a design | a backend: the copy would call C with a binder left out |
+| A3 | A copy reached only through a call the walk holds is no code: a value bound at `tracked`, or at `ghost` by its type alone, or an argument for a binder held `tracked` | accepted; the text says LUS6008 | probed and read: the walk of copies walks a bound value, and an argument, only where its binder is held `linear` or `free` (`copies/cases.rs`, `copy_sequence`; `copies/walk.rs`, `copy_call`) | 4 or 5 files, 120 to 250 lines (B.2.2 of the plan) | designed: `scratchpad/backend/what_runs.md` | a backend: the copy would call C with a binder left out |
 | B1 | The 38 meetings under `through-loop` | the same 38: LUS4008 in 32, LUS2002 in 6 | probed: a carried token whose address has steps is read at the loop's head as a part with none | 2 or 3 files, 50 to 150 lines | needs a design | neither; the closing run |
 | B2 | M2: an entry that waits for its type and holds a call | LUS4008; now with a program | read before: `reserve_place`, `settle_reserved` | 3 to 5 files, 200 lines or more | needs a design | a cache: the answer follows when an unknown is solved |
 | B3 | R: a record opened into names before a loop that reads it whole | LUS4018, the same | read: `loops/handed.rs`, `handed_locals` | 2 files, about 100 lines | needs a design | neither |
@@ -92,7 +92,7 @@ step = function (n: Natural, pair: Pointer(Pair), places: ghost Pair, record: Ac
 };
 ```
 
-### A3. A copy reached only through a call whose result is held at `tracked`
+### A3. A copy reached only through a call the walk holds is no code
 
 Accepted, found at `13ec57531`. compilation.md, Instances: "A call whose
 type arguments erase a binder that the body of the callee reads, by
@@ -111,8 +111,9 @@ reaches the call, and never asks of it. Where `show` also gives back a
 `u64`, the value bound is in the program and the same call is LUS6008 at
 line 14, as `tests/externals/instance_erases.lus` has it. What else such
 a walk misses, a layout (LUS6002) or a prototype (LUS6006, LUS6010), is
-missed the same way. The rule is designed in
-`scratchpad/backend/what_runs.md`.
+missed the same way. The one rule that mends it is designed in
+`scratchpad/backend/what_runs.md`: the walk asks of each part the
+count's rule of a position.
 
 ```
 (Effects, Event) = std.effects;
@@ -129,6 +130,55 @@ kept = function (n: u64, done: List(Event) = _, effects: Effects(done) = _) -> (
 
 erases = function (n: Natural, done: List(Event) = _, effects: Effects(done) = _) -> (effects: Effects(done) = _) {
     hand(x = n);                                          // accepted; LUS6008
+};
+```
+
+The same miss has two more ways in. A value of class `ghost` by its
+type alone, bound to a name not written `ghost`, is code by the same
+sentence of syntax.md, and the walk skips it. With the call as the
+body's result, the same program is LUS6008.
+
+```
+Owned = linear type { (value: u64) };
+
+external close: function (T: Type = _, x: T, owned: Owned) -> Unit;
+
+hand = function (T: Type = _, x: T, owned: Owned) -> Unit {
+    done: Unit = close(x = x, owned = owned);
+    done
+};
+
+kept = function (n: u64, owned: Owned) -> Unit {
+    hand(x = n, owned = owned)
+};
+
+erases = function (n: Natural, owned: Owned) -> Unit {
+    hand(x = n, owned = owned)                            // accepted; LUS6008
+};
+```
+
+An argument for a binder held `tracked` is a tracked position, where
+code runs (theory.md, Counting and Rules, 6), and the walk skips it.
+With `Kept` a `linear type { (value: u64) }`, the same program is
+LUS6008.
+
+```
+Owned = linear type { (value: u64) };
+Kept = tracked type { Made };
+
+external make: function (T: Type = _, x: T, owned: Owned) -> Kept;
+external consume: function (kept: Kept) -> Unit;
+
+hand = function (T: Type = _, x: T, owned: Owned) -> Unit {
+    consume(kept = make(x = x, owned = owned))
+};
+
+kept = function (n: u64, owned: Owned) -> Unit {
+    hand(x = n, owned = owned)
+};
+
+erases = function (n: Natural, owned: Owned) -> Unit {
+    hand(x = n, owned = owned)                            // accepted; LUS6008
 };
 ```
 

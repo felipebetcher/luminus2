@@ -422,11 +422,10 @@ array, so the walk stays one loop over its stack.
 What would make (a) and (b) hold: one rule of whether a part is code,
 read by the count and by the walk, in place of the class of the binder
 in the walk. The class of a binder then says only whether the binder has
-a layout. Where that rule lives, and whether it is decided per copy
-(the class of a type can change with the instance) or once for the
-definition, is a design of the rules, and it changes what the walk
-demands: a check may then walk copies it does not walk today, and stop
-at some.
+a layout. That rule is designed in `scratchpad/backend/what_runs.md`:
+the count's rule of a position, asked by the walk at each part of a
+copy. Over the quick run it walks 11 copies the walk does not walk
+today, and stops at none.
 
 **(c) A check that is no build pays nothing: yes.** The walk runs at the
 end of every block today, in a check as in a build, and it stays as it
@@ -747,9 +746,9 @@ costs more than it.
 
 ## 7. What I am not sure of
 
-- **What a part that runs is, in one rule.** The walk of copies decides
-  it by the class of a binder, and the text and the count otherwise
-  ("The erased copies, read"). The erased copies wait on that rule.
+- **What a part that runs is, in one rule.** Designed in
+  `what_runs.md`; three points of the text wait on the owner there. The
+  erased copies wait on B.2.2, which builds it.
 - **That the two rules of shape are general.** They come from one
   program. Each has a reason outside it: clang's shape for C, GHC's case
   of a known constructor, and the library's own comment. Move 4 measures
