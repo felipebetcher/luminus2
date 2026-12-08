@@ -52,7 +52,10 @@
 //! instantiating" at the use that chose the arguments.
 //!
 //! The walk of a build writes each copy it walks, in the same loop: each
-//! part carries the node it fills (`writing.rs`).
+//! part carries the node it fills (`writing.rs`). Each slot keeps its
+//! type, and once the body is written the layout of each, and of the
+//! result, is written once by its shape in the layouts of the build,
+//! laid out as `has_layout` lays it out at the copy.
 //!
 //! What a type needs is read off what is written, never inferred: a
 //! binder's type is on its binder, a field's is its constructor's

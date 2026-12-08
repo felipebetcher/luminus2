@@ -434,7 +434,7 @@ fn dump_copies_writes_main_with_only_what_runs() {
     // bytes, a key computed.
     let (status, written) = run(&["dump", "copies"], &[], "../examples/hello.lus");
     assert_eq!(status, 0, "{written}");
-    let expected = "copy #0 main: 0 slots, of which 0 binders
+    let expected = "copy #0 main: 0 slots, of which 0 binders, [] -> _
   puts(_, _, std.memory.text_address([104, 101, 108, 108, 111]), _, _, _);
   puts(_, _, std.memory.text_address([119, 111, 114, 108, 100]), _, _, _);
   _
@@ -468,7 +468,15 @@ fn dump_copies_writes_every_form_of_binary_search() {
         "copy #2 function:",
         "match $",
         "[0, 1, 2, 2, 4",
+        // Each layout once, the array of nine `u64` by the index of
+        // `u64`, and a slot of every copy laid out.
+        "layout #0: u64\n",
+        ": [#0; 9]\n",
     ] {
         assert!(written.contains(form), "{form} in {written}");
+    }
+    for line in written.lines().filter(|line| line.starts_with("copy #")) {
+        let frame = &line[line.find('[').unwrap_or(0)..line.find(']').unwrap_or(0)];
+        assert!(!frame.contains('_'), "a slot with no layout: {line}");
     }
 }

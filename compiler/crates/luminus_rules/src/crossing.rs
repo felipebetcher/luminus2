@@ -3,8 +3,9 @@
 //!
 //! **The C type.** A value crosses as its layout (`layout.rs`) with its
 //! floats told apart, since C passes a `float` where it passes no
-//! integer: the walk that lays a type out reads it to C as it goes
-//! (`Words::crossing`), so each shape is read in one place. An integer is
+//! integer: the walk that lays a type out writes each layout with the
+//! machine kind of its scalars (`luminus_copies`, `Layouts`), and the C
+//! type is read off that, so each shape is laid out in one place. An integer is
 //! `uintN_t` or `intN_t`, a `Byte` `unsigned char`, a float `float` or
 //! `double`, a vector the C vector of its size; a `Pointer`, a `Thread` and a function value are an address;
 //! a record is the C struct of its fields with bytes, packed where a field
@@ -32,7 +33,8 @@
 //! crosses after `...` as the target passes a struct there.
 //!
 //! Time: O(the nodes of the layout of each binder and of the result).
-//! Space: the C type, one node for each node of the layout that has bytes.
+//! Space: the layouts of the prototype, each once, and the C type of
+//! each, one node for each node of the layout that has bytes.
 
 use luminus_rules_conversion::layer::HoldsConverting;
 use luminus_rules_conversion::rules_only::ClassForRules;
@@ -41,10 +43,11 @@ use luminus_terms::{Class, Kind};
 
 use crate::admission::check::Check;
 use crate::value::{RigidNode, Value};
-use luminus_copies::{CType, Prototype};
+use luminus_copies::{CType, Layout, Layouts, Machine, Prototype};
 use luminus_rules_block_in_work::run::{Refusal, Wrong};
 use luminus_rules_conversion::class::Answer;
 use luminus_rules_layout::rules_only::LayoutForRules;
+use luminus_structures::Id;
 
 /// Where a prototype holds what does not cross.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -166,10 +169,9 @@ impl<'s> Check<'s> {
             return Ok(None);
         };
         let call = RigidNode::new(layout.mention(), None);
-        let Some(mut words) = self.converting().layout_words(call)? else {
+        let Some(words) = self.converting().layout_words(call)? else {
             return Ok(None);
         };
-        words.crossing = true;
         let Some(closure) = self.converting().settled_head(type_)?.function_type() else {
             return Ok(None);
         };
@@ -180,7 +182,14 @@ impl<'s> Check<'s> {
         let mut parameters = Vec::new();
         let mut binders = Vec::new();
         let mut before = None;
-        let mut laying = luminus_rules_layout::Laying::new();
+        // At a copy, a type is laid out as the copy's check lays it out: a
+        // constructor whose building waits on a variable may be built
+        // there (`copies.rs`, `has_layout`).
+        let mut laying = match given {
+            Some(_) => luminus_rules_layout::Laying::keeping_stuck(),
+            None => luminus_rules_layout::Laying::new(),
+        };
+        laying.layouts = Some(Layouts::default());
         let mut position = 0;
         while telescope.given() < telescope.count() {
             if variadic == Some(position) {
@@ -195,7 +204,7 @@ impl<'s> Check<'s> {
                     return Ok(None);
                 };
                 if laid.size > 0 {
-                    parameters.push(across(laid.c.ok_or(Wrong::malformed())?));
+                    parameters.push(laid.layout.ok_or(Wrong::malformed())?);
                     binders.push(position);
                 }
             }
@@ -216,12 +225,105 @@ impl<'s> Check<'s> {
         };
         let result = match laid.size {
             0 => None,
-            _ => Some(across(laid.c.ok_or(Wrong::malformed())?)),
+            _ => Some(laid.layout.ok_or(Wrong::malformed())?),
         };
+        let layouts = laying.layouts.take().ok_or(Wrong::malformed())?;
+        let c = c_types(&layouts);
+        let parameters = parameters
+            .into_iter()
+            .map(|layout| across(c[layout.index()].clone()))
+            .collect();
+        let result = result.map(|layout| across(c[layout.index()].clone()));
         Ok(Some(Crossing {
             prototype: Prototype::new(parameters, before, result),
             binders,
         }))
+    }
+}
+
+/// The C type of each layout, by its index. A layout is written after
+/// the layouts it holds, so each is read once, in order.
+fn c_types(layouts: &Layouts) -> Vec<CType> {
+    let mut c: Vec<CType> = Vec::with_capacity(layouts.count());
+    for index in 0..layouts.count() {
+        let read = |layout: Id<Layout>| c[layout.index()].clone();
+        let with_bytes = |layout: Id<Layout>| layouts.size_and_align(layout).0 > 0;
+        let this = match layouts.layout(Id::from_index(index)) {
+            Layout::Scalar { machine, .. } => match machine {
+                Machine::Integer { bytes, signed } => CType::Number { bytes, signed },
+                Machine::Float { bytes } => CType::Float { bytes },
+                Machine::Vector {
+                    lane_bytes,
+                    count,
+                    signed,
+                } => CType::Vector {
+                    lane_bytes,
+                    count,
+                    signed,
+                },
+                Machine::Byte => CType::Byte,
+                Machine::Address | Machine::Code => CType::Address,
+            },
+            Layout::Array { element, count } => CType::Array(Box::new(read(element)), count),
+            Layout::Unaligned { inner } => CType::Unaligned(Box::new(read(inner))),
+            // A C struct has the fields with bytes, in order.
+            Layout::Record { fields, .. } => CType::Record(
+                layouts
+                    .fields(fields)
+                    .iter()
+                    .flatten()
+                    .filter(|field| with_bytes(field.layout))
+                    .map(|field| read(field.layout))
+                    .collect(),
+            ),
+            Layout::Tagged {
+                records,
+                tag,
+                size,
+                align,
+                ..
+            } => variant(layouts.records(records), &c, (size, align), tag),
+            Layout::Untagged {
+                records,
+                size,
+                align,
+            } => variant(layouts.records(records), &c, (size, align), 0),
+            // The values left out of the niche are the other
+            // constructors, so a record of one address alone crosses as
+            // the address that may be null (`language/compilation.md`,
+            // Declared functions).
+            Layout::Niche {
+                records,
+                held,
+                size,
+                align,
+                ..
+            } => {
+                let records = layouts.records(records);
+                if let CType::Record(fields) = &c[records[held as usize].index()]
+                    && fields[..] == [CType::Address]
+                {
+                    CType::Address
+                } else {
+                    variant(records, &c, (size, align), 0)
+                }
+            }
+        };
+        c.push(this);
+    }
+    c
+}
+
+/// The C struct of the layout of a value of several constructors.
+fn variant(records: &[Id<Layout>], c: &[CType], (size, align): (u64, u64), tag: u8) -> CType {
+    CType::Variant {
+        records: records
+            .iter()
+            .map(|record| c[record.index()].clone())
+            .collect(),
+        size,
+        align,
+        tag,
     }
 }
 

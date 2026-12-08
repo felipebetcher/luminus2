@@ -1,6 +1,7 @@
 //! How a type lies in memory: `layout(T)` and `rep(T, v)`, the externals
 //! conversion opens and does not define (`luminus_rules_conversion`,
-//! `Externals`), and how a value crosses to C (`luminus_copies`, `CType`).
+//! `Externals`), and each layout as data where a build or a crossing to C
+//! asks (`luminus_copies`, `Layouts`).
 //!
 //! It computes over conversion's view (`Converting`): each operation is a
 //! function that takes the view, and calls weak head, the class and the

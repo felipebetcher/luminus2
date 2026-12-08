@@ -27,10 +27,13 @@
 //! the result of a call that is no code is, is known once it is walked,
 //! and a case on a value erased is the one arm it has, or nothing.
 //!
+//! **A slot keeps its type**, from which the frame of the copy is laid
+//! out once its body is written (`demand.rs`).
+//!
 //! Time: O(1) to place a variable or to find it, and O(the declared
-//! functions) to find one. Space: the copies written, and
-//! for the copy in work the places of its frames and the sequences
-//! waiting.
+//! functions) to find one. Space: the copies written and their layouts,
+//! and for the copy in work the places and the types of its slots and
+//! the sequences waiting.
 
 use crate::value::{Frame, Value};
 use luminus_copies::{Callee, Copies, Declared, Node, Owner, Prototype, Slot};
@@ -54,8 +57,8 @@ pub(super) type Work = Vec<Waiting>;
 /// Where a binder or a name of the copy in work is.
 #[derive(Clone, Copy)]
 pub(super) enum Placed {
-    /// In a slot of the frame, with its type where the walk knows it.
-    Slot(Slot, Option<Value>),
+    /// In a slot of the frame, whose type the writing keeps.
+    Slot(Slot),
     /// Not in the program at the copy.
     Erased,
     /// A value the checker computed, written where it is read.
@@ -119,8 +122,8 @@ pub(super) struct Writing {
     /// Of the copy in work: where each binder and name is.
     // tidy(table): no answer: each place the walk of one copy gave, kept until the next copy
     places: Map<(Frame, u32), Placed>,
-    /// Of the copy in work: how many slots its frame has so far.
-    slots: u32,
+    /// Of the copy in work: the type of each slot of its frame so far.
+    slots: Vec<Value>,
     /// Of the copy in work: the sequences waiting, innermost last.
     unfinished: Vec<Unfinished>,
     /// Of the copy in work: whether it is a function written in a body,
@@ -189,7 +192,7 @@ impl Writing {
     /// checker computed.
     pub(super) fn begin_copy(&mut self, in_function: bool) {
         self.places = Map::new();
-        self.slots = 0;
+        self.slots.clear();
         self.unfinished.clear();
         self.in_function = in_function;
     }
@@ -206,11 +209,11 @@ impl Writing {
     pub(super) fn held(
         &mut self,
         held: luminus_rules_conversion::class::Held,
-        type_: Option<Value>,
+        type_: Value,
     ) -> Placed {
         use luminus_rules_conversion::class::Held;
         match held {
-            Held::Linear | Held::Free => Placed::Slot(self.slot(), type_),
+            Held::Linear | Held::Free => Placed::Slot(self.slot(type_)),
             Held::Ghost | Held::Tracked => Placed::Erased,
         }
     }
@@ -219,21 +222,36 @@ impl Writing {
     /// fields: its slot, or erased.
     pub(super) fn binder_node(&mut self, placed: Placed) -> Id<Node> {
         self.copies.node(match placed {
-            Placed::Slot(slot, _) => Node::Local(slot),
+            Placed::Slot(slot) => Node::Local(slot),
             Placed::Erased | Placed::Known | Placed::Join(_) => Node::Erased,
         })
     }
 
-    /// The next slot of the copy's frame.
-    pub(super) fn slot(&mut self) -> Slot {
-        let slot = Slot(self.slots);
-        self.slots += 1;
+    /// The next slot of the copy's frame, of this type.
+    ///
+    /// # Panics
+    ///
+    /// Where a frame would have more than 2^32 slots.
+    pub(super) fn slot(&mut self, type_: Value) -> Slot {
+        let slot =
+            Slot(u32::try_from(self.slots.len()).expect("a frame has fewer than 2^32 slots"));
+        self.slots.push(type_);
         slot
     }
 
     /// How many slots the copy's frame has so far.
     pub(super) fn slots(&self) -> u32 {
-        self.slots
+        self.slots.len() as u32
+    }
+
+    /// The type of a slot of the copy's frame.
+    pub(super) fn slot_type(&self, slot: Slot) -> Value {
+        self.slots[slot.0 as usize]
+    }
+
+    /// The type of each slot of the copy's frame, in order.
+    pub(super) fn slot_types(&self) -> &[Value] {
+        &self.slots
     }
 
     pub(super) fn place(&mut self, frame: Frame, position: u32, placed: Placed) {

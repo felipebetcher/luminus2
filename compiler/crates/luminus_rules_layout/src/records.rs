@@ -42,7 +42,7 @@ use luminus_values::value::ValueForm;
 
 use crate::layout::{Laid, Laying, Words, laid_empty, laid_node, laid_number, stuck_on};
 use crate::layout_node::LayoutNode;
-use luminus_copies::CType;
+use luminus_copies::{FieldAt, Layout, Shape};
 use luminus_rules_block_in_work::layer::ReadsWork;
 use luminus_rules_block_in_work::run::Wrong;
 use luminus_rules_conversion::arithmetic::numbers::Numeric;
@@ -53,6 +53,7 @@ use luminus_rules_conversion::layer::{Aside, Converting};
 use luminus_rules_conversion::rules_only::ClassForRules;
 use luminus_rules_conversion::rules_only::WorkForRules;
 use luminus_rules_conversion::telescope::Telescope;
+use luminus_structures::Id;
 use luminus_values::value::{Global, Local, RigidNode, Value};
 
 /// The values the facts among the fields of a record leave an unsigned
@@ -194,7 +195,7 @@ impl Niche {
 /// shape, or in the tag shape.
 pub(crate) fn laid_choices(
     check: &mut Converting<'_, '_>,
-    words: Words,
+    (words, laying): (Words, &mut Laying),
     records: &[Laid],
     needs_tag: bool,
     stated: Option<u8>,
@@ -228,12 +229,19 @@ pub(crate) fn laid_choices(
             align: laid_number(check, words, u128::from(align))?,
         };
         let value = laid_node(check, words, node)?;
+        let layout = written_records(records).and_then(|records| {
+            laying.write(Shape::Untagged {
+                records: &records,
+                size,
+                align,
+            })
+        });
         return Ok(Some(Laid {
             value,
             size,
             align,
             niche: None,
-            c: variant(words, records, size, align, 0),
+            layout,
         }));
     }
     let others = (records.len() - 1) as u128;
@@ -261,20 +269,23 @@ pub(crate) fn laid_choices(
             align: laid_number(check, words, u128::from(align))?,
         };
         let value = laid_node(check, words, node)?;
-        // The values left out of the niche are the other constructors,
-        // so a record of one address alone crosses as the address
-        // that may be null (`language/compilation.md`, Declared
-        // functions).
-        let c = match &records[held].c {
-            Some(CType::Record(fields)) if fields[..] == [CType::Address] => Some(CType::Address),
-            _ => variant(words, records, size, align, 0),
-        };
+        let layout = written_records(records).and_then(|records| {
+            laying.write(Shape::Niche {
+                records: &records,
+                held: held as u32,
+                at: niche.offset,
+                width: niche.width as u8,
+                low,
+                size,
+                align,
+            })
+        });
         return Ok(Some(Laid {
             value,
             size,
             align,
             niche: Some(Niche { low, ..niche }),
-            c,
+            layout,
         }));
     }
     let last = others;
@@ -309,11 +320,20 @@ pub(crate) fn laid_choices(
         align: laid_number(check, words, u128::from(align))?,
     };
     let value = laid_node(check, words, node)?;
+    let layout = written_records(records).and_then(|records| {
+        laying.write(Shape::Tagged {
+            records: &records,
+            tag: tag as u8,
+            start,
+            size,
+            align,
+        })
+    });
     Ok(Some(Laid {
         value,
         size,
         align,
-        c: variant(words, records, size, align, tag),
+        layout,
         niche: Some(Niche {
             offset: 0,
             width: tag,
@@ -529,7 +549,7 @@ pub(crate) fn laid_constructor_record(
     let constructors = machine.constructor_mentions(writer, node.mention());
     let constructor = *constructors.get(number).ok_or(Wrong::malformed())?;
     let (Some(telescope), _) = check.fields_of(node, constructor)? else {
-        return laid_empty(check, words, false).map(Some);
+        return laid_empty(check, (words, laying), false).map(Some);
     };
     let (writer, machine) = check.work_and_state();
     let generic = machine.constructor_mentions(writer, declared.mention());
@@ -673,44 +693,35 @@ pub(crate) fn laid_record(
             align: align_value,
         },
     )?;
-    // A C struct has the fields with bytes, in order.
-    let c = if words.crossing {
-        fields
-            .iter()
-            .flatten()
-            .filter(|field| field.size > 0)
-            .map(|field| field.c.clone())
-            .collect::<Option<Vec<_>>>()
-            .map(CType::Record)
-    } else {
-        None
-    };
+    let mut written = Vec::with_capacity(fields.len());
+    for (field, &offset) in fields.iter().zip(&offsets) {
+        written.push(match field {
+            Some(field) => field.layout.map(|layout| Some(FieldAt { offset, layout })),
+            None => Some(None),
+        });
+    }
+    let layout = written
+        .into_iter()
+        .collect::<Option<Vec<_>>>()
+        .and_then(|fields| {
+            laying.write(Shape::Record {
+                fields: &fields,
+                size,
+                align,
+            })
+        });
     Ok(Some(Laid {
         value,
         size,
         align,
         niche,
-        c,
+        layout,
     }))
 }
 
-/// How a value of several constructors crosses to C, where `words` asks:
-/// the C struct of its layout, read off the records, the bytes and the
-/// tag that fix it.
-fn variant(words: Words, records: &[Laid], size: u64, align: u64, tag: u32) -> Option<CType> {
-    if !words.crossing {
-        return None;
-    }
-    let records = records
-        .iter()
-        .map(|record| record.c.clone())
-        .collect::<Option<Vec<_>>>()?;
-    Some(CType::Variant {
-        records,
-        size,
-        align,
-        tag: tag as u8,
-    })
+/// The layout of each record, where each is written.
+fn written_records(records: &[Laid]) -> Option<Vec<Id<Layout>>> {
+    records.iter().map(|record| record.layout).collect()
 }
 
 /// `value` rounded up to a multiple of `align`, above zero; none past

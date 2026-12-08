@@ -118,8 +118,8 @@ impl<'s> Check<'s> {
             let at = first + field as u32;
             match held {
                 Some(Held::Linear | Held::Free) => {
-                    let slot = writing.slot();
-                    writing.place(frame, at, Placed::Slot(slot, Some(type_)));
+                    let slot = writing.slot(type_);
+                    writing.place(frame, at, Placed::Slot(slot));
                     let local = writing.copies.node(Node::Local(value));
                     let read = writing.copies.node(Node::Field {
                         value: local,
@@ -253,10 +253,9 @@ impl<'s> Check<'s> {
                         }
                         let mut fills = None;
                         if let Some((writing, _)) = writes.as_mut() {
-                            let slot = in_program.then(|| writing.slot());
+                            let slot = in_program.then(|| writing.slot(type_));
                             let node = writing.copies.reserve();
-                            let placed =
-                                slot.map_or(Placed::Erased, |slot| Placed::Slot(slot, Some(type_)));
+                            let placed = slot.map_or(Placed::Erased, Placed::Slot);
                             writing.place(frame, given, placed);
                             written.push(Written::Bind(slot, node));
                             fills = Some(node);
@@ -296,7 +295,8 @@ impl<'s> Check<'s> {
                                 None => None,
                             };
                         let fields = match opened {
-                            Some(Placed::Slot(_, Some(type_))) => {
+                            Some(Placed::Slot(slot)) => {
+                                let type_ = writing.slot_type(slot);
                                 let count = names as usize;
                                 self.fields_held(type_, None, Some(&projected), count)?
                             }
@@ -309,7 +309,7 @@ impl<'s> Check<'s> {
                                     writing.place(frame, given + field, placed);
                                 }
                             }
-                            (Some(Placed::Slot(slot, _)), Some(fields)) => {
+                            (Some(Placed::Slot(slot)), Some(fields)) => {
                                 let at = (frame, given);
                                 written.extend(Self::place_fields(writing, at, slot, &fields));
                             }
@@ -396,7 +396,7 @@ impl<'s> Check<'s> {
                                         let mark = self.converting().next_binder(telescope)?.mark;
                                         let held =
                                             self.converting().held(mark, type_, Held::Linear)?;
-                                        let placed = writing.held(held, Some(type_));
+                                        let placed = writing.held(held, type_);
                                         writing.place(frame, given + slot, placed);
                                         parameters.push(writing.binder_node(placed));
                                     }
@@ -787,7 +787,8 @@ impl<'s> Check<'s> {
         match placed {
             Some(Placed::Erased) => return Ok(Taken::Erased),
             Some(Placed::Known) => return Ok(Taken::Known),
-            Some(Placed::Slot(_, Some(mut type_))) => {
+            Some(Placed::Slot(slot)) => {
+                let mut type_ = writing.slot_type(slot);
                 // Each field taken, held as the type it is taken from says.
                 let mut each = fields.into_iter().rev();
                 loop {
@@ -805,7 +806,7 @@ impl<'s> Check<'s> {
                     }
                 }
             }
-            Some(Placed::Slot(_, None) | Placed::Join(_)) | None => {}
+            Some(Placed::Join(_)) | None => {}
         }
         Ok(match self.converting().matched_type(taken)? {
             Some(type_) => match self.converting().held(None, type_, Held::Linear)? {
@@ -843,7 +844,7 @@ impl<'s> Check<'s> {
             let placed = match (at, &held) {
                 (Taken::Known, _) => Placed::Known,
                 (Taken::Runs(_), Some(held)) => match held.get(field as usize) {
-                    Some(&(Some(held), type_)) => writing.held(held, Some(type_)),
+                    Some(&(Some(held), type_)) => writing.held(held, type_),
                     Some((None, _)) | None => Placed::Erased,
                 },
                 (Taken::Runs(_), None) => {

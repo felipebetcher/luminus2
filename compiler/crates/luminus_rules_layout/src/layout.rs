@@ -45,7 +45,9 @@
 //! run left out is found in O(k log k) for `k` values put out. A call is
 //! laid out once for each shape of its type while what it read holds
 //! (`equation.rs`, One answer for each shape), so a `type` held by many
-//! records is laid out once. Space: one value for each node.
+//! records is laid out once. Where the walk writes layouts as data, each
+//! node is written once by its shape, in O(its words), expected
+//! (`luminus_copies`, `Layouts`). Space: one value for each node.
 //!
 //! tidy(as_it_stands): the layout of a type, which is stuck where a part is not known yet and is
 //! read where a comparison opens it: a step of a comparison or of a decider's reading: an unknown
@@ -53,12 +55,13 @@
 //! blocked where its reading met one (`different_after`, `Failure::refuted`)
 
 use crate::layout_node::{layout_node, layout_value, scalar_kind_value};
-use luminus_copies::CType;
+use luminus_copies::{Layout, Layouts, Machine, Shape};
 use luminus_rules_conversion::rules_only::ConstructorsForRules;
 use luminus_rules_conversion::rules_only::KnownForRules;
 use luminus_rules_conversion::rules_only::PolynomialsForRules;
 use luminus_rules_conversion::rules_only::TelescopeForRules;
 use luminus_rules_conversion::rules_only::TypeOfWaitingForRules;
+use luminus_structures::Id;
 use luminus_structures::natural;
 use luminus_terms::{ConstructorNumber, Declaration, Kind, Known, Table};
 use luminus_values::value::ValueForm;
@@ -117,9 +120,6 @@ pub struct Words {
     kind: Rigid,
     flag: Rigid,
     natural: Rigid,
-    /// Whether each layout found also gives its C reading
-    /// (`crossing.rs`).
-    pub crossing: bool,
 }
 
 /// What a layout stopped at, kept while `has_layout` asks (`copies.rs`):
@@ -134,6 +134,10 @@ pub struct Stuck {
 pub struct Laying {
     pub in_work: Vec<Global>,
     pub stuck: Option<Stuck>,
+    /// Where each layout found is written with the machine kind of each
+    /// scalar, for whoever reads layouts as data (`luminus_copies`): a
+    /// build, and a crossing to C, which reads its C type off them.
+    pub layouts: Option<Layouts>,
 }
 
 impl Default for Laying {
@@ -148,7 +152,13 @@ impl Laying {
         Self {
             in_work: Vec::new(),
             stuck: None,
+            layouts: None,
         }
+    }
+
+    /// Writes a layout where the walk writes them.
+    pub(crate) fn write(&mut self, shape: Shape<'_>) -> Option<Id<Layout>> {
+        self.layouts.as_mut().map(|layouts| layouts.write(shape))
     }
 
     /// A walk that keeps each value it stops at.
@@ -156,6 +166,7 @@ impl Laying {
         Self {
             in_work: Vec::new(),
             stuck: Some(Stuck::default()),
+            layouts: None,
         }
     }
 }
@@ -167,8 +178,9 @@ pub struct Laid {
     pub size: u64,
     pub(crate) align: u64,
     pub(crate) niche: Option<Niche>,
-    /// How it crosses to C, where `Words::crossing` asked.
-    pub c: Option<CType>,
+    /// The layout as data, where the walk writes them
+    /// (`Laying::layouts`).
+    pub layout: Option<Id<Layout>>,
 }
 
 /// Whether the type of a call of `layout` has a layout: none for any
@@ -365,11 +377,10 @@ pub(crate) fn laid_number(
 /// signed.
 pub(crate) fn laid_scalar(
     check: &mut Converting<'_, '_>,
-    words: Words,
-    kind: ScalarKind<bool>,
+    (words, laying): (Words, &mut Laying),
+    (kind, machine): (ScalarKind<bool>, Machine),
     (size, align): (u64, u64),
     niche: Option<Niche>,
-    c: CType,
 ) -> Result<Laid, Wrong> {
     let kind = match kind {
         ScalarKind::Number { signed } => {
@@ -397,12 +408,17 @@ pub(crate) fn laid_scalar(
             align: align_value,
         },
     )?;
+    let layout = laying.write(Shape::Scalar {
+        machine,
+        size,
+        align,
+    });
     Ok(Laid {
         value,
         size,
         align,
         niche,
-        c: words.crossing.then_some(c),
+        layout,
     })
 }
 
@@ -410,7 +426,7 @@ pub(crate) fn laid_scalar(
 /// `tracked` is, with its one link `.Erased(.End)` or none.
 pub(crate) fn laid_empty(
     check: &mut Converting<'_, '_>,
-    words: Words,
+    (words, laying): (Words, &mut Laying),
     erased: bool,
 ) -> Result<Laid, Wrong> {
     let mut fields = laid_node(check, words, LayoutNode::End {})?;
@@ -428,12 +444,17 @@ pub(crate) fn laid_empty(
             align: one,
         },
     )?;
+    let layout = laying.write(Shape::Record {
+        fields: &[],
+        size: 0,
+        align: 1,
+    });
     Ok(Laid {
         value,
         size: 0,
         align: 1,
         niche: None,
-        c: words.crossing.then(|| CType::Record(Vec::new())),
+        layout,
     })
 }
 
@@ -446,11 +467,11 @@ fn laid_here(
     check.state_mut().step()?;
     let type_ = check.weak_head(type_)?;
     if type_.as_it_stands().sort_parts().is_some() {
-        return laid_empty(check, words, true).map(Some);
+        return laid_empty(check, (words, laying), true).map(Some);
     }
     match check.in_program(type_)? {
         None | Some(Answer::Maybe) => return Ok(stuck_on(laying, type_)),
-        Some(Answer::No) => return laid_empty(check, words, true).map(Some),
+        Some(Answer::No) => return laid_empty(check, (words, laying), true).map(Some),
         Some(Answer::Yes) => {}
     }
     match type_.as_it_stands() {
@@ -460,11 +481,10 @@ fn laid_here(
             match check.telescope_kind(&telescope) {
                 Ok(Kind::Runs) => laid_scalar(
                     check,
-                    words,
-                    ScalarKind::Code {},
+                    (words, laying),
+                    (ScalarKind::Code {}, Machine::Code),
                     (WORD, WORD),
                     None,
-                    CType::Address,
                 )
                 .map(Some),
                 Ok(_) => Ok(None),
@@ -697,17 +717,16 @@ fn laid_former(
                     bits: Some(bits),
                 }) => {
                     let bytes = u64::from(bits / 8);
-                    let c = CType::Number {
+                    let machine = Machine::Integer {
                         bytes: bytes as u8,
                         signed,
                     };
                     laid_scalar(
                         check,
-                        words,
-                        ScalarKind::Number { signed },
+                        (words, laying),
+                        (ScalarKind::Number { signed }, machine),
                         (bytes, bytes),
                         None,
-                        c,
                     )
                     .map(Some)
                 }
@@ -722,8 +741,8 @@ fn laid_former(
             };
             return match (table, given.count()) {
                 (Table::Byte, 0) => {
-                    laid_scalar(check, words, ScalarKind::Byte {}, (1, 1), None, CType::Byte)
-                        .map(Some)
+                    let kind = (ScalarKind::Byte {}, Machine::Byte);
+                    laid_scalar(check, (words, laying), kind, (1, 1), None).map(Some)
                 }
                 (Table::Address, 1) => {
                     let niche = Niche {
@@ -734,11 +753,10 @@ fn laid_former(
                     };
                     laid_scalar(
                         check,
-                        words,
-                        ScalarKind::Address {},
+                        (words, laying),
+                        (ScalarKind::Address {}, Machine::Address),
                         (WORD, WORD),
                         Some(niche),
-                        CType::Address,
                     )
                     .map(Some)
                 }
@@ -764,15 +782,19 @@ fn laid_former(
                             count,
                         },
                     )?;
-                    let c = element
-                        .c
-                        .map(|element| CType::Array(Box::new(element), count_word));
+                    let layout = match element.layout {
+                        Some(element) => laying.write(Shape::Array {
+                            element,
+                            count: count_word,
+                        }),
+                        None => None,
+                    };
                     Ok(Some(Laid {
                         value,
                         size,
                         align: element.align,
                         niche: None,
-                        c,
+                        layout,
                     }))
                 }
                 (Table::Unaligned, 1) => {
@@ -781,12 +803,16 @@ fn laid_former(
                     };
                     let value =
                         laid_node(check, words, LayoutNode::Unaligned { inner: inner.value })?;
+                    let layout = match inner.layout {
+                        Some(inner) => laying.write(Shape::Unaligned { inner }),
+                        None => None,
+                    };
                     Ok(Some(Laid {
                         value,
                         size: inner.size,
                         align: 1,
                         niche: inner.niche,
-                        c: inner.c.map(|inner| CType::Unaligned(Box::new(inner))),
+                        layout,
                     }))
                 }
                 (Table::Float, 1) => {
@@ -799,14 +825,13 @@ fn laid_former(
                         return Ok(stuck_on(laying, precision));
                     };
                     let bytes = precision.bytes();
-                    let c = CType::Float { bytes: bytes as u8 };
+                    let machine = Machine::Float { bytes: bytes as u8 };
                     laid_scalar(
                         check,
-                        words,
-                        ScalarKind::Number { signed: false },
+                        (words, laying),
+                        (ScalarKind::Number { signed: false }, machine),
                         (bytes, bytes),
                         None,
-                        c,
                     )
                     .map(Some)
                 }
@@ -818,18 +843,17 @@ fn laid_former(
                     // The unsigned number its bytes spell, as a
                     // float is, at the lesser of its size and 16.
                     let size = shape.lane_bytes * shape.count;
-                    let c = CType::Vector {
+                    let machine = Machine::Vector {
                         lane_bytes: shape.lane_bytes as u8,
                         count: shape.count,
                         signed: shape.signed,
                     };
                     laid_scalar(
                         check,
-                        words,
-                        ScalarKind::Number { signed: false },
+                        (words, laying),
+                        (ScalarKind::Number { signed: false }, machine),
                         (size, size.min(VECTOR_ALIGN)),
                         None,
-                        c,
                     )
                     .map(Some)
                 }
@@ -887,7 +911,9 @@ fn laid_type(
             }
             return Ok(None);
         }
-        Some(ConstructorsLaid::Empty) => return laid_empty(check, words, false).map(Some),
+        Some(ConstructorsLaid::Empty) => {
+            return laid_empty(check, (words, laying), false).map(Some);
+        }
         Some(ConstructorsLaid::Alone(alone)) => {
             return laid_constructor_record(check, words, node, declared, alone, laying);
         }
@@ -906,7 +932,7 @@ fn laid_type(
         Some(Declaration::Former { tag, .. }) => tag.map(luminus_terms::TagWidth::bytes),
         _ => None,
     };
-    laid_choices(check, words, &records, needs_tag, tag)
+    laid_choices(check, (words, laying), &records, needs_tag, tag)
 }
 
 /// The first constructor of a shape that has a field of `kind`, and the
@@ -968,7 +994,6 @@ impl<'s> LayoutForRules<'s> for Converting<'_, 's> {
             kind,
             flag,
             natural,
-            crossing: false,
         }))
     }
 

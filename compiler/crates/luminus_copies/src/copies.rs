@@ -17,11 +17,18 @@
 //! before they are written. A form the walk does not write yet is
 //! `Node::Unwritten`, which says so.
 //!
+//! **A frame** is the layout of each slot of a copy, and of its result,
+//! named in the layouts of the build (`layouts.rs`): none where the walk
+//! does not know the type, as of the result of a function written in a
+//! body.
+//!
 //! Time: O(1) to add or read an entry, O(its length) to add a list.
 //! Space: one entry for each copy, node and declared function, one id
-//! for each item of a list, and the words of each number.
+//! for each item of a list and each slot of a frame, and the words of
+//! each number.
 
 use crate::Prototype;
+use crate::layouts::{Layout, Layouts};
 use luminus_structures::{Id, Table};
 use luminus_terms::{Block, Member};
 use std::sync::Arc;
@@ -152,6 +159,10 @@ pub struct Copy {
     parameters: u32,
     slots: u32,
     body: Option<Id<Node>>,
+    /// The first layout of its frame in the pool, one for each slot;
+    /// none before the frame is written.
+    frame: Option<u32>,
+    result: Option<Id<Layout>>,
 }
 
 impl Copy {
@@ -177,6 +188,12 @@ impl Copy {
     pub fn body(&self) -> Option<Id<Node>> {
         self.body
     }
+
+    /// The layout of its result, none where the walk does not know it.
+    #[must_use]
+    pub fn result(&self) -> Option<Id<Layout>> {
+        self.result
+    }
 }
 
 /// A declared function a copy calls, and how it crosses to C: none where
@@ -195,6 +212,9 @@ pub struct Copies {
     lists: Vec<Id<Node>>,
     words: Vec<u32>,
     declared: Table<Declared>,
+    layouts: Layouts,
+    /// The layout of each slot of each frame, a run for each copy.
+    frames: Vec<Option<Id<Layout>>>,
 }
 
 impl Copies {
@@ -205,6 +225,8 @@ impl Copies {
             parameters: 0,
             slots: 0,
             body: None,
+            frame: None,
+            result: None,
         })
     }
 
@@ -220,6 +242,48 @@ impl Copies {
         copy.parameters = parameters;
         copy.slots = slots;
         copy.body = Some(body);
+    }
+
+    /// Writes the frame of a copy whose body is written: the layout of
+    /// each of its slots, in order, and of its result.
+    ///
+    /// # Panics
+    ///
+    /// Where the frame has not one layout for each slot, or the pool
+    /// would hold more than 2^32.
+    pub fn write_frame(
+        &mut self,
+        copy: Id<Copy>,
+        slots: &[Option<Id<Layout>>],
+        result: Option<Id<Layout>>,
+    ) {
+        let first = u32::try_from(self.frames.len()).expect("the pool of frames is full");
+        let copy = &mut self.copies[copy];
+        assert_eq!(slots.len(), copy.slots as usize, "a layout for each slot");
+        copy.frame = Some(first);
+        copy.result = result;
+        self.frames.extend_from_slice(slots);
+    }
+
+    /// The layout of each slot of a copy, in order; none where its frame
+    /// is not written.
+    #[must_use]
+    pub fn frame(&self, copy: Id<Copy>) -> &[Option<Id<Layout>>] {
+        let copy = &self.copies[copy];
+        match copy.frame {
+            Some(first) => &self.frames[first as usize..(first + copy.slots) as usize],
+            None => &[],
+        }
+    }
+
+    #[must_use]
+    pub fn layouts(&self) -> &Layouts {
+        &self.layouts
+    }
+
+    /// The layouts, to write one.
+    pub fn layouts_mut(&mut self) -> &mut Layouts {
+        &mut self.layouts
     }
 
     pub fn node(&mut self, node: Node) -> Id<Node> {

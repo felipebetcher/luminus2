@@ -7,9 +7,13 @@
 //! the copies it walks (`writing.rs`). A check that is no build walks
 //! only the copies the block demanded, and writes nothing.
 //!
+//! Once a copy's body is written, so is its frame: the layout of each
+//! slot and of its result, laid out as `has_layout` lays it at the copy.
+//!
 //! Time: for each copy demanded, the walk of it and of the copies it
 //! demands, and its comparison with the copies of its member walked, or
-//! in a build declared, so far. Space: the copies walked and a work list of those waiting.
+//! in a build declared, so far; in a build, the layout of each slot,
+//! once. Space: the copies walked and a work list of those waiting.
 
 use super::writing::{Waiting, Work, Writing};
 use super::{Copied, Copies, CopiesWalked, CopyFails};
@@ -23,8 +27,11 @@ use luminus_structures::Id;
 
 use crate::admission::check::Check;
 use crate::value::{RigidNode, Value};
+use luminus_copies::Node;
 use luminus_rules_block_in_work::run::{Refusal, Wrong};
 use luminus_rules_conversion::undecided::Conversion;
+use luminus_rules_layout::Laying;
+use luminus_rules_layout::rules_only::LayoutForRules;
 use luminus_rules_use_count::faults::StuckAt;
 use luminus_rules_use_count::replay::compiled::Copy;
 
@@ -272,5 +279,46 @@ impl<'s> Check<'s> {
             block: self.machine.block_of(global).cloned(),
             member: global.member(),
         }
+    }
+
+    /// Writes the body of a copy, with the layout of each slot of its
+    /// frame and of its result, where it gives one back: each written
+    /// once in the build's layouts, none where it stays stuck.
+    pub(super) fn write_copy_body(
+        &mut self,
+        layout: Option<RigidNode>,
+        writing: &mut Writing,
+        (copy, parameters, body): (Id<luminus_copies::Copy>, u32, Id<Node>),
+        result: Option<Value>,
+    ) -> Result<(), Wrong> {
+        let slots = writing.slots();
+        writing.copies.write_body(copy, (parameters, slots), body);
+        let words = match layout {
+            Some(call) => self.converting().layout_words(call)?,
+            None => None,
+        };
+        // Laid out as the copy's check asked: a constructor whose building
+        // waits on a variable may be built there (`has_layout`).
+        let mut laying = Laying::keeping_stuck();
+        laying.layouts = Some(std::mem::take(writing.copies.layouts_mut()));
+        let mut lay = |check: &mut Self, type_: Value| match words {
+            Some(words) => Ok(check
+                .converting()
+                .laid(words, type_, &mut laying)?
+                .and_then(|laid| laid.layout)),
+            None => Ok::<_, Wrong>(None),
+        };
+        let mut frame = Vec::with_capacity(slots as usize);
+        for index in 0..slots as usize {
+            let type_ = writing.slot_types()[index];
+            frame.push(lay(self, type_)?);
+        }
+        let result = match result {
+            Some(type_) => lay(self, type_)?,
+            None => None,
+        };
+        *writing.copies.layouts_mut() = laying.layouts.take().unwrap_or_default();
+        writing.copies.write_frame(copy, &frame, result);
+        Ok(())
     }
 }

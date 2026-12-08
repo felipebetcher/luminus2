@@ -10,5 +10,5 @@ hands it from one to the other.
   here as answers. A reader that needs to decide again is reading the
   wrong thing; it asks the rules for one more answer to write.
 - It holds no type of the rules and no value: what the backend needs of
-  a type is written as numbers and C types, so the backend depends on
+  a type is written as layouts and C types, so the backend depends on
   base crates alone.

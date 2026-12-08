@@ -1,7 +1,9 @@
 //! The erased copies of a build written for people: `luminus dump copies`
-//! (`luminus_copies`). Each copy is a line with its id, its member and its
-//! frame, then a line for each statement of its body and one for its
-//! value; each declared function a copy calls is a line with its
+//! (`luminus_copies`). Each layout is a line, `layout #n`, with its
+//! shape, the layouts it holds named by their ids. Each copy is a line
+//! with its id, its member and its frame, the layout of each slot and of
+//! its result, `_` for none, then a line for each statement of its body
+//! and one for its value; each declared function a copy calls is a line with its
 //! prototype and how it runs, its row of the backend's table or its C
 //! symbol.
 //!
@@ -20,7 +22,7 @@
 //! Time: O(the nodes of the copies, and the digits of their numbers).
 //! Space: a stack of the work waiting, and the text.
 
-use luminus_copies::{Callee, Copies, Implementation, List, Node, Owner};
+use luminus_copies::{Callee, Copies, Implementation, Layout, Layouts, List, Machine, Node, Owner};
 use luminus_structures::Id;
 
 /// What waits to be written.
@@ -38,13 +40,25 @@ pub(crate) fn written(
     name: &dyn Fn(&Owner) -> String,
 ) -> String {
     let mut out = String::new();
+    let layouts = copies.layouts();
+    for index in 0..layouts.count() {
+        out.push_str(&format!("layout #{index}: "));
+        layout(layouts, Id::from_index(index), &mut out);
+        out.push('\n');
+    }
+    let named = |layout: Option<Id<Layout>>| {
+        layout.map_or_else(|| "_".to_owned(), |layout| format!("#{}", layout.index()))
+    };
     for (id, copy) in copies.each_copy() {
+        let frame: Vec<String> = copies.frame(id).iter().map(|slot| named(*slot)).collect();
         out.push_str(&format!(
-            "copy #{} {}: {} slots, of which {} binders\n",
+            "copy #{} {}: {} slots, of which {} binders, [{}] -> {}\n",
             id.index(),
             copy_name(copy, name),
             copy.slots(),
-            copy.parameters()
+            copy.parameters(),
+            frame.join(", "),
+            named(copy.result())
         ));
         let Some(body) = copy.body() else {
             out.push_str("  unwritten\n");
@@ -93,6 +107,81 @@ pub(crate) fn written(
         }
     }
     out
+}
+
+/// A layout, the layouts it holds named by their ids.
+fn layout(layouts: &Layouts, id: Id<Layout>, out: &mut String) {
+    let list = |ids: &[Id<Layout>]| {
+        ids.iter()
+            .map(|id| format!("#{}", id.index()))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let sign = |signed: bool| if signed { "i" } else { "u" };
+    let text = match layouts.layout(id) {
+        Layout::Scalar { machine, .. } => match machine {
+            Machine::Integer { bytes, signed } => {
+                format!("{}{}", sign(signed), u32::from(bytes) * 8)
+            }
+            Machine::Float { bytes } => format!("f{}", u32::from(bytes) * 8),
+            Machine::Vector {
+                lane_bytes,
+                count,
+                signed,
+            } => format!("{count} x {}{}", sign(signed), u32::from(lane_bytes) * 8),
+            Machine::Byte => "byte".to_owned(),
+            Machine::Address => "address".to_owned(),
+            Machine::Code => "code".to_owned(),
+        },
+        Layout::Array { element, count } => format!("[#{}; {count}]", element.index()),
+        Layout::Unaligned { inner } => format!("unaligned #{}", inner.index()),
+        Layout::Record {
+            fields,
+            size,
+            align,
+        } => {
+            let fields: Vec<String> = layouts
+                .fields(fields)
+                .iter()
+                .map(|field| match field {
+                    Some(field) => format!("#{} at {}", field.layout.index(), field.offset),
+                    None => "_".to_owned(),
+                })
+                .collect();
+            format!("record ({}), {size} bytes at {align}", fields.join(", "))
+        }
+        Layout::Tagged {
+            records,
+            tag,
+            start,
+            size,
+            align,
+        } => format!(
+            "tag of {tag} bytes, records at {start} [{}], {size} bytes at {align}",
+            list(layouts.records(records))
+        ),
+        Layout::Untagged {
+            records,
+            size,
+            align,
+        } => format!(
+            "untagged [{}], {size} bytes at {align}",
+            list(layouts.records(records))
+        ),
+        Layout::Niche {
+            records,
+            held,
+            at,
+            width,
+            low,
+            size,
+            align,
+        } => format!(
+            "niche of {width} bytes at {at} from {low}, record {held} holds the rest [{}], {size} bytes at {align}",
+            list(layouts.records(records))
+        ),
+    };
+    out.push_str(&text);
 }
 
 /// The name of what a call calls or a function value is the code of.

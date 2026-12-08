@@ -123,7 +123,7 @@ impl<'s> Check<'s> {
                                 return Ok(Some(fails));
                             }
                             placed.push(match writing.as_deref_mut() {
-                                Some(writing) => Placed::Slot(writing.slot(), Some(type_)),
+                                Some(writing) => Placed::Slot(writing.slot(type_)),
                                 None => Placed::Erased,
                             });
                         }
@@ -174,10 +174,8 @@ impl<'s> Check<'s> {
             return Ok(Some(fails));
         }
         if let (Some(writing), Some(written), Some(body)) = (writing, written, body) {
-            let slots = writing.slots();
-            writing
-                .copies
-                .write_body(written, (parameters, slots), body);
+            let result = matches!(held, Held::Linear | Held::Free).then_some(result);
+            self.write_copy_body(layout, writing, (written, parameters, body), result)?;
         }
         Ok(None)
     }
@@ -261,9 +259,10 @@ impl<'s> Check<'s> {
         )? {
             return Ok(Some(fails));
         }
+        // Its form writes no result type, so the layout of its result is
+        // not read.
         if let (Some(writing), Some((_, body))) = (writing, function) {
-            let slots = writing.slots();
-            writing.copies.write_body(id, (parameters, slots), body);
+            self.write_copy_body(layout, writing, (id, parameters, body), None)?;
         }
         Ok(None)
     }
@@ -332,7 +331,7 @@ impl<'s> Check<'s> {
                         (Held::Ghost | Held::Tracked, _) | (_, Some(Placed::Erased)) => {
                             writing.copies.write(node, Node::Erased);
                         }
-                        (_, Some(Placed::Slot(slot, _))) => {
+                        (_, Some(Placed::Slot(slot))) => {
                             writing.copies.write(node, Node::Local(slot));
                         }
                         // A join point named as a value is only called.
@@ -545,7 +544,7 @@ impl<'s> Check<'s> {
                 return Ok((Some(fails), None));
             }
             if let Some(writing) = writing.as_deref_mut() {
-                placed.push(writing.held(held, Some(type_)));
+                placed.push(writing.held(held, type_));
             }
             self.converting().bind(&mut telescope)?;
         }
@@ -1158,7 +1157,7 @@ impl<'s> Check<'s> {
             (Some(Placed::Known), Some(closure)) => {
                 Called::Copy(self.function_written(writing, closure, work)?)
             }
-            (Some(Placed::Slot(slot, _)), _) if !projected => {
+            (Some(Placed::Slot(slot)), _) if !projected => {
                 Called::Value(writing.copies.node(Node::Local(slot)))
             }
             _ => match callee_node {
