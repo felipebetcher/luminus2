@@ -3,8 +3,9 @@
 //! answers of evaluation do (`luminus_values`, `answers.rs`): the pairs
 //! found one, the types found for terms and for neutrals, what the walk
 //! of a type found, what a call of a declared member computed to by the
-//! shape of the call, whether a `type` needs a tag, and the positions
-//! conversion skips of a member. Each is an `Answers`, kept with what it
+//! shape of the call, whether a `type` needs a tag, the positions
+//! conversion skips of a member, and the linear form of a value read as
+//! a number (`reader.rs`, `LinearForm`). Each is an `Answers`, kept with what it
 //! read.
 //!
 //! The region tells each refinement that comes into force or ends, and
@@ -67,6 +68,11 @@ pub(crate) struct ConversionMemos {
     /// Whether each binder of those members is declared of a proposition
     /// or of a token type.
     skipped_positions: Vec<bool>,
+    /// The linear form of a value read at a sort, where conversion reads
+    /// it as a number (`reader.rs`, `LinearForm`), by its place in `forms`.
+    linear_forms: Answers<(Value, u8), u32, Waiting>,
+    /// The forms `linear_forms` names, each made once.
+    forms: Vec<std::rc::Rc<crate::arithmetic::reader::LinearForm>>,
 }
 
 /// What a call of a declared member computed to, and the call it was
@@ -91,6 +97,8 @@ pub(crate) struct ConversionMemosMark {
     tags: AnswersMark,
     skipped: AnswersMark,
     skipped_positions: usize,
+    linear_forms: AnswersMark,
+    forms: usize,
 }
 
 /// One table of answers among those conversion keeps, named by a type of
@@ -151,6 +159,8 @@ tables! {
     /// Where the skipped positions of a member start, how many, and
     /// whether one is skipped.
     Skipped: skipped, (Source, Member) => (u32, u32, bool), Stable;
+    /// The linear form of a value read at a sort, by its place.
+    LinearForms: linear_forms, (Value, u8) => u32, Waiting;
 }
 
 impl ConversionMemos {
@@ -229,6 +239,20 @@ impl ConversionMemos {
     pub(crate) fn skipped_at(&self, at: u32) -> bool {
         self.skipped_positions[at as usize]
     }
+
+    /// Keeps a linear form, and gives its place. O(1).
+    pub(crate) fn keep_form(
+        &mut self,
+        form: std::rc::Rc<crate::arithmetic::reader::LinearForm>,
+    ) -> u32 {
+        self.forms.push(form);
+        (self.forms.len() - 1) as u32
+    }
+
+    /// The linear form at a place. O(1).
+    pub(crate) fn form(&self, at: u32) -> std::rc::Rc<crate::arithmetic::reader::LinearForm> {
+        self.forms[at as usize].clone()
+    }
 }
 
 impl Default for ConversionMemos {
@@ -251,6 +275,8 @@ impl ConversionMemos {
             tags: Answers::new(),
             skipped: Answers::new(),
             skipped_positions: Vec::new(),
+            linear_forms: Answers::new(),
+            forms: Vec::new(),
         }
     }
 }
@@ -276,6 +302,8 @@ impl Part for ConversionMemos {
             tags,
             skipped,
             skipped_positions,
+            linear_forms,
+            forms,
         } = self;
         ConversionMemosMark {
             pairs: pairs.mark(),
@@ -289,6 +317,8 @@ impl Part for ConversionMemos {
             tags: tags.mark(),
             skipped: skipped.mark(),
             skipped_positions: skipped_positions.len(),
+            linear_forms: linear_forms.mark(),
+            forms: forms.len(),
         }
     }
 
@@ -307,6 +337,8 @@ impl Part for ConversionMemos {
             tags,
             skipped,
             skipped_positions,
+            linear_forms,
+            forms,
         } = self;
         pairs.back(mark.pairs);
         types.back(mark.types);
@@ -320,6 +352,9 @@ impl Part for ConversionMemos {
         skipped.back(mark.skipped);
         // An answer kept before the mark names positions before it.
         skipped_positions.truncate(mark.skipped_positions);
+        linear_forms.back(mark.linear_forms);
+        // An answer kept before the mark names forms before it.
+        forms.truncate(mark.forms);
     }
 }
 
@@ -360,39 +395,90 @@ impl Part for ValuesBeside<'_> {
     }
 }
 
+/// Every table is named, so one added does not build until it says that
+/// it follows the refinements and the position; what only grows by its
+/// length follows neither.
 impl Follows for ConversionMemos {
     fn entered(&mut self) {
-        self.pairs.enter();
-        self.types.enter();
-        self.neutral_types.enter();
-        self.compared_heads.enter();
-        self.walked.enter();
-        self.called.enter();
-        self.tags.enter();
-        self.skipped.enter();
+        let Self {
+            pairs,
+            types,
+            neutral_types,
+            compared_heads,
+            blocked: _,
+            walked,
+            called,
+            shapes: _,
+            tags,
+            skipped,
+            skipped_positions: _,
+            linear_forms,
+            forms: _,
+        } = self;
+        pairs.enter();
+        types.enter();
+        neutral_types.enter();
+        compared_heads.enter();
+        walked.enter();
+        called.enter();
+        tags.enter();
+        skipped.enter();
+        linear_forms.enter();
     }
 
     fn lifted(&mut self) {
-        self.pairs.lift();
-        self.types.lift();
-        self.neutral_types.lift();
-        self.compared_heads.lift();
-        self.walked.lift();
-        self.called.lift();
-        self.tags.lift();
-        self.skipped.lift();
+        let Self {
+            pairs,
+            types,
+            neutral_types,
+            compared_heads,
+            blocked: _,
+            walked,
+            called,
+            shapes: _,
+            tags,
+            skipped,
+            skipped_positions: _,
+            linear_forms,
+            forms: _,
+        } = self;
+        pairs.lift();
+        types.lift();
+        neutral_types.lift();
+        compared_heads.lift();
+        walked.lift();
+        called.lift();
+        tags.lift();
+        skipped.lift();
+        linear_forms.lift();
     }
 
     /// The answers that read a member of the block in work go.
     fn position_moved(&mut self) {
-        self.pairs.forget_positional();
-        self.types.forget_positional();
-        self.neutral_types.forget_positional();
-        self.compared_heads.forget_positional();
-        self.walked.forget_positional();
-        self.called.forget_positional();
-        self.tags.forget_positional();
-        self.skipped.forget_positional();
+        let Self {
+            pairs,
+            types,
+            neutral_types,
+            compared_heads,
+            blocked: _,
+            walked,
+            called,
+            shapes: _,
+            tags,
+            skipped,
+            skipped_positions: _,
+            linear_forms,
+            forms: _,
+        } = self;
+        pairs.forget_positional();
+        types.forget_positional();
+        neutral_types.forget_positional();
+        compared_heads.forget_positional();
+        walked.forget_positional();
+        called.forget_positional();
+        tags.forget_positional();
+        skipped.forget_positional();
+        linear_forms.forget_positional();
     }
 }
 

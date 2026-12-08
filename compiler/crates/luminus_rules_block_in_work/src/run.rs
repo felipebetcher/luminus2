@@ -609,6 +609,11 @@ pub struct Shortcuts {
     /// (`luminus_checker_goals`, `conditions_kept.rs`). Off, each
     /// condition is asked where it is met.
     pub conditions: bool,
+    /// The linear form of a value conversion reads as a number is read
+    /// again, and two are compared by finding their atoms
+    /// (`luminus_rules_conversion`, `linear_forms.rs`). Off, each
+    /// comparison reads both values again, with no form kept.
+    pub linear_forms: bool,
 }
 
 impl Shortcuts {
@@ -628,6 +633,7 @@ impl Shortcuts {
         compared_heads: true,
         called: true,
         conditions: true,
+        linear_forms: true,
     };
     /// None taken.
     pub const NONE: Self = Self {
@@ -645,6 +651,7 @@ impl Shortcuts {
         compared_heads: false,
         called: false,
         conditions: false,
+        linear_forms: false,
     };
 }
 

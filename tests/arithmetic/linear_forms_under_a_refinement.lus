@@ -1,0 +1,43 @@
+//~ RULE theory.md#conversion-and-equality/arithmetic
+//~ RULE syntax.md#match/refinement
+// The linear form of a value is read under the refinement in force: where
+// a branch learns that `n` is zero, `n + x` is `x`, and nowhere else. One
+// value is compared in each place, so a form read in one place and read
+// again in another says here what it says there.
+
+// Before the branch `n` is an atom; in it, `n` is zero.
+before = ghost function (n: Natural) -> Natural {
+    apart: Equal(
+        function (x: Natural) -> Natural { n + x },
+        function (x: Natural) -> Natural { x },
+    ) = .Reflexivity; //~ ERROR LUS2001
+    match n {
+        .Zero {
+            one: Equal(
+                function (x: Natural) -> Natural { n + x },
+                function (x: Natural) -> Natural { x },
+            ) = .Reflexivity;
+            0
+        }
+        .Successor(m) { m }
+    }
+};
+
+at_zero = ghost function (n: Natural) -> Equal(
+    function (x: Natural) -> Natural { n + x },
+    function (x: Natural) -> Natural { x },
+) {
+    match n {
+        // Where `n` is zero the two are one form.
+        .Zero { .Reflexivity }
+        // Where it is a successor they are not, though the form was read
+        // where it was zero.
+        .Successor(m) { .Reflexivity } //~ ERROR LUS2001
+    }
+};
+
+// The same value outside the branch, after it: `n` is an atom again.
+after = ghost function (n: Natural) -> Equal(
+    function (x: Natural) -> Natural { n + x },
+    function (x: Natural) -> Natural { x },
+) { .Reflexivity }; //~ ERROR LUS2001

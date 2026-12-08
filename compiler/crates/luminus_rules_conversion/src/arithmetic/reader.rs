@@ -49,6 +49,36 @@
 //! scrutinee (`luminus_rules_typing`, `quote_abstracting`), reads its atoms
 //! and compares none.
 //!
+//! **A linear form kept.** At `Extent::Linear` a reading reads no
+//! hypothesis: it walks the value as it stands, under the refinement in
+//! force and the definitions the position unfolds. Read with no atom
+//! compared, it is a function of the value alone, its `LinearForm`: its
+//! polynomial over its own atoms, each atom as met and as opened. A
+//! reading with its atoms compared meets the same atoms in the same order
+//! and differs only where an atom is found among those met before
+//! (`polynomials.rs`, `found_atom`). So `linear_one` keeps the form of
+//! each value it reads and compares two values by their forms, the
+//! atoms found in order, the left's then the right's, which gives the
+//! polynomials the reading gives with no value walked again. A reading at
+//! `Extent::Whole` reads the hypotheses and numbers the calls of its
+//! problem, so it is its question's and is not kept. This is how z3
+//! holds a term's linear form (`src/smt/theory_lra.cpp`,
+//! `internalize_def`, `linearize_term`): linearized once when it is
+//! internalized, found internalized (`e_internalized`) when it is met
+//! again, and gone when the scope it was made in is popped. Lean's
+//! `omega` keeps a cache from each subterm to its linear combination over
+//! its atoms for one call of the tactic
+//! (`src/Lean/Elab/Tactic/Omega/Frontend.lean`, `asLinearCombo`). Here
+//! which atoms are one is found again for each comparison, as conversion
+//! finds it. A form is a waiting answer (`luminus_values`, `answers.rs`):
+//! a refinement that defines a variable it reads, or a definition the
+//! position unfolds, may open one of its atoms, so it lives in the
+//! innermost refinement it read, is not read under one that came into
+//! force after it was found, and goes where the position moves and where
+//! an attempt is given up. A value whose reading meets an unknown is not
+//! read, and no form is kept of it. With `Shortcuts::linear_forms` off,
+//! each comparison reads both values again.
+//!
 //! A value that meets an unknown of whoever runs the rules is not read:
 //! the hypothesis that holds it states nothing (`Unread`), so what is
 //! read never waits.
@@ -61,11 +91,14 @@
 //! sort met before, once in a reading; a product O(the monomials of
 //! one times those of the other), a truncated difference O(the facts
 //! made), and a function read by cases at most four cases. `linear_one`
-//! reads each value twice where their sums agree. A record of a `type`
+//! reads each value once while its form holds, and finds the atoms of
+//! the two forms each as a reading finds one, the polynomials renamed in
+//! O(their terms). A record of a `type`
 //! is compared as it stands with each record of its constructor whose
 //! fields are being read around it. Taking back is O(what was read
 //! since the mark). Space: the problem, the atoms, the shapes, the keys,
-//! and the records whose fields are being read.
+//! the records whose fields are being read, and one form for each value
+//! `linear_one` read.
 //!
 //! tidy(as_it_stands): the one reader of numbers: a step of a comparison or of a decider's reading:
 //! an unknown it meets is noted (`Readings::met`), and the one maker of "apart" or of a refutation
@@ -77,6 +110,7 @@ use crate::arithmetic::polynomials::add;
 use crate::arithmetic::polynomials::atom_polynomial;
 use crate::arithmetic::polynomials::constant_of;
 use crate::arithmetic::polynomials::negation;
+use crate::comparison::readings::ReadingsForRules as _;
 use crate::comparison::undecided::Conversion;
 use crate::layer::Converting;
 use crate::rules_only::KnownForRules;
@@ -90,6 +124,7 @@ use luminus_terms::arithmetic::{Form, Guarded, Problem};
 use luminus_terms::{Known, Operation};
 use luminus_values::shape::Shapes;
 use luminus_values::value::ValueForm;
+use std::rc::Rc;
 
 /// What each unknown of the problem stands for.
 #[derive(Clone, Debug)]
@@ -435,7 +470,7 @@ impl Reader {
     /// its atoms, each atom of the `Integer` by its part above zero: what
     /// making atoms one does not change. None where it has a product or
     /// an unknown a call stands for.
-    fn sums(&self, polynomial: &Polynomial) -> Option<(Rational, Rational)> {
+    pub(super) fn sums(&self, polynomial: &Polynomial) -> Option<(Rational, Rational)> {
         let mut constant = Rational::ZERO;
         let mut sum = Rational::ZERO;
         for (monomial, coefficient) in polynomial {
@@ -720,26 +755,50 @@ impl<'s> Converting<'_, 's> {
                     atom == met && of == sort && *read == atom_polynomial(unknown, of)
                 }))
             };
+        // Each value read once with no atom compared and kept, where the
+        // shortcut is taken (`linear_forms.rs`); a side with no form is
+        // read again.
+        let forms = if self.work.limits().tuning.shortcuts.linear_forms {
+            match (
+                self.linear_form(left, sort, opens)?,
+                self.linear_form(right, sort, opens)?,
+            ) {
+                (Some(one), Some(other)) => Some((one, other)),
+                _ => None,
+            }
+        } else {
+            None
+        };
         // Atoms made one add their coefficients, so the constant of a
         // form and the sum of the coefficients of its atoms are the same
         // whichever atoms are one: each value is read first with no atom
         // compared, and two whose sums differ are not one form.
-        let mut unmatched = Box::new(Reader::new(None));
-        unmatched.extent = reader.extent;
-        unmatched.identifies = false;
-        unmatched.fractions.clone_from(&reader.fractions);
-        let (Ok(one), Ok(other)) = (
-            self.read_number(&mut unmatched, left, sort)?,
-            self.read_number(&mut unmatched, right, sort)?,
-        ) else {
-            return Ok(None);
+        let sums = match &forms {
+            Some((one, other)) => (one.sums.clone(), other.sums.clone()),
+            None => {
+                let mut unmatched = Box::new(Reader::new(None));
+                unmatched.extent = reader.extent;
+                unmatched.identifies = false;
+                unmatched.fractions.clone_from(&reader.fractions);
+                let (Ok(one), Ok(other)) = (
+                    self.read_number(&mut unmatched, left, sort)?,
+                    self.read_number(&mut unmatched, right, sort)?,
+                ) else {
+                    return Ok(None);
+                };
+                (unmatched.sums(&one), unmatched.sums(&other))
+            }
         };
-        if let (Some(one), Some(other)) = (unmatched.sums(&one), unmatched.sums(&other))
+        if let (Some(one), Some(other)) = sums
             && one != other
         {
             return Ok(Some(false));
         }
-        let Ok(one) = self.read_number(&mut reader, left, sort)? else {
+        let (left_form, right_form) = match &forms {
+            Some((one, other)) => (Some(&**one), Some(&**other)),
+            None => (None, None),
+        };
+        let Ok(one) = self.side_read(&mut reader, left, sort, left_form)? else {
             return Ok(None);
         };
         // Two values that are each their one atom are compared as any
@@ -750,15 +809,31 @@ impl<'s> Converting<'_, 's> {
             let mut apart = Reader::new(None);
             apart.extent = reader.extent;
             apart.fractions.clone_from(&reader.fractions);
-            match self.read_number(&mut apart, right, sort)? {
+            match self.side_read(&mut apart, right, sort, right_form)? {
                 Ok(other) if !lone(self, &apart, right, &other)? => {}
                 _ => return Ok(None),
             }
         }
-        let Ok(other) = self.read_number(&mut reader, right, sort)? else {
+        let Ok(other) = self.side_read(&mut reader, right, sort, right_form)? else {
             return Ok(None);
         };
         Ok(Some(one == other))
+    }
+
+    /// One side of `linear_one` read into `reader` with its atoms
+    /// compared: from its form where one is kept (`linear_forms.rs`),
+    /// which gives what reading the value gives, and else by reading it.
+    fn side_read(
+        &mut self,
+        reader: &mut Reader,
+        value: Value,
+        sort: Sort,
+        form: Option<&LinearForm>,
+    ) -> Result<Result<Polynomial, Unread>, Wrong> {
+        match form {
+            Some(form) => self.form_read(reader, form),
+            None => self.read_number(reader, value, sort),
+        }
     }
 
     /// The number `high - low` is, where the two values of the `Natural`
@@ -1047,5 +1122,108 @@ impl<'s> Converting<'_, 's> {
             }
         }
         Ok(Some(keys.linear(terms, constant)))
+    }
+}
+
+/// A value read at a sort with no atom compared: what its atoms make
+/// one does not change, and each atom to be found where it is compared.
+pub(crate) struct LinearForm {
+    /// Its constant and the sum of the coefficients of its atoms, each
+    /// atom of the `Integer` by its part above zero (`Reader::sums`).
+    pub(super) sums: Option<(Rational, Rational)>,
+    /// Its polynomial over the unknowns of its own atoms.
+    // tidy(table): no answer: the coefficients of the form, each by the atoms it multiplies
+    polynomial: Polynomial,
+    /// Its atoms in the order met: as met, its first unknown, and as
+    /// opened.
+    atoms: Vec<(Value, u32, Value)>,
+    /// The sort it was read at.
+    sort: Sort,
+}
+
+impl<'s> Converting<'_, 's> {
+    /// The linear form of `value` at `sort`, read with no atom compared,
+    /// or kept from a reading before that still holds. None where the
+    /// reading meets an unknown, or makes an unknown that is no atom.
+    pub(super) fn linear_form(
+        &mut self,
+        value: Value,
+        sort: Sort,
+        opens: bool,
+    ) -> Result<Option<Rc<LinearForm>>, Wrong> {
+        let sort_key = match sort {
+            Sort::Natural => 0,
+            Sort::Integer => 2,
+            Sort::Fraction(_) => return Ok(None),
+        };
+        let met = self.machine.force(self.writer, value)?;
+        let key = (met, sort_key + u8::from(opens));
+        if let Some(kept) = self.kept_answer::<crate::memos::LinearForms>(key) {
+            let at = self.machine.values().answer(kept);
+            return Ok(Some(self.kept.memos_mut().form(at)));
+        }
+        let start = self.reading_starts();
+        let mut reader = Reader::new(None);
+        reader.extent = Extent::Linear { opens };
+        reader.identifies = false;
+        let Ok(polynomial) = self.read_number(&mut reader, met, sort)? else {
+            return Ok(None);
+        };
+        let atoms: Vec<(Value, u32, Value)> = reader
+            .atoms
+            .iter()
+            .map(|&(atom, _, first, opened)| (atom, first, opened))
+            .collect();
+        let parts = match sort {
+            Sort::Integer => 2,
+            Sort::Natural | Sort::Fraction(_) => 1,
+        };
+        if reader.reading.problem.unknowns as usize != atoms.len() * parts {
+            return Ok(None);
+        }
+        let form = Rc::new(LinearForm {
+            sums: reader.sums(&polynomial),
+            polynomial,
+            atoms,
+            sort,
+        });
+        let reads = self.reads_since(start);
+        let memos = self.kept.memos_mut();
+        let at = memos.keep_form(form.clone());
+        memos.keep_answer::<crate::memos::LinearForms>(key, at, reads);
+        Ok(Some(form))
+    }
+
+    /// The polynomial `form` is in `reader`, its atoms found among those
+    /// the reader met, in order, as a reading finds each it meets
+    /// (`found_atom`).
+    pub(super) fn form_read(
+        &mut self,
+        reader: &mut Reader,
+        form: &LinearForm,
+    ) -> Result<Result<Polynomial, Unread>, Wrong> {
+        let mut renamed: Map<u32, u32> = Map::default();
+        for &(met, first, opened) in &form.atoms {
+            let found = match self.found_atom(reader, met, opened, form.sort)? {
+                Ok(found) => found,
+                Err(unread) => return Ok(Err(unread)),
+            };
+            renamed.insert(first, found);
+            if let Sort::Integer = form.sort {
+                renamed.insert(first + 1, found + 1);
+            }
+        }
+        let mut polynomial = Polynomial::default();
+        for (monomial, coefficient) in &form.polynomial {
+            let mut named = Vec::with_capacity(monomial.len());
+            for unknown in monomial {
+                named.push(*renamed.get(unknown).ok_or(Wrong::malformed())?);
+            }
+            named.sort_unstable();
+            let mut term = Polynomial::default();
+            term.insert(named, coefficient.clone());
+            add(&mut polynomial, term, &Integer::ONE);
+        }
+        Ok(Ok(polynomial))
     }
 }

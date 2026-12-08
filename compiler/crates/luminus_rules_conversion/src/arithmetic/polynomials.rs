@@ -591,12 +591,32 @@ impl<'s> Converting<'_, 's> {
                 None => break,
             }
         }
-        // An atom: the value as it was met, or as a rule gave it, found by
-        // its shape as met, then by the shape of what it opens to.
+        // An atom: the value as it was met, or as a rule gave it.
         if !reader.identifies {
             let first = reader.new_atom(met, sort);
+            reader.push_atom((met, sort, first, value), None);
             return Ok(Ok(atom_polynomial(first, sort)));
         }
+        Ok(self
+            .found_atom(reader, met, value, sort)?
+            .map(|first| atom_polynomial(first, sort)))
+    }
+
+    /// The first unknown of an atom met as `met` and opened to `value`,
+    /// found among the atoms met before by its shape as met, then by the
+    /// shape of what it opens to, then by conversion with the atoms of its
+    /// key; a new atom where none is one with it. The one finding of an
+    /// atom, which a reading runs where it meets one and a linear form
+    /// kept runs for each of its atoms (`linear_forms.rs`). O(the atoms
+    /// of its shape, each a comparison as written) and, where it is new
+    /// by its shape, one comparison with each atom of its key.
+    pub(super) fn found_atom(
+        &mut self,
+        reader: &mut Reader,
+        met: Value,
+        value: Value,
+        sort: Sort,
+    ) -> Result<Result<u32, Unread>, Wrong> {
         let met_shape = self
             .machine
             .shape_number(self.writer, &mut reader.atom_shapes, met)?;
@@ -645,7 +665,7 @@ impl<'s> Converting<'_, 's> {
                 reader.atoms_met.push((shape, sort), value, first);
             }
         }
-        Ok(Ok(atom_polynomial(first, sort)))
+        Ok(Ok(first))
     }
 }
 
