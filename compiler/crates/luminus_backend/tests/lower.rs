@@ -233,13 +233,14 @@ fn a_row_takes_its_operands_and_carries_the_facts_of_its_text() {
         (Row::Convert, int(2, false), int(8, true)),
     ] {
         let operands = if implementation == Row::Convert { 1 } else { 2 };
-        let declared = written.declared(
+        let declared = written.keyed(
             row(implementation),
             Some(Prototype::new(
                 vec![from; operands],
                 None,
                 Some(CType::Record(vec![to])),
             )),
+            &[0, 1],
         );
         let mut arguments = vec![key(&mut written, 0), key(&mut written, 2)];
         for value in 0..operands {

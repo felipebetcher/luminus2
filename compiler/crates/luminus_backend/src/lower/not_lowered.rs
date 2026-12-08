@@ -43,6 +43,12 @@ pub enum Form {
     TextNotBytes,
     /// A `main` whose copy has a binder or a result in the program.
     MainWithValues,
+    /// A call of an instruction with keys that have bytes beside keys
+    /// that have none, which its prototype does not tell apart.
+    KeyWithBytes,
+    /// A key of an instruction whose value is no constructor of no field
+    /// and no number.
+    KeyUnread,
 }
 
 impl Form {
@@ -120,6 +126,16 @@ impl Form {
                 "a `main` with a binder or a result in the program",
                 "library.md#main",
                 "B.9",
+            ),
+            Self::KeyWithBytes => (
+                "an instruction whose keys with bytes its prototype does not place",
+                "values.md#constants-and-keys",
+                "B.14",
+            ),
+            Self::KeyUnread => (
+                "a key of an instruction that is no constructor and no number",
+                "values.md#constants-and-keys",
+                "B.14",
             ),
         }
     }

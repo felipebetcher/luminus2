@@ -48,7 +48,7 @@ use crate::code::{BlockWriter, FunctionBuilder, MachineType};
 use crate::lower::built::{Built, Given, given_leaves, integer_width, number_bits};
 use crate::lower::laid::{Kind, Laid, Laids, Shaped};
 use crate::lower::not_lowered::{Form, NotLowered, waits};
-use crate::lower::rows;
+use crate::lower::rows::{self, Key};
 use crate::lower::runs::{Runs, text_bytes};
 use luminus_copies::{Callee, Copies, Copy, List, Node, Row, Slot};
 use luminus_structures::{Id, Map};
@@ -134,10 +134,12 @@ enum Work {
         kept: bool,
         laid: Option<Id<Laid>>,
     },
-    /// Apply the row of this declared function to the last values.
+    /// Apply the row of this declared function to the last values, at
+    /// the value of each of its keys.
     Instruction {
         declared: usize,
         arguments: usize,
+        keys: Vec<Key>,
         laid: Option<Id<Laid>>,
     },
     /// Call a function of the program with the last values.
@@ -398,15 +400,16 @@ impl<'a, 'program> Walk<'a, 'program> {
             Work::Instruction {
                 declared,
                 arguments,
+                keys,
                 laid,
             } => {
-                let Some(Runs::Instruction { row, prototype }) = self.around.runs.get(declared)
+                let Some(Runs::Instruction { row, prototype, .. }) = self.around.runs.get(declared)
                 else {
                     return Err(NotLowered::Fault("an instruction of no row"));
                 };
                 let given = leaves(self.take(arguments)?);
                 let (mut writer, laids) = self.writer_and_shapes()?;
-                let results = rows::instruction(&mut writer, *row, prototype, &given)
+                let results = rows::instruction(&mut writer, *row, prototype, &given, &keys)
                     .and_then(|given| given_leaves(&mut writer, laids, laid, given));
                 self.current = Some(writer.pause());
                 self.push(results.map_err(NotLowered::Fault)?, laid);
@@ -882,7 +885,7 @@ impl<'a, 'program> Walk<'a, 'program> {
             .copied()
             .filter(|&argument| copies.read(argument) != Node::Erased)
             .collect();
-        let (prototype, first) = match self.around.runs.get(declared.index()) {
+        let (prototype, operands) = match self.around.runs.get(declared.index()) {
             Some(Runs::Row(Row::TextAddress)) => {
                 let [text] = given[..] else {
                     return Err(NotLowered::Fault("a text address of other than one text"));
@@ -890,19 +893,20 @@ impl<'a, 'program> Walk<'a, 'program> {
                 return text_bytes(copies, text).map(Some);
             }
             Some(Runs::Row(Row::Exit)) => return Err(refused(Form::Exit)),
-            Some(Runs::Instruction { prototype, .. }) => {
-                let operands = prototype.parameters().len();
-                let first = given
-                    .len()
-                    .checked_sub(operands)
-                    .ok_or(refused(Form::ArgumentsUnpaired))?;
+            Some(Runs::Instruction {
+                prototype, keys, ..
+            }) => {
+                let (operands, keys) =
+                    placed(copies, arguments, keys, prototype.parameters().len())
+                        .map_err(refused)?;
                 let laid = self.result_laid(prototype.result())?;
                 self.work.push(Work::Instruction {
                     declared: declared.index(),
-                    arguments: operands,
+                    arguments: operands.len(),
+                    keys,
                     laid,
                 });
-                (prototype, first)
+                (prototype, operands)
             }
             Some(Runs::Row(_)) => return Err(NotLowered::Fault("a row as no call")),
             Some(Runs::Call {
@@ -920,7 +924,7 @@ impl<'a, 'program> Walk<'a, 'program> {
                     kept: *kept,
                     laid,
                 });
-                (prototype, 0)
+                (prototype, given)
             }
             Some(Runs::NoPrototype) => return Err(refused(Form::NoPrototype)),
             Some(Runs::NoRow) | None => return Err(refused(Form::NoRow)),
@@ -929,7 +933,7 @@ impl<'a, 'program> Walk<'a, 'program> {
         for c_type in prototype.parameters() {
             expected.push(Expect::Laid(self.laids.of_c(c_type)?));
         }
-        for (&argument, expect) in given[first..].iter().zip(expected).rev() {
+        for (&argument, expect) in operands.iter().zip(expected).rev() {
             self.work.push(Work::Lower(argument, expect, Exit::Push));
         }
         Ok(None)
@@ -1421,6 +1425,43 @@ impl<'a, 'program> Walk<'a, 'program> {
                 Ok(())
             }
         }
+    }
+}
+
+/// The operands of a call of an instruction, which are the parameters
+/// of its prototype, and the value of each of its keys. A key is a
+/// constant of the instruction and no operand; the prototype holds the
+/// binders with bytes, so where no key has bytes the operands are the
+/// arguments in the program that are no key, and where every key has
+/// them, every argument in the program.
+fn placed(
+    copies: &Copies,
+    arguments: &[Id<Node>],
+    keys: &[u32],
+    parameters: usize,
+) -> Result<(Vec<Id<Node>>, Vec<Key>), Form> {
+    let mut operands = Vec::with_capacity(parameters);
+    let mut keyed = Vec::with_capacity(keys.len());
+    let mut values = Vec::with_capacity(keys.len());
+    for (place, &argument) in arguments.iter().enumerate() {
+        if keys.iter().any(|&key| key as usize == place) {
+            keyed.push(argument);
+            values.push(rows::key(copies, argument).ok_or(Form::KeyUnread)?);
+        } else if copies.read(argument) != Node::Erased {
+            operands.push(argument);
+        }
+    }
+    if operands.len() + keyed.len() == parameters && !keyed.is_empty() {
+        operands = arguments
+            .iter()
+            .copied()
+            .filter(|&argument| copies.read(argument) != Node::Erased)
+            .collect();
+    }
+    match operands.len().cmp(&parameters) {
+        std::cmp::Ordering::Equal => Ok((operands, values)),
+        std::cmp::Ordering::Less => Err(Form::KeyWithBytes),
+        std::cmp::Ordering::Greater => Err(Form::ArgumentsUnpaired),
     }
 }
 

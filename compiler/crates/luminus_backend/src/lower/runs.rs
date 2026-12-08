@@ -38,8 +38,13 @@ pub(super) enum Runs {
     /// A row lowered in place.
     Row(Row),
     /// A row that is an instruction, at the sign and the width of the
-    /// operands of its prototype.
-    Instruction { row: Row, prototype: Prototype },
+    /// operands of its prototype, and its keys by their place among its
+    /// binders.
+    Instruction {
+        row: Row,
+        prototype: Prototype,
+        keys: Vec<u32>,
+    },
     /// A call of a C symbol of a prototype, its results the call's leaves
     /// where `kept`.
     Call {
@@ -66,7 +71,8 @@ pub(super) fn declare_symbols(
     };
     (0..copies.declared_count())
         .map(|index| {
-            let prototype = copies.declared(Id::from_index(index)).prototype.as_ref();
+            let declared = copies.declared(Id::from_index(index));
+            let prototype = declared.prototype.as_ref();
             match (implementations.get(index).cloned().flatten(), prototype) {
                 // `puts` is the C function of that name (`compilation.md`,
                 // Declared functions), which gives an `int`.
@@ -81,6 +87,7 @@ pub(super) fn declare_symbols(
                 (Some(Implementation::Row(row)), Some(prototype)) => Runs::Instruction {
                     row,
                     prototype: prototype.clone(),
+                    keys: declared.keys.clone(),
                 },
                 (Some(Implementation::Row(_)), None) => Runs::NoPrototype,
                 (Some(Implementation::Symbol(name)), Some(prototype)) => {

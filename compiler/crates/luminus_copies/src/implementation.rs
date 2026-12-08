@@ -107,6 +107,17 @@ pub enum Row {
     IsInfinite,
     IsZero,
     IsSubnormal,
+    /// The instructions of `atomic.lus`, each at the order its keys
+    /// give, and those over a sequential cell, at `seq_cst`.
+    AtomicLoad,
+    AtomicStore,
+    AtomicCompareExchange,
+    AtomicUpdate,
+    Fence,
+    SequentialLoad,
+    SequentialStore,
+    SequentialCompareExchange,
+    SequentialUpdate,
     /// The operations of `simd.lus` that no operation of an integer
     /// plays lane by lane.
     Splat,

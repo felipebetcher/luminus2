@@ -73,6 +73,14 @@
 //! `select` are two". The lane-wise sums, differences and products are
 //! the wrapping forms, and carry no fact.
 //!
+//! The rows of `atomic.lus` are the atomic accesses of the code form.
+//! Their order and their operation are keys, "constants the instruction
+//! is made at": each is read by the number of its constructor, which the
+//! roles of `MemoryOrder` and of `ReadModifyWrite` fix. A `sequential_`
+//! row is its access at `.Sequential`, and "a fence at .Relaxed is no
+//! step". A compare and exchange gives what the cell held and the
+//! decision that it was written.
+//!
 //! Time: O(1) for each row.
 
 use crate::code::function::Value;
@@ -80,8 +88,9 @@ use crate::code::function::{Float, FloatClass, FloatComparison, Overflow, Reduct
 use crate::code::{
     Binary, BlockWriter, Comparison, MachineType, NoWrap, Precision, Unary, Wide, Width,
 };
+use crate::code::{Order, Update};
 use crate::lower::built::{Built, Given};
-use luminus_copies::{CType, Prototype, Row};
+use luminus_copies::{CType, Copies, Node, Prototype, Row};
 use luminus_structures::Id;
 
 /// The width of an integer of these bytes.
@@ -132,16 +141,97 @@ fn precision(c_type: &CType) -> Option<Precision> {
     }
 }
 
-/// The first field of the record of `.Ok` of the `Result` a prototype
-/// gives.
+/// The first scalar of the record of `.Ok` of the `Result` a prototype
+/// gives, inside the records that hold it.
 fn ok_field(prototype: &Prototype) -> Option<&CType> {
     let CType::Variant { records, .. } = prototype.result()? else {
         return None;
     };
-    let CType::Record(fields) = records.get(Constructor::Ok.number())? else {
+    let mut field = records.get(Constructor::Ok.number())?;
+    while let CType::Record(fields) = field {
+        field = fields.first()?;
+    }
+    Some(field)
+}
+
+/// The value of a key of an instruction, which the checker computed: a
+/// constructor of no field, or a number.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Key {
+    Constructor(u32),
+    Number(u64),
+}
+
+/// The value of the key a node is, none where it is neither.
+pub(super) fn key(copies: &Copies, node: Id<Node>) -> Option<Key> {
+    let read = copies.read(node);
+    if let Node::Constructed {
+        constructor,
+        fields,
+    } = read
+        && copies.items(fields).is_empty()
+    {
+        return Some(Key::Constructor(constructor));
+    }
+    let Node::Number {
+        negative: false,
+        magnitude,
+    } = read
+    else {
         return None;
     };
-    fields.first()
+    match *copies.words(magnitude) {
+        [] => Some(Key::Number(0)),
+        [low] => Some(Key::Number(u64::from(low))),
+        [low, high] => Some(Key::Number(u64::from(low) | (u64::from(high) << 32))),
+        _ => None,
+    }
+}
+
+/// The orders of `MemoryOrder` and the operations of `ReadModifyWrite`
+/// by the numbers of their constructors, which their roles fix
+/// (`luminus_values`, `enumerations.rs`, `MemoryOrder` and
+/// `UpdateOperation`; LUS1015). An add and an add that wraps are one
+/// instruction: "they differ in what the add owes".
+const ORDERS: [Order; 5] = [
+    Order::Relaxed,
+    Order::Acquire,
+    Order::Release,
+    Order::AcquireRelease,
+    Order::Sequential,
+];
+const UPDATES: [Update; 5] = [
+    Update::Add,
+    Update::Add,
+    Update::Subtract,
+    Update::Or,
+    Update::And,
+];
+
+/// The constructor of one of a table, by its key.
+fn keyed<T: Copy>(table: &[T], key: Option<&Key>) -> Option<T> {
+    match key? {
+        Key::Constructor(number) => table.get(*number as usize).copied(),
+        Key::Number(_) => None,
+    }
+}
+
+/// A compare and exchange: what the cell held, and `.Yes` where it was
+/// the one expected and the desired one was written.
+fn exchanged(
+    writer: &mut BlockWriter<'_, '_>,
+    operands: (Id<Value>, Id<Value>, Id<Value>),
+    (success, failure): (Order, Order),
+) -> Result<Given, &'static str> {
+    let (address, expected, desired) = operands;
+    let results = writer.compare_exchange(address, expected, desired, success, failure);
+    match (results.get(0), results.get(1)) {
+        (Some(found), Some(written)) => Ok(Given::Fields(vec![
+            Given::Leaves(vec![found]),
+            decide(written),
+        ])),
+        _ => Err("a compare and exchange of no two results"),
+    }
 }
 
 /// The one field of the record a prototype gives.
@@ -312,6 +402,7 @@ pub(super) fn instruction(
     row: Row,
     prototype: &Prototype,
     operands: &[Id<Value>],
+    keys: &[Key],
 ) -> Result<Given, &'static str> {
     let fault = "an operation over scalars given what its row does not take";
     let one = |place: usize| operands.get(place).copied().ok_or(fault);
@@ -343,6 +434,22 @@ pub(super) fn instruction(
         }
     };
     let target_precision = || result_field(prototype).and_then(precision).ok_or(fault);
+    let load = |writer: &mut BlockWriter<'_, '_>, order| -> Result<_, &'static str> {
+        let (_, width) = result_field(prototype).and_then(integer).ok_or(fault)?;
+        Ok(vec![writer.atomic_load(
+            one(0)?,
+            MachineType::Integer(width),
+            order,
+        )])
+    };
+    let store = |writer: &mut BlockWriter<'_, '_>, order| -> Result<_, &'static str> {
+        writer.atomic_store(one(0)?, one(1)?, order);
+        Ok(Vec::new())
+    };
+    let update = |writer: &mut BlockWriter<'_, '_>, order| -> Result<_, &'static str> {
+        let update = keyed(&UPDATES, keys.first()).ok_or(fault)?;
+        Ok(vec![writer.atomic_update(update, one(0)?, one(1)?, order)])
+    };
     let wraps = NoWrap::default();
     // The sign and the width of the first operand, where it is an integer.
     let leaves = match (row, prototype.parameters().first().and_then(integer)) {
@@ -360,6 +467,30 @@ pub(super) fn instruction(
         (Row::DecideBeforeOrSame, _) => return ordered(writer, FloatComparison::BeforeOrSame),
         (Row::DecideSame, _) => return ordered(writer, FloatComparison::Same),
         (Row::DecideNotSame, _) => return ordered(writer, FloatComparison::NotSame),
+        (Row::AtomicLoad, _) => load(writer, keyed(&ORDERS, keys.first()).ok_or(fault)?)?,
+        (Row::SequentialLoad, _) => load(writer, Order::Sequential)?,
+        (Row::AtomicStore, _) => store(writer, keyed(&ORDERS, keys.first()).ok_or(fault)?)?,
+        (Row::SequentialStore, _) => store(writer, Order::Sequential)?,
+        (Row::AtomicCompareExchange, _) => {
+            let success = keyed(&ORDERS, keys.first()).ok_or(fault)?;
+            let failure = keyed(&ORDERS, keys.get(1)).ok_or(fault)?;
+            let operands = (one(0)?, one(1)?, one(2)?);
+            return exchanged(writer, operands, (success, failure));
+        }
+        (Row::SequentialCompareExchange, _) => {
+            let operands = (one(0)?, one(1)?, one(2)?);
+            return exchanged(writer, operands, (Order::Sequential, Order::Sequential));
+        }
+        (Row::AtomicUpdate, _) => update(writer, keyed(&ORDERS, keys.get(1)).ok_or(fault)?)?,
+        (Row::SequentialUpdate, _) => update(writer, Order::Sequential)?,
+        // "A fence at .Relaxed is no step."
+        (Row::Fence, _) => {
+            let order = keyed(&ORDERS, keys.first()).ok_or(fault)?;
+            if order != Order::Relaxed {
+                writer.fence(order);
+            }
+            Vec::new()
+        }
         (Row::DecideAddressEqual, _) => return compared(writer, Comparison::Equal),
         (Row::DecideAddressNotEqual, _) => return compared(writer, Comparison::NotEqual),
         (Row::IsNan, _) => return classed(writer, FloatClass::Nan),

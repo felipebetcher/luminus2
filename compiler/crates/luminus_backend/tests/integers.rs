@@ -28,13 +28,15 @@
 
 mod clang;
 mod integer_types;
+mod values;
 mod written;
 
 use clang::printed;
-use integer_types::{Type, decision, integer, tag, types};
+use integer_types::{Type, types};
 use luminus_copies::{CType, Declared, Node, Prototype, Row, Slot};
 use luminus_structures::{Id, Map};
 use std::fmt::Write as _;
+use values::{decision, integer, tag};
 use written::{Written, int, row};
 
 /// The constructor of `Sign` and of `Width` a type is, by place.
@@ -586,13 +588,17 @@ fn program(checks: &[Check], planted: Option<(Row, Row)>) -> luminus_backend::co
             Some((own, instead)) if own == check.row => instead,
             _ => check.row,
         };
-        let declared = written.declared(
+        let keys: Vec<u32> = (0..check.keys().len())
+            .map(|place| u32::try_from(place).expect("few keys"))
+            .collect();
+        let declared = written.keyed(
             row(ran),
             Some(Prototype::new(
                 parameters.clone(),
                 None,
                 Some(check.result()),
             )),
+            &keys,
         );
         let mut checker_parameters = vec![int(4, true)];
         checker_parameters.extend(parameters);
@@ -643,12 +649,16 @@ fn program(checks: &[Check], planted: Option<(Row, Row)>) -> luminus_backend::co
     written.main(&statements, 2).expect("lowered")
 }
 
-/// The C type of a `Result` of one integer and an error of no byte: its
-/// tag, a byte, then the integer at its alignment.
+/// The C type of a `Result` of a tuple of one integer and an error of no
+/// byte, as the copies write it: its tag, a byte, then the integer at its
+/// alignment.
 fn result(of: Type) -> CType {
     let bytes = u64::from(of.bytes);
     CType::Variant {
-        records: vec![CType::Record(vec![of.c_type()]), CType::Record(Vec::new())],
+        records: vec![
+            CType::Record(vec![CType::Record(vec![of.c_type()])]),
+            CType::Record(Vec::new()),
+        ],
         size: 2 * bytes.max(1),
         align: bytes,
         tag: 1,
@@ -1304,9 +1314,10 @@ fn lanes_program(checks: &[Lanes], planted: Option<(Row, Row)>) -> luminus_backe
             Some((own, instead)) if own == check.row => instead,
             _ => check.row,
         };
-        let declared = written.declared(
+        let declared = written.keyed(
             row(ran),
             Some(Prototype::new(parameters, None, Some(result.clone()))),
+            &[0],
         );
         let mut checker_parameters = vec![int(4, true)];
         checker_parameters.extend(check.taken.iter().map(|kind| match kind {
@@ -1405,29 +1416,32 @@ impl Wide {
             signed: false,
         };
         let given = |c_type: CType| Some(CType::Record(vec![c_type]));
-        let splat = written.declared(
+        let splat = written.keyed(
             row(Row::Splat),
             Some(Prototype::new(
                 vec![check.of.c_type()],
                 None,
                 given(vector.clone()),
             )),
+            &[0],
         );
-        let insert = written.declared(
+        let insert = written.keyed(
             row(Row::Insert),
             Some(Prototype::new(
                 vec![vector.clone(), index.clone(), check.of.c_type()],
                 None,
                 given(vector.clone()),
             )),
+            &[0],
         );
-        let extract = written.declared(
+        let extract = written.keyed(
             row(Row::Extract),
             Some(Prototype::new(
                 vec![vector, index],
                 None,
                 given(check.of.c_type()),
             )),
+            &[0],
         );
         let slots: Vec<Slot> = (0..6).map(|place| Slot(first + place)).collect();
         for (lanes, &slot) in vectors(check.of, check.lanes).iter().zip(&slots) {

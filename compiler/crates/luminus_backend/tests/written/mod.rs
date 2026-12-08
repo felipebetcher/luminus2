@@ -32,6 +32,17 @@ impl Written {
         implementation: Option<Implementation>,
         prototype: Option<Prototype>,
     ) -> Id<Declared> {
+        self.keyed(implementation, prototype, &[])
+    }
+
+    /// A declared function whose keys are the binders at these places,
+    /// as the walk of copies marks them.
+    pub(crate) fn keyed(
+        &mut self,
+        implementation: Option<Implementation>,
+        prototype: Option<Prototype>,
+        keys: &[u32],
+    ) -> Id<Declared> {
         let owner = Owner {
             block: None,
             member: self.builder.reserve(),
@@ -40,7 +51,7 @@ impl Written {
         self.copies.declared_function(Declared {
             owner,
             prototype,
-            keys: Vec::new(),
+            keys: keys.to_vec(),
             types: Vec::new(),
         })
     }

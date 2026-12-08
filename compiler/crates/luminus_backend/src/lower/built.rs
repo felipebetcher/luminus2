@@ -25,6 +25,8 @@ pub(super) enum Given {
         chosen: Built,
         other: Built,
     },
+    /// A record, each field one of the others.
+    Fields(Vec<Given>),
 }
 
 /// A constructor of a variant and the leaves of its record.
@@ -109,7 +111,40 @@ pub(super) fn given_leaves(
 ) -> Result<Vec<Id<Value>>, &'static str> {
     let fault = "an instruction that gives other than its result";
     let shaped = laid.map(|laid| laids.get(laid));
+    let Given::Fields(fields) = given else {
+        return field_leaves(writer, shaped, given);
+    };
+    // A record: the leaves of each field, at its shape, in the order of
+    // the fields, which is that of their leaves.
+    let shaped = shaped.ok_or(fault)?;
+    let Shaped::Record(parts) = &shaped.shape else {
+        return Err(fault);
+    };
+    if parts.len() != fields.len() {
+        return Err(fault);
+    }
+    let mut leaves = Vec::with_capacity(shaped.leaves.len());
+    for (part, field) in parts.iter().zip(fields) {
+        let part = part.map(|part| laids.get(part.laid));
+        leaves.extend(field_leaves(writer, part, field)?);
+    }
+    let given_back = leaves.iter().map(|&leaf| writer.machine_type(leaf));
+    if !given_back.eq(shaped.leaves.iter().copied()) {
+        return Err(fault);
+    }
+    Ok(leaves)
+}
+
+/// The leaves of one value a row gives at its shape, none where it has
+/// no byte: its own leaves, or a variant's.
+fn field_leaves(
+    writer: &mut BlockWriter<'_, '_>,
+    shaped: Option<&Laid>,
+    given: Given,
+) -> Result<Vec<Id<Value>>, &'static str> {
+    let fault = "an instruction that gives other than its result";
     let (condition, chosen, other) = match given {
+        Given::Fields(_) => return Err("a record inside a record a row gives"),
         Given::Leaves(leaves) => {
             let expected = shaped.map_or(&[][..], |shaped| &shaped.leaves[..]);
             let given_back = leaves.iter().map(|&leaf| writer.machine_type(leaf));

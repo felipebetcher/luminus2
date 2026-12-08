@@ -21,13 +21,15 @@
 
 mod clang;
 mod integer_types;
+mod values;
 mod written;
 
 use clang::printed;
-use integer_types::{Type, decision, integer, tag, types};
+use integer_types::{Type, types};
 use luminus_copies::{CType, Declared, Implementation, Node, Prototype, Row, Slot};
 use luminus_structures::{Id, Map};
 use std::fmt::Write as _;
+use values::{decision, integer, tag};
 use written::{Written, int, row};
 
 /// A scalar a row takes or gives.
@@ -441,9 +443,10 @@ fn program(checks: &[Check], planted: Option<(Row, Row)>) -> luminus_backend::co
         };
         let parameters = vec![check.from.c_type(); check.operands];
         let result = check.to.result();
-        let declared = written.declared(
+        let declared = written.keyed(
             row(ran),
             Some(Prototype::new(parameters, None, Some(result.clone()))),
+            &[0],
         );
         let mut checker_parameters = vec![int(4, true)];
         checker_parameters.extend(vec![check.from.given().c_type(); check.operands]);

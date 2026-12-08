@@ -377,20 +377,26 @@ roles! {
         known(Known::Opened),
     MemoryOrder = "MemoryOrder" constructors(enumerations::MemoryOrder::NAMES),
     UpdateOperation = "ReadModifyWrite" constructors(enumerations::UpdateOperation::NAMES),
-    Fence = "fence" known(Known::Instruction(Instruction::Atomic)),
-    Load = "load" known(Known::Instruction(Instruction::Atomic)),
-    Store = "store" known(Known::Instruction(Instruction::Atomic)),
-    CompareExchange = "compare_exchange" known(Known::Instruction(Instruction::Atomic)),
-    ReadModifyWrite = "read_modify_write" known(Known::Instruction(Instruction::Atomic)),
+    Fence = "fence" known(Known::Instruction(Instruction::Atomic)) row(Row::Fence),
+    Load = "load" known(Known::Instruction(Instruction::Atomic)) row(Row::AtomicLoad),
+    Store = "store" known(Known::Instruction(Instruction::Atomic)) row(Row::AtomicStore),
+    CompareExchange = "compare_exchange" known(Known::Instruction(Instruction::Atomic))
+        row(Row::AtomicCompareExchange),
+    ReadModifyWrite = "read_modify_write" known(Known::Instruction(Instruction::Atomic))
+        row(Row::AtomicUpdate),
     RiseLoad = "rise_load" known(Known::Instruction(Instruction::Atomic)),
     RiseStore = "rise_store" known(Known::Instruction(Instruction::Atomic)),
-    SequentialLoad = "sequential_load" known(Known::Instruction(Instruction::Sequential { at: 0 })),
+    SequentialLoad = "sequential_load" known(Known::Instruction(Instruction::Sequential { at: 0 }))
+        row(Row::SequentialLoad),
     SequentialStore = "sequential_store"
-        known(Known::Instruction(Instruction::Sequential { at: 0 })),
+        known(Known::Instruction(Instruction::Sequential { at: 0 }))
+        row(Row::SequentialStore),
     SequentialCompareExchange = "sequential_compare_exchange"
-        known(Known::Instruction(Instruction::Sequential { at: 0 })),
+        known(Known::Instruction(Instruction::Sequential { at: 0 }))
+        row(Row::SequentialCompareExchange),
     SequentialReadModifyWrite = "sequential_read_modify_write"
-        known(Known::Instruction(Instruction::Sequential { at: 0 })),
+        known(Known::Instruction(Instruction::Sequential { at: 0 }))
+        row(Row::SequentialUpdate),
     Resolve = "resolve" known(Known::Instruction(Instruction::Resolution)),
     // A turn that waits (`language/concurrency.md`, A turn that waits): the
     // signals a loop names, the observation a region admits after its
