@@ -1553,31 +1553,30 @@ chooses which paths the walk tries, and says nothing the replay reads.
 
 ### Where the certificate parts, in every meeting
 
-The closing run on `97a47a796` (`tunings=all pairs=all`, 32 minutes)
-says `meetings: 793 programs, 108385 checks, 158 failed`. 90 of them
-were one fault, in 15 programs, 6 checks each: LUS9003, "the search
-answered whether this token was spent here otherwise than the count of
-the finished statement reads it". They are gone since the search's
-driver answers: it reads the log in the order of placement, as the
-count does, where the index read it in the order written
-(`scratchpad/structure/designs/one-account.md`, Account 4.6). On
-`pairs=all`, `matching/` and `tokens/` fail 0 meetings and `memory/` 38,
-all older than the certificate (`scratchpad/structure/pairs/`). A part
-walked apart that comes to be placed nowhere holds nothing counted, and
-an answer read from it is checked at its point
-(`luminus_rules_use_count`, `replay.rs`, `answers_due`;
-`tests/matching/an_address_matched_in_each_row.lus`).
+The closing run on `63279b9c5` (`tunings=all pairs=all`, 22 minutes)
+says `meetings: 802 programs, 109086 checks, 38 failed`. None is the
+certificate's: the search's driver answers, reading the log in the
+order of placement as the count does, and every answer of what a path
+spent, opened or bound is checked (`scratchpad/structure/designs/one-account.md`,
+Account 4.6). The 90 of LUS9003 the run on `97a47a796` found, "the
+search answered whether this token was spent here otherwise than the
+count of the finished statement reads it", left with it. A part walked
+apart that comes to be placed nowhere holds nothing counted, and an
+answer read from it is checked at its point (`luminus_rules_use_count`,
+`replay.rs`, `answers_due`; `tests/matching/an_address_matched_in_each_row.lus`).
 
-Those 38 say an error where the program as written has none, each under
-`through-loop`: LUS4008 32 (`memory/range_after_the_first_cell_of_a_token.lus`
-18, `memory/mend_named_by_a_field.lus` 14) and LUS2002 6
+The 38 are those of `scratchpad/structure/pairs/memory.txt`, line for
+line; `matching/` and `tokens/` fail none. Each says an error where the
+program as written has none, under `through-loop`: LUS4008 in 32
+(`memory/range_after_the_first_cell_of_a_token.lus` 18,
+`memory/mend_named_by_a_field.lus` 14) and LUS2002 in 6
 (`memory/mend_named_by_a_field.lus`). They are the same meetings, with
 the same codes, as on `ed180db69`.
 
-The same run says `programs: 880 programs, 2 failed`.
+The same run says `programs: 889 programs, 2 failed`.
 `examples/lanes.lus` and `examples/tagged.lus` pass the budget `steps`
-with no shortcut, no collection and the smallest stacks; they still do
-under the plain tuning of `tunings=all`, measured on 8 December.
+(LUS9002) with no shortcut, no collection and the smallest stacks, the
+plain tuning.
 
 ## The cost of a check with no shortcut
 
