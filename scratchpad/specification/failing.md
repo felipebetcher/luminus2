@@ -29,7 +29,7 @@ right at run time: the text has no proof for it.
 | B3 | R: a record opened into names before a loop that reads it whole | LUS4018, the same | read: `loops/handed.rs`, `handed_locals` | 2 files, about 100 lines | needs a design | neither |
 | B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | read: `sliced.rs`, `cut_by`, and `request.rs`, `decided`: no equation of two addresses of two types | 4 or 5 files, past 400 lines by the reading | designed (`b6-design.md`); waits on B15 | neither |
 | B9 | A turn that ticks a log of the program's own monoid, then `spend` | LUS2001, the same | read in part: `log_entries.rs`, `as_join` | 2 or 3 files, unknown | needs a design | a cache: one term, two values by when it was evaluated |
-| B10 | Y with `h` a parameter of the scope | LUS3001, the same | read: `proof.rs`, `over_variable`, only for a binder the goal opens | 2 or 3 files, about 100 lines | needs a design | neither |
+| B10 | Y with `h` a parameter of the scope | LUS3001, the same | read: `cases.rs`, `generalized`, reads a fact of the scope as written; probed: read at its weak heads, `filled_by_field.lus` passes the budget `splits` by a product of splits | 2 or 3 files, about 100 lines, and a bound of the product | the text must decide first: Cases asks a goal that waits on a `match`, and `Empty` waits on none | neither |
 | B15 | `(e, .Reflexivity)` given where the equality of two such tuples is asked | LUS9003 at `writes.rs:512` | read: `fields_row` casts a field with no proof, which `construct` writes back through `written_back` | 3 files, 200 to 300 lines | designed: the row a telescope over the equalities before each field | neither |
 | C1 | What reads the value of a definition that failed | LUS2001 said beside the failure | read: a failed definition is written as an `external` | 21 files, more than a day | needs a design | neither |
 | D1 | `Gate(k)`, a type empty only by cases | LUS4023 | the text does not say | none until the text says | the text must decide first | neither |
@@ -288,6 +288,31 @@ to, and `memory/filled_by_field.lus` runs the budget of splits out. It
 wants the rule `Within::made` keeps for variables ("not of what a
 recursion unfolds to") applied to a value taken over; a first try did not
 end the splits.
+
+Probed: in `generalized` (`cases.rs`), a fact of the scope read at the
+weak heads the walk found the scrutinee through, as a binder the goal
+opens is, makes this program pass. In `memory/filled_by_field.lus` the
+goal of `nested_not_shown`, which no proof meets (LUS4005), is then
+LUS9002 at the budget `splits`. The splits end: 146 values taken over
+there, at most 4 deep on a path. They are a product: the cells of `q`, of
+`x` and of `p.cells`, each now taken over through `rep_cells` in the facts
+`Filled(q)` and `Filled(x)` and in the goal, one split under another, and
+the cells of a `Content` two cases each. So the bound wanted is not of
+depth but of the product, as `by_bounds` bounds the atoms of a goal.
+
+The text must say first whether this program has cases at all. proofs.md,
+Decided holes, Cases: "A goal that waits on a `match` stuck on a variable
+`s` [...] is decided by cases [...] where the goal and the hypotheses that
+wait on `s` reduce", and "A goal that waits on a `match` stuck on a value
+`e` that is no variable [...] takes `e` over by a new variable [...] each
+hypothesis that reads `e` read with `s` in its place". The goal here is
+`Empty`, which waits on no `match`; only `h` does. The checker splits
+where "the goal or a hypothesis waits on a `match`" (`cases.rs`, the top
+of the module), and so accepts the same program where `h` is a binder the
+goal opens: proofs.md, Under parameters, makes those "hypotheses there",
+as a parameter of the scope is. Decided equality, Inversion, would refute
+`h` with no cases, but it inverts "a call that waits on a `match` on a
+variable", and `count_rule(x)` waits on one on `x == 0`, no variable.
 
 ```
 (Phase) = std.atomic;
