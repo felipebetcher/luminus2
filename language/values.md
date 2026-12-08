@@ -875,7 +875,10 @@ definition, with the key a variable, by cases where its type is finite. A
 `constant`, or a key's argument, stuck only at keys of the definition is
 computed in each copy, and is LUS2029 at a copy where it stays stuck. A type
 stuck on a key has a layout. `T: Type` and a binder of a family of types are
-keys without the word. An instance of a trait, `ord: constant Ord(T)`, is a
+keys without the word. A binder `n: constant T` of a `type`, and a key that a
+`type` written inside a definition closes over, is a key of the type: the type
+is laid out at each value of it, and a fact of the type that reads it counts
+there ([Layout](compilation.md#layout)). An instance of a trait, `ord: constant Ord(T)`, is a
 key whose fields are code addresses, so every call through it is direct
 ([Traits and instances](tokens.md#traits-and-instances)). A default on a key
 is allowed, and `ghost` on a key changes nothing.

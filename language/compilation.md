@@ -108,7 +108,8 @@ The type of every binder of class `linear` or `free` has a layout once the
 among them ([What runs](values.md#constants-and-keys)), and it is LUS6002 where it has none:
 a type stuck on an erased value; a field whose type mentions a `Type` the
 same constructor or tuple binds; an `Array(T, n)` held by value whose `n` is
-neither closed nor computed from keys; a type that holds itself, or a type of
+neither closed nor computed from keys, and so a type whose key is given such
+a value; a type that holds itself, or a type of
 its cycle of forward declarations, at the same or a larger type, in a field
 not behind a `Pointer`; `Text` and any other declared type with no layout; and
 a type of `2^64` bytes or more. `Pointer(T)` is one word whatever `T` is:
