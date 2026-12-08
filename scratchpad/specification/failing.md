@@ -1970,26 +1970,3 @@ side, each concept is a part and a view, and nothing forwards
 Nothing refuses a reader of the rules that says "no" of an unknown (104
 marks of `as_it_stands`), or a walk that reads in another sequence than
 the text.
-
-## A refinement ended and put in force again changes a verdict
-
-`refine_to` from a refinement to one outside it and back is not the
-identity (`luminus_rules_conversion`, `layer.rs`, `refine_to`;
-`luminus_values`, `readings.rs`, `restore`). Ending a refinement
-undefines its local, forgets the cells unfolded under it, lifts the
-region's kept answers and lifts the conversion's memos
-(`memos.rs`, `lifted`). Entering it again defines the local and nothing
-more. A memo may only save work, so what is lost should be found again.
-It is not: some answer read through what a lift drops rests on more
-than the question asked. Probed: with the search's driver of branch
-`feat/search-driver-beside-index` switching `Some(#22)` to `None` and
-back around a read that replays no event, `library/arc.lus` gives
-LUS3001 (`1 < natural(count)` at line 1111, a hypothesis missing) and
-`tokens/match_address.lus` gives LUS2001 at line 70. Without that
-round trip both pass. Not read: which of the dropped tables carries
-the answer. The final engine makes the same round trip at each run
-(`luminus_rules_use_count`, `replay.rs`, `run_engine`), and the
-search's driver makes it where it asks again of a binding logged under
-another refinement (`paths.rs`, `binding_ends_logged`). The driver
-reads the other events under the walk's refinements for this reason,
-and a local's own refinement as it read it (`replay/search.rs`).

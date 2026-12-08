@@ -28,9 +28,10 @@
 //! It runs the uses alone of the analyses, keeps no fault and takes back
 //! what its class questions noted (`binding_ends_logged` does the same).
 //! It reads under the refinements in force where the walk stands, and
-//! puts none of a branch it reads in force: ending the walk's and putting
-//! them in force again changes what the walk is told after
-//! (`failing.md`, A refinement ended and put in force again). A class
+//! puts none of a branch it reads in force: ending the walk's forgets
+//! what was found under them (`luminus_values`, `readings.rs`, `lift`),
+//! which the walk would find again after each question, a cost that
+//! grows with the branch and not with what the question reads. A class
 //! read inside a branch is then read without that branch's facts. A
 //! local a `match` refines it reads as the final run does, refined past
 //! the `Refine` it read and to the end of its branch
