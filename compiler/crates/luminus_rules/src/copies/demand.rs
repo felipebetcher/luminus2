@@ -343,6 +343,7 @@ impl<'s> Check<'s> {
         // at a binder of that type.
         let mut given_of_type: Vec<Option<Value>> = Vec::new();
         let mut function_values = Vec::new();
+        let mut crossing_types = Vec::new();
         let mut result = None;
         if let Some(closure) = self.converting().settled_head(type_)?.function_type() {
             let mut telescope = self.converting().telescope_of(closure)?;
@@ -374,9 +375,13 @@ impl<'s> Check<'s> {
                     types.push(Some(argument));
                     given_of_type.push(None);
                 }
-                if crossing
+                let crosses = crossing
                     .as_ref()
-                    .is_some_and(|crossing| crossing.binders.contains(&position))
+                    .is_some_and(|crossing| crossing.binders.contains(&position));
+                if crosses {
+                    crossing_types.push((position, type_));
+                }
+                if crosses
                     && self
                         .converting()
                         .settled_head(type_)?
@@ -402,6 +407,19 @@ impl<'s> Check<'s> {
         }
         let mut laid = self.laid_in_build(layout, writing, &[result])?;
         let result = laid.pop().flatten();
+        // Each parameter of the prototype, in its order, at its layout.
+        let in_prototype: Vec<Option<Value>> = crossing
+            .as_ref()
+            .map_or(&[][..], |crossing| &crossing.binders[..])
+            .iter()
+            .map(|binder| {
+                crossing_types
+                    .iter()
+                    .find(|(position, _)| position == binder)
+                    .map(|&(_, type_)| type_)
+            })
+            .collect();
+        let parameters = self.laid_in_build(layout, writing, &in_prototype)?;
         let laid = self.laid_in_build(layout, writing, &types)?;
         let mut arguments = Vec::with_capacity(binders.len());
         for (((binder, layout), type_), given) in
@@ -422,7 +440,11 @@ impl<'s> Check<'s> {
             });
         }
         let owner = self.owner(mention.global());
-        Ok(writing.function(owner, crossing, (keys, arguments, function_values, result)))
+        Ok(writing.function(
+            owner,
+            crossing,
+            (keys, arguments, function_values, (parameters, result)),
+        ))
     }
 
     /// A declared function called at a copy: no binder in the program as

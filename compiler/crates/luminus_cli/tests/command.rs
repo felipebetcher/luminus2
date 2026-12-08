@@ -498,10 +498,10 @@ fn run_takes_no_other_target_and_no_output() {
 
 #[test]
 fn a_form_the_lowering_does_not_write_yet_is_lus9004() {
-    // `arc_shared` holds a function value, which the lowering does not
-    // write yet (row B.9 of the plan).
-    let path = temporary("arc_shared.ll").display().to_string();
-    let program = "../examples/arc_shared.lus";
+    // A variant whose members share bytes crosses to C, which the
+    // lowering does not write yet (row B.14 of the plan).
+    let path = temporary("shared_bytes.ll").display().to_string();
+    let program = "externals/a_variant_whose_members_share_bytes_crosses.lus";
     let (status, written) = run(&["build"], &["--emit-ir", "-o", &path], program);
     assert_eq!(status, 1, "{written}");
     assert!(written.contains("error[LUS9004]"), "{written}");

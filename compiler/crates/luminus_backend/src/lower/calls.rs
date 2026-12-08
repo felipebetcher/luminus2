@@ -153,6 +153,7 @@ pub(super) fn call(
             (prototype, operands)
         }
         Some(Runs::NoPrototype) => return Err(refused(Form::NoPrototype)),
+        Some(Runs::InMemory) => return Err(refused(Form::CrossesInMemory)),
         Some(Runs::NoRow) | None => return Err(refused(Form::NoRow)),
     };
     if operands.len() != prototype.parameters().len() {
@@ -160,7 +161,9 @@ pub(super) fn call(
     }
     // The value a row of memory writes is of the cell's type, whose
     // shape its C type does not say; a function value is a code address,
-    // which its C type, an address, does not tell apart.
+    // which its C type, an address, does not tell apart; any other is
+    // laid by its layout at the instance where the copies keep it, as an
+    // `Option(Pointer(T))`, which crosses as a `T *`, is.
     let count = prototype.parameters().len();
     let called = copies.declared(declared);
     let binders = called
@@ -175,7 +178,10 @@ pub(super) fn call(
         expected.push(match written {
             Some(element) if place + 1 == count => Expect::Laid(element),
             _ if valued => Expect::Own,
-            _ => Expect::Laid(laids.of_c(c_type)?),
+            _ => Expect::Laid(match called.parameters.get(place).copied().flatten() {
+                Some(layout) => laids.of_layout(copies.layouts(), layout)?,
+                None => laids.of_c(c_type)?,
+            }),
         });
     }
     for (&argument, expect) in operands.iter().zip(expected).rev() {

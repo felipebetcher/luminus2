@@ -1,0 +1,12 @@
+// "a tuple or a variant is the C struct of its layout": the two members of
+// `Either` share their four bytes, which C reads as one union. The copies
+// write the call; the code form does not pass such a value yet, so a build
+// of it says LUS9004 (`luminus_cli/tests/command.rs`).
+//~ RULE compilation.md#declared-functions
+(Effects) = std.effects;
+(f32) = std.floats;
+Either = free type { Whole(value: u32), Real(value: f32) };
+external take: function (value: Either) -> i32;
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ BUILD
+    got = take(value = .Whole(value = 1));
+};

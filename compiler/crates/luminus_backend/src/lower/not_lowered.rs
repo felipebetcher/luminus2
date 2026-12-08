@@ -40,6 +40,10 @@ pub enum Form {
     /// The address of a field in a cell whose type stays stuck at the
     /// copy, so that its layout is not known.
     FieldAddress,
+    /// A value crossing to C that the code form does not pass as its
+    /// leaves: a variant whose slots share bytes, or a value past the
+    /// leaves a value holds.
+    CrossesInMemory,
     /// A static cell whose value is no number, tuple, constructor or
     /// array of them, or holds an address.
     DataNotLaid,
@@ -123,6 +127,11 @@ impl Form {
                 "the address of a field in a cell whose type stays stuck at the copy",
                 "memory.md",
                 "B.10",
+            ),
+            Self::CrossesInMemory => (
+                "a value crossing to C as the bytes of a union whose members share them, or past the leaves a value holds",
+                "compilation.md#declared-functions",
+                "B.14",
             ),
             Self::DataNotLaid => (
                 "a static cell whose value is no number, tuple, constructor or array of them, or holds an address",

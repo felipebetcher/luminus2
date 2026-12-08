@@ -140,6 +140,10 @@ pub(super) struct Writing {
     in_function: bool,
 }
 
+/// The layouts a declared function crosses with at an instance: of each
+/// parameter of its prototype, and of its result.
+type CrossingLayouts = (Vec<Option<Id<Layout>>>, Option<Id<Layout>>);
+
 impl Writing {
     /// The copies declared so far, each with its id.
     pub(super) fn declared_copies(&self) -> &[(Copy, Option<Term>, Id<luminus_copies::Copy>)] {
@@ -163,11 +167,11 @@ impl Writing {
         &mut self,
         owner: Owner,
         crossing: Option<Crossing>,
-        (keys, types, values, result): (
+        (keys, types, values, (parameters, result)): (
             Vec<u32>,
             Vec<TypeArgument>,
             Vec<ValueParameter>,
-            Option<Id<Layout>>,
+            CrossingLayouts,
         ),
     ) -> Callee {
         let found = self.functions.iter().find(|&&id| {
@@ -176,6 +180,7 @@ impl Writing {
                 && declared.keys == keys
                 && declared.types == types
                 && declared.values == values
+                && declared.parameters == parameters
                 && declared.result == result
                 && same_member(&declared.owner, &owner)
         });
@@ -188,6 +193,7 @@ impl Writing {
             keys,
             types,
             values,
+            parameters,
             result,
         });
         self.functions.push(id);

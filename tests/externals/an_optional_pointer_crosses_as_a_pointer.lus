@@ -1,0 +1,13 @@
+// "an `Option(Pointer(T))` a `T *` that may be" null: `.None` crosses to
+// C as the null address, and `fflush` of it flushes every stream.
+//~ RULE compilation.md#declared-functions
+(Effects, puts) = std.effects;
+(Pointer) = std.memory;
+external fflush: function (stream: Option(Pointer(u8))) -> i32;
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
+    flushed = fflush(stream = .None);
+    match flushed == 0 {
+        .Yes { puts(text = "every stream is flushed"); } //~ PRINTS every stream is flushed
+        .No { puts(text = "a stream is not flushed"); }
+    };
+};

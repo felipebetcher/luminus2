@@ -1,0 +1,11 @@
+// A call of a C function declared with `...` passes the binders written
+// after it "where the target passes the arguments of `...`": printf reads
+// a 64-bit integer, a 32-bit one and a double from there.
+//~ RULE compilation.md#declared-functions
+(Effects) = std.effects;
+(Pointer, Text) = std.memory;
+(f64) = std.floats;
+external printf: function (format: Pointer(Text), ..., a: u64, b: i32, c: f64) -> i32;
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
+    written = printf(format = "%llu %d %.2f\n", a = 42, b = -7, c = 2.5); //~ PRINTS 42 -7 2.50
+};

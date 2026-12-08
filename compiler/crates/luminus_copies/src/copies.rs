@@ -251,6 +251,10 @@ pub struct Declared {
     /// The prototype a function value it is given is called by, at each
     /// binder of a function type its prototype holds.
     pub values: Vec<ValueParameter>,
+    /// The layout of each parameter of its prototype at the instance, in
+    /// the prototype's order, by which the value given there is laid as
+    /// it crosses: none where it stays stuck.
+    pub parameters: Vec<Option<Id<Layout>>>,
     /// The layout of its result at the instance, every field in it, by
     /// which a field of the result is chosen: none where it has none or
     /// stays stuck.
