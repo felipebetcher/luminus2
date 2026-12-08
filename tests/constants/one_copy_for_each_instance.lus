@@ -1,0 +1,20 @@
+//~ BUILD
+//~ RULE compilation.md#instances
+// Two calls whose type arguments differ only in a variable of the program
+// are one instance: `keep` is one copy, walked once.
+(Effects, puts) = std.effects;
+
+Bounded = type (n: u64) { (x: u64, below: x < n) };
+
+keep = function (T: Type, value: T) -> T { value };
+
+both = function (a: u64, b: u64, first: Bounded(a), second: Bounded(b)) -> u64 {
+    one = keep(T = Bounded(a), value = first);
+    two = keep(T = Bounded(b), value = second);
+    0
+};
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
+    run = both;
+    puts(text = "one copy");
+};

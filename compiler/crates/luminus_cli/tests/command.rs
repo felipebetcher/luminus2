@@ -465,6 +465,23 @@ fn dump_copies_writes_a_value_opened_in_no_slot() {
 }
 
 #[test]
+fn dump_copies_walks_one_copy_for_each_instance() {
+    // `keep` is called at `Bounded(a)` and at `Bounded(b)`: the instances
+    // differ only in a variable of the program, so they are one copy.
+    let (status, written) = run(
+        &["dump", "copies"],
+        &[],
+        "constants/one_copy_for_each_instance.lus",
+    );
+    assert_eq!(status, 0, "{written}");
+    let copies = written
+        .lines()
+        .filter(|line| line.starts_with("copy #") && line.contains(" keep:"))
+        .count();
+    assert_eq!(copies, 1, "{written}");
+}
+
+#[test]
 fn dump_copies_writes_every_form_of_binary_search() {
     // The loop is a join point its turns jump to, the order of `u64` a
     // function written in a body that the key carries, called as a copy

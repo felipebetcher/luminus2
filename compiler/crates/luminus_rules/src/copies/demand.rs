@@ -11,8 +11,9 @@
 //! slot and of its result, laid out as `has_layout` lays it at the copy.
 //!
 //! Time: for each copy demanded, the walk of it and of the copies it
-//! demands, and its comparison with the copies of its member walked, or
-//! in a build declared, so far; in a build, the layout of each slot,
+//! demands, the key of its values where they mention variables, and its
+//! comparison with the copies of its member walked, or in a build
+//! declared, so far; in a build, the layout of each slot,
 //! once. Space: the copies walked and a work list of those waiting.
 
 use super::writing::{Waiting, Work, Writing};
@@ -29,11 +30,16 @@ use crate::admission::check::Check;
 use crate::value::{RigidNode, Value};
 use luminus_copies::Node;
 use luminus_rules_block_in_work::run::{Refusal, Wrong};
+use luminus_rules_conversion::mentions::{Met, Walk};
+use luminus_rules_conversion::rules_only::MentionsForRules;
 use luminus_rules_conversion::undecided::Conversion;
 use luminus_rules_layout::Laying;
 use luminus_rules_layout::rules_only::LayoutForRules;
+use luminus_rules_typing::layer::HoldsTyping;
+use luminus_rules_typing::quote::{Escape, quote_over_variables};
 use luminus_rules_use_count::faults::StuckAt;
 use luminus_rules_use_count::replay::compiled::Copy;
+use luminus_terms::Term;
 
 impl<'s> Check<'s> {
     /// Walks each copy the block demanded, and the copies they demand,
@@ -117,7 +123,8 @@ impl<'s> Check<'s> {
         let written = match writing.as_deref_mut() {
             Some(writing) => {
                 let owner = self.owner(copy.mention.global());
-                Some(writing.declare(copy.clone(), owner))
+                let key = self.copy_key(&copy)?;
+                Some(writing.declare((copy.clone(), key), owner))
             }
             None => None,
         };
@@ -146,8 +153,12 @@ impl<'s> Check<'s> {
             };
             let (copy, written) = copy;
             // A build finds each copy once where it demands it.
+            let key = match writing {
+                Some(_) => None,
+                None => self.copy_key(&copy)?,
+            };
             if writing.is_none()
-                && let Some(stopped) = self.walked_before(&copy, copies)?
+                && let Some(stopped) = self.walked_before((&copy, key), copies)?
             {
                 match stopped {
                     Some(fails) => {
@@ -167,7 +178,7 @@ impl<'s> Check<'s> {
                 &mut crossed,
             );
             let fails = Self::fails_of(walked)?;
-            copies.walked.push((copy, fails));
+            copies.walked.push((copy, key, fails));
             if let Some(fails) = fails {
                 return Ok(Copied {
                     stopped: Some((fails, member)),
@@ -191,15 +202,14 @@ impl<'s> Check<'s> {
     }
 
     /// What a copy walked before in this check answered; none where it
-    /// was not walked. O(the copies of its member walked, each value
-    /// compared).
+    /// was not walked. O(the copies walked, each compared).
     fn walked_before(
         &mut self,
-        copy: &Copy,
+        copy: (&Copy, Option<Term>),
         copies: &Copies,
     ) -> Result<Option<Option<CopyFails>>, Wrong> {
-        for (walked, fails) in &copies.walked {
-            if self.same_copy(walked, copy)? {
+        for (walked, key, fails) in &copies.walked {
+            if self.same_copy((walked, *key), copy)? {
                 return Ok(Some(*fails));
             }
         }
@@ -207,15 +217,27 @@ impl<'s> Check<'s> {
     }
 
     /// Whether two copies are one: the member is one and each value
-    /// converts. A copy is looked up, which solves nothing: conversion
-    /// alone. O(the values compared).
-    pub(super) fn same_copy(&mut self, left: &Copy, right: &Copy) -> Result<bool, Wrong> {
+    /// converts. Where the values of both mention variables of the
+    /// program, each is keyed by them written over a binder for each
+    /// variable (`copy_key`), and two keys are one term where the values
+    /// differ only in those variables: the copy reads each as a variable
+    /// it knows nothing of (`language/values.md`, Keys). A copy is looked
+    /// up, which solves nothing: conversion alone. O(the values
+    /// compared), O(1) for two keys.
+    fn same_copy(
+        &mut self,
+        (left, left_key): (&Copy, Option<Term>),
+        (right, right_key): (&Copy, Option<Term>),
+    ) -> Result<bool, Wrong> {
         let (one, other) = (left.mention.global(), right.mention.global());
         if one.source() != other.source()
             || one.member() != other.member()
             || left.values.len() != right.values.len()
         {
             return Ok(false);
+        }
+        if let (Some(left), Some(right)) = (left_key, right_key) {
+            return Ok(left == right);
         }
         for (left, right) in left.values.iter().zip(&right.values) {
             match (left, right) {
@@ -231,6 +253,44 @@ impl<'s> Check<'s> {
         Ok(true)
     }
 
+    /// The key of a copy whose values mention variables of the program:
+    /// its values written as one term over a binder for each variable, in
+    /// the order met (`quote_over_variables`), which interning makes one
+    /// term for one shape. None where they mention none, which conversion
+    /// compares alone, or where a value cannot be written so, as one that
+    /// waits on an unknown. O(the values as terms).
+    fn copy_key(&mut self, copy: &Copy) -> Result<Option<Term>, Wrong> {
+        let mut variables = Vec::new();
+        let mut met = |found: Met| {
+            if let Met::Local(local) = found
+                && !variables.contains(&local)
+            {
+                variables.push(local);
+            }
+            false
+        };
+        let mut walk = Walk::new(&mut met);
+        let values: Vec<Value> = copy.values.iter().flatten().copied().collect();
+        for &value in &values {
+            self.converting().mentions(&mut walk, value, false)?;
+        }
+        if variables.is_empty() {
+            return Ok(None);
+        }
+        let mut positions = Vec::with_capacity(copy.values.len());
+        for value in &copy.values {
+            positions.push(match value {
+                Some(value) => *value,
+                None => Value::sort(None),
+            });
+        }
+        match quote_over_variables(&mut self.typing(), &positions, &variables) {
+            Ok(term) => Ok(Some(term)),
+            Err(Escape::Wrong(wrong)) => Err(wrong),
+            Err(_) => Ok(None),
+        }
+    }
+
     /// The id of a copy a build demands: the copy declared before that it
     /// is, or a new one, which goes on `work` to be walked.
     pub(super) fn copy_written(
@@ -239,16 +299,17 @@ impl<'s> Check<'s> {
         copy: Copy,
         work: &mut Work,
     ) -> Result<Id<luminus_copies::Copy>, Wrong> {
+        let key = self.copy_key(&copy)?;
         for index in 0..writing.declared_copies().len() {
-            let (declared, id) = &writing.declared_copies()[index];
-            let (declared, id) = (declared.clone(), *id);
-            if self.same_copy(&declared, &copy)? {
+            let (declared, declared_key, id) = &writing.declared_copies()[index];
+            let (declared, declared_key, id) = (declared.clone(), *declared_key, *id);
+            if self.same_copy((&declared, declared_key), (&copy, key))? {
                 return Ok(id);
             }
         }
         let global = copy.mention.global();
         let owner = self.owner(global);
-        let id = writing.declare(copy.clone(), owner);
+        let id = writing.declare((copy.clone(), key), owner);
         work.push(Waiting::Member(copy, Some(id)));
         Ok(id)
     }

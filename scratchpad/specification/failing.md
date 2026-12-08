@@ -42,7 +42,6 @@ right at run time: the text has no proof for it.
 | E1 | `examples/lanes.lus` and `examples/tagged.lus` under the plain tuning | LUS9002, the budget `steps` | the shortcuts carry the count | unknown | needs a design | a cache: a budget passed depends on the work a shortcut saves |
 | E2 | `region_operations.lus` and `an_address_moved_back...` cost the most | 4.3G and 64.6G as written | read in part: a neutral opened again at each comparison | unknown | needs a design | a cache, as E1 |
 | E3 | A part asked of several pieces, compared by `q <= p` | `arc.lus` 42.5G | not read | unknown | needs reading | neither |
-| E4 | One copy per instance of a type argument that mentions a variable | as before | read: `copies.rs`, `walked_before` keys by the values as they stand | 2 or 3 files | needs a design | a cache: the key of a copy |
 | E5 | The region grows outside a run of the machine, and no budget sees it | LUS9002 at `steps`, 738 MB held | read: `space` is asked only inside a run | 2 files | needs a design | a cache: what is held |
 | F1 | U11: moves taken up that wait again inside their place | no program | read | unknown | needs a design | neither |
 | F2 | X: about fifty writers announce the subject after the part | no program | read | unknown | the fix is known | neither |
@@ -680,20 +679,6 @@ is short, the goal below fails, and a failed goal of decided arithmetic
 over fractions costs over half a billion instructions. `library/arc.lus`
 costs 42.5G with the base, where the single equality cost 33.0G. Not read
 further.
-
-### E4. One copy per instance of a type argument that mentions a variable
-
-The copy a call demands is keyed by its values as they stand, by
-conversion (`luminus_rules`, `copies.rs`, `walked_before`), so two calls
-that differ only in a variable of the program a `Type` argument mentions
-are two copies, each walked once, with the same verdict: what is said does
-not change, the walks do. The demand is made in the replay of the count
-(`replay/compiled.rs`, `demanded`), below the writer, and no layer there
-writes a value over new variables. What it needs: the walk of the copies
-keys each copy by its values written over a binder for each such
-variable in the order met, which interning makes one term for one shape,
-and walks it at a new variable for each. A cache keyed by a copy meets
-the same question.
 
 ### E5. The region grows outside a run of the machine
 

@@ -4,8 +4,11 @@
 //! **A copy** is a definition that runs and the value forms of its
 //! instance binders: its keys, its `Type` binders and its binders of a
 //! family of types. Two copies are one where the member is one and each
-//! value converts, read as a structure: Zig keys an instance by its
-//! generic owner and its interned comptime arguments (`InternPool`,
+//! value converts, up to the variables of the program the values mention
+//! (`language/compilation.md`, Instances): such values are keyed by one
+//! term over a binder for each variable, and the copy is walked at the
+//! variables of its first demand. A key is read as a structure: Zig keys
+//! an instance by its generic owner and its interned comptime arguments (`InternPool`,
 //! `getFuncInstance`), rustc by a definition and its generic arguments
 //! (`rustc_monomorphize/src/collector.rs`, `MonoItem`).
 //!
@@ -155,7 +158,7 @@ pub struct CopiesWalked {
 /// The copies a check walked, each once, with what stopped it.
 #[derive(Debug, Default)]
 struct Copies {
-    walked: Vec<(Copy, Option<CopyFails>)>,
+    walked: Vec<(Copy, Option<Term>, Option<CopyFails>)>,
 }
 
 /// A part of a body to walk where it runs, in its environment, where it

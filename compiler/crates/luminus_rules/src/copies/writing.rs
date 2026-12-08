@@ -39,6 +39,7 @@ use crate::value::{Frame, Value};
 use luminus_copies::{Callee, Copies, Declared, Node, Owner, Prototype, Slot};
 use luminus_rules_use_count::replay::compiled::Copy;
 use luminus_structures::{Id, Map};
+use luminus_terms::Term;
 
 /// A copy waiting to be walked.
 #[derive(Clone)]
@@ -113,7 +114,7 @@ enum Waits {
 pub(super) struct Writing {
     pub(super) copies: Copies,
     /// Each copy declared, with the copy of the rules it is.
-    declared: Vec<(Copy, Id<luminus_copies::Copy>)>,
+    declared: Vec<(Copy, Option<Term>, Id<luminus_copies::Copy>)>,
     /// Each function written in a body declared a copy, by its closure.
     functions_written: Vec<(Value, Id<luminus_copies::Copy>)>,
     /// Each declared function, by its prototype; its member is that of
@@ -133,14 +134,18 @@ pub(super) struct Writing {
 
 impl Writing {
     /// The copies declared so far, each with its id.
-    pub(super) fn declared_copies(&self) -> &[(Copy, Id<luminus_copies::Copy>)] {
+    pub(super) fn declared_copies(&self) -> &[(Copy, Option<Term>, Id<luminus_copies::Copy>)] {
         &self.declared
     }
 
     /// A copy declared, its body to be written when the walk reaches it.
-    pub(super) fn declare(&mut self, copy: Copy, owner: Owner) -> Id<luminus_copies::Copy> {
+    pub(super) fn declare(
+        &mut self,
+        (copy, key): (Copy, Option<Term>),
+        owner: Owner,
+    ) -> Id<luminus_copies::Copy> {
         let id = self.copies.declare_copy(Some(owner));
-        self.declared.push((copy, id));
+        self.declared.push((copy, key, id));
         id
     }
 

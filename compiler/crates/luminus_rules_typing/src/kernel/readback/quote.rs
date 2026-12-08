@@ -252,6 +252,10 @@ struct Quote {
     /// written: a call there is code of that function, which runs where
     /// it is called, and no look.
     running: u32,
+    /// Whether each mention and each sort is written with no site: the
+    /// key of a copy, whose code does not read universe levels
+    /// (`quote_over_variables`).
+    unsited: bool,
 }
 
 /// The calls a decided goal writes as binders of its own, each judged
@@ -331,6 +335,7 @@ pub fn quote_settled<'s>(
         settled: true,
         lifted: None,
         running: 0,
+        unsited: false,
     };
     let computing = check
         .machine
@@ -371,6 +376,7 @@ pub fn quote_naming<'s>(
         settled: false,
         lifted: None,
         running: 0,
+        unsited: false,
     };
     let term = state.write(check, value);
     named.append(&mut state.named);
@@ -406,6 +412,7 @@ pub fn quote_within<'s>(
         settled: false,
         lifted: None,
         running: 0,
+        unsited: false,
     }
     .write(check, value)
 }
@@ -444,6 +451,7 @@ pub fn quote_closed<'s>(
         settled: false,
         lifted: Some(std::mem::take(lifted)),
         running: 0,
+        unsited: false,
     };
     let written = quote.write(check, value);
     if let Some(back) = quote.lifted {
@@ -479,6 +487,7 @@ pub fn quote_renamed<'s>(
         settled: false,
         lifted: None,
         running: 0,
+        unsited: false,
     }
     .write(check, value)
 }
@@ -521,6 +530,7 @@ pub fn quote_over_spine<'s>(
         settled: false,
         lifted: None,
         running: 0,
+        unsited: false,
     };
     let builder = Quote::builder(check);
     let depth = builder.unknown_depth(unknown);
@@ -579,9 +589,57 @@ pub fn quote_over_locals<'s>(
         settled: false,
         lifted: None,
         running: 0,
+        unsited: false,
     };
     let depth = Quote::builder(check).depth();
     let term = state.binders_after(check, type_, Binders::FunctionType, closed);
+    if term.is_err() {
+        Quote::builder(check).abandon(depth);
+    }
+    term
+}
+
+/// Writes values as one term over the variables they mention: a function
+/// of a binder for each of `variables`, in order, whose body is the tuple
+/// of the values, each variable written as its binder. Terms intern, so
+/// two lists of values that differ only in those variables, met in the
+/// same order, are one term: the key of a copy whose values are known up
+/// to the variables of the program they mention (`luminus_rules`,
+/// `copies/demand.rs`). Each mention and each sort is written with no
+/// site, since the code of a copy reads no universe level. O(the
+/// variables' types and the values as terms).
+///
+/// # Errors
+///
+/// What writing a value refuses: a local out of the scope that is not
+/// among `variables`, and an unknown not solved.
+pub fn quote_over_variables<'s>(
+    check: &mut Typing<'_, 's>,
+    values: &[Value],
+    variables: &[Local],
+) -> Result<Term, Escape> {
+    let mut state = Quote {
+        target: Target::Here,
+        hidden: Vec::new(),
+        read: None,
+        bound: Vec::new(),
+        naming: 0,
+        named: Vec::new(),
+        abstracted: None,
+        occurred: false,
+        defines: false,
+        in_place: false,
+        escaped: Set::default(),
+        through: Map::default(),
+        unfolding: 0,
+        restricts: Restricts::Deeper,
+        settled: false,
+        lifted: None,
+        running: 0,
+        unsited: true,
+    };
+    let depth = Quote::builder(check).depth();
+    let term = state.over_variables(check, values, variables);
     if term.is_err() {
         Quote::builder(check).abandon(depth);
     }
@@ -640,6 +698,7 @@ pub fn quote_abstracting<'s>(
         settled: false,
         lifted: None,
         running: 0,
+        unsited: false,
     };
     state.through = through.iter().copied().collect();
     let family = state.write(check, type_)?;
@@ -720,7 +779,7 @@ impl Quote {
                     // steps above a level, gets a new site at least as high
                     // as each of its levels (`Converting::sort_written`). A
                     // sort at the lowest level has no site.
-                    if level == luminus_rules_conversion::level::Found::LOWEST {
+                    if self.unsited || level == luminus_rules_conversion::level::Found::LOWEST {
                         return Ok(Self::builder(check).sort(class, None).term());
                     }
                     let written = check
@@ -995,6 +1054,41 @@ impl Quote {
             (Binders::Function, Some(body)) => builder.function(kind, &binders, body),
             _ => builder.tuple_type(&binders).term(),
         })
+    }
+
+    /// The function of a binder for each of `variables` whose body is the
+    /// tuple of `values` (`quote_over_variables`).
+    fn over_variables<'s>(
+        &mut self,
+        check: &mut Typing<'_, 's>,
+        values: &[Value],
+        variables: &[Local],
+    ) -> Result<Term, Escape> {
+        let mut binders = Vec::with_capacity(variables.len());
+        for &local in variables {
+            let type_ = check.local_type(local);
+            let type_ = self.value(check, type_)?;
+            let variable = Self::builder(check).bind();
+            self.bound.push((local, variable.level()));
+            binders.push((
+                variable,
+                Binder {
+                    type_,
+                    name: None,
+                    mark: None,
+                    constant: false,
+                    default: Default::Written,
+                },
+            ));
+        }
+        let mut fields = Vec::with_capacity(values.len());
+        for &value in values {
+            fields.push(self.value(check, value)?);
+        }
+        self.bound.clear();
+        let builder = Self::builder(check);
+        let body = builder.tuple(&fields);
+        Ok(builder.function(luminus_terms::Kinded::Is(Kind::Erased), &binders, body))
     }
 
     /// The function of the variables of `spine` whose body is `value`, its
@@ -1489,7 +1583,10 @@ impl Quote {
     }
 
     fn mention<'s>(&mut self, check: &mut Typing<'_, 's>, mentioned: Mentioned<'s>) -> Inferable {
-        let site = Self::written_site(check, mentioned.reading);
+        let site = match self.unsited {
+            true => None,
+            false => Self::written_site(check, mentioned.reading),
+        };
         let target = match mentioned.block {
             None => {
                 check.kept.wrote_own();
