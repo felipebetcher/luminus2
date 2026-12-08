@@ -537,11 +537,14 @@ public from_bytes = ghost function (T: Type = _, bytes: List(Content(Byte)) = _,
 };
 ```
 
-- `whole(layout)` is `.Yes` where the bytes of a value give all of it: no field
-  erased or tracked, no scalar the address of code, no type of several
-  constructors without a tag, no array of a count above zero of cells of no
-  size, at any depth, and at the niche shape no field of any record held at
-  `ghost` or `tracked`. A type of class `ghost` or `tracked` is not whole.
+- `whole(layout)` is `.Yes` where the bytes of a value, read at its type, give
+  all of it: no field erased or tracked, no scalar the address of code, no
+  array of a count above zero of cells of no size, at any depth, and at the
+  niche shape no field of any record held at `ghost` or `tracked`. A type of
+  several constructors without a tag is whole where each of its records is:
+  its indices say which record a value holds ([No size](#no-size), A tag), as
+  a tag says it in the bytes. A type of class `ghost` or `tracked` is not
+  whole.
 - `long` is the length (below).
 - `filled` is `Filled(value)` ([Decided arithmetic](#decided-arithmetic)):
   bytes do not tell an empty cell from a full one, so the value says it.
@@ -553,7 +556,8 @@ public from_bytes = ghost function (T: Type = _, bytes: List(Content(Byte)) = _,
   address its eight pieces, in order; at the tag shape the number of the
   constructor in the first bytes and its record after them; at the niche shape,
   for each constructor other than the one held, its number at the place of the
-  niche, and the record of the held one for that one. Every other byte is free
+  niche, and the record of the held one for that one; at a type with no tag
+  the record of the constructor held, from the first byte. Every other byte is free
   and may be `.Uninitialized`. Every target puts the lowest byte first.
 
 Two proofs of one list of bytes hold one value. A content
@@ -567,8 +571,11 @@ bytes by the layout of `T`, then proves each field:
   otherwise each scalar from the bytes at its place, an integer from its
   numbers, a `Byte` the byte, an address `address_as(of, T = T)` of the address
   whose eight pieces are there, a type with a tag the constructor its tag
-  names. No list of numbers is an address: a number becomes one by
-  `with_address` or `from_exposed` only;
+  names, a type with no tag the one constructor that can be built and fits
+  its arguments ([`match`](syntax.md#match), Unification); where none fits,
+  several do, or an equation is left open, the hole fails. No list of numbers
+  is an address: a number becomes one by `with_address` or `from_exposed`
+  only;
 - `whole` and `read` by computation;
 - `long` by [Decided arithmetic](#decided-arithmetic), `filled` as a hole of
   `Filled`, `bounded` below.
@@ -675,11 +682,15 @@ the hole of `Valid` under the two binders, and so is `Unaligned` of a plain type
 and an array of one whose cells have a byte; a `Pointer` is not. Tuples and
 records of plain types are plain, and so is a `type` of which exactly one
 constructor can be built (rule 5 of [Rules](theory.md#rules)), of plain fields,
-which is laid out as that one alone ([Layout](compilation.md#layout)). A type
-with a tag, a type with no tag whose indices tell its constructors apart, whose
-bytes are not whole (above), a type of no value, a function type, an erased or
-tracked field and a type whose layout is not known are not (LUS3005). A type
-variable takes it as a premise. `device.read` asks it.
+which is laid out as that one alone ([Layout](compilation.md#layout)), and a
+type with no tag at arguments that exactly one constructor that can be built
+fits, of plain fields: with `Sized` of `Small(x: u8): Self(0)` and
+`Large(y: u16): Self(1)`, `Plain(Sized(0))` holds, its second byte free. A
+type with a tag, a type with no tag at arguments that no one constructor is
+shown to fit, as `Sized(n)`, a type whose bytes are not whole (above), a type
+of no value, a function type, an erased or tracked field and a type whose
+layout is not known are not (LUS3005). A type variable takes it as a premise.
+`device.read` asks it.
 
 **The length.** The hole owes `Equal(length(bytes), size(T))` first, a goal of
 [Decided arithmetic](#decided-arithmetic), the length read off the form of the
