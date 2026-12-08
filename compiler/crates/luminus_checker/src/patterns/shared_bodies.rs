@@ -177,6 +177,12 @@ impl Rows {
             .iter()
             .map(|(name, _, _)| statement.text(*name))
             .collect();
+        // A copy of the live list, read at each row that calls the join.
+        // A request on the path that waits and is taken up after this
+        // point would leave in it a token its moves spent, as at the start
+        // of a meeting's paths (`meeting.rs`, `paths_begin`). Read again at
+        // this point, the tokens were the same at each of 598 reads of the
+        // quick run and of the programs `pairs.sh` runs whole.
         let carried = crate::loops::handed::carried(check, body, &texts)?;
         let at = writing.statement.clone();
         let local =

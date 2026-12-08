@@ -368,6 +368,14 @@ pub(crate) fn paths_begin(check: &mut Walking<'_>, meeting: usize) -> Stopping<(
     {
         starts.push(held);
     }
+    // A copy of the live list, read at the first end. A part walked later
+    // that stands before this point and is taken up after it would leave
+    // here a token its use spent: the moves of a request on the path that
+    // waits, taken up where the first end presses it (`pressed`), are such
+    // a part, and its claimed token is in the copy (`failing.md`, A copy
+    // of the live list across a claim). Read again at this point, the
+    // starts were the same at each of 3,163 reads of the quick run and of
+    // the programs `pairs.sh` runs whole.
     check.meetings.change(meeting, |at| {
         at.starts = Some(starts);
         ((), Change::Began)

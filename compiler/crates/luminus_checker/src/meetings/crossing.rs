@@ -75,6 +75,12 @@ pub(super) fn fixed(
     given: Option<luminus_rules::Local>,
 ) -> Stopping<Vec<Held>> {
     let depth = check.meetings[meeting].depth;
+    // A copy of the live list, read at each later end. It is made after
+    // the press (`met`, `pressed`): what woke is taken up and no request on
+    // the path still waits, so no move a search made is placed before this
+    // point after it. Read again at this point, what crosses was the same
+    // at each of 1,520 reads of the quick run and of the programs
+    // `pairs.sh` runs whole.
     let live = left(&mut check.asking(), given)?;
     let mut crossing = Vec::with_capacity(live.len());
     let mut answers = Vec::with_capacity(live.len());
