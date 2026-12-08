@@ -173,7 +173,9 @@ between each other by `bits`, a `bitcast` of `i8` to `i8`; the number of
 an address is `ptrtoint`, which exposes more than `address` does, as
 LLVM 21 has no `ptrtoaddr`. A row of `floats.lus` reads its precision
 the same way and is one float instruction or intrinsic with no flag of
-fast math, as no sentence of the library gives one. A row of `simd.lus`
+fast math, as no sentence of the library gives one. A decision, of
+integers or of floats, is one comparison, `icmp` or `fcmp`, and the tag
+of `.Yes` or of `.No` chosen by it. A row of `simd.lus`
 is the operation of integers at the vector type its prototype carries,
 or `splat`, a lane read or written, a mask, `select` or a reduction.
 
