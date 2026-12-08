@@ -1025,12 +1025,16 @@ pub(crate) struct Replayed {
     /// The search's driver, where the account runs (`search.rs`).
     search: Option<Box<search::SearchDriver>>,
     demanded: Vec<compiled::Demanded>,
+    /// The copy of `main` of a build, with no value, where the rules
+    /// decided its type: the walk of the build's copies starts there.
+    main: Option<compiled::Demanded>,
     reasons: Vec<(Option<luminus_terms::Member>, crate::action::Reason)>,
 }
 
 /// Where what the replays left stood at a mark: each list by its length.
 pub(crate) struct ReplayedMark {
     demanded: usize,
+    main: bool,
     reasons: usize,
 }
 
@@ -1043,10 +1047,12 @@ impl luminus_structures::Part for Replayed {
             engine: _,
             search: _,
             demanded,
+            main,
             reasons,
         } = self;
         ReplayedMark {
             demanded: demanded.len(),
+            main: main.is_some(),
             reasons: reasons.len(),
         }
     }
@@ -1055,6 +1061,9 @@ impl luminus_structures::Part for Replayed {
 
     fn back(&mut self, mark: ReplayedMark) {
         self.demanded.truncate(mark.demanded);
+        if !mark.main {
+            self.main = None;
+        }
         self.reasons.truncate(mark.reasons);
     }
 }
@@ -1063,6 +1072,16 @@ impl Replayed {
     /// The copies the replays demanded since they were last taken.
     pub(crate) fn take_demanded(&mut self) -> Vec<compiled::Demanded> {
         std::mem::take(&mut self.demanded)
+    }
+
+    /// The copy of `main` of a build is demanded.
+    pub(crate) fn demand_main(&mut self, main: compiled::Demanded) {
+        self.main = Some(main);
+    }
+
+    /// The copy of `main` of a build, where the block demanded it.
+    pub(crate) fn take_main(&mut self) -> Option<compiled::Demanded> {
+        self.main.take()
     }
 
     /// The reasons the replays found since they were last taken.

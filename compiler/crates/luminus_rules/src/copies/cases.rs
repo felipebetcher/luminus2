@@ -235,7 +235,9 @@ impl<'s> Check<'s> {
         let taken = self
             .machine
             .evaluate(&self.writer, instance, scrutinee, inside)?;
-        let taken = self.converting().settled_head(taken)?;
+        // What the copy knows, with no definition opened: a value that
+        // only running the program would give is not known here.
+        let taken = self.converting().settled_forced(taken)?;
         let count = arms.len() + usize::from(default.is_some()) + usize::from(into.is_some());
         if let Some(local) = taken.local()
             && erased.contains(&local)

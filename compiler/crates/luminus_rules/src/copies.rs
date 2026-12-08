@@ -36,7 +36,9 @@
 //!   is a C function and what of it does not cross;
 //! - a case of several arms on a binder the copy erases cannot run;
 //! - a case on a value the copy knows takes only its constructor's arm:
-//!   a `match` on a key is decided in each copy;
+//!   a `match` on a key is decided in each copy. The value is read with
+//!   no definition opened: one that only running the program would give
+//!   is not known there, and every arm of its case is code;
 //! - a call of a definition with instance binders, whose instance
 //!   arguments are value forms there, is a copy demanded in turn.
 //!

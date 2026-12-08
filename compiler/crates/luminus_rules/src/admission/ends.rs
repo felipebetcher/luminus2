@@ -699,6 +699,7 @@ impl<'s> Check<'s> {
         let copies = match grows {
             true => {
                 self.count_kept_mut().take_demanded();
+                self.count_kept_mut().take_main();
                 Ok(CopiesWalked {
                     stopped: Vec::new(),
                     crossed: Vec::new(),

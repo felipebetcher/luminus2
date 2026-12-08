@@ -34,6 +34,11 @@
 //! only there is a token of one of these types taken with nothing
 //! written.
 //!
+//! **Where a build starts.** `main` of a build is a copy with no value,
+//! demanded where its type is decided (`main_of_build`): the walk of the
+//! build's copies starts there when its block ends (`luminus_rules`,
+//! `copies/`).
+//!
 //! Each type is read by the known name the library states of it
 //! (`Known::Effects`, `Event`, `Exited`, `Result`, `List`), whose shape
 //! the rules check where it is stated (`luminus_rules`, `known.rs`), so
@@ -48,8 +53,9 @@ use luminus_rules_conversion::layer::HoldsConverting;
 use luminus_rules_conversion::rules_only::KnownForRules;
 use luminus_rules_conversion::rules_only::QuestionsForRules;
 use luminus_rules_use_count::layer::{HoldsCountKept, ReadsCountKept};
+use luminus_rules_use_count::replay::compiled::Copy;
 use luminus_rules_use_count::rules_only::LogReadsForRules;
-use luminus_terms::{Kind, Known};
+use luminus_terms::{Kind, Known, Member, Target};
 use luminus_values::enumerations::BoundForm;
 
 use crate::kernel::layer::Typing;
@@ -91,6 +97,31 @@ impl Typing<'_, '_> {
             Some(_) => Ok(()),
             None => Err(Wrong::WrongMain.into()),
         }
+    }
+
+    /// `main` of a build, a member of the block in work, of this type:
+    /// its type is one of the three, and its copy, whose binders have no
+    /// value, is demanded at the place the count stands, for the walk of
+    /// the build's copies where the block ends.
+    ///
+    /// # Errors
+    ///
+    /// `WrongMain` where its type is none of the three, and the bound of
+    /// the check.
+    pub fn main_of_build(&mut self, member: Member, type_: Value) -> Rule<()> {
+        self.main_fits(type_)?;
+        let root = self.machine.root();
+        let global = self.machine.resolve(self.writer, root, Target::Own(member));
+        let mention = self.machine.by_rule(global)?;
+        let binders = self.converting().telescope(type_)?.count();
+        let copy = Copy {
+            mention,
+            values: vec![None; binders as usize],
+        };
+        let place = self.count_kept().count_place();
+        self.count_kept_mut()
+            .demand_main((copy, Some(member), place));
+        Ok(())
     }
 
     /// Where a type is one of the three of `main`, the first thread its

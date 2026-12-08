@@ -31,11 +31,12 @@ use luminus_rules_use_count::replay::compiled::Copy;
 impl<'s> Check<'s> {
     /// The walk of one copy: what stops it, none where nothing does. The
     /// copies it demands go on `work`, and the declared functions it
-    /// calls on `crossed`.
+    /// calls on `crossed`. In the walk of a build, which starts at
+    /// `main`, every definition that runs it reaches is demanded.
     // tidy(ends): the parts of a body as written, a tree
     pub(super) fn walk_copy(
         &mut self,
-        layout: Option<RigidNode>,
+        (layout, in_build): (Option<RigidNode>, bool),
         copy: &Copy,
         work: &mut Vec<Copy>,
         crossed: &mut Vec<Crossed>,
@@ -124,9 +125,15 @@ impl<'s> Check<'s> {
             },
         }];
         while let Some(part) = parts.pop() {
-            if let Some(fails) =
-                self.walk_part(layout, instance, part, &erased, &mut parts, work, crossed)?
-            {
+            if let Some(fails) = self.walk_part(
+                (layout, in_build),
+                instance,
+                part,
+                &erased,
+                &mut parts,
+                work,
+                crossed,
+            )? {
                 return Ok(Some(fails));
             }
         }
@@ -138,7 +145,7 @@ impl<'s> Check<'s> {
     #[allow(clippy::too_many_arguments)]
     fn walk_part(
         &mut self,
-        layout: Option<RigidNode>,
+        (layout, in_build): (Option<RigidNode>, bool),
         instance: Instance,
         part: Part,
         erased: &[crate::value::Local],
@@ -158,8 +165,19 @@ impl<'s> Check<'s> {
             stands: Stands::UNTYPED,
         };
         match self.machine.form(&self.writer, instance, term) {
+            // A definition named as a value runs where the value is
+            // called: a build demands it as a call of it would.
+            Form::Mention(..) => {
+                if in_build {
+                    let named = self
+                        .machine
+                        .evaluate(&self.writer, instance, term, environment)?;
+                    if let Some(copy) = self.counting().demanded(named, &[], true)? {
+                        work.push(copy);
+                    }
+                }
+            }
             Form::Variable(_)
-            | Form::Mention(..)
             | Form::Sort(..)
             | Form::FunctionType { .. }
             | Form::TupleType { .. }
@@ -202,7 +220,7 @@ impl<'s> Check<'s> {
             } => {
                 let arguments: Vec<Term> = arguments.iter().collect();
                 return self.copy_call(
-                    layout,
+                    (layout, in_build),
                     (instance, environment, stands),
                     function.term(),
                     &arguments,
@@ -406,7 +424,7 @@ impl<'s> Check<'s> {
     // tidy(decides type_of_waiting): the type of a callee, for the telescope of its call
     fn copy_call(
         &mut self,
-        layout: Option<RigidNode>,
+        (layout, in_build): (Option<RigidNode>, bool),
         (instance, environment, stands): (Instance, Environment, Stands),
         function: Term,
         arguments: &[Term],
@@ -577,7 +595,7 @@ impl<'s> Check<'s> {
         }
         match self.machine.declaration(&self.writer, mention.global()) {
             Some(Declaration::Definition { .. }) => {
-                if let Some(copy) = self.counting().demanded(head, &values)? {
+                if let Some(copy) = self.counting().demanded(head, &values, in_build)? {
                     work.push(copy);
                 }
                 Ok(None)

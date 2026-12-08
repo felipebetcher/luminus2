@@ -237,7 +237,7 @@ impl<'s> Analysis<'s> for Compiled {
                 .ok_or(Wrong::malformed())?;
             values.push(value);
         }
-        if let Some(copy) = check.demanded(function, &values)? {
+        if let Some(copy) = check.demanded(function, &values, false)? {
             let owed = Owed::Copy((copy, member, place));
             match paths.beside() {
                 Some(_) => self.beside.push(owed),
@@ -327,12 +327,21 @@ pub struct Copy {
 pub trait CompiledForRules<'s> {
     /// The copy a call demands: its callee a definition whose function
     /// runs and has instance binders, and each argument of an instance
-    /// binder a value form. None for any other call.
+    /// binder a value form. None for any other call. In the walk of a
+    /// build, which starts at `main`, a definition that runs with no
+    /// instance binder is demanded too, as the copy whose every value is
+    /// none; given fewer arguments, as a definition named as a value is,
+    /// each binder left is none where no value chooses it.
     ///
     /// # Errors
     ///
     /// At the bound of the check, and for a value no typed term has.
-    fn demanded(&mut self, function: Value, arguments: &[Value]) -> Result<Option<Copy>, Wrong>;
+    fn demanded(
+        &mut self,
+        function: Value,
+        arguments: &[Value],
+        in_build: bool,
+    ) -> Result<Option<Copy>, Wrong>;
 
     /// The definition a function value names, with no argument given.
     fn definition_named(&mut self, function: Value) -> Result<Option<Mention>, Wrong>;
@@ -380,7 +389,12 @@ impl<'s> CompiledForRules<'s> for Counting<'_, 's> {
             .map(|(_, held)| held))
     }
 
-    fn demanded(&mut self, function: Value, arguments: &[Value]) -> Result<Option<Copy>, Wrong> {
+    fn demanded(
+        &mut self,
+        function: Value,
+        arguments: &[Value],
+        in_build: bool,
+    ) -> Result<Option<Copy>, Wrong> {
         let mention = match self.definition_named(function)? {
             Some(mention) => mention,
             // A declared function crosses at the values it is given.
@@ -462,7 +476,26 @@ impl<'s> CompiledForRules<'s> for Counting<'_, 's> {
             }
             self.converting().give(&mut telescope, argument)?;
         }
-        Ok(any.then_some(Copy { mention, values }))
+        if any {
+            return Ok(Some(Copy { mention, values }));
+        }
+        if !in_build || external {
+            return Ok(None);
+        }
+        while telescope.given() < telescope.count() {
+            let binder = self.converting().next_binder(&telescope)?;
+            let type_ = self.converting().parameter(&telescope)?;
+            if self
+                .converting()
+                .computed_argument(telescope.kind(), &binder, type_)?
+                .computed()
+            {
+                return Ok(None);
+            }
+            values.push(None);
+            self.converting().bind(&mut telescope)?;
+        }
+        Ok(Some(Copy { mention, values }))
     }
 
     fn definition_named(&mut self, function: Value) -> Result<Option<Mention>, Wrong> {

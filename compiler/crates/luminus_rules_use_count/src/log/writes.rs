@@ -57,6 +57,18 @@ impl CountKept {
         self.replayed.take_demanded()
     }
 
+    /// `main` of a build is demanded as a copy with no value, at its
+    /// place, by the member it is. O(1).
+    pub fn demand_main(&mut self, main: crate::replay::compiled::Demanded) {
+        self.replayed.demand_main(main);
+    }
+
+    /// The copy of `main` of a build, where the block demanded it, taken.
+    /// O(1).
+    pub fn take_main(&mut self) -> Option<crate::replay::compiled::Demanded> {
+        self.replayed.take_main()
+    }
+
     /// The parts begun in the statement in work are forgotten, as a
     /// statement starts. O(the parts).
     pub fn forget_begun(&mut self) {

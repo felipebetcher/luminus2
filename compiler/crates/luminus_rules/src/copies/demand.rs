@@ -1,5 +1,10 @@
 //! The copies a block demanded, walked each once in a check: a copy
-//! walked before answers as it did (`copies.rs`).
+//! walked before answers as it did (`copies.rs`). Where the block holds
+//! `main` of a build, the walk of the build starts at its copy, and
+//! demands every definition that runs it reaches, each once: a callee
+//! with no instance binder as the copy whose every value is none, and a
+//! definition named as a value as a call of it would. A check that is no
+//! build walks only the copies the block demanded.
 //!
 //! Time: for each copy demanded, the walk of it and of the copies it
 //! demands, and its comparison with the copies of its member walked so
@@ -30,7 +35,8 @@ impl<'s> Check<'s> {
     /// At the bound of the check.
     pub(crate) fn copies_demanded(&mut self) -> Result<CopiesWalked, Wrong> {
         let demanded = self.count_kept_mut().take_demanded();
-        if demanded.is_empty() {
+        let main = self.count_kept_mut().take_main();
+        if demanded.is_empty() && main.is_none() {
             return Ok(CopiesWalked {
                 stopped: Vec::new(),
                 crossed: Vec::new(),
@@ -44,7 +50,16 @@ impl<'s> Check<'s> {
         let mut stopped = Vec::new();
         let mut crossed = Vec::new();
         for (copy, member, place) in demanded {
-            let copied = self.copied(layout, copy, &mut copies)?;
+            let copied = self.copied((layout, false), copy, &mut copies)?;
+            crossed.extend(copied.crossed.into_iter().map(|each| (each, place)));
+            if let Some((fails, _)) = copied.stopped {
+                stopped.push((fails, member, place));
+            }
+        }
+        // The build's walk demands more of a copy than a check's, so a
+        // copy walked by the one does not answer for the other.
+        if let Some((copy, member, place)) = main {
+            let copied = self.copied((layout, true), copy, &mut Copies::default())?;
             crossed.extend(copied.crossed.into_iter().map(|each| (each, place)));
             if let Some((fails, _)) = copied.stopped {
                 stopped.push((fails, member, place));
@@ -55,7 +70,8 @@ impl<'s> Check<'s> {
 
     /// Walks a copy and every copy it demands, each once in a check; a
     /// copy walked before answers as it did. `layout` is the member
-    /// `layout`, none where the run has none, and no layout is asked.
+    /// `layout`, none where the run has none, and no layout is asked;
+    /// `in_build` says the walk is the build's, from `main`.
     ///
     /// # Errors
     ///
@@ -63,7 +79,7 @@ impl<'s> Check<'s> {
     // tidy(ends): each copy once in a check, by `walked_before`
     fn copied(
         &mut self,
-        layout: Option<Value>,
+        (layout, in_build): (Option<Value>, bool),
         copy: Copy,
         copies: &mut Copies,
     ) -> Result<Copied, Wrong> {
@@ -91,7 +107,7 @@ impl<'s> Check<'s> {
                 }
             }
             let member = copy.mention.global().member();
-            let walked = self.walk_copy(layout, &copy, &mut work, &mut crossed);
+            let walked = self.walk_copy((layout, in_build), &copy, &mut work, &mut crossed);
             let fails = match walked {
                 Ok(fails) => fails,
                 Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
