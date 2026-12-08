@@ -455,6 +455,16 @@ fn dump_copies_writes_main_with_only_what_runs() {
 }
 
 #[test]
+fn dump_copies_writes_a_value_opened_in_no_slot() {
+    // `(to = wide) = convert(...)` opens the result of a call, which is
+    // bound to a slot of its own and read by its field.
+    let (status, written) = run(&["dump", "copies"], &[], "../examples/widths.lus");
+    assert_eq!(status, 0, "{written}");
+    assert!(!written.contains("unwritten"), "{written}");
+    assert!(written.contains("$2 = $1.0;"), "{written}");
+}
+
+#[test]
 fn dump_copies_writes_every_form_of_binary_search() {
     // The loop is a join point its turns jump to, the order of `u64` a
     // function written in a body that the key carries, called as a copy

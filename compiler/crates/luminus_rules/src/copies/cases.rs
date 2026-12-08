@@ -276,17 +276,21 @@ impl<'s> Check<'s> {
                     given += 1;
                 }
                 Statement::Open { value, names } => {
-                    parts.push(here(value));
-                    let opened = { self.machine.argument(&self.writer, instance, value, inside) }?;
+                    let opened_value =
+                        { self.machine.argument(&self.writer, instance, value, inside) }?;
                     let mut projected = Vec::with_capacity(names as usize);
                     for field in 0..names {
-                        projected.push(self.machine.project(&self.writer, opened, field)?);
+                        projected.push(self.machine.project(&self.writer, opened_value, field)?);
                     }
+                    let mut part = here(value);
                     // The names of a value erased are erased, and those of
                     // a value the checker computed are known; a value in a
-                    // slot gives each field in the program a slot.
+                    // slot gives each field in the program a slot. A value
+                    // in no slot, as the result of a call, is bound to a
+                    // slot of its own first, where its type is in the
+                    // program, and is what runs in it where it is not.
                     if let Some((writing, _)) = writes.as_mut() {
-                        let opened =
+                        let mut opened =
                             match self.machine.form(&self.writer, instance, value).variable() {
                                 Some(index) => {
                                     let (at, position) = self.machine.place_of(inside, index)?;
@@ -294,6 +298,26 @@ impl<'s> Check<'s> {
                                 }
                                 None => None,
                             };
+                        if opened.is_none()
+                            && let Some(type_) = self.converting().matched_type(opened_value)?
+                        {
+                            let held = self.converting().held(None, type_, Held::Linear)?;
+                            let placed = writing.held(held, type_);
+                            let node = writing.copies.reserve();
+                            written.push(Written::Bind(
+                                match placed {
+                                    Placed::Slot(slot) => Some(slot),
+                                    Placed::Erased | Placed::Known | Placed::Join(_) => None,
+                                },
+                                node,
+                            ));
+                            part.stands = Stands {
+                                type_: Some(type_),
+                                held,
+                            };
+                            part.fills = Some(node);
+                            opened = Some(placed);
+                        }
                         let fields = match opened {
                             Some(Placed::Slot(slot)) => {
                                 let type_ = writing.slot_type(slot);
@@ -316,6 +340,7 @@ impl<'s> Check<'s> {
                             _ => written.push(Written::Unwritten),
                         }
                     }
+                    parts.push(part);
                     for (field, projected) in projected.into_iter().enumerate() {
                         self.state_mut().values().give_in_frame(
                             frame,
