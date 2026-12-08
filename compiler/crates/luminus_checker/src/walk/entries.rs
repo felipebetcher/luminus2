@@ -42,12 +42,12 @@ use crate::walk::steps::{Step, postpone};
 use luminus_abstract_syntax::{Node, OperationForm};
 use luminus_checker_report::blame::{blame, text, wait_said};
 use luminus_checker_state::checker::Checker;
-use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
+use luminus_checker_state::checker::{Reported, Stop, Stopping, Where as _, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::waited::{Ended, Ending};
 use luminus_checker_tokens::call::checked::{stand_at, unknown_type};
 use luminus_checker_tokens::view::HoldsTokens;
-use luminus_diagnostics::{Code, Message};
+use luminus_diagnostics::{Code, Diagnostic, Message};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::{Expected, Nesting, Typed};
@@ -59,14 +59,16 @@ pub(crate) fn not_built(
     node: Node,
     what: &'static str,
     section: &'static str,
-) -> Stop {
-    check.error(
+) -> Reported {
+    let place = at_node(node).place(&check.here);
+    check.said.say(Diagnostic::new(
         Code::NotBuiltYet,
-        at_node(node),
+        place,
         Message::new("the compiler does not build {what} yet ({section})")
             .with("what", text(what))
             .with("section", text(section)),
-    )
+    ));
+    Reported
 }
 
 /// A type left to be found, as the type a part is checked against.
@@ -127,6 +129,21 @@ pub(crate) fn check_against<'s>(
 fn part_failed(check: &mut Walking<'_>, stop: Stop, node: Node) -> Ended {
     let stop = blame(&mut check.checker, stop, at_node(node));
     wait_said(&mut check.checker, stop, at_node(node))
+}
+
+/// The walk of a statement form, `walk`, through the form's door at `at`:
+/// a wait that leaves it was kept by no place, and is said there, as at
+/// a part's door (`wait_said`), nearer its place than the statement's
+/// end. A refusal and a report pass on as they are, to be said where the
+/// statement ends, at its root. So a statement's walk returns no wait
+/// (`blocks/statement.rs` and `definitions/statement.rs`, `statement`).
+/// O(1) beside `walk`.
+pub(crate) fn form_walked<'s, T>(
+    check: &mut Walking<'s>,
+    at: Node,
+    walk: impl FnOnce(&mut Walking<'s>) -> Stopping<T>,
+) -> Ending<T> {
+    walk(check).map_err(|stop| wait_said(&mut check.checker, stop, at_node(at)))
 }
 
 /// The term of an expression that stands where a type is written, and the

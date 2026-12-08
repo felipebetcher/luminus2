@@ -180,7 +180,7 @@ fn statements_and_value<'s>(
         let first = check.checker.scope.entries().len();
         let begun = check.checker.rules.counting().statement_depth();
         statement_begins(&mut check.tokens, begun, false);
-        walked = ended(check, |check| statement(check, item))
+        walked = ended(check, |check| Ok(statement(check, item)?))
             // What lives for the statement, an access a fact thawed and
             // the cell of a value in no place, ends with it, as on a path
             // that leaves it before (`path_end.rs`).

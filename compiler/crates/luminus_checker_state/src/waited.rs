@@ -58,6 +58,12 @@ impl From<Wrong> for Ended {
     }
 }
 
+impl From<crate::checker::Reported> for Ended {
+    fn from(_: crate::checker::Reported) -> Self {
+        Self::Reported
+    }
+}
+
 impl From<Ended> for Stop {
     fn from(ended: Ended) -> Self {
         match ended {

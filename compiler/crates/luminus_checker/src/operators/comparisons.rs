@@ -101,7 +101,8 @@ fn folded(
                     node,
                     "an operation with no operand",
                     "values.md#operators",
-                ));
+                )
+                .into());
             };
             let mut left = check.nested(|check| folded(check, first, meet))?;
             for (operator, right) in parts {
@@ -465,6 +466,7 @@ pub(super) fn compared<'s>(
                 "`!=` deciding two numbers",
                 "values.md#operators",
             )
+            .into()
         });
     };
     // The operands of a proposition over numbers meet in one of them.

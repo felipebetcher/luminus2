@@ -228,7 +228,8 @@ pub(super) fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) 
                         node,
                         "`log` before a forward declaration",
                         "syntax.md#definitions",
-                    )),
+                    )
+                    .into()),
                     None,
                 ),
                 (declared, type_, _) => (declared, type_),
@@ -639,7 +640,8 @@ pub(super) fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) 
                 statement.root(),
                 "this statement at the top of a file",
                 "syntax.md#definitions",
-            ))
+            )
+            .into())
         }
     }
 }

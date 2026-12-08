@@ -12,7 +12,7 @@
 use crate::blocks::binding::{Declared, bind, bind_with, frame_array_bound};
 use crate::blocks::block::unit_typed;
 use crate::places::operand::operand;
-use crate::walk::entries::{infer, not_built};
+use crate::walk::entries::{form_walked, infer, not_built};
 use crate::walk::root::Walking;
 use luminus_abstract_syntax::{
     Binding, Declaring, Expression, FunctionWritten, Name, Node, PartWithEnds, Statement,
@@ -21,6 +21,7 @@ use luminus_abstract_syntax::{
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::{Answered as _, Stopping, node as at_node};
+use luminus_checker_state::waited::Ending;
 use luminus_checker_tokens::call::checked::stand_at;
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
@@ -127,13 +128,13 @@ fn addressed<'s>(
 
 // tidy(forces_wait decided_for_the_block): how a binding by a pattern takes its value apart, read
 // where the statement of its value ends (`language/syntax.md`, Unification; `match`, The scrutinee)
-pub(super) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()> {
+pub(super) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Ending<()> {
     let source = check.checker.here.statement();
-    if module_bound(check, item)? {
+    if form_walked(check, item, |check| module_bound(check, item))? {
         return Ok(());
     }
     if let Some(bound) = binds_a_name(source, item) {
-        return name_bound(check, item, bound);
+        return form_walked(check, item, |check| name_bound(check, item, bound));
     }
     let is_loop = |value| match source.expression(value).part_with_ends() {
         Some(PartWithEnds::Loop { .. }) => true,
@@ -142,12 +143,14 @@ pub(super) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()>
     match source.statement(item) {
         // A loop as a statement gives no value: its exits give none, and
         // a `break` with one is LUS2027 (`path_end.rs`).
-        StatementForm::Expression(value) if is_loop(value) => {
+        StatementForm::Expression(value) if is_loop(value) => form_walked(check, value, |check| {
             let unit = unit_typed(&mut check.checker, value)?;
             let unit = check.typing().value(&unit)?;
             bind(check, None, Some(Declared::Of(unit, false)), value).map(|_| ())
-        }
-        StatementForm::Expression(value) => bind(check, None, None, value).map(|_| ()),
+        }),
+        StatementForm::Expression(value) => form_walked(check, value, |check| {
+            bind(check, None, None, value).map(|_| ())
+        }),
         StatementForm::Binding {
             pattern,
             value,
@@ -158,10 +161,12 @@ pub(super) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()>
                 None => Vec::new(),
             };
             match source.pattern(pattern).discards() && others.is_empty() {
-                true => bind(check, None, None, value).map(|_| ()),
-                false => {
-                    // The binding is the `match` whose first row goes on
-                    // with the rest of the block (`matches.rs`, `case_on`).
+                true => form_walked(check, value, |check| {
+                    bind(check, None, None, value).map(|_| ())
+                }),
+                // The binding is the `match` whose first row goes on with
+                // the rest of the block (`matches.rs`, `case_on`).
+                false => form_walked(check, value, |check| {
                     let walked =
                         crate::patterns::matches::scrutinee_walked(check, value, Some(pattern))?;
                     // How the binding takes its value apart is decided for
@@ -193,12 +198,12 @@ pub(super) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()>
                         None,
                     )
                     .map(|_| ())
-                }
+                }),
             }
         }
-        StatementForm::Write { name, steps, value } => {
+        StatementForm::Write { name, steps, value } => form_walked(check, item, |check| {
             crate::writes::write(check, item, name, steps, value)
-        }
+        }),
         StatementForm::Definition { .. }
         | StatementForm::Declaration { .. }
         | StatementForm::External { .. }
@@ -207,7 +212,8 @@ pub(super) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()>
             item,
             "this statement in a block",
             "syntax.md#blocks",
-        )),
+        )
+        .into()),
     }
 }
 

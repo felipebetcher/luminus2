@@ -304,12 +304,9 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
         | Expression::Sort
         | Expression::Operand { .. }
         | Expression::TupleType { .. }
-        | Expression::Error => Err(not_built(
-            &mut check.checker,
-            node,
-            "this form",
-            "syntax.md#grammar",
-        )),
+        | Expression::Error => {
+            Err(not_built(&mut check.checker, node, "this form", "syntax.md#grammar").into())
+        }
     }
 }
 

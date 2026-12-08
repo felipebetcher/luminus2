@@ -213,7 +213,8 @@ pub(crate) fn operand<'s>(
             node,
             "this after `Self`",
             "syntax.md#inductive-types",
-        ));
+        )
+        .into());
     }
     let local = primary_name.and_then(|name| {
         let written = statement.text(name);
@@ -380,7 +381,8 @@ pub(crate) fn operand<'s>(
                     node,
                     "this after an operand",
                     "syntax.md#grammar",
-                ));
+                )
+                .into());
             }
         };
         root = Root::Value(typed);

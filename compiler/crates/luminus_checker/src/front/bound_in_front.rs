@@ -215,7 +215,7 @@ pub(crate) fn no_statement_takes(
                 .with("what", luminus_diagnostics::Value::Text(what.to_owned())),
         );
     }
-    crate::walk::entries::not_built(check, node, what, section)
+    crate::walk::entries::not_built(check, node, what, section).into()
 }
 
 /// Binds a part in front of the statement in work under a name of the

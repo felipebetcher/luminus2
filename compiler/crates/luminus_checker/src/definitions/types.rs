@@ -271,7 +271,8 @@ fn type_labelled<'s>(
                     field,
                     "this field",
                     "syntax.md#inductive-types",
-                ));
+                )
+                .into());
             }
         }
         let binders: Vec<Node> = parameters.iter().chain(&fields).copied().collect();

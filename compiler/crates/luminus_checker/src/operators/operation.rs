@@ -388,7 +388,8 @@ pub(crate) fn operation<'s>(
             node,
             "an operation with no operand",
             "values.md#operators",
-        ));
+        )
+        .into());
     };
     let mut left = Operand::Node(first);
     while let Some((operator, right)) = operands.next() {
@@ -457,7 +458,8 @@ pub(crate) fn operation<'s>(
         node,
         "an operation of one operand",
         "values.md#operators",
-    ))
+    )
+    .into())
 }
 
 /// An operator of arithmetic on two operands, the left first. `forced`

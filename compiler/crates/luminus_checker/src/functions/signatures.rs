@@ -189,7 +189,8 @@ impl<'a> SourceBinders<'a> {
                 binder,
                 "this binder",
                 "syntax.md#functions",
-            )),
+            )
+            .into()),
         }
     }
 
