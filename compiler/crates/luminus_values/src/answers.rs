@@ -31,7 +31,7 @@
 //! - one that read what is no final answer is not kept at all: a fact
 //!   of the block in work that is only the least so far, which rises as
 //!   the block goes on with nothing to tell the memo, or a premise taken
-//!   to hold (`readings.rs`, `RestedOn::NotFinal`);
+//!   to hold (`readings.rs`, `read_not_final`);
 //! - one that read an unknown not solved hangs on it: it is read only
 //!   while each such unknown is not solved, and is dropped where it is
 //!   asked once one is (`get`), as Agda reads the blocker of a
@@ -150,7 +150,7 @@ pub struct Reads {
     pub(crate) passed: bool,
     /// The unknowns it met that are not solved.
     pub(crate) unknowns: Vec<Unknown>,
-    /// It read what is no final answer (`readings.rs`, `RestedOn::NotFinal`).
+    /// It read what is no final answer (`readings.rs`, `read_not_final`).
     pub(crate) not_final: bool,
 }
 

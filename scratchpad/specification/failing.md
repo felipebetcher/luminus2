@@ -31,7 +31,6 @@ would touch, a guess from the reading, not a fix tried.
 | E1 | `examples/lanes.lus` and `examples/tagged.lus` under the plain tuning | LUS9002, the budget `steps` | the shortcuts carry the count | unknown | needs a design | a cache: a budget passed depends on the work a shortcut saves |
 | E2 | `region_operations.lus` and `an_address_moved_back...` cost the most | 4.3G and 64.6G as written | read in part: a neutral opened again at each comparison | unknown | needs a design | a cache, as E1 |
 | E3 | A part asked of several pieces, compared by `q <= p` | `arc.lus` 42.5G | not read | unknown | needs reading | neither |
-| E5 | The log of reads grows inside one statement, and no budget sees it | LUS9002 at `steps`, 752 MB held, 266 MB of it the log | read and measured: `Readings::refined_reads` grows at each answer kept and replayed (`State::waits`), emptied only at a statement's end | `readings.rs`, the log | the budget of bytes made was built and measured: it does not part the program from the suite | a cache: what is held |
 | F1 | U11: moves taken up that wait again inside their place | no program | read | unknown | needs a design | neither |
 | F2 | X: writers that announced the subject after the part | no program, before the fix or after | read | done | fixed at each writer | neither |
 | F3 | D: a call judged at its site that names a binder the goal opens | no program | read | unknown | needs a design | neither |
@@ -527,69 +526,6 @@ is short, the goal below fails, and a failed goal of decided arithmetic
 over fractions costs over half a billion instructions. `library/arc.lus`
 costs 42.5G with the base, where the single equality cost 33.0G. Not read
 further.
-
-### E5. The log of reads grows inside one statement
-
-```
-Again = ghost type (n: Natural) { (small: n < 3, rest: function (more: n < 4) -> Self(n)) };
-again = function (n: Natural, small: n < 2) -> Again(n) { _ };       // LUS9002
-```
-
-LUS9002 at `steps` after 978G instructions, holding 752 MB. The search
-for the hole nests one level for each `rest` (`goal.rs`, `part_asked`,
-`under_binders`; `one_constructor.rs`), each under one more hypothesis,
-so the loop check of the deciders (`in_work.rs`, `asked_further_out`)
-never meets it.
-
-Measured, with the program run under `MallocStackLogging` and the
-bytes counted where they are made:
-
-- The nodes of the region the definition made are 19 MB, and the region
-  holds 19.6 MB when `steps` runs out. The region does not grow outside
-  a run.
-- What grows is one `Vec`, doubling past 512 MB: `Readings::refined_reads`
-  (`luminus_values`, `readings.rs`), with `met` beside it. Each answer a
-  memo keeps and gives again (`State::waits`, `Readings::answer`) writes
-  again what it read (`read_refinement`, `passed_a_variable`,
-  `met.extend`), and only the end of a statement empties the two
-  (`forget_met`). `note_read` drops a read only where it repeats the
-  last one. The search of one hole is one statement, so the log grows
-  with each answer given again: 266 MB of it when `steps` runs out.
-
-The design asked was a budget of the bytes the region made since the
-definition began, counted at each node made and compared where a step
-is spent. It was built: a count at each of the 17 makers of
-`nodes/tables.rs`, at `reserve` and `magnitude`, and at each push of the
-four logs of `readings.rs`, never lowered by a collection or a
-take-back, set where a definition begins (`State::within`) and set
-aside with the steps (`steps_aside`). It does not refuse the program by
-name: the largest count of one definition of the quick run as written
-is 222 MB, and this program has made 266 MB when `steps` refuses it.
-The plain tuning makes more than as written (E2), so no default lies
-between the two. The code was taken back.
-
-From Lean (`reference/repos/lean4`): the heartbeat
-(`src/Lean/CoreM.lean`, `maxHeartbeats`) is the count of small
-allocations since the command began, compared at `checkSystem` points
-against the start (`initHeartbeats`). The kernel sets its own bound for
-each declaration (`src/kernel/environment.cpp`, `lean_add_decl`,
-`scope_max_heartbeat`). `withRestoreOrSaveFull` hands back what a
-reused attempt spent, as `steps_aside` does here. Equality adds its
-own heartbeats in batches where it compares and allocates nothing
-(`src/kernel/expr_eq_fn.cpp`). Taken: a count of what was made, never
-of what is held, so a collection moves no answer; one bound for each
-definition; the comparison where a budget already counts. Left:
-`max_memory` (`src/Lean/Shell.lean`), a bound on resident memory,
-whose answer follows when the allocator gave memory back.
-
-What is left is the structure of the log. A reading asks only which
-refinements, unknowns and passes were read since it began, a set, and
-the log holds each read once for each time it was read. A read already
-noted since the innermost reading open began need not be noted again:
-every reading open began at or before that one, so none misses it, and
-the log is then bounded by what is distinct inside each reading
-open, a set kept for the innermost one. That
-is a change of `readings.rs` alone (`note_read`, and `met` likewise).
 
 ## With no program
 

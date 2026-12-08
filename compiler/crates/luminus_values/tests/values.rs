@@ -430,3 +430,77 @@ fn a_refinement_put_in_force_again_forgets_what_read_it_where_it_ends() {
     state.values().restore(None, &mut KeepsNothing);
     assert_eq!(opened_class(&mut state, &builder, second), None);
 }
+
+/// A refinement read inside a reading, read again inside a reading that
+/// began later, is read by both: a note moves it to a later time, which
+/// is after both starts (`readings.rs`, Each read held once). `x` is
+/// defined by the inner refinement and `y` by the outer, each a pair; a
+/// projection of either reads its refinement, and a fresh one is opened
+/// each time, so no cell answers in its place.
+#[test]
+fn a_refinement_read_again_stays_read_by_every_reading_open() {
+    use luminus_values::value::{Elimination, Head, ReadUnder};
+    let mut builder = TermBuilder::new();
+    let ghost = builder.sort(Some(Class::Ghost), None);
+    let linear = builder.sort(Some(Class::Linear), None);
+    let mut state = state();
+    let root = state.root();
+    let ghost = state
+        .evaluate(&builder, root, ghost.term(), Environment::EMPTY)
+        .unwrap();
+    let linear = state
+        .evaluate(&builder, root, linear.term(), Environment::EMPTY)
+        .unwrap();
+    let mut values = state.values();
+    let fields = values.reserve(2);
+    values.give(fields, 0, ghost);
+    values.give(fields, 1, linear);
+    let pair = values.tuple(fields);
+    let x = values.local(ghost);
+    let y = values.local(ghost);
+    let outer = values.refine(y, pair, &mut KeepsNothing);
+    let inner = values.refine(x, pair, &mut KeepsNothing);
+    let second = |state: &mut State<'static>, local| {
+        let projection =
+            state
+                .values()
+                .neutral(Head::Local(local), None, Some(Elimination::Project(1)));
+        assert_eq!(
+            opened_class(state, &builder, projection),
+            Some(Some(Class::Linear))
+        );
+    };
+    let first = state.values().reading_starts();
+    second(&mut state, x);
+    let later = state.values().reading_starts();
+    second(&mut state, y);
+    second(&mut state, x);
+    assert_eq!(
+        state.region().read_under(first),
+        ReadUnder::Refinement(inner)
+    );
+    assert_eq!(
+        state.region().read_under(later),
+        ReadUnder::Refinement(inner)
+    );
+    state.values().restore(Some(outer), &mut KeepsNothing);
+    assert_eq!(state.region().read_under(first), ReadUnder::Ended);
+    assert_eq!(state.region().read_under(later), ReadUnder::Ended);
+}
+
+/// A read of what is not final, noted before a mark and again after it,
+/// is noted for each: the trial from the later mark answers for the one
+/// after it, and the one before is left for the trial around
+/// (`readings.rs`, `take_not_final`).
+#[test]
+fn a_read_not_final_on_both_sides_of_a_mark_is_answered_by_each_trial() {
+    let mut state = state();
+    let around = state.region().finality_mark();
+    state.values().assume();
+    let inside = state.region().finality_mark();
+    state.values().assume();
+    assert!(state.values().take_not_final(inside));
+    assert!(state.values().take_not_final(around));
+    let after = state.region().finality_mark();
+    assert!(!state.values().take_not_final(after));
+}

@@ -18,7 +18,7 @@
 //! **Readings.** What a rule read that may change is noted here as it is
 //! read, by the one place that reads it: an unknown met unsolved
 //! (`met`), a read that rests on a refinement and which one
-//! (`dependent`, `refined_reads`), a step past a variable with no value
+//! (`dependent`, `noted`), a step past a variable with no value
 //! that a refinement to come may define (`passed_a_variable`), and a read
 //! of a member of the block in work, which rests on the position
 //! (`positional`). Two more are noted where they are read, and make an
@@ -27,9 +27,31 @@
 //! taken to hold (`Values::assume`). The one reader that answers
 //! "not final" for them takes them back where it does
 //! (`take_not_final`), so no reading around it rests on them. A reading is a
-//! place in those notes (`ReadingStart`), and what it read is what was
-//! noted since: so readings nest with nothing saved, and an answer is
-//! kept with what its reading read (`reads_since`, `answers.rs`).
+//! time on the clock of those notes (`ReadingStart`), and what it read is
+//! what was noted since: so readings nest with nothing saved, and an
+//! answer is kept with what its reading read (`reads_since`, `answers.rs`).
+//!
+//! **Each read held once.** A reading asks which refinements it read, a
+//! set, and whether it went past a variable or read what is not final.
+//! So each refinement is held once, at the time it was last noted, in a
+//! list ordered by that time (`noted`): a note moves it to the end. A
+//! reading's set is the refinements noted at or after its start, read
+//! from the end of the list back to it, O(the refinements in the set). A
+//! step past a variable is held as the time of the last one, and the
+//! reads that are not final as the times of each, once since the last
+//! place taken. Nothing grows with the count of reads: what the logs
+//! hold is bounded by the refinements made, and the notes of what is not
+//! final taken at distinct places.
+//!
+//! A reading ends with no event: the one around it is then the innermost,
+//! and its set is what was noted since it began, which holds all that was
+//! noted inside the one that ended, since that began later. Nothing is
+//! done or merged at the end, which costs nothing. No reading loses a
+//! read: a note only moves a refinement to a later time, still at or
+//! after every start it was at or after; a refinement goes from the list
+//! only where the attempt that made it is taken back (`back`), and a read
+//! not final only where the trial that read it answers for it
+//! (`take_not_final`), which no reading around them rests on.
 //!
 //! **Cells.** Whether a cell keeps what an opening found is a question
 //! of what it read since it began (`keep_step`, `keep_weak_head`,
@@ -54,6 +76,9 @@ pub struct RefinementNode {
     /// The refinement this one was made under.
     parent: Option<Refinement>,
     gives: Gives,
+    /// The time it was made on the clock of the notes: one made at or
+    /// after a reading's start came into force inside the reading.
+    made_at: u64,
 }
 
 /// What a refinement puts in force: a variable defined, or a rule of
@@ -83,25 +108,14 @@ pub(crate) struct InForce {
     trail: usize,
 }
 
-/// What a read that rests on a refinement rested on
-/// (`Readings::refined_reads`).
+/// Where a refinement read stands in the list of those noted
+/// (`Readings::noted`): the time it was last noted, and the ones noted
+/// just before it and just after.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum RestedOn {
-    /// A refinement in force where it was read.
-    Refinement(Refinement),
-    /// A refinement made in an attempt given up since: a step of the
-    /// attempt's own work.
-    GivenUp,
-    /// A variable with no value that an opening went past
-    /// (`Readings::passed_a_variable`).
-    PassedVariable,
-    /// What is no final answer: a fact of the block in work that is only
-    /// the least so far (`Least`), or a premise taken to hold
-    /// (`Values::assume`). No memo keeps an answer that read one.
-    NotFinal,
-    /// Such a read, which the trial that read it answered "not final"
-    /// for (`take_not_final`): no reading around it rests on it.
-    Answered,
+struct Noted {
+    at: u64,
+    before: Option<Refinement>,
+    after: Option<Refinement>,
 }
 
 /// Where an opening began, among the reads that may rest on a
@@ -125,10 +139,8 @@ pub struct ReadingStart {
     pub(crate) positional: u64,
     met: u32,
     failures: u32,
-    refined: u32,
-    /// How many refinements were made: one made since came into force
-    /// inside the reading.
-    refinements: u32,
+    /// The time on the clock of the notes (`Readings::clock`).
+    at: u64,
 }
 
 /// Which refinement in force a reading read, the deepest: what it found
@@ -195,7 +207,7 @@ pub enum Standing<T> {
 /// answers for those noted since.
 #[derive(Debug)]
 #[must_use]
-pub struct FinalityMark(u32);
+pub struct FinalityMark(u64);
 
 /// Where the unknowns a reading met stood (`Region::met_mark`): moved
 /// into the one `unmet` that takes back those met since, or dropped
@@ -258,17 +270,26 @@ pub(crate) struct Readings {
     /// error already said. Emptied where `met` is, and kept by a rollback
     /// as `met` is.
     failures: Vec<luminus_terms::Failed>,
-    /// What each read that rests on a refinement rested on, in the order
-    /// read, and each step past a variable with no value (`passed`). A
-    /// reading reads it from where it began (`read_under`,
-    /// `reads_since`), and it is emptied where `met` is.
-    refined_reads: Vec<RestedOn>,
-    /// Where the latest reading began in `refined_reads`. A read of the
-    /// refinement noted last is noted again where that note stands
-    /// before it: every reading open began there or before, so none
-    /// misses a read, and one read again in a row inside them all is
-    /// noted once.
-    latest_reading: u32,
+    /// The time of the next note: each note of a refinement, a step past
+    /// a variable or a read not final takes one, and a reading begins at
+    /// one.
+    clock: u64,
+    /// Each refinement read, by its number, where it stands in the list
+    /// of those noted, ordered by the time each was last noted; none for
+    /// one not read. Emptied where `met` is.
+    noted: Vec<Option<Noted>>,
+    /// The refinement noted last, the end of the list.
+    last_noted: Option<Refinement>,
+    /// The time of the last step past a variable with no value.
+    passed_at: Option<u64>,
+    /// The times of the reads of what is not final, rising, one at most
+    /// since the last place taken (`placed`).
+    not_final_at: Vec<u64>,
+    /// The time of the last place taken, a reading's start or a mark of
+    /// what is not final: a read not final noted since is in the reach of
+    /// every place, and is not noted again. Atomic, as `positional` is,
+    /// since a mark is taken through a borrow that reads.
+    placed: std::sync::atomic::AtomicU64,
     /// Every refinement made, each under the one it was made under.
     refinements: Table<RefinementNode>,
     /// Those in force, outermost first.
@@ -294,7 +315,6 @@ pub(crate) struct ReadingsMark {
     dependent: u64,
     passed: u64,
     passed_cells: usize,
-    refined_reads: usize,
 }
 
 impl ReadingsMark {
@@ -320,8 +340,12 @@ impl luminus_structures::Part for Readings {
             passed_cells,
             met: _,
             failures: _,
-            refined_reads,
-            latest_reading: _,
+            clock: _,
+            noted: _,
+            last_noted: _,
+            passed_at: _,
+            not_final_at: _,
+            placed: _,
             refinements,
             in_force,
         } = self;
@@ -331,7 +355,6 @@ impl luminus_structures::Part for Readings {
             dependent: *dependent,
             passed: *passed,
             passed_cells: passed_cells.len(),
-            refined_reads: refined_reads.len(),
         }
     }
 
@@ -342,15 +365,14 @@ impl luminus_structures::Part for Readings {
         self.passed = mark.passed;
         self.passed_cells.truncate(mark.passed_cells);
         // What was read stays read, as `met` does; a refinement the
-        // attempt made is gone, and its number is made again.
-        let from = mark.refined_reads.min(self.refined_reads.len());
-        for read in &mut self.refined_reads[from..] {
-            if let RestedOn::Refinement(refinement) = *read
-                && refinement.0.index() >= mark.refinements
-            {
-                *read = RestedOn::GivenUp;
-            }
+        // attempt made is gone, and its number is made again: a read of
+        // it was a step of the attempt's own work, which no reading
+        // around rests on.
+        for number in mark.refinements..self.noted.len() {
+            let refinement = Refinement(luminus_structures::Id::from_index(number));
+            self.unlink(refinement);
         }
+        self.noted.truncate(mark.refinements);
         self.refinements.truncate(mark.refinements);
     }
 }
@@ -364,8 +386,12 @@ impl Readings {
             passed_cells: Vec::new(),
             met: Vec::new(),
             failures: Vec::new(),
-            refined_reads: Vec::new(),
-            latest_reading: 0,
+            clock: 0,
+            noted: Vec::new(),
+            last_noted: None,
+            passed_at: None,
+            not_final_at: Vec::new(),
+            placed: std::sync::atomic::AtomicU64::new(0),
             refinements: Table::new(),
             in_force: Vec::new(),
         }
@@ -379,8 +405,7 @@ impl Readings {
         self.passed = 0;
         self.passed_cells.clear();
         self.met.clear();
-        self.refined_reads.clear();
-        self.latest_reading = 0;
+        self.forget_noted();
         self.refinements.truncate(0);
         self.in_force.clear();
     }
@@ -521,14 +546,12 @@ impl Readings {
     /// Where a reading begins (`ReadingStart`). O(1).
     #[inline]
     pub(crate) fn reading_starts(&mut self) -> ReadingStart {
-        self.latest_reading = self.refined_reads.len() as u32;
         ReadingStart {
             dependent: self.dependent,
             positional: self.positional.load(std::sync::atomic::Ordering::Relaxed),
             met: self.met.len() as u32,
             failures: self.failures.len() as u32,
-            refined: self.refined_reads.len() as u32,
-            refinements: self.refinements.len() as u32,
+            at: self.place(),
         }
     }
 
@@ -540,8 +563,7 @@ impl Readings {
     }
 
     /// The deepest refinement in force a reading that began at `start`
-    /// read. O(the refinements it read, each noted once in a row, times
-    /// those in force).
+    /// read. O(the refinements it read, each once, times those in force).
     #[inline]
     pub(crate) fn read_under(&self, start: ReadingStart) -> ReadUnder {
         match self.deepest_read(start) {
@@ -560,25 +582,22 @@ impl Readings {
     /// holds outside it.
     fn deepest_read(&self, start: ReadingStart) -> Option<Option<usize>> {
         let mut deepest = None;
-        for read in self
-            .refined_reads
-            .get(start.refined as usize..)
-            .unwrap_or(&[])
-        {
-            let refinement = match *read {
-                RestedOn::Refinement(refinement) => refinement,
-                RestedOn::GivenUp
-                | RestedOn::PassedVariable
-                | RestedOn::NotFinal
-                | RestedOn::Answered => continue,
+        let mut at = self.last_noted;
+        while let Some(refinement) = at {
+            let Some(noted) = self.noted[refinement.0.index()] else {
+                break;
             };
+            if noted.at < start.at {
+                break;
+            }
+            at = noted.before;
             match self
                 .in_force
                 .iter()
                 .position(|in_force| in_force.refinement == refinement)
             {
                 Some(depth) => deepest = deepest.max(Some(depth)),
-                None if refinement.0.index() >= start.refinements as usize => {}
+                None if self.refinements[refinement.0].made_at >= start.at => {}
                 None => return None,
             }
         }
@@ -611,7 +630,7 @@ impl Readings {
                 != start.positional,
             passed: self.passed_in(start),
             unknowns,
-            not_final: self.not_final_in(start.refined),
+            not_final: self.not_final_in(start.at),
         })
     }
 
@@ -619,41 +638,53 @@ impl Readings {
     /// read, or a premise taken to hold. O(1).
     #[inline]
     pub(crate) fn read_not_final(&mut self) {
-        self.note_read(RestedOn::NotFinal);
+        let placed = self.placed.load(std::sync::atomic::Ordering::Relaxed);
+        if self.not_final_at.last().is_none_or(|&at| at < placed) {
+            let at = self.tick();
+            self.not_final_at.push(at);
+        }
     }
 
-    /// Whether what was noted from `from` on holds a read of what is no
-    /// final answer. O(the reads noted since).
-    fn not_final_in(&self, from: u32) -> bool {
-        self.refined_reads
-            .get(from as usize..)
-            .is_some_and(|reads| reads.contains(&RestedOn::NotFinal))
+    /// Whether a read of what is no final answer was noted from `from`
+    /// on. O(1).
+    fn not_final_in(&self, from: u64) -> bool {
+        self.not_final_at.last().is_some_and(|&at| at >= from)
     }
 
     /// Where the reads that make an answer not final stand
     /// (`take_not_final`). O(1).
     #[inline]
     pub(crate) fn finality_mark(&self) -> FinalityMark {
-        FinalityMark(self.refined_reads.len() as u32)
+        FinalityMark(self.place())
+    }
+
+    /// The time of what is noted or made now, and the clock moved past
+    /// it. O(1).
+    #[inline]
+    fn tick(&mut self) -> u64 {
+        let at = self.clock;
+        self.clock += 1;
+        at
+    }
+
+    /// Takes a place on the clock, a reading's start or a mark: what is
+    /// noted from here on is in its reach. O(1).
+    #[inline]
+    fn place(&self) -> u64 {
+        self.placed
+            .store(self.clock, std::sync::atomic::Ordering::Relaxed);
+        self.clock
     }
 
     /// Whether a read of what is no final answer was noted since a mark,
     /// taken back: the caller answers "not final" for it, where a
     /// judgment is owed to the end of the block or a comparison reads its
     /// type again, so no reading around it rests on what it read. O(the
-    /// reads noted since).
+    /// reads taken back).
     pub(crate) fn take_not_final(&mut self, mark: FinalityMark) -> bool {
-        let mut read = false;
-        for note in self
-            .refined_reads
-            .get_mut(mark.0 as usize..)
-            .unwrap_or(&mut [])
-        {
-            if *note == RestedOn::NotFinal {
-                *note = RestedOn::Answered;
-                read = true;
-            }
-        }
+        let kept = self.not_final_at.partition_point(|&at| at < mark.0);
+        let read = kept < self.not_final_at.len();
+        self.not_final_at.truncate(kept);
         read
     }
 
@@ -740,8 +771,15 @@ impl Readings {
     pub(crate) fn forget_met(&mut self) {
         self.met.clear();
         self.failures.clear();
-        self.refined_reads.clear();
-        self.latest_reading = 0;
+        self.forget_noted();
+    }
+
+    /// Forgets every read noted. O(the refinements noted).
+    fn forget_noted(&mut self) {
+        self.noted.clear();
+        self.last_noted = None;
+        self.passed_at = None;
+        self.not_final_at.clear();
     }
 
     /// Keeps of what was met the unknowns `keep` answers for: those that
@@ -781,23 +819,52 @@ impl Readings {
     /// finds.
     fn read_refinement(&mut self, refinement: Refinement) {
         self.dependent += 1;
-        self.note_read(RestedOn::Refinement(refinement));
+        self.unlink(refinement);
+        let number = refinement.0.index();
+        if self.noted.len() <= number {
+            self.noted.resize(number + 1, None);
+        }
+        let at = self.tick();
+        self.noted[number] = Some(Noted {
+            at,
+            before: self.last_noted,
+            after: None,
+        });
+        if let Some(before) = self.last_noted
+            && let Some(noted) = &mut self.noted[before.0.index()]
+        {
+            noted.after = Some(refinement);
+        }
+        self.last_noted = Some(refinement);
+    }
+
+    /// Takes a refinement out of the list of those noted, where it is
+    /// in it. O(1).
+    fn unlink(&mut self, refinement: Refinement) {
+        let Some(Some(noted)) = self.noted.get(refinement.0.index()).copied() else {
+            return;
+        };
+        if let Some(before) = noted.before
+            && let Some(link) = &mut self.noted[before.0.index()]
+        {
+            link.after = noted.after;
+        }
+        match noted.after {
+            Some(after) => {
+                if let Some(link) = &mut self.noted[after.0.index()] {
+                    link.before = noted.before;
+                }
+            }
+            None => self.last_noted = noted.before,
+        }
+        self.noted[refinement.0.index()] = None;
     }
 
     /// Notes that an opening went past a variable that has no value, at
     /// a place of the list of a call (`passed`). O(1).
     pub(crate) fn passed_a_variable(&mut self) {
         self.passed += 1;
-        self.note_read(RestedOn::PassedVariable);
-    }
-
-    /// Notes what a read rested on for the readings open, once in a row
-    /// inside them all. O(1).
-    fn note_read(&mut self, read: RestedOn) {
-        let noted_inside = self.refined_reads.len() > self.latest_reading as usize;
-        if !(noted_inside && self.refined_reads.last() == Some(&read)) {
-            self.refined_reads.push(read);
-        }
+        self.passed_at = Some(self.tick());
     }
 
     /// Whether an opening that began at `since` went past a variable that
@@ -807,11 +874,9 @@ impl Readings {
     }
 
     /// Whether a reading that began at `start` went past a variable that
-    /// has no value (`passed`). O(the reads it noted).
+    /// has no value (`passed`). O(1).
     pub(crate) fn passed_in(&self, start: ReadingStart) -> bool {
-        self.refined_reads
-            .get(start.refined as usize..)
-            .is_some_and(|reads| reads.contains(&RestedOn::PassedVariable))
+        self.passed_at.is_some_and(|at| at >= start.at)
     }
 
     /// Whether nothing read since `since` rests on a refinement or on the
@@ -903,9 +968,11 @@ impl Readings {
         answers: &mut KeptAnswers,
         beside: &mut dyn Follows,
     ) -> Refinement {
+        let made_at = self.tick();
         let refinement = Refinement(self.refinements.push(RefinementNode {
             parent: self.refined(),
             gives: Gives::Rule(rule),
+            made_at,
         }));
         self.enforce(refinement, nodes, cells, answers, beside);
         refinement
@@ -923,9 +990,11 @@ impl Readings {
         answers: &mut KeptAnswers,
         beside: &mut dyn Follows,
     ) -> Refinement {
+        let made_at = self.tick();
         let refinement = Refinement(self.refinements.push(RefinementNode {
             parent: self.refined(),
             gives: Gives::Local(local, value),
+            made_at,
         }));
         self.enforce(refinement, nodes, cells, answers, beside);
         refinement
