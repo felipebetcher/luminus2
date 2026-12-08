@@ -86,7 +86,6 @@ use luminus_checker_goals::view::HoldsSearching;
 use luminus_checker_state::checker::Answered as _;
 use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::checker::node as at_node;
-use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::waited::{AnswerOrWait, ForGood, Waited};
 use luminus_names::role_table::Role;
 use luminus_rules::HoldsTyping;
@@ -179,18 +178,14 @@ pub(crate) fn cut_by(
     };
     match same_number(check, node, count, rest.count)? {
         SameNumber::AsWritten => {}
-        // The step ends where the token does, at a count that is the
-        // cells left only by arithmetic: the count stands in the type of
-        // the range, so the piece is not of the type asked, as two
-        // addresses of two types are not (`request.rs`, `decided`).
-        SameNumber::ByArithmetic => {
-            return Err(crate::search::address::in_doubt(
-                check.checker(),
-                node,
-                "the range asked ends where the one held does, at a count that is not the one held as written: the two are not of one type".to_string(),
-            ));
-        }
-        SameNumber::NotProved => {
+        // The step ends where the token does, at a count that is the cells
+        // left only by arithmetic, or the step may end before it: the
+        // token is cut at the count asked. The checker writes the cut
+        // (`language/tokens.md`, Cutting and mending, "with nothing
+        // written"), so the piece has the count asked as written, whatever
+        // form an earlier cut gave the token's; where arithmetic proves
+        // the two counts one, the piece after it holds no cell.
+        SameNumber::ByArithmetic | SameNumber::NotProved => {
             let [left, _] = cut(check, node, &instance, &held, count)?;
             held = left;
         }

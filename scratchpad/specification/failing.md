@@ -944,9 +944,9 @@ request, and fixes what it can reach. Each is a cause of its own.
     decision waits where the moves are written is cut, as an edge not
     proved the token's (`edge_of_token`). Where the end
     asked is the token's only by arithmetic, at a count written
-    otherwise, the piece is not of the type asked, and it is LUS4008, as
-    two addresses of two types are (below, Refused where the text
-    accepts). VeriFast decides each edge of a split of an array chunk by
+    otherwise, the token is cut at the count asked, as the checker writes
+    a cut (tokens.md, Cutting and mending, "with nothing written"), and
+    the piece after holds no cell. VeriFast decides each edge of a split of an array chunk by
     its prover (`definitely_equal`, `assertions.ml`) and Silicon whether
     a chunk is used up (`chunkDepleted`); here the count also stands in
     a type, so it must be written as conversion reads it. Program:
@@ -1967,13 +1967,9 @@ side, each concept is a part and a view, and nothing forwards
 
 ## What an order of the work still reaches
 
-The requests of one statement that cut one token are compared by the
-written form of a count (`moves/sliced.rs`, `cut_by`,
-`SameNumber::ByArithmetic`), and the form follows which request cut
-first (`scratchpad/structure/designs/order.md`, §4). Nothing refuses an
-answer read off a written form, a reader of the rules that says "no" of
-an unknown (106 marks of `as_it_stands`), or a walk that reads in
-another sequence than the text.
+Nothing refuses a reader of the rules that says "no" of an unknown (104
+marks of `as_it_stands`), or a walk that reads in another sequence than
+the text.
 
 ## A refinement ended and put in force again changes a verdict
 

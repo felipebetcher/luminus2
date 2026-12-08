@@ -1,8 +1,0 @@
-FAILED tokens/a_written_entry_reads_a_binder_a_token_fixes.lus binding-with-else+under-default
-FAILED tokens/a_written_entry_reads_a_binder_a_token_fixes.lus binding-with-else+under-waiting-match
-FAILED tokens/a_written_entry_reads_a_binder_a_token_fixes.lus under-default+binding-with-else
-FAILED tokens/a_written_entry_reads_a_binder_a_token_fixes.lus under-default+rows-behind-name
-FAILED tokens/a_written_entry_reads_a_binder_a_token_fixes.lus under-default+under-waiting-match
-FAILED tokens/a_written_entry_reads_a_binder_a_token_fixes.lus under-waiting-match+binding-with-else
-FAILED tokens/a_written_entry_reads_a_binder_a_token_fixes.lus under-waiting-match+rows-behind-name
-FAILED tokens/a_written_entry_reads_a_binder_a_token_fixes.lus under-waiting-match+under-default

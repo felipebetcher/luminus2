@@ -1,11 +1,3 @@
-FAILED memory/array_cut.lus binding-with-else+under-default
-FAILED memory/array_cut.lus binding-with-else+under-waiting-match
-FAILED memory/array_cut.lus under-default+binding-with-else
-FAILED memory/array_cut.lus under-default+rows-behind-name
-FAILED memory/array_cut.lus under-default+under-waiting-match
-FAILED memory/array_cut.lus under-waiting-match+binding-with-else
-FAILED memory/array_cut.lus under-waiting-match+rows-behind-name
-FAILED memory/array_cut.lus under-waiting-match+under-default
 FAILED memory/mend_named_by_a_field.lus binding-with-else+through-loop
 FAILED memory/mend_named_by_a_field.lus bound-local+through-loop
 FAILED memory/mend_named_by_a_field.lus through-loop
@@ -26,14 +18,6 @@ FAILED memory/mend_named_by_a_field.lus under-match+through-loop
 FAILED memory/mend_named_by_a_field.lus under-or-pattern+through-loop
 FAILED memory/mend_named_by_a_field.lus under-proof+through-loop
 FAILED memory/mend_named_by_a_field.lus under-waiting-match+through-loop
-FAILED memory/mend_of_a_range_moved_into_a_larger_block.lus binding-with-else+under-default
-FAILED memory/mend_of_a_range_moved_into_a_larger_block.lus binding-with-else+under-waiting-match
-FAILED memory/mend_of_a_range_moved_into_a_larger_block.lus under-default+binding-with-else
-FAILED memory/mend_of_a_range_moved_into_a_larger_block.lus under-default+rows-behind-name
-FAILED memory/mend_of_a_range_moved_into_a_larger_block.lus under-default+under-waiting-match
-FAILED memory/mend_of_a_range_moved_into_a_larger_block.lus under-waiting-match+binding-with-else
-FAILED memory/mend_of_a_range_moved_into_a_larger_block.lus under-waiting-match+rows-behind-name
-FAILED memory/mend_of_a_range_moved_into_a_larger_block.lus under-waiting-match+under-default
 FAILED memory/range_after_the_first_cell_of_a_token.lus binding-with-else+through-loop
 FAILED memory/range_after_the_first_cell_of_a_token.lus bound-local+through-loop
 FAILED memory/range_after_the_first_cell_of_a_token.lus order-as-function+through-loop
