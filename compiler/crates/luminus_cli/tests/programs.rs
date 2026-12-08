@@ -21,6 +21,10 @@
 //! library, as the run that closes a phase takes it. Neither is the
 //! whole run of a task, before its commits land (`tests/CLAUDE.md`,
 //! Running, says which run is made when).
+//! `twice` checks each program a second time, on one thread over a base
+//! of its own, and fails it where the two checks part in their reports
+//! or in the bytes of a block (`runner::twice`); the run then serves one
+//! program at a time, so that each check as written has every thread.
 //! `rewrite=`, `pairs`, `pairs=all`, `brief` and `write-table` are of
 //! meetings. The nets of a run are those it names with `net=`, or else
 //! those its options are of, or else both. Meetings makes one check of
@@ -103,6 +107,8 @@ impl Nets {
 struct Run {
     nets: Nets,
     tunings: Tunings,
+    /// Whether each program is checked twice (`runner::twice`).
+    twice: bool,
     meetings: meetings::Options,
 }
 
@@ -233,6 +239,9 @@ fn main() -> ExitCode {
         false
     });
     let taken = Tunings::take(&mut arguments);
+    let twice = arguments.len();
+    arguments.retain(|argument| argument != "twice");
+    let twice = arguments.len() < twice;
     let mut meetings = meetings::Options::take(&mut arguments);
     let unknown = unknown.or_else(|| {
         arguments
@@ -278,6 +287,7 @@ fn main() -> ExitCode {
     let run = Run {
         nets,
         tunings: taken,
+        twice,
         meetings,
     };
 
@@ -307,7 +317,7 @@ fn main() -> ExitCode {
         originals: OnceLock::new(),
         written: OnceLock::new(),
     };
-    let threads = available_threads();
+    let threads = if run.twice { 1 } else { available_threads() };
     std::thread::scope(|scope| {
         scope.spawn(|| shared.watch());
         in_parallel(&vec![(); threads], threads, |()| shared.serve());
@@ -349,6 +359,9 @@ fn main() -> ExitCode {
     );
     for failure in &twice {
         eprintln!("{failure}");
+    }
+    if run.twice {
+        eprint!("{}", runner::twice::said());
     }
     let mut passed = !broken.contains(&true) && twice.is_empty() && !panicked;
     let checked = programs
@@ -665,6 +678,9 @@ fn read(name: &str, path: &Path, run: &Run, first: &mut First) -> Result<(), Str
     };
     if run.nets.programs {
         (first.failed, first.owing) = written(&program, &checked, run.tunings)?;
+    }
+    if run.twice {
+        first.failed += &runner::twice::again(&program, &checked.report)?;
     }
     // The library and the examples are checked by the net of programs
     // alone: a rewrite checks its whole program again at each place, and

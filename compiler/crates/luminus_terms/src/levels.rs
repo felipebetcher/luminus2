@@ -114,7 +114,7 @@ impl Place {
     };
 }
 
-#[derive(Default)]
+#[derive(Default, PartialEq, Eq, Debug)]
 pub struct Levels {
     /// Sorted by lower end, then upper end; one edge for each pair.
     edges: Vec<Edge>,

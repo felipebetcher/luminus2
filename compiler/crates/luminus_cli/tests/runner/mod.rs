@@ -16,6 +16,8 @@
 // Each test uses a part of this.
 #![allow(dead_code)]
 
+pub(crate) mod twice;
+
 use std::fmt::Write;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
@@ -556,9 +558,18 @@ impl Program {
     /// the file system names it, where it is not the one on disk; a
     /// build where the program is marked one.
     pub(crate) fn sources(&self, texts: &Map<PathBuf, String>) -> Result<Sources, String> {
-        let mut sources =
-            Sources::load(&self.roots, &self.paths, texts, TARGET, available_threads())
-                .map_err(|error| format!("  {error}\n"))?;
+        self.sources_on(texts, available_threads())
+    }
+
+    /// The files of the program as `sources` reads them, read and
+    /// checked on `threads`.
+    pub(crate) fn sources_on(
+        &self,
+        texts: &Map<PathBuf, String>,
+        threads: usize,
+    ) -> Result<Sources, String> {
+        let mut sources = Sources::load(&self.roots, &self.paths, texts, TARGET, threads)
+            .map_err(|error| format!("  {error}\n"))?;
         if let Some(built) = &self.built
             && !sources.build(built)
         {

@@ -12,7 +12,7 @@ mod parallel;
 mod sources;
 mod target;
 
-pub use check::{Base, NotChecked, Report, check, check_syntax, check_with};
+pub use check::{Base, Frozen, NotChecked, Report, check, check_syntax, check_with};
 pub use command::run;
 pub(crate) use fix::Ended;
 pub(crate) use fix::fix;

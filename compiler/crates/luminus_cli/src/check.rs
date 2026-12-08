@@ -66,6 +66,7 @@ use luminus_diagnostics::{Code, Diagnostic, File, Location, Message, Severity, V
 use luminus_names::{
     Below, Failure, Gives, Header, Module, Names, Program, Stands, blocks, written,
 };
+use luminus_rules::terms::Block;
 use luminus_rules::{Admissions, AdmittedBlocks, Limits, Prototype, Region, Rule};
 use std::ops::Range;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -99,7 +100,14 @@ pub struct Report {
     /// The modules of a root the run checked itself, each by its name,
     /// in the order their checks ended.
     of_roots: Vec<String>,
+    /// Each module the run checked or took, in the order of the run, by
+    /// its name, with what its check froze.
+    modules: Vec<(String, Frozen)>,
 }
+
+/// The blocks the check of a file froze, in the order of the file: each
+/// block of statements, none where its check froze nothing.
+pub type Frozen = Vec<Option<Arc<Block>>>;
 
 impl Report {
     /// The errors and the warnings, in the order they are reported.
@@ -129,6 +137,13 @@ impl Report {
         &self.of_roots
     }
 
+    /// Each module the run checked or took, in the order of the run, by
+    /// its name, with the blocks its check froze.
+    #[must_use]
+    pub fn modules(&self) -> &[(String, Frozen)] {
+        &self.modules
+    }
+
     /// Whether the run fails: it has an error, or a warning that counts as
     /// one.
     #[must_use]
@@ -148,6 +163,8 @@ struct Found {
     symbols: Vec<Symbol>,
     /// Its blocks that did not stand, in the order of the file.
     failed: Vec<Failed>,
+    /// What its check froze.
+    frozen: Frozen,
 }
 
 /// A block of a file that did not stand, or a name it binds to what a
@@ -231,6 +248,7 @@ fn sorted(
         not_checked,
         taken: 0,
         of_roots: Vec::new(),
+        modules: Vec::new(),
     }
 }
 
@@ -371,6 +389,7 @@ impl Made {
                     ..failed.clone()
                 })
                 .collect(),
+            frozen: kept.frozen.clone(),
         }
     }
 }
@@ -603,7 +622,7 @@ struct Run {
 }
 
 impl Run {
-    fn report(self, sources: &Sources) -> Report {
+    fn report(mut self, sources: &Sources) -> Report {
         let mut diagnostics = self.diagnostics;
         let mut not_checked = self.not_checked;
         // A file reached only through a root says only what a file of
@@ -622,6 +641,16 @@ impl Run {
             .of_roots
             .iter()
             .map(|file| sources.module(*file).to_owned())
+            .collect();
+        report.modules = self
+            .order
+            .files
+            .iter()
+            .filter(|file| self.modules[file.index()].is_some())
+            .map(|file| {
+                let frozen = std::mem::take(&mut self.found[file.index()].frozen);
+                (sources.module(*file).to_owned(), frozen)
+            })
             .collect();
         report
     }
@@ -1083,6 +1112,7 @@ fn check_file(
             &mut admissions,
         );
         region = used;
+        found.frozen.push(checked_block.block().cloned());
         let place = |place: luminus_names::Place| {
             let written = place.written_in(&statements);
             at(bytes_of(written.statement, written.at))
