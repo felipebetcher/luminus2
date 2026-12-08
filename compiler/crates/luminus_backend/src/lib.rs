@@ -1,4 +1,5 @@
-//! Erasure and code.
+//! Erasure and code: the code form (`code`), made from the erased copies,
+//! and written as LLVM text.
 //!
 //! It takes `Admitted` blocks. What it decides for the target, which no
 //! program can observe, is here; what a program observes is
@@ -24,4 +25,6 @@
 //!   the offsets and sizes of each type a C program can name are compared
 //!   with what `clang` gives them, on each target.
 //!
-//! tidy(costless): no code yet: what the backend decides for the target
+//! tidy(costless): what the backend decides for the target, and its modules
+
+pub mod code;

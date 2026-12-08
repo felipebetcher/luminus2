@@ -131,6 +131,9 @@ dependencies = [
 [[package]]
 name = "luminus_backend"
 version = "0.0.0"
+dependencies = [
+ "luminus_structures",
+]
 
 [[package]]
 name = "luminus_cache"

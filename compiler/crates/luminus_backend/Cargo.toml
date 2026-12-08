@@ -12,3 +12,4 @@ group = "base"
 workspace = true
 
 [dependencies]
+luminus_structures = { workspace = true }
