@@ -421,8 +421,10 @@ roles! {
     Byte = "Byte" known(Known::Former { table: Some(Table::Byte), memory: None, cells: None }),
     Unaligned = "Unaligned"
         known(Known::Former { table: Some(Table::Unaligned), memory: None, cells: None }),
-    Pack = "pack" known(unaligned = Unaligned => Known::Packing { packs: true, unaligned }),
-    Unpack = "unpack" known(unaligned = Unaligned => Known::Packing { packs: false, unaligned }),
+    Pack = "pack" known(unaligned = Unaligned => Known::Packing { packs: true, unaligned })
+        row(Row::SameBits),
+    Unpack = "unpack" known(unaligned = Unaligned => Known::Packing { packs: false, unaligned })
+        row(Row::SameBits),
     Float = "Float": "function (precision: Precision) -> free Type"
         known(Known::Former { table: Some(Table::Float), memory: None, cells: None }),
     Precision = "Precision" constructors(enumerations::Precision::NAMES),

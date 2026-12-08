@@ -4,7 +4,8 @@
 //! carries (`luminus_copies`, `Prototype`); and those of `bytes.lus` and
 //! `memory.lus` over a scalar. `number` and `value` are the same bits
 //! between a byte and a `u8` ("It runs, and it is nothing at runtime"),
-//! and `address` is the number of an address; `==` and `!=` of two
+//! `pack` and `unpack` the leaves they are given at the same laid, and
+//! `address` is the number of an address; `==` and `!=` of two
 //! addresses are "one comparison of their numbers", `icmp` of two
 //! pointers.
 //!
@@ -470,6 +471,7 @@ pub(super) fn instruction(
     let wraps = NoWrap::default();
     // The sign and the width of the first operand, where it is an integer.
     let leaves = match (row, prototype.parameters().first().and_then(integer)) {
+        (Row::SameBits, _) => operands.to_vec(),
         (Row::ByteOfNumber, _) => vec![writer.bits(one(0)?, MachineType::Byte)],
         (Row::NumberOfByte, _) => vec![writer.bits(one(0)?, MachineType::Integer(Width::Bits8))],
         // `ptrtoint` exposes the address (`llvm/scalars.rs`).

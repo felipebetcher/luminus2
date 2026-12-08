@@ -72,6 +72,9 @@ pub enum Row {
     /// The byte that is a `u8`, and the `u8` of a byte: the same bits.
     ByteOfNumber,
     NumberOfByte,
+    /// The value it is given at a type of the same bits, `pack` and
+    /// `unpack`: "Each runs, and is nothing at runtime".
+    SameBits,
     /// The number of an address, and `==` and `!=` of two: `.Yes` where
     /// their numbers are equal, or are not.
     NumberOfAddress,

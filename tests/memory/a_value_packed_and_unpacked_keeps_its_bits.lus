@@ -1,0 +1,31 @@
+// `pack` gives a value at alignment 1 and `unpack` gives it back: "Each
+// runs, and is nothing at runtime: the bits it is given". A record and a
+// tagged value each come back as they went in, the second from a cell of
+// alignment 1.
+//~ RULE compilation.md#layout
+(Effects, puts) = std.effects;
+(pack, unpack, Unaligned) = std.bytes;
+
+Pair = type { Both(x: u8, y: u32) };
+Shape = type { Dot, Line(length: u16), Box(width: u32, height: u8) };
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
+    word: u32 = 9;
+    held: Pair = .Both(x = 7, y = unpack(item = pack(item = word)));
+    shape: Shape = .Box(width = 3, height = 4);
+    cells: Array(Unaligned(Shape), 1) = [pack(item = shape)];
+    match unpack(item = pack(item = held)) {
+        .Both(x, y) {
+            match unpack(item = cells[0]) {
+                .Box(width, height) {
+                    match y + width == 12 {
+                        .Yes { puts(text = "kept"); } //~ PRINTS kept
+                        .No { puts(text = "lost"); }
+                    }
+                }
+                .Dot { puts(text = "lost"); }
+                .Line(length) { puts(text = "lost"); }
+            }
+        }
+    }
+};
