@@ -1401,7 +1401,12 @@ entry of a loop, each call of its name and each exit are one
   Any other part is opened, an erased value each path gives. The former of the
   token is never opened. A part whose type names an opened part is opened with
   it, and parts that hold one value at every end, in one token or several, are
-  one. This holds of every token, an access and the
+  one. A part that is, at every end, the token that leaves there in one place
+  is that token as it leaves, and is not opened: what leaves a meeting is a
+  telescope, the type of a token naming those before it, as the type of a
+  found binder names the binders before it. A `Shell` whose `taken` names, on
+  each path, the `key` cut beside it leaves naming the `key` that leaves. This
+  holds of every token, an access and the
   `Effects` alike, and the order in which the paths are met changes nothing. A
   token `Count(n + 1)` on one path and `Count(n + 2)` on another comes out a
   `Count` of an erased count.

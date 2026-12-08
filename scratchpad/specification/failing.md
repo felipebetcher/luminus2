@@ -20,7 +20,7 @@ right at run time: the text has no proof for it.
 
 | # | What | Today | Cause | Size | Difficulty | Matters for |
 |---|---|---|---|---|---|---|
-| A1 | A mend beside a token neither proved the same nor apart | accepted; the text says LUS4008 | read: `address.rs`, `by_address` reports a doubt only where nothing answers | 2 files, 100 to 200 lines | the text must decide first | neither: right at run time |
+| A1 | A mend beside a token neither proved the same nor apart | accepted, as the text now says (tokens.md, The address) | read: `address.rs`, `by_address` reports a doubt only where nothing answers | a test | the text decided; the program of the entry is owed as a test | neither |
 | B1 | The 20 meetings of `mend_named_by_a_field` under `through-loop` | LUS4018 in 14, LUS2002 in 6 | read and fixed on the branch `f6/parts-over-carried-values-on-main` (`a6f9d28f5`): F.6, and what a keeping meets taken back from the step; the quick run passes there, and the 20 are 0 | 7 files, 261 lines in, 78 out, built | designed (`b1-design.md`, F.9); lands once the design is read | neither; the closing run |
 | B19 | A loop given as an argument of a call | LUS9003, "the checker gave a rule a part walked in another place" | not read | unknown | needs reading | neither |
 | B20 | A loop bound with no type inside a block or a loop, its type fixed by what follows | LUS9003 at `decision.rs:407` in a block; LUS4018 in a loop | not read | unknown | needs reading | neither |
@@ -34,10 +34,10 @@ right at run time: the text has no proof for it.
 | C1 | What reads the value of a definition that failed | LUS2001 said beside the failure | read: a failed definition is written as an `external` | 21 files, more than a day | needs a design | neither |
 | C5 | A value whose type waits, a token in scope at its meeting, and a later statement that asks the token | LUS4018 there, where the text says LUS2025 or LUS2002 of the value first | probed: the token waits at the meeting of the value until its type is known | unknown | needs reading | neither |
 | C6 | A `match` on a comparison of two numbers with no type, given to a `break` | LUS9003, "this reads what is not known yet", where the text says LUS2002 | not read | unknown | needs reading | neither |
-| D1 | `Gate(k)`, a type empty only by cases | LUS4023 | the text does not say | none until the text says | the text must decide first | neither |
+| D1 | `Gate(k)`, a type empty only by cases | LUS4023 | the text decided (theory.md, Rules, rule 5): a `match` that waits has no constructor that can be built where no branch has; `built.rs` reads it so (`across`), whoever asks at the meeting does not | unknown | needs reading | neither |
 | D2 | `Plain` of a `type` whose index leaves one constructor | LUS3005; one case LUS3001 | read: `whole` and `apart_in` of `bytes.lus`, the table of instances (`instances.rs`, `from_table`) | the index: `bytes.lus`, three lemmas, `model/`; the array: unknown | the owner decided the index; each half needs a design | neither |
-| D4 | A shell that crosses a meeting, its `taken` naming a token that crosses before it | LUS4018 at the mend after it | the text opens the part (syntax.md, Where paths meet, Parts that differ) | none until the text says; then `crossing.rs` and `decision.rs`, the tuple of the meeting a telescope over what crosses | the text must decide first | neither |
-| D3 | A candidate whose argument is a `match` that waits, every branch of another former | answers, LUS4020 | the text says such a candidate answers | none until the text says | the text must decide first | neither |
+| D4 | A shell that crosses a meeting, its `taken` naming a token that crosses before it | LUS4018 at the mend after it | the text decided (syntax.md, Where paths meet, Parts that differ): the part is the token as it leaves, what leaves a telescope | `crossing.rs` and `decision.rs`, the tuple of the meeting a telescope over what crosses | needs a design | neither |
+| D3 | A candidate whose argument is a `match` that waits, every branch of another former | answers, LUS4020 | the text decided (tokens.md, The search): such a candidate does not answer | unknown | needs reading | neither |
 | E1 | `examples/lanes.lus` and `examples/tagged.lus` under the plain tuning | LUS9002, the budget `steps` | the shortcuts carry the count | unknown | needs a design | a cache: a budget passed depends on the work a shortcut saves |
 | E2 | `region_operations.lus` and `an_address_moved_back...` cost the most | 4.3G and 64.6G as written | read in part: a neutral opened again at each comparison | unknown | needs a design | a cache, as E1 |
 | E3 | A part asked of several pieces, compared by `q <= p` | `arc.lus` 42.5G | not read | unknown | needs reading | neither |
@@ -56,25 +56,13 @@ right at run time: the text has no proof for it.
 
 ### A1. A mend beside a token neither proved the same nor apart
 
-Accepted. tokens.md, The address: "one neither proved the same, apart, nor
-in one of those places is LUS4008". `by_address` (`address.rs`) keeps the
-doubt and reports it only where nothing answers; here the pieces of
-`record` answer. `data` is at an address of a parameter of another type,
-and the checker states `apart` only of two accesses of one type (fact 2
-of tokens.md, ranges apart, is not stated over two types).
-
-It cannot accept a program wrong at run time. `record` and `data` are
-both held whole, at part 1, so no cell is in both: two tokens of a cell
-held at once have parts that sum to at most 1 (Iris, `mapsto_valid_2`).
-The mend takes the pieces it cut from `record`, which is what is there.
-So the text refuses a program for want of a proof, not a wrong one.
-
-The text decides first: either fact 2 over two types, as a fact of
-ranges the arithmetic reads, with the number of a field's address
-(memory.md, A record in a cell); or a token held whole is apart from
-every other token held, which states what the model already holds. With
-the first, a record with padding still has cells no access holds, so its
-mend stays LUS4008 there.
+Accepted, and the text now says so (tokens.md, The address): pieces
+proved in their places that cover what is asked are mended whatever is
+known of the others. `by_address` (`address.rs`) keeps the doubt and
+reports it only where nothing answers; here the pieces of `record`
+answer, and `data`, at an address of a parameter of another type, is
+neither proved the same nor apart. The program is owed as a test, and
+beside it one where the pieces do not cover what is asked, LUS4008.
 
 ```
 (Pointer, Access) = std.memory;
@@ -527,7 +515,7 @@ uses = function (w: u64) -> Unit {
 };
 ```
 
-## Where the text must decide
+## Where the text decided and the compiler does not follow
 
 ### C5. A value whose type waits, and a token asked after it
 
@@ -578,11 +566,12 @@ Gate(k)`, and `Gate(k)` is `Exited` for every `k`. The search and the
 count agree. theory.md, Rules, rule 5: "A path that holds a value of a
 type with no constructor that can be built [...] has ended", and "a
 field's type that waits on [the fields before it] is read over every value
-of them". That reading over every value is written for the fields before
-a field; the text does not say whether the type of a local is read so over
-a binder of its function, here `k`. Read so, the program is accepted; read
-as written, a stuck `match` has no constructor to read, and LUS4023 is
-right (`luminus_rules_conversion/src/types/built.rs` answers rule 5).
+of them". The text now reads a `match` that waits on any other variable
+so too: it has no constructor that can be built where no branch of it
+has, so `Gate(k)` has none and the path has ended. `built.rs` answers
+rule 5 and joins the branches of such a `match` by `across`, which gives
+`Never` here; what asks at the meeting is not read yet. `match g { }` of
+such a `g` stays LUS2013: its type has no constructor to look at.
 
 ```
 (Effects, Event, puts, Exited, exit) = std.effects;
@@ -655,9 +644,10 @@ id, mine), here)` with `id` open, and two tokens answer, `At(Seen(...))`
 and `At(TurnOf(...))`, whose `TurnOf` is a `match` on `count_rule(after)`
 that waits. tokens.md, The search: "one that unification cannot tell yet,
 as a call that waits, answers as well", so the library names the `Seen` it
-means (`seen = seen_written`). The text could decide instead that a
-candidate whose argument is a `match` that waits, every branch of which
-has another former, does not answer. Nothing fails as written.
+means (`seen = seen_written`). The text now says that a candidate whose
+argument is a `match` that waits, every branch of which has another
+former, does not answer: the one `Seen` answers with no name. Nothing
+fails as written; the test is `drop` with `seen` left out.
 
 ### D4. A shell that crosses a meeting, its `taken` naming a token that crosses before it
 
@@ -668,11 +658,11 @@ opens it (`crossing.rs`, `names_inside`), an erased value each path
 gives, and the mend after finds no token named in it. The text opens it:
 "The parts of a token's type that differ between the paths are opened"
 (syntax.md, Where paths meet), and on each path the part names that
-path's token. The text could decide that a part naming a token that
-crosses before it, on every path, is that token as it leaves, the tuple
-of the meeting a telescope as the join point of a loop is (values.md,
-`loop`, The carried type). Then `crossing.rs` would write the part as
-the field before it, and `decision.rs` give it at each end. A loop's
+path's token. The text now says that a part which is, at every end, the
+token that leaves there in one place is that token as it leaves, the
+tuple of the meeting a telescope as the binders a call finds are. Then
+`crossing.rs` writes the part as the field before it, and `decision.rs`
+gives it at each end. A loop's
 exits meet so too: a shell carried through a loop and mended after it
 is refused the same way, and mended at the exit inside the loop it
 passes (B1, on its branch).

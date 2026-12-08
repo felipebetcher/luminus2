@@ -237,7 +237,13 @@ an address: used as a value where code runs, either is LUS4002.
    a field are values whoever builds the constructor chooses: a field's type
    that waits on them is read over every value of them, so a `match` on one
    can be built where one of its branches can, and a type that waits on them
-   alone is not shown to have no value. A path that holds
+   alone is not shown to have no value. A `match` that waits on any other
+   variable is read over every value of it as well: it has no constructor
+   that can be built where no branch of it has, each branch read under its
+   pattern. With `Gate(n)` a `match` on `n` whose branches are each `Exited`,
+   `Gate(k)` has none, whatever `k` is. A branch that is the same `match`
+   again, the code of a recursion, is not followed, and such a `match` is not
+   shown to have no value. A path that holds
    a value of a type with no constructor that can be built, or such a value in
    a field, has ended, and a constructor that is never built needs no branch
    of a `match` ([`match`](syntax.md#match)). A type with exactly one constructor that can be built

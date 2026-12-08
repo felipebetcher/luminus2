@@ -83,8 +83,12 @@ argument by argument, in order, so an argument whose type names an earlier one
 is unified after it. An argument that names such a binder anywhere in it is
 open, never compared: what is bound after the statement begins has no proof
 in front of it. A candidate whose argument has another former, or is no tuple
-type where one is asked, does not answer; one that unification cannot tell
-yet, as a call that waits, answers as well, so the call names the token it
+type where one is asked, does not answer, and neither does one whose argument
+is a `match` that waits, every branch of which has another former: it has
+another at every value of what it waits on, read as rule 5 of
+[Rules](theory.md#rules) reads such a `match`. One that unification cannot
+tell yet, as a call that waits on no such `match`, or a `match` one branch of
+which may be what is asked, answers as well, so the call names the token it
 means. Then:
 
 - exactly one candidate answers, or pieces that together cover what is
@@ -122,8 +126,11 @@ checker asks whether its address is the same as the one asked or apart from it
 - one proved apart does not;
 - where none is proved the same, one above what is asked is cut down to it,
   and those below it, or holding some of its cells, are mended into it
-  (Cutting and mending, below); one neither proved the same, apart, nor in
-  one of those places is LUS4008, with the counterexample of
+  (Cutting and mending, below), whatever is known of the others where those
+  so placed cover what is asked: a token holds its cells at its part whoever
+  else holds some, so the others give nothing and take nothing. Where they do
+  not cover it, one neither proved the same, apart, nor in one of those
+  places is LUS4008, with the counterexample of
   [Decided arithmetic](proofs.md#decided-arithmetic);
 - where all are proved apart, there is no access (LUS4018).
 
