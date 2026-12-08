@@ -20,6 +20,7 @@ use luminus_abstract_syntax::Node;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::roles::{Played, played_call, role_mention};
+use luminus_checker_state::waited::Waited as _;
 use luminus_names::role_table::Role;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
@@ -252,7 +253,14 @@ pub fn former_call(
 }
 
 /// `value`, at its weak head where `weak` says, read through and asked
-/// of the owner (`played_call`), where `stands` says.
+/// of the owner (`played_call`), where `stands` says. An unknown is no
+/// call of a member where the walk reads it in the order written
+/// (`language/syntax.md`, Application, Read where it stands; `memory.md`,
+/// A cell and its content).
+// tidy(waits in_order_written): a value is a call of a role's member only where it is known one
+// where it is read (`language/syntax.md`, Application, Read where it stands)
+// tidy(decides shape): whether the value read through is an unknown, where no call of a member was
+// found in it
 fn call_read(
     check: &mut Asking<'_, '_>,
     stands: crate::shapes::Stands,
@@ -267,7 +275,15 @@ fn call_read(
             value
         };
         let through = check.checker.rules.converting().read_through(value)?;
-        Ok(played_call(check.checker, through, roles)?)
+        if let Some(arguments) = played_call(check.checker, through, roles)? {
+            return Ok(Some(arguments));
+        }
+        if let Some((on, _)) = check.typing().shape(through)?.0.unknown() {
+            let place = luminus_checker_state::checker::standing_place(check.checker);
+            luminus_checker_state::checker::waits(on)
+                .answered_in_order_written(check.checker, place)?;
+        }
+        Ok(None)
     };
     match stands {
         crate::shapes::Stands::AsItStands => read(check),

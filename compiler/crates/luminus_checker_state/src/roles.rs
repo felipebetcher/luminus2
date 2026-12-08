@@ -580,8 +580,8 @@ pub fn rows_told(check: &mut Checker<'_>) -> Vec<luminus_rules::StatedRow> {
 // tidy(decides shape): a call of a role's member read through its bindings, before a definition
 // unfolds
 // tidy(decides roles_called): the one finder of a call of the member that plays a role
-// tidy(as_it_stands): answered now, and nothing checks it later: a solution of the unknown to a
-// call of the role's member would answer otherwise
+// tidy(as_it_stands): an unknown is no call of a member yet: `call_read` reads it by the order
+// written (`answered_in_order_written`), and unification keeps its pair waiting (`under_number`)
 pub fn played_call(
     check: &mut Checker<'_>,
     value: Value,

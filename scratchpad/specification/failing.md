@@ -1975,17 +1975,6 @@ answer read off a written form, a reader of the rules that says "no" of
 an unknown (106 marks of `as_it_stands`), or a walk that reads in
 another sequence than the text.
 
-A drain where a part ends takes only what woke since the part began
-(`walk/steps.rs`, `part_ends`), so a walk woken before the part, of
-lesser key, waits while one woken inside is taken: the step is taken out
-of its turn (`unknowns.rs`, `next_ready`). In `memory/array_cut.lus` the
-`0` of `contents([0; 2])` (24:80) is read so, by `call_read` of
-`library.rs` (`played_call`, the order's r1), which therefore still reads
-an unknown as it stands: with the way of the order written it faults
-there (`scratchpad/structure/order/order8_count.txt`). The mark is the
-nesting `LastFirst` had; taking every step woken at a part's end, in its
-turn, is the move that closes it.
-
 A `match` whose expected type is an unknown does not wait for it, as
 `language/syntax.md` says (Refinement): it is read at once, with that
 unknown as its motive, which is the text's answer only where nothing
@@ -1997,12 +1986,11 @@ fault with LUS9003.
 
 `Value` is closed (`luminus_values`, `value.rs`): above values, a value's
 head is read through `Settled` or through `Value::as_it_stands`, and the
-tidy lists each reader of the second with its reason. These three read a
+tidy lists each reader of the second with its reason. These two read a
 value as it stands and had no entry before the door was closed; no
 reason was found that the value as it is now is the answer, and each
-looks as if it should wait. Two answer now, and their mark of
-`as_it_stands` names the solution that would answer otherwise, as a
-reader of a wait that answers now names it (`waits answered_now`);
+looks as if it should wait. `fields_of` answers now, and its mark of
+`as_it_stands` names the solution that would answer otherwise;
 `waits_on_constant` keeps "unlisted before `Value` was closed". Read, not
 probed: no program is known whose answer an unknown here changes.
 
@@ -2013,10 +2001,6 @@ probed: no program is known whose answer an unknown here changes.
 - `luminus_rules_use_count`, `replay/compiled.rs`, `waits_on_constant`: a value
   that is an unknown after weak head waits on no constant of the
   definition.
-- `luminus_checker_state`, `roles.rs`, `played_call`: a value that is an
-  unknown is no call of a role's member. Made to wait (the order's
-  Order 5), it made 650 of 876 programs fail, 7,342 times with LUS9003:
-  its callers, through `library.rs` `call_read`, keep no wait.
 
 ## A step on a kind, not read where a definition ends
 

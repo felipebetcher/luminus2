@@ -964,3 +964,78 @@ closes it takes every step woken at a part's end, in its turn. It
 changes which steps every program takes at the end of each part, so it
 is not part of this one (`failing.md`). `played_call` keeps its mark of
 `as_it_stands`, and `call_read` reads an unknown as no call.
+
+# Part four: Order 9, a part's end takes every step woken
+
+The walk's `part_ends` (`walk/steps.rs`) drains only what woke since the
+part began. Its callers take that mark (`woken_so_far`) as the part
+opens: `infer_meeting` and `check_against` in `entries.rs`, a loop's
+head in `loop_heads.rs`, and a definition's value in `definition.rs`.
+In `memory/array_cut.lus` that mark leaves step 0 waiting while step 1
+is taken, and r1 is reached out of its turn.
+
+## What rests on the mark
+
+**An attempt.** No. `next_ready` takes from `max(floor, mark)` in each
+queue. The floor is the length of each queue when the innermost attempt
+opened, and giving the attempt up truncates the queues back to it. With
+no mark the drain still takes nothing below the floor. A step woken
+before the part but inside the same attempt is in the attempt's own
+record (`Undo::Answered`, the queues past the floor), so giving the
+attempt up takes it back with the rest.
+
+**An unknown made inside the part.** No. A part no rule takes is given
+up (`Typing::given_up`), and only its events are placed nowhere. An
+unknown its walk made stays one of the statement. A step taken up is
+resumed where it stood (`Typing::resumed`), in its own position of the
+count, so its events go to its own place and not to the part's record.
+This is already so for a step made before the part and woken inside it,
+which the drain takes today.
+
+**The door of the part (Waits 3).** No. A step taken in a drain says a
+wait it meets at its own place (`wait_said` with the step's `place`), so
+no wait of it leaves the part's door. A wait that does leave the door is
+still the part's.
+
+**The drain itself.** The mark is already dropped after any walk taken
+up (`TakenUp::Walk` sets it to 0). Then the drain reads on from the
+first woken. So most parts that take a walk already take what woke
+before them. The mark only decides which step goes first, and the key
+of Order 8 already decides that.
+
+## The answer and the key
+
+A step woken before the part can be taken at its end without leaving
+the part's attempt. The floor bounds it, as it bounds every drain.
+
+The key of Order 8 alone is not enough. Drained from 0, the part's end
+changed what two programs say: `elaboration/woken_two.lus` and
+`woken_content.lus` said LUS2001 at c1 in place of c2. A comparison wakes
+both `match`es, steps 0 and 1. While step 0, c1, is taken up, a part
+inside its rows ends and takes step 1, c2, inside step 0. c2 then fixes
+the type of both results before c1's rows are read. The mark had kept
+step 1 out, since it woke before that inner part. `in_turn` did not see
+it: it compares with the steps waiting, and step 0, being taken up, is
+on the stack and in no queue.
+
+So the key is the order written, measured from where the walk stands.
+Inside a step being taken up, a drain takes a step only where it stands
+before that step or was made inside it (`stands_here`). One written
+after it waits until the step is done, and the drain that took the step
+takes it next. Outside every step, nothing bounds it. The mark then
+keeps nothing that this bound and the floor do not keep.
+
+## The move
+
+`part_ends` drains from 0, and its four callers take no mark.
+`next_ready` takes only a step that `stands_here`. The marks of the
+lower crates' part ends (`stages.rs`, `woken.rs`) stay. They take only
+their own queues and those below, and Order 8's count finds no reach
+out of turn there.
+
+Then r1 takes the way of the order written: in `call_read`, a value that
+reads through to an unknown is no call of the member where the walk
+reads it in its turn, and a wait met out of turn is LUS9003. No program
+changes what it says. The quick run is 880, 0 failed, 1,405.18 G
+instructions (1,406.02 G before). The whole run passes; `pairs.sh memory`
+is the same 120 as `main`; the pins 69 held.
