@@ -1623,13 +1623,6 @@ over fractions costs over half a billion instructions: `library/arc.lus`
 meets 8 such comparisons, and costs 42.9G where the single equality
 cost 33.0G; the quick run, 1,409.1G to 1,419.0G. Not read further.
 
-Since then, 8 meetings of `memory/mend_asks_a_field_with_moves.lus`
-that put `split_and_mended` under a `match` or a default say LUS4020 at
-`whole = _`, "several tokens answer this: `_.1`, `_.0`", which the
-program as written does not. `scratchpad/structure/pairs/memory.txt`,
-written before, does not hold them, so `pairs.sh memory` differs from
-it by those 8. Not read further.
-
 ## Kept out of every run
 
 `OWED` (`luminus_cli/tests/runner`) keeps out no program: none passes a

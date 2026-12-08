@@ -19,6 +19,7 @@
 //! decided goal only where conversion does not answer; for a former with
 //! an address, only the candidates the address chose compare the rest.
 
+use crate::search::address::OfPieces;
 use crate::search::{
     Asked, Bound, Found, Headed, Held, Matched, Spent, Taken, budget, cast_fit, claimed, no_room,
     several, taken,
@@ -279,8 +280,9 @@ pub(crate) fn by_arguments(
             });
         }
         return Ok(match taken(check, node, asked, None, pieces, moves)? {
-            Taken::Held(held) => Found::Token(held),
-            Taken::Waits { held, on } => Found::Deferred { held, on },
+            OfPieces::Taken(Taken::Held(held)) => Found::Token(held),
+            OfPieces::Taken(Taken::Waits { held, on }) => Found::Deferred { held, on },
+            OfPieces::Refuted => Found::Refuted(None),
         });
     }
     match <[Fit; 1]>::try_from(fitting) {

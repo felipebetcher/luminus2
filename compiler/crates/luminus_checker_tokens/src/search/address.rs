@@ -275,8 +275,9 @@ pub(crate) fn by_address(
         });
     }
     let held = match taken(check, node, asked, Some(address), pieces, moves)? {
-        Taken::Held(held) => held,
-        Taken::Waits { held, on } => return Ok(Found::Deferred { held, on }),
+        OfPieces::Taken(Taken::Held(held)) => held,
+        OfPieces::Taken(Taken::Waits { held, on }) => return Ok(Found::Deferred { held, on }),
+        OfPieces::Refuted => return Ok(Found::Refuted(None)),
     };
     Ok(Found::Token(match asked.roles.content {
         Some(content) => {
@@ -467,6 +468,14 @@ pub(crate) fn in_doubt(
     check.error(Code::AddressesNeitherSameNorApart, at_node(node), message)
 }
 
+/// What a request takes of the pieces at what it asks
+/// (`taken`): what it takes of a token, or nothing, where the scope
+/// contradicts and the contradiction answers (`Found::Refuted`).
+pub(crate) enum OfPieces {
+    Taken(Taken),
+    Refuted,
+}
+
 /// What a request takes of the pieces that answer it, each at what it
 /// asks but its part (`language/tokens.md`, What a request takes): where
 /// it fixes its part and exactly one piece holds that part, that piece,
@@ -485,7 +494,7 @@ pub(crate) fn taken(
     address: Option<Value>,
     mut pieces: Vec<Held>,
     moves: bool,
-) -> Stopping<Taken> {
+) -> Stopping<OfPieces> {
     // The pieces that answer the part fixed alone, where several are
     // held: a request takes `q` of a held `p` where `q <= p` is proved
     // (`language/tokens.md`, What a request takes). Several that answer
@@ -521,6 +530,10 @@ pub(crate) fn taken(
                     pieces = vec![piece];
                     compared = parts.pop();
                 }
+                // Where the scope contradicts, decided arithmetic proves
+                // every part below any: the contradiction answers, and no
+                // token is taken (Where the hypotheses contradict).
+                _ if contradicts(check, node)? => return Ok(OfPieces::Refuted),
                 _ => {
                     return Err(several(
                         check.checker,
@@ -557,6 +570,7 @@ pub(crate) fn taken(
         (Some(part), None) => part_taken(check, node, asked, address, held, part, moves),
         (None, _) => Ok(Taken::Held(held)),
     }
+    .map(OfPieces::Taken)
 }
 
 /// Whether a request is for an `Access`, which a mend gives.

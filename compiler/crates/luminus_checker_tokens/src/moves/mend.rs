@@ -466,8 +466,9 @@ pub(crate) fn mended_at(
 /// request (`language/memory.md`, The mend; `language/tokens.md`,
 /// Building). The one reader of it: for the token the shell names a use
 /// spent (`rebuilt`), for the record of the fields as they are
-/// (`pieces.rs`, `record_of`) and for a content asked. None where none
-/// answers. O(one search and a build).
+/// (`pieces.rs`, `record_of`) and for a content asked. Where the scope
+/// contradicts, the value the contradiction gives (`refuted_token`). None
+/// where none answers. O(one search and a build).
 // tidy(waits carried): answers now: a request in a field that defers is no token there; its
 // solution could give one
 pub(crate) fn token_in_field(
@@ -478,11 +479,12 @@ pub(crate) fn token_in_field(
     match crate::search::find(check, node, type_, true)? {
         Found::Token(held) => Ok(Some(held)),
         Found::Built => built_in_front(check, node, type_).map(Some),
-        Found::Fact(_)
-        | Found::AtItsStatementEnd
-        | Found::Missing(_)
-        | Found::Refuted(_)
-        | Found::Deferred { .. } => Ok(None),
+        Found::Refuted(at) => {
+            crate::search::refuted_token(check, node, at.unwrap_or(type_)).map(Some)
+        }
+        Found::Fact(_) | Found::AtItsStatementEnd | Found::Missing(_) | Found::Deferred { .. } => {
+            Ok(None)
+        }
     }
 }
 

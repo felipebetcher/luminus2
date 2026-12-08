@@ -618,6 +618,24 @@ fn by_head(
     }
 }
 
+/// What a request the contradiction answered takes (`Found::Refuted`):
+/// a value of the type asked, or of the type of the token whose address
+/// only decided equality proved the same, bound in front. It stands for
+/// the token, which no move took, and whoever asked reads it as it reads
+/// a token (`language/tokens.md`, Where the hypotheses contradict). O(one
+/// decided goal for each unknown its arguments hold).
+pub(crate) fn refuted_token(
+    check: &mut Tokens<'_, '_>,
+    node: Node,
+    type_: Value,
+) -> Stopping<Held> {
+    refuted_arguments(&mut check.searching(), node, type_)?;
+    match contradiction_in_front(check, node, type_)? {
+        Some(local) => held_local(&mut check.checker.rules, local),
+        None => Err(no_room(check.checker, node)),
+    }
+}
+
 /// The token that answers a request of the type `type_` where the
 /// statement in work stands, with the moves it takes written in front of
 /// it; none where none answers. A request that waits keeps its moves in a
@@ -637,18 +655,8 @@ pub fn found(check: &mut Tokens<'_, '_>, node: Node, type_: Value) -> Stopping<O
             deferred_typed(check, node, typed, Some(held), on)?
         }
         AnswerOrWait::Waits(on) => deferred_typed(check, node, typed, None, on)?,
-        // The contradiction answers: a value of the type asked, or of the
-        // type of the token whose address only decided equality proved
-        // the same. It stands for the token, which no move took, and
-        // whoever asked reads it as it reads a token (`language/tokens.md`,
-        // Where the hypotheses contradict).
         AnswerOrWait::Answer(Found::Refuted(at)) => {
-            let type_ = at.unwrap_or(type_);
-            refuted_arguments(&mut check.searching(), node, type_)?;
-            return match contradiction_in_front(check, node, type_)? {
-                Some(local) => held_local(&mut check.checker.rules, local).map(Some),
-                None => Err(no_room(check.checker, node)),
-            };
+            return refuted_token(check, node, at.unwrap_or(type_)).map(Some);
         }
         AnswerOrWait::Answer(
             Found::Fact(_) | Found::AtItsStatementEnd | Found::Built | Found::Missing(_),
