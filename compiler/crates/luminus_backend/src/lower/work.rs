@@ -1,0 +1,177 @@
+//! The work a walk of a body waits on and the values it has made
+//! (`body.rs`): what a node's value is expected to be, where it goes,
+//! the join points and what a jump goes to.
+//!
+//! tidy(costless): types, with no algorithm
+
+use crate::code::MachineType;
+use crate::code::declarations::{Function, Symbol};
+use crate::code::function::{Block, Value};
+use crate::lower::laid::Laid;
+use crate::lower::memory::Access;
+use crate::lower::rows::Key;
+use luminus_copies::{List, Node, Slot};
+use luminus_structures::Id;
+
+/// What a node's value is expected to be.
+#[derive(Clone, Copy)]
+pub(super) enum Expect {
+    /// The leaves of this shape.
+    Laid(Id<Laid>),
+    /// The leaves of the shape the node has.
+    Own,
+    /// Nothing: the node runs for what it does.
+    Nothing,
+}
+
+/// Where a value goes once it is made.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Exit {
+    /// Onto the stack of values, the block going on.
+    Push,
+    /// Back from the function.
+    Return,
+    /// To the join point of this number.
+    Point(usize),
+}
+
+/// A join point: a merge of the arms of a construct, or a label.
+pub(super) struct Point {
+    /// The block its construct began in.
+    pub(super) dominator: Id<Block>,
+    pub(super) parameters: Vec<MachineType>,
+    /// Reserved at the first jump to it, taken when it opens.
+    pub(super) reserved: Option<crate::code::Reserved>,
+    pub(super) block: Option<Id<Block>>,
+}
+
+/// What a jump goes to.
+pub(super) enum Target {
+    /// A loop: its parameters, its body, and its head once entered.
+    Join {
+        parameters: List,
+        body: Id<Node>,
+        head: Option<Id<Block>>,
+    },
+    /// A label: its parameters and its join point.
+    Label { point: usize },
+}
+
+/// A value made: its leaves, and its shape where it is known.
+pub(super) struct Made {
+    pub(super) leaves: Vec<Id<Value>>,
+    pub(super) laid: Option<Id<Laid>>,
+}
+
+/// The scrutinee of an arm.
+#[derive(Clone)]
+pub(super) struct Scrutinee {
+    pub(super) leaves: Vec<Id<Value>>,
+    pub(super) laid: Id<Laid>,
+}
+
+/// Work waiting on the stack.
+pub(super) enum Work {
+    Lower(Id<Node>, Expect, Exit),
+    /// A statement of a sequence whose value goes to the exit, expected so.
+    Statement(Id<Node>, Expect, Exit),
+    /// Give the last value made to the exit.
+    Exit(Exit),
+    /// Bind the last value made to a slot, or to none.
+    Bind(Option<Slot>),
+    /// Call a C symbol with the leaves of the last `arguments` values.
+    Call {
+        symbol: Id<Symbol>,
+        arguments: usize,
+        kept: bool,
+        laid: Option<Id<Laid>>,
+    },
+    /// Apply the row of this declared function to the last values, at
+    /// the value of each of its keys.
+    Instruction {
+        declared: usize,
+        arguments: usize,
+        keys: Vec<Key>,
+        laid: Option<Id<Laid>>,
+    },
+    /// Access memory as a row of `memory.lus` does, at the layout of its
+    /// `Type` argument, whose leaves are of the shape `element`.
+    Memory {
+        access: Access,
+        layout: Id<luminus_copies::Layout>,
+        element: Id<Laid>,
+        arguments: usize,
+        laid: Option<Id<Laid>>,
+    },
+    /// Call a function of the program with the last values.
+    CallCopy {
+        function: Id<Function>,
+        arguments: usize,
+        laid: Option<Id<Laid>>,
+    },
+    /// The last value taken `count` times, as an array of this shape.
+    Repeat {
+        count: u64,
+        laid: Expect,
+    },
+    /// The last `count` values as one, of this shape.
+    Gather {
+        count: usize,
+        laid: Option<Id<Laid>>,
+    },
+    /// The leaves of a variant from the last value, the record of its
+    /// constructor.
+    Construct {
+        laid: Id<Laid>,
+        constructor: usize,
+    },
+    /// The field of the last value.
+    Select {
+        field: u32,
+    },
+    /// Take the last value apart by the arms of a `match`.
+    Branch {
+        arms: List,
+        expect: Expect,
+        exit: Exit,
+    },
+    /// Take the last value apart: the rest of the sequence where it is of
+    /// `constructor`, an arm of `others` where it is not.
+    Take {
+        constructor: u32,
+        fields: List,
+        others: List,
+        expect: Expect,
+        exit: Exit,
+    },
+    /// Open the block of an arm, or go on in place, bind its fields, and
+    /// lower its body where it has one.
+    Arm {
+        block: Option<crate::code::Reserved>,
+        scrutinee: Scrutinee,
+        constructor: Option<u32>,
+        fields: List,
+        body: Option<(Id<Node>, Expect, Exit)>,
+        height: usize,
+    },
+    /// Jump to a loop or a label with the last `count` values.
+    Jump {
+        target: Id<Node>,
+        count: usize,
+        expect: Expect,
+        exit: Exit,
+    },
+    /// Open a join point a jump reached: its parameters bound to the
+    /// slots of a label, or made the value of a merge.
+    Open {
+        point: usize,
+        slots: Option<List>,
+        laid: Option<Id<Laid>>,
+        height: usize,
+    },
+}
+
+/// The leaves of values, in order.
+pub(super) fn leaves(made: Vec<Made>) -> Vec<Id<Value>> {
+    made.into_iter().flat_map(|made| made.leaves).collect()
+}

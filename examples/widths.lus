@@ -78,7 +78,7 @@ index_of = function (count: i32, some: 0 <= integer(count) = _) -> u64 {
     index
 };
 
-main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
     bytes: Array(u8, 3) = [202, 15, 250];
     shorts: Array(u16, 1) = [4660];
     words: Array(u32, 1) = [1234567];
@@ -164,5 +164,5 @@ main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
         .Ok { puts(text = "add_checked is wrong"); }
         .Error { }
     };
-    puts(text = "every width was used");
+    puts(text = "every width was used"); //~ PRINTS every width was used
 };

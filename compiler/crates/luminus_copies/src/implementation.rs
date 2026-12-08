@@ -132,6 +132,18 @@ pub enum Row {
     ReduceXor,
     ReduceMinimum,
     ReduceMaximum,
+    /// The accesses of `memory.lus` at the layout of their `Type`
+    /// argument (`Declared::types`): a read, a move out and a write of a
+    /// cell, the same at an index of an array, the cell of a local with
+    /// an address, and the address of the cell at an index.
+    Read,
+    MoveOut,
+    Write,
+    ReadAt,
+    MoveOutAt,
+    WriteAt,
+    Cell,
+    Index,
 }
 
 /// How a declared function runs.

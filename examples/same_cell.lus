@@ -16,12 +16,12 @@
 
 report = function (done: List(Event) = _, effects: Effects(done) = _, from: Pointer(u64), to: Pointer(u64)) -> (effects: Effects(append(_, done)) = _) {
     match from == to {
-        .Yes { puts(text = "one cell"); }
-        .No { puts(text = "two cells"); }
+        .Yes { puts(text = "one cell"); } //~ PRINTS one cell
+        .No { puts(text = "two cells"); } //~ PRINTS two cells
     };
 };
 
-main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
     first: u64 = 3;
     second: u64 = 4;
     report(from = first.pointer, to = first.pointer);

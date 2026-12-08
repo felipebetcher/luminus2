@@ -29,7 +29,9 @@
 //! switch, the cases of the constructors of one arm going to its block,
 //! and the default to the last arm. Fields are bound from the leaves of
 //! the scrutinee, which every arm reads in scope; a projection is no
-//! instruction.
+//! instruction. **An access of memory**
+//! is a row of `memory.lus` at the layout of its `Type` argument
+//! (`memory.rs`).
 //!
 //! The walk keeps a stack of the work waiting and of the values made, so
 //! the depth of a body is not the depth of the thread's stack. Where a
@@ -42,14 +44,16 @@
 //! the values waiting, and the work waiting.
 
 use crate::code::Paused;
-use crate::code::declarations::{Function, Symbol};
+use crate::code::declarations::Function;
 use crate::code::function::{Block, Value};
 use crate::code::{BlockWriter, FunctionBuilder, MachineType};
-use crate::lower::built::{Built, Given, given_leaves, integer_width, number_bits};
+use crate::lower::built::{Built, Given, bits, given_leaves, number_bits, number_of};
 use crate::lower::laid::{Kind, Laid, Laids, Shaped};
+use crate::lower::memory::{self, Access};
 use crate::lower::not_lowered::{Form, NotLowered, waits};
-use crate::lower::rows::{self, Key};
+use crate::lower::rows::{self, placed};
 use crate::lower::runs::{Runs, text_bytes};
+use crate::lower::work::{Exit, Expect, Made, Point, Scrutinee, Target, Work, leaves};
 use luminus_copies::{Callee, Copies, Copy, List, Node, Row, Slot};
 use luminus_structures::{Id, Map};
 
@@ -59,150 +63,6 @@ pub(super) struct Around<'a> {
     pub(super) runs: &'a [Runs],
     /// The function of each copy but `main`'s.
     pub(super) functions: &'a Map<Id<Copy>, Id<Function>>,
-}
-
-/// What a node's value is expected to be.
-#[derive(Clone, Copy)]
-enum Expect {
-    /// The leaves of this shape.
-    Laid(Id<Laid>),
-    /// The leaves of the shape the node has.
-    Own,
-    /// Nothing: the node runs for what it does.
-    Nothing,
-}
-
-/// Where a value goes once it is made.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Exit {
-    /// Onto the stack of values, the block going on.
-    Push,
-    /// Back from the function.
-    Return,
-    /// To the join point of this number.
-    Point(usize),
-}
-
-/// A join point: a merge of the arms of a construct, or a label.
-struct Point {
-    /// The block its construct began in.
-    dominator: Id<Block>,
-    parameters: Vec<MachineType>,
-    /// Reserved at the first jump to it, taken when it opens.
-    reserved: Option<crate::code::Reserved>,
-    block: Option<Id<Block>>,
-}
-
-/// What a jump goes to.
-enum Target {
-    /// A loop: its parameters, its body, and its head once entered.
-    Join {
-        parameters: List,
-        body: Id<Node>,
-        head: Option<Id<Block>>,
-    },
-    /// A label: its parameters and its join point.
-    Label { point: usize },
-}
-
-/// A value made: its leaves, and its shape where it is known.
-struct Made {
-    leaves: Vec<Id<Value>>,
-    laid: Option<Id<Laid>>,
-}
-
-/// The scrutinee of an arm.
-#[derive(Clone)]
-struct Scrutinee {
-    leaves: Vec<Id<Value>>,
-    laid: Id<Laid>,
-}
-
-/// Work waiting on the stack.
-enum Work {
-    Lower(Id<Node>, Expect, Exit),
-    /// A statement of a sequence whose value goes to the exit, expected so.
-    Statement(Id<Node>, Expect, Exit),
-    /// Give the last value made to the exit.
-    Exit(Exit),
-    /// Bind the last value made to a slot, or to none.
-    Bind(Option<Slot>),
-    /// Call a C symbol with the leaves of the last `arguments` values.
-    Call {
-        symbol: Id<Symbol>,
-        arguments: usize,
-        kept: bool,
-        laid: Option<Id<Laid>>,
-    },
-    /// Apply the row of this declared function to the last values, at
-    /// the value of each of its keys.
-    Instruction {
-        declared: usize,
-        arguments: usize,
-        keys: Vec<Key>,
-        laid: Option<Id<Laid>>,
-    },
-    /// Call a function of the program with the last values.
-    CallCopy {
-        function: Id<Function>,
-        arguments: usize,
-        laid: Option<Id<Laid>>,
-    },
-    /// The last `count` values as one, of this shape.
-    Gather {
-        count: usize,
-        laid: Option<Id<Laid>>,
-    },
-    /// The leaves of a variant from the last value, the record of its
-    /// constructor.
-    Construct {
-        laid: Id<Laid>,
-        constructor: usize,
-    },
-    /// The field of the last value.
-    Select {
-        field: u32,
-    },
-    /// Take the last value apart by the arms of a `match`.
-    Branch {
-        arms: List,
-        expect: Expect,
-        exit: Exit,
-    },
-    /// Take the last value apart: the rest of the sequence where it is of
-    /// `constructor`, an arm of `others` where it is not.
-    Take {
-        constructor: u32,
-        fields: List,
-        others: List,
-        expect: Expect,
-        exit: Exit,
-    },
-    /// Open the block of an arm, or go on in place, bind its fields, and
-    /// lower its body where it has one.
-    Arm {
-        block: Option<crate::code::Reserved>,
-        scrutinee: Scrutinee,
-        constructor: Option<u32>,
-        fields: List,
-        body: Option<(Id<Node>, Expect, Exit)>,
-        height: usize,
-    },
-    /// Jump to a loop or a label with the last `count` values.
-    Jump {
-        target: Id<Node>,
-        count: usize,
-        expect: Expect,
-        exit: Exit,
-    },
-    /// Open a join point a jump reached: its parameters bound to the
-    /// slots of a label, or made the value of a merge.
-    Open {
-        point: usize,
-        slots: Option<List>,
-        laid: Option<Id<Laid>>,
-        height: usize,
-    },
 }
 
 /// What a walk leaves: the builder, the block open at the end of the
@@ -415,6 +275,13 @@ impl<'a, 'program> Walk<'a, 'program> {
                 self.push(results.map_err(NotLowered::Fault)?, laid);
                 Ok(())
             }
+            Work::Memory {
+                access,
+                layout,
+                element,
+                arguments,
+                laid,
+            } => self.memory(access, layout, element, arguments, laid),
             Work::CallCopy {
                 function,
                 arguments,
@@ -430,6 +297,16 @@ impl<'a, 'program> Walk<'a, 'program> {
             Work::Gather { count, laid } => {
                 let gathered = leaves(self.take(count)?);
                 self.push(gathered, laid);
+                Ok(())
+            }
+            Work::Repeat { count, laid } => {
+                let item = self.take_one()?.leaves;
+                let count = usize::try_from(count).map_err(|_| waits(Form::Memory))?;
+                let laid = match laid {
+                    Expect::Laid(laid) => Some(laid),
+                    Expect::Own | Expect::Nothing => None,
+                };
+                self.push(item.repeat(count), laid);
                 Ok(())
             }
             Work::Construct { laid, constructor } => self.construct(laid, constructor),
@@ -463,6 +340,42 @@ impl<'a, 'program> Walk<'a, 'program> {
                 height,
             } => self.open(point, slots, laid, height),
         }
+    }
+
+    /// An access of memory: the leaves it gives, laid at its result.
+    fn memory(
+        &mut self,
+        access: Access,
+        layout: Id<luminus_copies::Layout>,
+        element: Id<Laid>,
+        arguments: usize,
+        laid: Option<Id<Laid>>,
+    ) -> Result<(), NotLowered> {
+        let given = leaves(self.take(arguments)?);
+        let measure = self.around.copies.layouts().size_and_align(layout);
+        let paused = self
+            .current
+            .take()
+            .ok_or(NotLowered::Fault("an access of memory where no path goes"))?;
+        let (paused, results) = memory::access(
+            &mut self.builder,
+            paused,
+            self.laids,
+            (access, element, measure),
+            &given,
+        )?;
+        let mut writer = self.builder.resume(paused);
+        let results = if access.writes() {
+            Ok(Vec::new())
+        } else {
+            given_leaves(&mut writer, self.laids, laid, Given::Leaves(results))
+        };
+        self.current = Some(writer.pause());
+        self.push(
+            results.map_err(NotLowered::Fault)?,
+            laid.filter(|_| !access.writes()),
+        );
+        Ok(())
     }
 
     /// Gives a value to its exit.
@@ -638,7 +551,7 @@ impl<'a, 'program> Walk<'a, 'program> {
                 arguments,
             } => {
                 let arguments = copies.items(arguments);
-                if let Some(bytes) = self.call(declared, arguments)? {
+                if let Some(bytes) = self.call(declared, arguments, expect)? {
                     let mut writer = self.writer()?;
                     let address = writer.address_of_bytes(&bytes);
                     self.current = Some(writer.pause());
@@ -649,7 +562,23 @@ impl<'a, 'program> Walk<'a, 'program> {
                 callee: Callee::Copy(callee),
                 arguments,
             } => self.call_copy(callee, copies.items(arguments))?,
-            Node::Items(_) | Node::Repeated { .. } | Node::FieldAddress { .. } | Node::Data(_) => {
+            Node::Items(items) => self.items(copies.items(items), expect)?,
+            Node::Repeated { item, count } => {
+                let count = number_of(copies.words(count))?;
+                let (element, cells) = self.array_expected(expect)?;
+                if cells != count {
+                    return Err(NotLowered::Fault(
+                        "an array of another length than its type",
+                    ));
+                }
+                self.work.push(Work::Repeat {
+                    count,
+                    laid: expect,
+                });
+                self.work
+                    .push(Work::Lower(item, Expect::Laid(element), Exit::Push));
+            }
+            Node::FieldAddress { .. } | Node::Data(_) => {
                 return Err(waits(Form::Memory));
             }
             Node::Code(_) | Node::CallValue { .. } | Node::Function { .. } => {
@@ -802,7 +731,11 @@ impl<'a, 'program> Walk<'a, 'program> {
                 self.work.push(Work::Construct { laid, constructor });
                 record
             }
-            Shaped::Scalar => return Err(NotLowered::Fault("a record where a scalar stands")),
+            Shaped::Scalar | Shaped::Array { .. } => {
+                return Err(NotLowered::Fault(
+                    "a record where a scalar or an array stands",
+                ));
+            }
         };
         let Shaped::Record(parts) = &self.laids.get(record).shape else {
             return Err(NotLowered::Fault("a constructor of no record"));
@@ -822,6 +755,53 @@ impl<'a, 'program> Walk<'a, 'program> {
         });
         for (&field, expect) in fields.iter().zip(expected).rev() {
             self.work.push(Work::Lower(field, expect, Exit::Push));
+        }
+        Ok(())
+    }
+
+    /// The shape of each cell and the length of the array a node is
+    /// expected to be.
+    fn array_expected(&self, expect: Expect) -> Result<(Id<Laid>, u64), NotLowered> {
+        let Expect::Laid(laid) = expect else {
+            return Err(waits(Form::Record));
+        };
+        match self.laids.get(laid).shape {
+            Shaped::Array { element, count, .. } => Ok((element, count)),
+            Shaped::Scalar | Shaped::Record(_) | Shaped::Variant { .. } => {
+                Err(NotLowered::Fault("a list where no array stands"))
+            }
+        }
+    }
+
+    /// An array of the expected shape, from each of its items.
+    fn items(&mut self, items: &[Id<Node>], expect: Expect) -> Result<(), NotLowered> {
+        if matches!(expect, Expect::Nothing) {
+            self.work.push(Work::Gather {
+                count: items.len(),
+                laid: None,
+            });
+            for &item in items.iter().rev() {
+                self.work
+                    .push(Work::Lower(item, Expect::Nothing, Exit::Push));
+            }
+            return Ok(());
+        }
+        let (element, count) = self.array_expected(expect)?;
+        if items.len() as u64 != count {
+            return Err(NotLowered::Fault(
+                "an array of another length than its type",
+            ));
+        }
+        let Expect::Laid(laid) = expect else {
+            return Err(waits(Form::Record));
+        };
+        self.work.push(Work::Gather {
+            count: items.len(),
+            laid: Some(laid),
+        });
+        for &item in items.iter().rev() {
+            self.work
+                .push(Work::Lower(item, Expect::Laid(element), Exit::Push));
         }
         Ok(())
     }
@@ -874,6 +854,7 @@ impl<'a, 'program> Walk<'a, 'program> {
         &mut self,
         declared: Id<luminus_copies::Declared>,
         arguments: &[Id<Node>],
+        expect: Expect,
     ) -> Result<Option<Vec<u8>>, NotLowered> {
         let copies = self.around.copies;
         let refused = |form| NotLowered::Waits {
@@ -893,6 +874,41 @@ impl<'a, 'program> Walk<'a, 'program> {
                 return text_bytes(copies, text).map(Some);
             }
             Some(Runs::Row(Row::Exit)) => return Err(refused(Form::Exit)),
+            Some(Runs::Instruction {
+                row,
+                prototype,
+                types,
+                ..
+            }) if let Some(access) = Access::of(*row) => {
+                let layout = types.first().copied().flatten().ok_or(NotLowered::Fault(
+                    "an access of memory at a type of no layout",
+                ))?;
+                let element = self.laids.of_layout(copies.layouts(), layout)?;
+                let laid = match expect {
+                    Expect::Laid(laid) => Some(laid),
+                    Expect::Own | Expect::Nothing => self.result_laid(prototype.result())?,
+                };
+                if given.len() != prototype.parameters().len() {
+                    return Err(refused(Form::ArgumentsUnpaired));
+                }
+                self.work.push(Work::Memory {
+                    access,
+                    layout,
+                    element,
+                    arguments: given.len(),
+                    laid,
+                });
+                let last = given.len().checked_sub(1);
+                for (place, &argument) in given.iter().enumerate().rev() {
+                    let expect = if access.writes() && Some(place) == last {
+                        Expect::Laid(element)
+                    } else {
+                        Expect::Laid(self.laids.of_c(&prototype.parameters()[place])?)
+                    };
+                    self.work.push(Work::Lower(argument, expect, Exit::Push));
+                }
+                return Ok(None);
+            }
             Some(Runs::Instruction {
                 prototype, keys, ..
             }) => {
@@ -1061,7 +1077,9 @@ impl<'a, 'program> Walk<'a, 'program> {
         let (kind, count) = match &self.laids.get(scrutinee.laid).shape {
             Shaped::Variant { kind, constructors } => (Some(*kind), constructors.len()),
             Shaped::Record(_) => (None, 1),
-            Shaped::Scalar => return Err(NotLowered::Fault("a scalar taken apart")),
+            Shaped::Scalar | Shaped::Array { .. } => {
+                return Err(NotLowered::Fault("a scalar or an array taken apart"));
+            }
         };
         // The arm each constructor takes.
         let arm_of: Vec<Option<usize>> = (0..count)
@@ -1124,6 +1142,12 @@ impl<'a, 'program> Walk<'a, 'program> {
             .take()
             .ok_or(NotLowered::Fault("a match where no path goes"))?;
         let mut writer = self.builder.resume(paused);
+        // A niche at an address is read as its number.
+        let value = if writer.machine_type(value) == MachineType::Address {
+            writer.number_of_address(value)
+        } else {
+            value
+        };
         let machine_type = writer.machine_type(value);
         let mut blocks: Vec<Option<crate::code::Reserved>> = arms.iter().map(|_| None).collect();
         let mut block_of: Vec<Option<Id<Block>>> = vec![None; arms.len()];
@@ -1226,7 +1250,9 @@ impl<'a, 'program> Walk<'a, 'program> {
                 (found.record, Some(found.slots.clone()))
             }
             Shaped::Record(_) => (scrutinee.laid, None),
-            Shaped::Scalar => return Err(NotLowered::Fault("fields of a scalar")),
+            Shaped::Scalar | Shaped::Array { .. } => {
+                return Err(NotLowered::Fault("fields of a scalar or an array"));
+            }
         };
         let Shaped::Record(parts) = &self.laids.get(record).shape else {
             return Err(NotLowered::Fault("a constructor of no record"));
@@ -1426,64 +1452,4 @@ impl<'a, 'program> Walk<'a, 'program> {
             }
         }
     }
-}
-
-/// The operands of a call of an instruction, which are the parameters
-/// of its prototype, and the value of each of its keys. A key is a
-/// constant of the instruction and no operand; the prototype holds the
-/// binders with bytes, so where no key has bytes the operands are the
-/// arguments in the program that are no key, and where every key has
-/// them, every argument in the program.
-fn placed(
-    copies: &Copies,
-    arguments: &[Id<Node>],
-    keys: &[u32],
-    parameters: usize,
-) -> Result<(Vec<Id<Node>>, Vec<Key>), Form> {
-    let mut operands = Vec::with_capacity(parameters);
-    let mut keyed = Vec::with_capacity(keys.len());
-    let mut values = Vec::with_capacity(keys.len());
-    for (place, &argument) in arguments.iter().enumerate() {
-        if keys.iter().any(|&key| key as usize == place) {
-            keyed.push(argument);
-            values.push(rows::key(copies, argument).ok_or(Form::KeyUnread)?);
-        } else if copies.read(argument) != Node::Erased {
-            operands.push(argument);
-        }
-    }
-    if operands.len() + keyed.len() == parameters && !keyed.is_empty() {
-        operands = arguments
-            .iter()
-            .copied()
-            .filter(|&argument| copies.read(argument) != Node::Erased)
-            .collect();
-    }
-    match operands.len().cmp(&parameters) {
-        std::cmp::Ordering::Equal => Ok((operands, values)),
-        std::cmp::Ordering::Less => Err(Form::KeyWithBytes),
-        std::cmp::Ordering::Greater => Err(Form::ArgumentsUnpaired),
-    }
-}
-
-/// The leaves of values, in order.
-fn leaves(made: Vec<Made>) -> Vec<Id<Value>> {
-    made.into_iter().flat_map(|made| made.leaves).collect()
-}
-
-/// The bits of a number at an integer type, two's complement where it is
-/// negative.
-fn bits(words: &[u32], negative: bool, machine_type: MachineType) -> Result<u64, NotLowered> {
-    let width = integer_width(machine_type)?;
-    let magnitude = match words {
-        [] => 0,
-        [low] => u64::from(*low),
-        [low, high] => u64::from(*low) | (u64::from(*high) << 32),
-        _ => return Err(NotLowered::Fault("a number past 64 bits")),
-    };
-    let bits = if negative {
-        magnitude.wrapping_neg()
-    } else {
-        magnitude
-    };
-    Ok(bits & width.highest())
 }

@@ -90,6 +90,7 @@ use crate::code::{
 };
 use crate::code::{Order, Update};
 use crate::lower::built::{Built, Given};
+use crate::lower::not_lowered::Form;
 use luminus_copies::{CType, Copies, Node, Prototype, Row};
 use luminus_structures::Id;
 
@@ -534,8 +535,21 @@ pub(super) fn instruction(
                 vec![writer.float_of_float(one(0)?, to)]
             }
         }
-        (Row::Puts | Row::Exit | Row::TextAddress, _) => {
-            return Err("a row that is no instruction as one");
+        (
+            Row::Puts
+            | Row::Exit
+            | Row::TextAddress
+            | Row::Read
+            | Row::MoveOut
+            | Row::Write
+            | Row::ReadAt
+            | Row::MoveOutAt
+            | Row::WriteAt
+            | Row::Cell
+            | Row::Index,
+            _,
+        ) => {
+            return Err("a row that is no instruction of scalars as one");
         }
         (_, None) => return Err(fault),
         (Row::Sum, Some((signed, _))) => binary(writer, Binary::Sum(fits(signed)))?,
@@ -665,4 +679,41 @@ pub(super) fn instruction(
         }
     };
     Ok(Given::Leaves(leaves))
+}
+
+/// The operands of a call of an instruction, which are the parameters
+/// of its prototype, and the value of each of its keys. A key is a
+/// constant of the instruction and no operand; the prototype holds the
+/// binders with bytes, so where no key has bytes the operands are the
+/// arguments in the program that are no key, and where every key has
+/// them, every argument in the program.
+pub(super) fn placed(
+    copies: &Copies,
+    arguments: &[Id<Node>],
+    keys: &[u32],
+    parameters: usize,
+) -> Result<(Vec<Id<Node>>, Vec<Key>), Form> {
+    let mut operands = Vec::with_capacity(parameters);
+    let mut keyed = Vec::with_capacity(keys.len());
+    let mut values = Vec::with_capacity(keys.len());
+    for (place, &argument) in arguments.iter().enumerate() {
+        if keys.iter().any(|&key| key as usize == place) {
+            keyed.push(argument);
+            values.push(key(copies, argument).ok_or(Form::KeyUnread)?);
+        } else if copies.read(argument) != Node::Erased {
+            operands.push(argument);
+        }
+    }
+    if operands.len() + keyed.len() == parameters && !keyed.is_empty() {
+        operands = arguments
+            .iter()
+            .copied()
+            .filter(|&argument| copies.read(argument) != Node::Erased)
+            .collect();
+    }
+    match operands.len().cmp(&parameters) {
+        std::cmp::Ordering::Equal => Ok((operands, values)),
+        std::cmp::Ordering::Less => Err(Form::KeyWithBytes),
+        std::cmp::Ordering::Greater => Err(Form::ArgumentsUnpaired),
+    }
 }

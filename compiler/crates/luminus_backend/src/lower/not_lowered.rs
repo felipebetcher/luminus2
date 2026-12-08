@@ -31,8 +31,8 @@ pub enum Form {
     /// A variant of no tag crossing from C, whose niche its C type does
     /// not say.
     VariantOfNoTag,
-    /// A variant whose niche is an address or a code address.
-    NicheOfAddress,
+    /// A variant whose niche is a code address.
+    NicheOfCode,
     /// A value of no tag taken apart by several arms.
     UntaggedMatch,
     /// A function written in a body, a function value, or a call of one.
@@ -49,6 +49,9 @@ pub enum Form {
     /// A key of an instruction whose value is no constructor of no field
     /// and no number.
     KeyUnread,
+    /// A value of a type with no tag written to memory: which constructor
+    /// it holds, the copies do not say.
+    UntaggedWrite,
 }
 
 impl Form {
@@ -97,10 +100,10 @@ impl Form {
                 "compilation.md#declared-functions",
                 "B.14",
             ),
-            Self::NicheOfAddress => (
-                "a variant whose niche is an address",
+            Self::NicheOfCode => (
+                "a variant whose niche is a function value",
                 "compilation.md#layout",
-                "B.10",
+                "B.9",
             ),
             Self::UntaggedMatch => (
                 "a value of a type with no tag taken apart by several arms",
@@ -131,6 +134,11 @@ impl Form {
                 "an instruction whose keys with bytes its prototype does not place",
                 "values.md#constants-and-keys",
                 "B.14",
+            ),
+            Self::UntaggedWrite => (
+                "a value of a type with no tag written to memory",
+                "compilation.md#values",
+                "B.10",
             ),
             Self::KeyUnread => (
                 "a key of an instruction that is no constructor and no number",

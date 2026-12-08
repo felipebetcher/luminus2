@@ -24,7 +24,7 @@
 use crate::code::Program;
 use crate::code::declarations::Symbol;
 use crate::lower::not_lowered::{Form, NotLowered, waits};
-use luminus_copies::{CType, Copies, Implementation, Node, Prototype, Row};
+use luminus_copies::{CType, Copies, Implementation, Layout, Node, Prototype, Row};
 use luminus_structures::Id;
 
 /// C's `int`, which `puts` gives.
@@ -38,12 +38,14 @@ pub(super) enum Runs {
     /// A row lowered in place.
     Row(Row),
     /// A row that is an instruction, at the sign and the width of the
-    /// operands of its prototype, and its keys by their place among its
-    /// binders.
+    /// operands of its prototype, its keys by their place among its
+    /// binders, and the layout of each of its `Type` arguments in order,
+    /// none where it has none.
     Instruction {
         row: Row,
         prototype: Prototype,
         keys: Vec<u32>,
+        types: Vec<Option<Id<Layout>>>,
     },
     /// A call of a C symbol of a prototype, its results the call's leaves
     /// where `kept`.
@@ -88,6 +90,11 @@ pub(super) fn declare_symbols(
                     row,
                     prototype: prototype.clone(),
                     keys: declared.keys.clone(),
+                    types: declared
+                        .types
+                        .iter()
+                        .map(|argument| argument.layout)
+                        .collect(),
                 },
                 (Some(Implementation::Row(_)), None) => Runs::NoPrototype,
                 (Some(Implementation::Symbol(name)), Some(prototype)) => {

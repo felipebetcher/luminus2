@@ -34,6 +34,7 @@
 mod arm64;
 mod atomics;
 mod c_abi;
+mod memory;
 mod scalars;
 mod text;
 mod x86_64;
@@ -495,9 +496,12 @@ impl Writer<'_> {
                     Operation::Constant { machine_type, bits } => match machine_type {
                         MachineType::Integer(width) => Some(literal(bits, width).to_string()),
                         MachineType::Byte => Some(literal(bits, Width::Bits8).to_string()),
+                        // An address of no object: the null address, or a
+                        // number of a niche.
+                        MachineType::Address if bits == 0 => Some("null".to_owned()),
+                        MachineType::Address => Some(format!("inttoptr (i64 {bits} to ptr)")),
                         MachineType::Float(_)
                         | MachineType::Vector { .. }
-                        | MachineType::Address
                         | MachineType::Code
                         | MachineType::Condition => None,
                     },
@@ -530,7 +534,12 @@ impl Writer<'_> {
                     | Operation::AtomicStore { .. }
                     | Operation::CompareExchange { .. }
                     | Operation::AtomicUpdate { .. }
-                    | Operation::Fence(_) => None,
+                    | Operation::Fence(_)
+                    | Operation::Load { .. }
+                    | Operation::Store { .. }
+                    | Operation::Offset { .. }
+                    | Operation::Element { .. }
+                    | Operation::Slot { .. } => None,
                 };
             }
         }
@@ -684,6 +693,19 @@ impl Writer<'_> {
             | Operation::AtomicUpdate { .. }
             | Operation::Fence(_)) => {
                 atomics::write(self.out, self.body, &self.literals, operation, results);
+            }
+            operation @ (Operation::Load { .. }
+            | Operation::Store { .. }
+            | Operation::Offset { .. }
+            | Operation::Element { .. }) => {
+                memory::write(self.out, self.body, &self.literals, operation, results);
+            }
+            Operation::Slot { size, align } => {
+                let result = results.get(0).map_or(0, Id::index);
+                let _ = writeln!(
+                    self.slots,
+                    "  %v{result} = alloca [{size} x i8], align {align}"
+                );
             }
         }
     }

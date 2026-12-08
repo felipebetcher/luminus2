@@ -2,7 +2,8 @@
 //! constructor and the leaves of its record laid at the variant's shape
 //! (`laid.rs`), the tag or the number of the niche written, and every
 //! slot the constructor does not write undefined; or two constructors
-//! and a condition, chosen leaf by leaf where they differ.
+//! and a condition, chosen leaf by leaf where they differ. And the bits
+//! of a number the copies write, at the integer it stands for.
 //!
 //! Time: O(the leaves of the variant). Space: its leaves.
 
@@ -186,7 +187,16 @@ fn field_leaves(
 
 /// A number of a tag or a niche at its integer type, modulo its width.
 pub(super) fn number_bits(number: u128, machine_type: MachineType) -> Result<u64, NotLowered> {
-    let width = integer_width(machine_type)?;
+    let width = match machine_type {
+        // The number of an address of no object, which a niche holds.
+        MachineType::Address => Width::Bits64,
+        MachineType::Integer(_)
+        | MachineType::Byte
+        | MachineType::Float(_)
+        | MachineType::Vector { .. }
+        | MachineType::Code
+        | MachineType::Condition => integer_width(machine_type)?,
+    };
     let cut = number & u128::from(width.highest());
     u64::try_from(cut).map_err(|_| NotLowered::Fault("a number past its width"))
 }
@@ -202,4 +212,36 @@ pub(super) fn integer_width(machine_type: MachineType) -> Result<Width, NotLower
         | MachineType::Code
         | MachineType::Condition => Err(waits(Form::NumberOfNoWidth)),
     }
+}
+
+/// A count the copies write as a magnitude.
+pub(super) fn number_of(words: &[u32]) -> Result<u64, NotLowered> {
+    match words {
+        [] => Ok(0),
+        [low] => Ok(u64::from(*low)),
+        [low, high] => Ok(u64::from(*low) | (u64::from(*high) << 32)),
+        _ => Err(NotLowered::Fault("a count past 64 bits")),
+    }
+}
+
+/// The bits of a number at an integer type, two's complement where it is
+/// negative.
+pub(super) fn bits(
+    words: &[u32],
+    negative: bool,
+    machine_type: MachineType,
+) -> Result<u64, NotLowered> {
+    let width = integer_width(machine_type)?;
+    let magnitude = match words {
+        [] => 0,
+        [low] => u64::from(*low),
+        [low, high] => u64::from(*low) | (u64::from(*high) << 32),
+        _ => return Err(NotLowered::Fault("a number past 64 bits")),
+    };
+    let bits = if negative {
+        magnitude.wrapping_neg()
+    } else {
+        magnitude
+    };
+    Ok(bits & width.highest())
 }

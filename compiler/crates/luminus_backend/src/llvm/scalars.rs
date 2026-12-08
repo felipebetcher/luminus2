@@ -499,7 +499,12 @@ impl Scalars<'_> {
             | Operation::AtomicStore { .. }
             | Operation::CompareExchange { .. }
             | Operation::AtomicUpdate { .. }
-            | Operation::Fence(_) => return,
+            | Operation::Fence(_)
+            | Operation::Load { .. }
+            | Operation::Store { .. }
+            | Operation::Offset { .. }
+            | Operation::Element { .. }
+            | Operation::Slot { .. } => return,
         };
         let _ = writeln!(self.out, "  %v{result} = {line}");
     }

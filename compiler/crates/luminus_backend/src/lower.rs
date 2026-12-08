@@ -49,9 +49,11 @@ use luminus_structures::{Id, Map, strongly_connected};
 mod body;
 mod built;
 mod laid;
+mod memory;
 mod not_lowered;
 mod rows;
 mod runs;
+mod work;
 
 use not_lowered::waits;
 pub use not_lowered::{Form, NotLowered};

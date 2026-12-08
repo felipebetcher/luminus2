@@ -485,6 +485,31 @@ pub(crate) enum Operation {
     },
     /// A fence at an order that is not `.Relaxed`, which is no step.
     Fence(Order),
+    /// The scalar at an address, which `align` divides.
+    Load {
+        address: Id<Value>,
+        machine_type: MachineType,
+        align: u32,
+    },
+    /// A scalar written at an address, which `align` divides.
+    Store {
+        address: Id<Value>,
+        value: Id<Value>,
+        align: u32,
+    },
+    /// The address `bytes` past `base`, in the object `base` is in: a
+    /// field step.
+    Offset { base: Id<Value>, bytes: u64 },
+    /// The address of the cell `index` of an array of cells of `size`
+    /// bytes at `base`, in the array.
+    Element {
+        base: Id<Value>,
+        index: Id<Value>,
+        size: u64,
+    },
+    /// The address of a cell of the frame of `size` bytes, which `align`
+    /// divides: one cell, made once on entry, whatever path reaches it.
+    Slot { size: u64, align: u32 },
 }
 
 /// An instruction: what it does and the values it defines.

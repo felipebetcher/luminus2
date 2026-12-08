@@ -507,6 +507,30 @@ fn write_operation(
             )
         }
         Operation::Fence(order) => write!(out, "fence {}", order_name(order)),
+        Operation::Load {
+            address,
+            machine_type,
+            align,
+        } => {
+            write!(out, "load ")?;
+            write_type(machine_type, out)?;
+            write!(out, " at v{} align {align}", address.index())
+        }
+        Operation::Store {
+            address,
+            value,
+            align,
+        } => write!(
+            out,
+            "store v{} at v{} align {align}",
+            value.index(),
+            address.index()
+        ),
+        Operation::Offset { base, bytes } => write!(out, "offset v{} {bytes}", base.index()),
+        Operation::Element { base, index, size } => {
+            write!(out, "element v{} v{} {size}", base.index(), index.index())
+        }
+        Operation::Slot { size, align } => write!(out, "slot {size} align {align}"),
     }
 }
 

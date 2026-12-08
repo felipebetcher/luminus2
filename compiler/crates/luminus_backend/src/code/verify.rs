@@ -407,9 +407,10 @@ impl Verifier<'_> {
                 let highest = match machine_type {
                     MachineType::Integer(width) => Some(width.highest()),
                     MachineType::Byte => Some(u64::from(u8::MAX)),
+                    // An address of no object: the number of a niche.
+                    MachineType::Address => Some(u64::MAX),
                     MachineType::Float(_)
                     | MachineType::Vector { .. }
-                    | MachineType::Address
                     | MachineType::Code
                     | MachineType::Condition => None,
                 };
@@ -771,6 +772,52 @@ impl Verifier<'_> {
                 )?;
                 self.results(results, &[])
             }
+            Operation::Load {
+                address,
+                machine_type,
+                align,
+            } => {
+                self.address(address, at)?;
+                self.check(
+                    machine_type != MachineType::Condition,
+                    Check::Types,
+                    "a load of a condition, which is no leaf",
+                )?;
+                self.alignment(align)?;
+                self.results(results, &[machine_type])
+            }
+            Operation::Store {
+                address,
+                value,
+                align,
+            } => {
+                self.address(address, at)?;
+                self.check(
+                    self.used(value, at)? != MachineType::Condition,
+                    Check::Types,
+                    "a store of a condition, which is no leaf",
+                )?;
+                self.alignment(align)?;
+                self.results(results, &[])
+            }
+            Operation::Offset { base, .. } => {
+                self.address(base, at)?;
+                self.results(results, &[MachineType::Address])
+            }
+            Operation::Element { base, index, size } => {
+                self.address(base, at)?;
+                self.check(
+                    self.integer(index, at)? == MachineType::Integer(Width::Bits64),
+                    Check::Types,
+                    "the cell of an array at what is no word",
+                )?;
+                self.check(size > 0, Check::Types, "a cell of no byte")?;
+                self.results(results, &[MachineType::Address])
+            }
+            Operation::Slot { align, .. } => {
+                self.alignment(align)?;
+                self.results(results, &[MachineType::Address])
+            }
             Operation::FloatOfFloat { operand, to } => {
                 let from = self.float(operand, at)?;
                 self.check(
@@ -789,7 +836,16 @@ impl Verifier<'_> {
         self.check(
             machine_type == MachineType::Address,
             Check::Types,
-            "an atomic access at what is no address",
+            "an access of memory at what is no address",
+        )
+    }
+
+    /// The alignment of an access: a power of two.
+    fn alignment(&self, align: u32) -> Result<(), Refusal> {
+        self.check(
+            align.is_power_of_two(),
+            Check::Types,
+            "an alignment that is no power of two",
         )
     }
 

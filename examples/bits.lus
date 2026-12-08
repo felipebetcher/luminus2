@@ -148,7 +148,7 @@ wrong = function (
     wrong
 };
 
-main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
     // On literals each operation computes, and the checker holds its value:
     // 0x1234 is 0x3412 with its bytes the other way, and 0x2C48 with its bits.
     (result = swapped) = constant swap_bytes(sign = .Unsigned, width = .Bits16, a = 4660);
@@ -171,7 +171,7 @@ main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
         n = longs[2],
     );
     match found == 0 {
-        .Yes { puts(text = "every operation was used"); }
+        .Yes { puts(text = "every operation was used"); } //~ PRINTS every operation was used
         .No { puts(text = "an operation is wrong"); }
     };
 };

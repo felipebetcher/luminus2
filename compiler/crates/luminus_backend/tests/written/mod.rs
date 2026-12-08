@@ -5,7 +5,8 @@
 use luminus_backend::code::Program;
 use luminus_backend::lower::{NotLowered, lower};
 use luminus_copies::{
-    CType, Callee, Copies, Declared, Implementation, Node, Owner, Prototype, Row, Slot,
+    CType, Callee, Copies, Declared, Implementation, Layout, Node, Owner, Prototype, Row, Slot,
+    TypeArgument,
 };
 use luminus_structures::Id;
 use luminus_terms::TermBuilder;
@@ -43,6 +44,19 @@ impl Written {
         prototype: Option<Prototype>,
         keys: &[u32],
     ) -> Id<Declared> {
+        self.typed(implementation, prototype, keys, &[])
+    }
+
+    /// A declared function with keys at these places and `Type`
+    /// arguments of these layouts, as the walk of copies writes an
+    /// instance.
+    pub(crate) fn typed(
+        &mut self,
+        implementation: Option<Implementation>,
+        prototype: Option<Prototype>,
+        keys: &[u32],
+        types: &[TypeArgument],
+    ) -> Id<Declared> {
         let owner = Owner {
             block: None,
             member: self.builder.reserve(),
@@ -52,7 +66,7 @@ impl Written {
             owner,
             prototype,
             keys: keys.to_vec(),
-            types: Vec::new(),
+            types: types.to_vec(),
         })
     }
 
@@ -80,9 +94,20 @@ impl Written {
     /// `main` of these statements, each bound to its slot or to none,
     /// giving nothing in the program; lowered.
     pub(crate) fn main(
+        self,
+        statements: &[(Option<Slot>, Id<Node>)],
+        slots: u32,
+    ) -> Result<Program, NotLowered> {
+        self.framed(statements, slots, None)
+    }
+
+    /// `main` as `main` writes it, with the layout of each slot where a
+    /// frame is given.
+    pub(crate) fn framed(
         mut self,
         statements: &[(Option<Slot>, Id<Node>)],
         slots: u32,
+        frame: Option<&[Option<Id<Layout>>]>,
     ) -> Result<Program, NotLowered> {
         let statements: Vec<Id<Node>> = statements
             .iter()
@@ -93,6 +118,9 @@ impl Written {
         let body = self.copies.node(Node::Sequence { statements, result });
         let main = self.copies.declare_copy(None);
         self.copies.write_body(main, (0, slots), body);
+        if let Some(frame) = frame {
+            self.copies.write_frame(main, frame, None);
+        }
         lower(&self.copies, main, &self.implementations)
     }
 }

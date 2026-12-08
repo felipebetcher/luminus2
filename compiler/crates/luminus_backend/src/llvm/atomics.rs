@@ -187,6 +187,11 @@ pub(super) fn write(
         | Operation::Insert { .. }
         | Operation::Mask { .. }
         | Operation::Select { .. }
-        | Operation::Reduce { .. } => Ok(()),
+        | Operation::Reduce { .. }
+        | Operation::Load { .. }
+        | Operation::Store { .. }
+        | Operation::Offset { .. }
+        | Operation::Element { .. }
+        | Operation::Slot { .. } => Ok(()),
     };
 }

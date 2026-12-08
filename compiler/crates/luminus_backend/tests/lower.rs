@@ -160,7 +160,7 @@ fn each_form_not_lowered_yet_is_refused_by_its_form() {
             let list = written.copies.list(&[]);
             written.copies.node(Node::Items(list))
         }),
-        Form::Memory
+        Form::Record
     );
     assert_eq!(
         refused(|written| {

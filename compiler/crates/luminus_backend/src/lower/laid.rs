@@ -15,9 +15,13 @@
 //!   undefined.
 //! - A variant of the niche shape is the leaves of the constructor it
 //!   holds; each other constructor takes no byte and is a number of the
-//!   niche's leaf, `low + j` for the `j`-th other.
+//!   niche's leaf, `low + j` for the `j`-th other: an integer, or an
+//!   address of no object, as `.None` of `Option(Pointer(T))` is the
+//!   null address.
 //! - A variant with no tag is the slots of its constructors at offset 0:
 //!   the indices leave one constructor at each copy.
+//! - An array is the leaves of each of its cells in order, as a record
+//!   of `n` fields of one type.
 //!
 //! Each layout is laid once and named by an index, as the rules name it
 //! once (`language/compilation.md`, Layout): two values of one shape read
@@ -38,7 +42,7 @@ pub(super) struct Laid {
     /// The type of each leaf, in the order of their offsets.
     pub(super) leaves: Vec<MachineType>,
     /// The offset of each leaf in the value.
-    offsets: Vec<u64>,
+    pub(super) offsets: Vec<u64>,
     pub(super) shape: Shaped,
 }
 
@@ -51,20 +55,29 @@ pub(super) enum Shaped {
         kind: Kind,
         constructors: Vec<Constructor>,
     },
+    /// `count` cells of `size` bytes, each of the shape `element`.
+    Array {
+        element: Id<Laid>,
+        count: u64,
+        size: u64,
+    },
 }
 
-/// A field of a record: where its leaves start in the record's, and its
-/// shape.
+/// A field of a record: where its leaves start in the record's, its
+/// offset in the record, and its shape.
 #[derive(Clone, Copy)]
 pub(super) struct Part {
     pub(super) start: usize,
+    pub(super) offset: u64,
     pub(super) laid: Id<Laid>,
 }
 
-/// A constructor of a variant: its record, and the place of each leaf of
-/// the record among the variant's leaves.
+/// A constructor of a variant: its record, the offset the record starts
+/// at, and the place of each leaf of the record among the variant's
+/// leaves.
 pub(super) struct Constructor {
     pub(super) record: Id<Laid>,
+    pub(super) start: u64,
     pub(super) slots: Vec<usize>,
 }
 
@@ -106,7 +119,11 @@ impl Laids {
         }
         let laid = match layouts.layout(layout) {
             Layout::Scalar { machine, .. } => scalar(machine_type(machine)?),
-            Layout::Array { .. } => return Err(waits(Form::Memory)),
+            Layout::Array { element, count } => {
+                let (size, _) = layouts.size_and_align(element);
+                let laid = self.of_layout(layouts, element)?;
+                self.array(laid, count, size)?
+            }
             Layout::Unaligned { inner } => return self.of_layout(layouts, inner),
             Layout::Record { fields, .. } => {
                 let mut record = Building::default();
@@ -179,7 +196,11 @@ impl Laids {
                 lane_bytes, count, ..
             } => scalar(vector(*lane_bytes, *count)?),
             CType::Address => scalar(MachineType::Address),
-            CType::Array(..) => return Err(waits(Form::Memory)),
+            CType::Array(element, count) => {
+                let size = c_layout(element).ok_or(waits(Form::Memory))?.size;
+                let laid = self.of_c(element)?;
+                self.array(laid, *count, size)?
+            }
             CType::Unaligned(inner) => return self.of_c(inner),
             CType::Record(fields) => {
                 let mut record = Building::default();
@@ -222,6 +243,31 @@ impl Laids {
         Ok(laid)
     }
 
+    /// An array: the leaves of each cell, `size` bytes apart.
+    fn array(&self, element: Id<Laid>, count: u64, size: u64) -> Result<Laid, NotLowered> {
+        let cell = self.get(element);
+        let leaves_count = usize::try_from(count)
+            .ok()
+            .and_then(|count| count.checked_mul(cell.leaves.len()))
+            .filter(|&leaves| leaves <= MOST_LEAVES)
+            .ok_or(waits(Form::Memory))?;
+        let mut leaves = Vec::with_capacity(leaves_count);
+        let mut offsets = Vec::with_capacity(leaves_count);
+        for index in 0..count {
+            leaves.extend_from_slice(&cell.leaves);
+            offsets.extend(cell.offsets.iter().map(|&inner| index * size + inner));
+        }
+        Ok(Laid {
+            leaves,
+            offsets,
+            shape: Shaped::Array {
+                element,
+                count,
+                size,
+            },
+        })
+    }
+
     /// A variant of the tag shape, or with no tag: the tag where there is
     /// one, then the slots of the records laid from `start`.
     fn slotted(
@@ -250,7 +296,11 @@ impl Laids {
                 });
                 slots.push(slot);
             }
-            constructors.push(Constructor { record, slots });
+            constructors.push(Constructor {
+                record,
+                start,
+                slots,
+            });
         }
         if leaves.len() > MOST_LEAVES {
             return Err(waits(Form::Memory));
@@ -291,8 +341,15 @@ impl Laids {
                 offset == at && machine_type.bytes() == Some(u64::from(bytes))
             })
             .ok_or(NotLowered::Fault("a niche at no leaf of its record"))?;
-        if !matches!(kept.leaves[leaf], MachineType::Integer(_)) {
-            return Err(waits(Form::NicheOfAddress));
+        match kept.leaves[leaf] {
+            MachineType::Integer(_) | MachineType::Address => {}
+            MachineType::Code => return Err(waits(Form::NicheOfCode)),
+            MachineType::Byte
+            | MachineType::Float(_)
+            | MachineType::Vector { .. }
+            | MachineType::Condition => {
+                return Err(NotLowered::Fault("a niche at a leaf of no number"));
+            }
         }
         let mut constructors = Vec::with_capacity(records.len());
         for (place, &record) in records.iter().enumerate() {
@@ -305,7 +362,11 @@ impl Laids {
                     "a niche beside a constructor that takes bytes",
                 ));
             };
-            constructors.push(Constructor { record, slots });
+            constructors.push(Constructor {
+                record,
+                start: 0,
+                slots,
+            });
         }
         Ok(Laid {
             leaves: kept.leaves.clone(),
@@ -333,7 +394,11 @@ impl Building {
         self.leaves.extend_from_slice(&field.leaves);
         self.offsets
             .extend(field.offsets.iter().map(|&inner| offset + inner));
-        Part { start, laid }
+        Part {
+            start,
+            offset,
+            laid,
+        }
     }
 
     fn finished(self) -> Result<Laid, NotLowered> {

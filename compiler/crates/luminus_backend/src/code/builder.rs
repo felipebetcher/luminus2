@@ -634,6 +634,57 @@ impl BlockWriter<'_, '_> {
         )
     }
 
+    /// The scalar at an address (`Operation::Load`).
+    pub(crate) fn load(
+        &mut self,
+        address: Id<Value>,
+        machine_type: MachineType,
+        align: u32,
+    ) -> Id<Value> {
+        self.one(
+            Operation::Load {
+                address,
+                machine_type,
+                align,
+            },
+            machine_type,
+        )
+    }
+
+    /// A scalar written at an address (`Operation::Store`).
+    pub(crate) fn store(&mut self, address: Id<Value>, value: Id<Value>, align: u32) {
+        self.write(
+            Operation::Store {
+                address,
+                value,
+                align,
+            },
+            &[],
+        );
+    }
+
+    /// The address `bytes` past `base` (`Operation::Offset`); `base`
+    /// itself where `bytes` is 0.
+    pub(crate) fn offset(&mut self, base: Id<Value>, bytes: u64) -> Id<Value> {
+        if bytes == 0 {
+            return base;
+        }
+        self.one(Operation::Offset { base, bytes }, MachineType::Address)
+    }
+
+    /// The address of a cell of an array (`Operation::Element`).
+    pub(crate) fn element(&mut self, base: Id<Value>, index: Id<Value>, size: u64) -> Id<Value> {
+        self.one(
+            Operation::Element { base, index, size },
+            MachineType::Address,
+        )
+    }
+
+    /// A cell of the frame (`Operation::Slot`).
+    pub(crate) fn slot(&mut self, size: u64, align: u32) -> Id<Value> {
+        self.one(Operation::Slot { size, align }, MachineType::Address)
+    }
+
     /// A fence (`Operation::Fence`).
     pub fn fence(&mut self, order: Order) {
         self.write(Operation::Fence(order), &[]);
