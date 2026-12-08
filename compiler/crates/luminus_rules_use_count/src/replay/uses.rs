@@ -120,6 +120,7 @@ struct Branches {
     /// The binders bound before it: one bound inside is of one branch.
     binders: usize,
     bound: usize,
+    scoped: usize,
     /// The slots its branches filled, each with what the `match` around
     /// it had counted there, which stands again where this one ends.
     touched: Vec<(Slot, Counted)>,
@@ -143,6 +144,10 @@ pub(super) struct Uses {
     trail: Vec<Slot>,
     /// The binders in scope that are checked where their scope ends.
     bound: Vec<u32>,
+    /// Every binder in scope, a name a pattern gives a field among them,
+    /// in the order bound: a branch or a function that ends closes those
+    /// bound inside it. A slot is named by these alone (`slotted`).
+    scoped: Vec<u32>,
     /// The slot each subject that was taken apart filled, by its event.
     // tidy(table): no answer: the slot each subject taken apart filled, in one replay of a log
     taken: Map<u32, Slot>,
@@ -155,8 +160,8 @@ pub(super) struct Uses {
     /// where its `match` ends, where the branch returned.
     opened_on_path: Vec<Slot>,
     branches: Vec<Branches>,
-    /// Where `bound` stood where each function around began.
-    functions: Vec<usize>,
+    /// Where `bound` and `scoped` stood where each function around began.
+    functions: Vec<(usize, usize)>,
     /// The count of bindings and uses so far: a look asks whether a token
     /// was used before another came in (`looked`).
     clock: u32,
@@ -167,6 +172,46 @@ pub(super) struct Uses {
     /// read a choice in place of its answer (`search.rs`), which it takes
     /// after each event.
     pub(super) waited: Option<luminus_terms::Unknown>,
+}
+
+/// What the slot of a token is where the search stands, as the search's
+/// driver reads it: in hand, or why not.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Slotted {
+    /// Its local is bound before the log, or on no path the driver read.
+    Unbound,
+    /// Its local is held free or ghost where it is bound, as a binding
+    /// the checker computes: it holds no slot, and what it holds is in
+    /// hand by the locals its value names.
+    Free,
+    /// A use on the path filled it, a whole above it or a part below it.
+    Spent,
+    /// It is held once and bound in a function around the innermost one,
+    /// which reads it only as it is given it (`JoinCaptured`).
+    Captured,
+    /// It is bound around a lambda the search stands in, with no join
+    /// point between: the lambda's environment reads it, where the search
+    /// offers it there (`luminus_checker`, `environment.rs`).
+    AroundLambda,
+    /// A statement opened it into names: its fields are those names.
+    Opened,
+    /// It is under a part opened into names, read through them.
+    ThroughNames,
+    /// It is the slot of another binder, the name a pattern or a branch
+    /// gave it.
+    Named(Local),
+    /// A token in hand.
+    Live,
+}
+
+impl Slotted {
+    /// Whether the token is in hand: live, bound where no use of the log
+    /// can have spent it, or around a lambda whose environment may read
+    /// it.
+    #[must_use]
+    pub fn in_hand(self) -> bool {
+        matches!(self, Self::Live | Self::Unbound | Self::AroundLambda)
+    }
 }
 
 /// What undoes one change of `Uses`, the last first, to the state it
@@ -182,6 +227,8 @@ enum UsesUndo {
     Split(Vec<Slot>),
     Bound,
     Closed(Vec<u32>),
+    Scoped,
+    Unscoped(Vec<u32>),
     Taken(u32, Option<Slot>),
     Opened(u32, Option<Slot>),
     BranchesBegan,
@@ -193,7 +240,7 @@ enum UsesUndo {
     OpenedByBranches(usize),
     BranchesEnded(Branches),
     FunctionBegan,
-    FunctionEnded(usize),
+    FunctionEnded((usize, usize)),
     Clock(u32),
 }
 
@@ -204,6 +251,7 @@ impl Uses {
             slots: Vec::new(),
             trail: Vec::new(),
             bound: Vec::new(),
+            scoped: Vec::new(),
             taken: Map::default(),
             opened: Map::default(),
             opened_on_path: Vec::new(),
@@ -244,6 +292,10 @@ impl Uses {
                 self.bound.pop();
             }
             UsesUndo::Closed(bound) => self.bound.extend(bound),
+            UsesUndo::Scoped => {
+                self.scoped.pop();
+            }
+            UsesUndo::Unscoped(scoped) => self.scoped.extend(scoped),
             UsesUndo::Taken(event, before) => {
                 match before {
                     Some(slot) => self.taken.insert(event, slot),
@@ -336,8 +388,9 @@ impl Uses {
         self.slots[binder as usize]
     }
 
-    /// The function begun last ends: where `bound` stood where it began.
-    fn function_closes(&mut self) -> Rule<usize> {
+    /// The function begun last ends: where `bound` and `scoped` stood
+    /// where it began.
+    fn function_closes(&mut self) -> Rule<(usize, usize)> {
         let bound = self.functions.pop().ok_or(Wrong::malformed())?;
         self.changes.record(|| UsesUndo::FunctionEnded(bound));
         Ok(bound)
@@ -359,6 +412,8 @@ impl Uses {
         };
         self.slots.push(node);
         self.changes.record(|| UsesUndo::Slot);
+        self.scoped.push(binder);
+        self.changes.record(|| UsesUndo::Scoped);
     }
 
     /// The binders bound since `from`, out of scope.
@@ -516,20 +571,75 @@ impl Uses {
         Some(self.nodes[node].born)
     }
 
-    /// The length of the path of the part of a local at a path, or of a
-    /// part above it, a statement on the path to here opened into names:
-    /// the least where several did (`opened_on_path`). O(the path × the
-    /// parts opened on the path).
-    pub(super) fn opened_into(&self, paths: &Paths, local: Local, path: &[u32]) -> Option<usize> {
-        let binder = *paths.of_local.get(&local)?;
-        let mut node = *self.slots.get(binder as usize)?;
+    /// What the slot of a local at a path is where the engine stands, the
+    /// path read through the refinements in force already: a token in
+    /// hand, or why not (`Slotted`). O(the path, the parts opened on the
+    /// path, the nodes above and under it, and the binders for a name).
+    pub(super) fn slotted(&self, paths: &Paths, local: Local, path: &[u32]) -> Slotted {
+        let Some(&binder) = paths.of_local.get(&local) else {
+            return Slotted::Unbound;
+        };
+        let Some(&root) = self.slots.get(binder as usize) else {
+            return Slotted::Unbound;
+        };
+        if !paths.binders[binder as usize].held.once() {
+            return Slotted::Free;
+        }
+        let mut node = root;
+        let mut whole = true;
         for depth in 0..=path.len() {
             if self.opened_on_path.contains(&node) {
-                return Some(depth);
+                return if depth == path.len() {
+                    Slotted::Opened
+                } else {
+                    Slotted::ThroughNames
+                };
             }
-            node = self.child(node, *path.get(depth)?)?;
+            let Some(&field) = path.get(depth) else {
+                break;
+            };
+            match self.child(node, field) {
+                Some(child) => node = child,
+                None => {
+                    whole = false;
+                    break;
+                }
+            }
         }
-        None
+        if whole && !path.is_empty() {
+            let named =
+                self.scoped.iter().rev().find(|&&other| {
+                    other != binder && self.slots.get(other as usize) == Some(&node)
+                });
+            if let Some(&other) = named {
+                return Slotted::Named(paths.binders[other as usize].local);
+            }
+        }
+        if self
+            .spent_by(paths, (local, path), (true, None), |_| true)
+            .is_some()
+        {
+            return Slotted::Spent;
+        }
+        // Bound around a function the search stands in: around a lambda
+        // where every function between is a lambda, whose environment
+        // reads it at the lambda's edge; else a join point between takes
+        // it, and its binder stands for it there.
+        let entry = &paths.binders[binder as usize];
+        let around = (paths.functions.len() as u32).saturating_sub(entry.depth);
+        let lambdas = paths
+            .closures
+            .iter()
+            .rev()
+            .take_while(|&&closure| closure >= entry.depth)
+            .count() as u32;
+        if around > 0 && lambdas == around {
+            return Slotted::AroundLambda;
+        }
+        if around > 0 && entry.held.once() {
+            return Slotted::Captured;
+        }
+        Slotted::Live
     }
 
     /// The first use found in the parts of a node, in the order of the
@@ -914,7 +1024,7 @@ impl<'s> Analysis<'s> for Uses {
     }
 
     fn function_begins(&mut self, _paths: &Paths) {
-        self.functions.push(self.bound.len());
+        self.functions.push((self.bound.len(), self.scoped.len()));
         self.changes.record(|| UsesUndo::FunctionBegan);
     }
 
@@ -934,6 +1044,7 @@ impl<'s> Analysis<'s> for Uses {
             trail: self.trail.len(),
             binders: paths.binders.len(),
             bound: self.bound.len(),
+            scoped: self.scoped.len(),
             touched: Vec::new(),
             first_end: None,
             given_back: None,
@@ -1064,7 +1175,11 @@ impl Uses {
     ) -> Rule<()> {
         let (bound, trail, binders) = {
             let branches = self.branches.last().ok_or(Wrong::malformed())?;
-            (branches.bound, branches.trail, branches.binders)
+            (
+                (branches.bound, branches.scoped),
+                branches.trail,
+                branches.binders,
+            )
         };
         let number = paths.matches.last().ok_or(Wrong::malformed())?.number;
         let returning = paths.reach.innermost().map_or(0, |reach| reach.returning());
@@ -1260,14 +1375,16 @@ impl Uses {
         &mut self,
         check: &mut Counting<'_, 's>,
         paths: &Paths,
-        bound: usize,
+        (bound, scoped): (usize, usize),
         end: Spot,
     ) -> Rule<()> {
         // A scope that began past the binders bound is no log the walk
         // writes: refused, never a panic.
-        if bound > self.bound.len() {
+        if bound > self.bound.len() || scoped > self.scoped.len() {
             return Err(Wrong::malformed().into());
         }
+        let unscoped = self.scoped.split_off(scoped);
+        self.changes.record(|| UsesUndo::Unscoped(unscoped));
         for binder in self.close_bound(bound) {
             let (local, held, place, ends) = {
                 let binder = &paths.binders[binder as usize];

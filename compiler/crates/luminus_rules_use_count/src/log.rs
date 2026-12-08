@@ -1207,7 +1207,7 @@ pub struct CountKept {
     /// The answers the search's choices rest on, for the replay to check
     /// (`paths/questions.rs`), which a cut of the log takes back by their
     /// stamps.
-    answers: crate::paths::questions::Answers,
+    answers: crate::paths::answers::Answers,
     /// The records of the log: the first is that of the member, and each
     /// other that of a part walked apart or later, which a `Part` event
     /// places.

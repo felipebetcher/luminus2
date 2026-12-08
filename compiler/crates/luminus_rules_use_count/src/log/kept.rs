@@ -103,14 +103,28 @@ impl CountKept {
     }
 
     /// The answers the search's choices rest on, for the replay to check
-    /// (`paths/questions.rs`).
-    pub(crate) fn answers(&self) -> &crate::paths::questions::Answers {
+    /// (`paths/answers.rs`).
+    pub(crate) fn answers(&self) -> &crate::paths::answers::Answers {
         &self.answers
     }
 
     /// The answers the search's choices rest on, to keep one more.
-    pub(crate) fn answers_mut(&mut self) -> &mut crate::paths::questions::Answers {
+    pub(crate) fn answers_mut(&mut self) -> &mut crate::paths::answers::Answers {
         &mut self.answers
+    }
+
+    /// The answers kept at a point for the replay to check, of those
+    /// that still stand. O(the answers × log of the events).
+    pub(crate) fn answers_at(
+        &self,
+        point: crate::paths::answers::Point,
+    ) -> Vec<crate::paths::answers::Answer> {
+        self.answers
+            .at_point(point)
+            .iter()
+            .filter(|answer| self.log_stands(answer.stamp))
+            .cloned()
+            .collect()
     }
 
     /// What the count keeps of the bodies it read (`memos.rs`).
@@ -161,7 +175,7 @@ impl CountKept {
             next: Vec::new(),
             before: Vec::new(),
             owner: Vec::new(),
-            answers: crate::paths::questions::Answers::default(),
+            answers: crate::paths::answers::Answers::default(),
             records: vec![Record::MEMBER],
             writing: Vec::new(),
             nowhere: Vec::new(),

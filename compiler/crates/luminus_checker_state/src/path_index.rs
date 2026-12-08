@@ -25,7 +25,7 @@ use luminus_rules::{Later, Local, Spot};
 use crate::checker::{Checker, Stopping};
 use crate::said::Point;
 
-use luminus_rules::paths::questions::Order;
+use luminus_rules::paths::questions::{Order, Slotted};
 
 /// Where the path to where the search stands used `local`, or a part of
 /// it that holds the field path `path` (`Counting::path_spent`).
@@ -55,29 +55,11 @@ pub fn spent_before(
         .path_spent_before(local, path, before, standing))
 }
 
-/// As `spent`, of a use that read a field of the local on the way
-/// (`Counting::path_spent_through_field`).
-pub fn spent_through_field(
-    check: &mut Checker<'_>,
-    local: Local,
-    path: &[u32],
-) -> Stopping<Option<Spot>> {
+/// What the slot of a token is where the search stands
+/// (`Counting::path_slotted`).
+pub fn slotted(check: &mut Checker<'_>, local: Local, path: &[u32]) -> Slotted {
     let standing = check.standing_at;
-    Ok(check
-        .rules
-        .counting()
-        .path_spent_through_field(local, path, standing))
-}
-
-/// Where a statement on the path to where the search stands opened
-/// `local`, or a part of it that holds `path`, into names: the length of
-/// the path of the part opened (`Counting::path_opened_into_names`).
-pub fn opened_into_names(check: &mut Checker<'_>, local: Local, path: &[u32]) -> Option<usize> {
-    let standing = check.standing_at;
-    check
-        .rules
-        .counting()
-        .path_opened_into_names(local, path, standing)
+    check.rules.counting().path_slotted(local, path, standing)
 }
 
 /// Whether a claim on a token logged at `at` stands on the path to where

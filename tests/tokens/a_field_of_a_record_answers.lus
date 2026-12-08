@@ -1,0 +1,41 @@
+//~ RULE tokens.md#the-search-for-tokens/candidates
+//~ RULE tokens.md#the-search-for-tokens/what-a-request-takes
+// tokens.md, Candidates: the `tracked` fields of a local that holds a
+// record are candidates, at any depth. A field of `state` answers the
+// binder `hold` leaves out, and the record is opened for it. A request
+// whose part is fixed takes it of a held part that holds it (What a
+// request takes): two halves that each answer are two candidates. So two
+// records built before either is used cannot both find their halves:
+// for the second, the half left in scope and the field of the first
+// both answer, LUS4020. The program names each record's half, cut by
+// hand, or uses the first before it builds the second.
+(Name) = std.logical;
+(Stake, split_stake) = std.invariant;
+
+State = (name: Name, stake: Stake(name, 1/2) = _);
+external hold: function (name: Name, stake: Stake(name, 1/2) = _);
+external give: function (state: State);
+
+held = function (state: State) {
+    hold(name = state.name);
+};
+
+both_found = function (name: Name, stake: Stake(name, 1) = _) -> (first: State, second: State) {
+    first: State = (name = name);
+    second: State = (name = name); //~ ERROR LUS4020
+    (first = first, second = second)
+};
+
+both_named = function (name: Name, stake: Stake(name, 1)) -> (first: State, second: State) {
+    (left = mine, right = yours) = split_stake(name = name, p = 1/2, q = 1/2, stake = stake);
+    first: State = (name = name, stake = mine);
+    second: State = (name = name, stake = yours);
+    (first = first, second = second)
+};
+
+in_turn = function (name: Name, stake: Stake(name, 1)) {
+    first: State = (name = name);
+    give(state = first);
+    second: State = (name = name);
+    give(state = second);
+};

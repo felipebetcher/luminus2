@@ -103,9 +103,13 @@ main = function (effects: Effects(.Nil)) -> Exited {
         own = both,
     );
     // Each state is named before it goes, so that what comes back names it.
+    // The first goes before the second is built: while it is in scope, its
+    // halves of the Stake and of the Seen answer the second's requests too.
+    // Both could be built first with each half named, cut by hand with
+    // `split_stake` and `split_seen`.
     for_first: Worker = (word = word.pointer, counter = counter.pointer, id = cell, name = held_in, ledger = book, seating = chairs, seat = one);
-    for_second: Worker = (word = word.pointer, counter = counter.pointer, id = cell, name = held_in, ledger = book, seating = chairs, seat = other);
     (running = first) = threads.start(state = for_first, level = .(first = 3, second = 0), run = add_one);
+    for_second: Worker = (word = word.pointer, counter = counter.pointer, id = cell, name = held_in, ledger = book, seating = chairs, seat = other);
     (running = second) = threads.start(state = for_second, level = .(first = 3, second = 0), run = add_one);
     (seat = one_back) = threads.finish(running = first).result;
     (seat = other_back) = threads.finish(running = second).result;

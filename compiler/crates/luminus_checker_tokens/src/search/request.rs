@@ -37,6 +37,7 @@ use luminus_checker_state::waited::{AnswerOrWait, Juncture, Waited};
 use luminus_names::role_table::Role;
 use luminus_rules::HoldsConverting;
 use luminus_rules::ReadsCountKept;
+use luminus_rules::paths::questions::Slotted;
 use luminus_rules::{Budget, Value};
 
 /// The tokens of a head in scope, innermost first: those no use on the
@@ -125,7 +126,6 @@ pub(crate) fn sorted(
     tokens: Vec<luminus_checker_asking::unify::Token>,
 ) -> Stopping<(Vec<Held>, Vec<Spent>)> {
     let (mut live, mut spent) = (Vec::new(), Vec::new());
-    let mut by_path = Vec::new();
     let giving = luminus_checker_state::path_index::giving(check.checker);
     for token in tokens {
         // What a path gives is no candidate while its close runs
@@ -150,63 +150,29 @@ pub(crate) fn sorted(
         {
             continue;
         }
-        // A local a join point, a label or a loop is handed stands for the
-        // one outside, which its body reads no more.
-        let origin = check.checker.scope.origin_of(token.local);
-        let innermost = check
-            .checker
-            .scope
-            .standing_for(origin)
-            .is_none_or(|(_, standing)| standing == token.local);
-        if !innermost {
-            continue;
-        }
-        // A field of a record a statement opened is the name the
-        // statement gave it, used by that name or by the path.
-        if let Some(field) = luminus_checker_asking::unify::named_field(
-            &mut check.checker.rules,
-            token.local,
-            &token.path,
-        )? {
-            if let Some(place) = luminus_checker_state::path_index::spent_through_field(
-                check.checker,
-                token.local,
-                &token.path,
-            )? {
-                by_path.push((field, place));
-            }
-            continue;
-        }
-        // A record opened into names that its value does not name is
-        // read through those names.
-        if luminus_checker_asking::unify::read_through_names(
-            check.asking().checker,
-            token.local,
-            &token.path,
-        ) {
-            continue;
-        }
+        // The count says what is in hand where the search stands
+        // (`path_index.rs`, `slotted`): a name a pattern gave a field is
+        // that field, a record opened into names is read through them, and
+        // a value held once from around the function the search stands in
+        // is no candidate there.
         let held = Held {
             local: token.local,
             path: token.path,
             type_: token.type_,
         };
-        match luminus_checker_asking::unify::spent_whole(
-            check.asking().checker,
-            held.local,
-            &held.path,
-        )? {
-            Some(place) => spent.push((held, place)),
-            None => live.push(held),
-        }
-    }
-    // A name whose field a use by the path spent is spent there.
-    for (field, place) in by_path {
-        if let Some(at) = live
-            .iter()
-            .position(|held| held.local == field && held.path.is_empty())
-        {
-            spent.push((live.remove(at), luminus_names::names::Place::of_spot(place)));
+        match luminus_checker_state::path_index::slotted(check.checker, held.local, &held.path) {
+            Slotted::Live | Slotted::Unbound | Slotted::AroundLambda => live.push(held),
+            Slotted::Spent => {
+                let place = luminus_checker_state::path_index::spent(
+                    check.checker,
+                    held.local,
+                    &held.path,
+                )?
+                .and_then(luminus_names::names::Place::of_spot);
+                spent.push((held, place));
+            }
+            Slotted::Opened => spent.push((held, None)),
+            Slotted::Free | Slotted::Captured | Slotted::ThroughNames | Slotted::Named(_) => {}
         }
     }
     Ok((live, spent))

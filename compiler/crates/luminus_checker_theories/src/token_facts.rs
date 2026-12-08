@@ -573,7 +573,7 @@ fn frozen_at(check: &mut Asking<'_, '_>, at: Value) -> Stopping<Vec<Fact>> {
 
 /// A token as a value, where a look may take it: the local that stands
 /// for its origin, with no value, and no field of a record opened into
-/// names (`unify::read_through_names`), so that one token is one entry.
+/// names (`path_index.rs`, `slotted`), so that one token is one entry.
 fn held(check: &mut Searching<'_, '_>, token: &Held) -> Stopping<Option<Value>> {
     let origin = check.checker.scope.origin_of(token.local);
     let innermost = check
@@ -588,11 +588,11 @@ fn held(check: &mut Searching<'_, '_>, token: &Held) -> Stopping<Option<Value>> 
             .converting()
             .local_value(token.local)
             .is_some()
-        || luminus_checker_asking::unify::read_through_names(
+        || luminus_checker_state::path_index::slotted(
             check.asking().checker,
             token.local,
             &token.path,
-        )
+        ) == luminus_rules::paths::questions::Slotted::ThroughNames
     {
         return Ok(None);
     }

@@ -43,10 +43,11 @@
 //! of the slot asked (`Uses::spent_by`). Space: a step for each event
 //! read, with the records it is inside.
 
+use super::Slotted;
 use super::{Engine, EngineMark, Waited};
 use crate::layer::Counting;
 use crate::log::{Event, LogForRules, NONE};
-use crate::paths::questions::Asked;
+use crate::paths::answers::Asked;
 use crate::value::Local;
 use luminus_rules_block_in_work::run::Refusal;
 use luminus_rules_conversion::class::Answered;
@@ -137,10 +138,6 @@ pub(crate) enum Question<'p> {
         path: &'p [u32],
         whole: bool,
         before: Option<Local>,
-    },
-    Opened {
-        local: Local,
-        path: &'p [u32],
     },
 }
 
@@ -362,11 +359,41 @@ impl<'s> Counting<'_, 's> {
                         spent,
                     }
                 }
-                Question::Opened { local, path } => {
-                    Asked::Opened(uses.opened_into(paths, local, path))
-                }
             }
         })
+    }
+
+    /// What the slot of a local at a path is where the search stands
+    /// (`Slotted`): the path read through the refinements the driver
+    /// read, a field a branch named being that name's.
+    pub(crate) fn driver_slotted(
+        &mut self,
+        local: Local,
+        path: &[u32],
+        standing: Option<u32>,
+    ) -> Slotted {
+        let mut driver = self
+            .count
+            .replayed_mut()
+            .search
+            .take()
+            .unwrap_or_else(|| Box::new(SearchDriver::new()));
+        let target = match standing {
+            Some(at) => Target::Before(at),
+            None => Target::EndOf(self.count.record_writing()),
+        };
+        self.stand(&mut driver, target);
+        let paths = &driver.engine.replay.paths;
+        let slotted = match self.through_refined_path(paths, local, path) {
+            Ok((inner, taken)) if taken > 0 => match path.get(taken..) {
+                Some([]) => Slotted::Named(inner),
+                Some(rest) => driver.engine.replay.uses.slotted(paths, inner, rest),
+                None => Slotted::Unbound,
+            },
+            _ => driver.engine.replay.uses.slotted(paths, local, path),
+        };
+        self.count.replayed_mut().search = Some(driver);
+        slotted
     }
 
     /// Whether the event at `at` stands on the path to where the search

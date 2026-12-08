@@ -1,7 +1,8 @@
 //! The count's reading of the paths of a member: what the replay of a
 //! finished statement (`replay.rs`) and the search's driver of a
 //! statement in work (`replay/search.rs`) both read the log by, stated
-//! once, and the search's questions (`questions.rs`).
+//! once, and the search's questions (`questions.rs`) with the answers
+//! they keep for the replay to check (`answers.rs`).
 //!
 //! **Where control gets** is one fold (`skeleton.rs`), which the replay
 //! runs forward over the member.
@@ -36,6 +37,7 @@
 use luminus_rules_conversion::layer::HoldsConverting;
 use luminus_rules_conversion::rules_only::RefiningForRules;
 use luminus_rules_conversion::rules_only::TelescopeForRules;
+pub(crate) mod answers;
 pub mod questions;
 pub(crate) mod skeleton;
 

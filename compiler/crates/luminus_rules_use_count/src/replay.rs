@@ -115,7 +115,7 @@ use luminus_rules_block_in_work::run::{Refusal, Wrong};
 use luminus_rules_conversion::class::Held;
 
 use crate::log::CountKept;
-use crate::paths::questions::{Answer, Asked, Point};
+use crate::paths::answers::{Answer, Asked, Point};
 use crate::paths::skeleton::{Skeleton, Step, Undone};
 use closed::Closed;
 use compiled::Compiled;
@@ -123,6 +123,7 @@ use luminus_rules_block_in_work::run::Rule;
 use luminus_structures::{Map, Set, Trail, TrailMark};
 use region::Region;
 use runs::Runs;
+pub use uses::Slotted;
 use uses::Uses;
 
 /// How the class holds what flows into a position the replay entered,
@@ -2084,15 +2085,30 @@ impl<'s> Counting<'_, 's> {
     /// Records: in the branch `.C` of a `match` on `v`, the paths of `v`
     /// are counted in that branch). O(the fields of the path).
     #[allow(clippy::type_complexity)]
-    // tidy(as_it_stands): the field a branch bound, the variable it made for it
     fn through_refined(
         &mut self,
         paths: &Paths,
-        mut local: Local,
+        local: Local,
         parts: Vec<(u32, Value, Option<Class>)>,
     ) -> Rule<(Local, Vec<(u32, Value, Option<Class>)>)> {
+        let fields: Vec<u32> = parts.iter().map(|part| part.0).collect();
+        let (local, taken) = self.through_refined_path(paths, local, &fields)?;
+        let mut parts = parts;
+        parts.drain(..taken);
+        Ok((local, parts))
+    }
+
+    /// As `through_refined`, of the fields of a path: the local reached,
+    /// and how many fields of the path it took.
+    // tidy(as_it_stands): the field a branch bound, the variable it made for it
+    fn through_refined_path(
+        &mut self,
+        paths: &Paths,
+        mut local: Local,
+        parts: &[u32],
+    ) -> Rule<(Local, usize)> {
         let mut taken = 0;
-        while let Some(&(field, _, _)) = parts.get(taken) {
+        while let Some(&field) = parts.get(taken) {
             let Some(value) = self.refined_value(paths, local) else {
                 break;
             };
@@ -2110,9 +2126,7 @@ impl<'s> Counting<'_, 's> {
             local = inner;
             taken += 1;
         }
-        let mut parts = parts;
-        parts.drain(..taken);
-        Ok((local, parts))
+        Ok((local, taken))
     }
 }
 
@@ -2193,16 +2207,13 @@ impl CountKept {
                         ),
                     }
                 }
-                Asked::Opened(_) => {
-                    Asked::Opened(uses.opened_into(paths, answer.local, &answer.path))
-                }
                 Asked::Bound(_) => Asked::Bound(paths.of_local.contains_key(&answer.local)),
             };
             let used = answer.asked;
             if !used.agrees(read) {
                 let spent_of = |asked: Asked| match asked {
                     Asked::Spent { spent, .. } => spent,
-                    Asked::Opened(_) | Asked::Bound(_) => None,
+                    Asked::Bound(_) => None,
                 };
                 let (spent, found) = (spent_of(used), spent_of(read));
                 self.faults_mut().push(crate::faults::Fault {

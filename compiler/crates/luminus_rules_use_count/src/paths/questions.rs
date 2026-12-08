@@ -12,6 +12,13 @@
 //! (`replay/uses.rs`) and where control gets (`skeleton.rs`), and no
 //! second reading of the log answers it.
 //!
+//! What is in hand where the search stands is read of the driver too
+//! (`Slotted`, `replay/uses.rs`): the slot of a token is filled by no use, is no name of
+//! another slot, is in no record opened into names, and holds no value
+//! held once from around the function the search stands in. The list of
+//! live tokens reads it (`luminus_checker_asking`, `unify.rs`,
+//! `live_held_of`), and so does the search's split of its candidates.
+//!
 //! Each question is given where the search stands: none for where the
 //! walk stands, or the mark of a part walked later, for the one search
 //! answered there, which the checker keeps (`luminus_checker_state`,
@@ -26,8 +33,8 @@
 //! a program that is right, never a wrong program accepted.
 //!
 //! **The certificate.** Each answer is left at the point the path was
-//! read to, with the stamp of the last event logged then (`Answer`,
-//! `Point`): the mark of a part walked later, or the record being
+//! read to, with the stamp of the last event logged then (`answers.rs`,
+//! `Answer`, `Point`): the mark of a part walked later, or the record being
 //! written, with the part walked apart and placed nowhere yet that holds
 //! what the answer read, which stands where it comes to be placed; where
 //! it comes to be placed nowhere, it holds nothing counted, and the
@@ -47,10 +54,12 @@
 
 use crate::layer::Counting;
 use crate::log::{CountKept, Event};
+use crate::paths::answers::{Answer, Asked, Point};
 use crate::replay::search::Question;
 use crate::value::Local;
 use luminus_rules_block_in_work::run::Spot;
-use luminus_structures::Map;
+
+pub use crate::replay::Slotted;
 
 /// Where the binding of a local stands, in the order the count reads the
 /// log: the time of the binding on the uses' clock (`replay/uses.rs`),
@@ -59,74 +68,13 @@ use luminus_structures::Map;
 /// though it was logged after.
 pub type Order = (u32, u32);
 
-/// The answers kept for the replay to check (the certificate, the top of
-/// the module), by the point each was read to, and those points in the
-/// order the answers were kept.
-#[derive(Default)]
-pub(crate) struct Answers {
-    // tidy(table): no answer: the answers left for the replay to check, by the point they stand
-    // at; cut with the log
-    at: Map<Point, Vec<Answer>>,
-    kept: Vec<Point>,
-}
-
-/// An answer left at the point the path was read to (the certificate,
-/// the top of the module): the stamp of the last event logged then, what
-/// was asked and answered; and, where what it read is in a part walked
-/// apart inside the record being written and placed nowhere yet, the
-/// outermost such part, which stands where it comes to be placed
-/// (`walked_apart`).
-#[derive(Clone, Debug)]
-pub(crate) struct Answer {
-    pub(crate) stamp: u32,
-    pub(crate) local: Local,
-    pub(crate) path: Vec<u32>,
-    pub(crate) walked_apart: Option<u32>,
-    pub(crate) asked: Asked,
-}
-
-/// What a question asked, with its answer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Asked {
-    /// Where the slot of the local at the path was spent: by any use
-    /// where `whole`, else by one that read a field of the local on the
-    /// way; of the uses before the binding of `before`, where given.
-    Spent {
-        whole: bool,
-        before: Option<Local>,
-        spent: Option<Spot>,
-    },
-    /// The length of the path of the part a statement on the path opened
-    /// into names.
-    Opened(Option<usize>),
-    /// Whether the log binds the local.
-    Bound(bool),
-}
-
-impl Asked {
-    /// Whether two answers agree: of a slot, whether it was spent.
-    pub(crate) fn agrees(self, other: Self) -> bool {
-        match (self, other) {
-            (Self::Spent { spent, .. }, Self::Spent { spent: other, .. }) => {
-                spent.is_some() == other.is_some()
-            }
-            _ => self == other,
-        }
-    }
-}
-
-/// Where a path was read to. A part walked later stands at the `Part`
-/// that marks it, before what the part holds (`Marked`); otherwise the
-/// path goes to where the log is written, the end of the record being
-/// written with all it comes to hold (`Ending`), as the records its walk
-/// logged are placed in it, some after the question.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum Point {
-    Marked(u32),
-    Ending(u32),
-}
-
 impl Counting<'_, '_> {
+    /// What the slot of `local` at `path` is where the search stands
+    /// (`Slotted`). No answer is kept: nothing rests on it yet.
+    pub fn path_slotted(&mut self, local: Local, path: &[u32], standing: Option<u32>) -> Slotted {
+        self.driver_slotted(local, path, standing)
+    }
+
     /// Where the path to where the search stands used `local`, or a part
     /// of it that holds the field path `path`: a use of the local, or of
     /// a field read of it on the way to the path, that stands on the path
@@ -160,19 +108,6 @@ impl Counting<'_, '_> {
         self.spent_said(local, path, (true, Some(before)), standing)
     }
 
-    /// As `path_spent`, of a use that read a field of the local on the
-    /// way: the field at `path` of a record a statement opened is the
-    /// name it gave the field, and a use of the record whole is the
-    /// opening's.
-    pub fn path_spent_through_field(
-        &mut self,
-        local: Local,
-        path: &[u32],
-        standing: Option<u32>,
-    ) -> Option<Spot> {
-        self.spent_said(local, path, (false, None), standing)
-    }
-
     /// Asks the driver where the slot of a local at a path was spent, and
     /// keeps the answer for the replay to check.
     fn spent_said(
@@ -192,7 +127,7 @@ impl Counting<'_, '_> {
         self.keep_answer((local, path), asked, standing, None);
         match asked {
             Asked::Spent { spent, .. } => spent,
-            Asked::Opened(_) | Asked::Bound(_) => None,
+            Asked::Bound(_) => None,
         }
     }
 
@@ -206,25 +141,6 @@ impl Counting<'_, '_> {
         let at = bound.map(|(_, at)| at);
         self.keep_answer((local, &[]), Asked::Bound(bound.is_some()), None, at);
         bound
-    }
-
-    /// Where a statement on the path to where the search stands opened
-    /// `local`, or a part of it that holds `path`, into names, one for
-    /// each field: the length of the path of the part opened, the least
-    /// where several were. Its fields are those names, and a search reads
-    /// them and not the local.
-    pub fn path_opened_into_names(
-        &mut self,
-        local: Local,
-        path: &[u32],
-        standing: Option<u32>,
-    ) -> Option<usize> {
-        let asked = self.driver_says(Question::Opened { local, path }, standing);
-        self.keep_answer((local, path), asked, standing, None);
-        match asked {
-            Asked::Opened(opened) => opened,
-            Asked::Spent { .. } | Asked::Bound(_) => None,
-        }
     }
 
     /// Whether the event at `at` stands on the path to where the search
@@ -267,15 +183,16 @@ impl Counting<'_, '_> {
                 .walked_apart_holding(read.unwrap_or(last), writing),
         };
         self.count.answers_cut();
-        let answers = self.count.answers_mut();
-        answers.at.entry(point).or_default().push(Answer {
-            stamp,
-            local,
-            path: path.to_vec(),
-            walked_apart,
-            asked,
-        });
-        answers.kept.push(point);
+        self.count.answers_mut().keep(
+            point,
+            Answer {
+                stamp,
+                local,
+                path: path.to_vec(),
+                walked_apart,
+                asked,
+            },
+        );
     }
 }
 
@@ -284,16 +201,11 @@ impl CountKept {
     /// while the event it was given after does, and those kept later
     /// were given after later events. O(log of the events) for each.
     fn answers_cut(&mut self) {
-        while let Some(&point) = self.answers().kept.last() {
-            let stamp = self.answers().at.get(&point).and_then(|kept| kept.last());
-            if stamp.is_some_and(|answer| self.log_stands(answer.stamp)) {
+        while let Some(stamp) = self.answers().last_stamp() {
+            if self.log_stands(stamp) {
                 return;
             }
-            let answers = self.answers_mut();
-            answers.kept.pop();
-            if let Some(kept) = answers.at.get_mut(&point) {
-                kept.pop();
-            }
+            self.answers_mut().pop_last();
         }
     }
 
@@ -312,20 +224,5 @@ impl CountKept {
             record = self.record_within(inside);
         }
         outermost.filter(|_| record.is_some())
-    }
-
-    /// The answers kept at a point for the replay to check, of those
-    /// that still stand. O(the answers × log of the events).
-    pub(crate) fn answers_at(&self, point: Point) -> Vec<Answer> {
-        self.answers()
-            .at
-            .get(&point)
-            .map_or_else(Vec::new, |answers| {
-                answers
-                    .iter()
-                    .filter(|answer| self.log_stands(answer.stamp))
-                    .cloned()
-                    .collect()
-            })
     }
 }

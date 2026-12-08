@@ -58,7 +58,7 @@ pub(crate) const COUNTS: &[(&str, Group, u32)] = &[
     ("//! tests_variant StatementForm", Group::Source, 1),
     ("//! tests_variant ValueForm", Group::Base, 6),
     ("as_it_stands", Group::Rules, 68),
-    ("as_it_stands", Group::Checker, 36),
+    ("as_it_stands", Group::Checker, 35),
     ("asked_whole", Group::Base, 7),
     ("asked_whole", Group::Rules, 1),
     ("bounded", Group::Base, 2),

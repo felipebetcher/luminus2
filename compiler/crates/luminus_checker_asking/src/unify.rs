@@ -2046,21 +2046,11 @@ pub fn facts_here(check: &mut Asking<'_, '_>, head: (usize, u32)) -> Stopping<Ve
 /// innermost last: what a join point, a label or a loop is handed, since
 /// the search may take any of them inside it (`luminus_checker_tokens`).
 /// They are the locals of what is held (`live_held`), the one reading of
-/// what a path holds, which a meeting reads too: a name a statement gave
-/// the field of a record that a use by the path spent is spent with it.
-/// A local with a value is read through the locals its value names. O(the
-/// tokens in scope).
+/// what a path holds, which a meeting reads too. O(the tokens in scope).
 pub fn live_tokens(check: &mut Asking<'_, '_>) -> Stopping<Vec<(usize, luminus_rules::Local)>> {
     let mut live: Vec<(usize, luminus_rules::Local)> = Vec::new();
     for (position, held) in live_held(check)? {
-        if live.last().is_some_and(|&(_, last)| last == held.local)
-            || check
-                .checker
-                .rules
-                .converting()
-                .local_value(held.local)
-                .is_some()
-        {
+        if live.last().is_some_and(|&(_, last)| last == held.local) {
             continue;
         }
         live.push((position, held.local));
@@ -2079,10 +2069,14 @@ pub fn live_held(
 }
 
 /// As `live_held`, of the tokens `kept` keeps, by their place in the
-/// scope and their type: the path is asked of those alone, as each
-/// answer it gives may be rested on. What a path gives is none while
-/// its close runs (`path_index.rs`, `giving`). O(the tokens of the
-/// scope, and `kept` of each).
+/// scope and their type. Each token of the scope by its head is one the
+/// count holds in hand where the search stands (`path_index.rs`,
+/// `slotted`): its slot, read by the search's driver, is filled by no
+/// use, and it is no name of another slot, no part of a record opened
+/// into names, and no value held once from around the function the
+/// search stands in. What a path gives is none while its close runs
+/// (`path_index.rs`, `giving`). O(the tokens of the scope, and `kept`
+/// and the driver's reading of each).
 pub fn live_held_of(
     check: &mut Asking<'_, '_>,
     mut kept: impl FnMut(&mut Asking<'_, '_>, usize, Value) -> Stopping<bool>,
@@ -2102,38 +2096,13 @@ pub fn live_held_of(
     found.sort_by_key(|token| (token.position, token.path.clone()));
     let giving = luminus_checker_state::path_index::giving(check.checker);
     let mut live = Vec::new();
-    let mut by_path = Vec::new();
     for token in found {
-        let origin = check.checker.scope.origin_of(token.local);
-        let innermost = check
-            .checker
-            .scope
-            .standing_for(origin)
-            .is_none_or(|(_, standing)| standing == token.local);
-        if Some(token.local) == giving
-            || !innermost
-            || !kept(check, token.position as usize, token.type_)?
+        if Some(token.local) == giving || !kept(check, token.position as usize, token.type_)? {
+            continue;
+        }
+        if !luminus_checker_state::path_index::slotted(check.checker, token.local, &token.path)
+            .in_hand()
         {
-            continue;
-        }
-        // A field of a record a statement opened is the name the
-        // statement gave it, used by that name or by the path.
-        if let Some(field) = named_field(&mut check.checker.rules, token.local, &token.path)? {
-            if luminus_checker_state::path_index::spent_through_field(
-                check.checker,
-                token.local,
-                &token.path,
-            )?
-            .is_some()
-            {
-                by_path.push(field);
-            }
-            continue;
-        }
-        if read_through_names(check.checker, token.local, &token.path) {
-            continue;
-        }
-        if spent_whole(check.checker, token.local, &token.path)?.is_some() {
             continue;
         }
         live.push((
@@ -2145,75 +2114,7 @@ pub fn live_held_of(
             },
         ));
     }
-    live.retain(|(_, held)| !(held.path.is_empty() && by_path.contains(&held.local)));
     Ok(live)
-}
-
-/// Where the path to here used a token: a use of it, of a whole above
-/// it, or of a part below it held once, as the count reads a use
-/// (`luminus_checker_state`, `path_index.rs`, `spent`): the search's
-/// split of its candidates into live and spent rests on it, and the count
-/// keeps every answer for its replay to check; or a statement that
-/// opened the local at that path into names, which hold its fields.
-/// No field of the type is walked: where no use spends the path, none
-/// spends a field under it, since a use under the field is under the
-/// path, so the answer reads the uses alone, and a record that holds
-/// itself costs no more than another. O(the uses of the local).
-pub fn spent_whole(
-    check: &mut Checker<'_>,
-    local: luminus_rules::Local,
-    path: &[u32],
-) -> Stopping<Option<Option<luminus_names::names::Place>>> {
-    if let Some(place) = luminus_checker_state::path_index::spent(check, local, path)? {
-        return Ok(Some(luminus_names::names::Place::of_spot(place)));
-    }
-    // A record a statement opened into names holds its fields there.
-    if luminus_checker_state::path_index::opened_into_names(check, local, path) == Some(path.len())
-    {
-        return Ok(Some(None));
-    }
-    Ok(None)
-}
-
-/// Whether the token at `path` of `local` is under a record a statement
-/// opened into names, the local or a part of it: it is read
-/// through those names, so the field is no token of its own, and the
-/// field and its name are not two tokens. O(the uses of the local).
-pub fn read_through_names(
-    check: &mut Checker<'_>,
-    local: luminus_rules::Local,
-    path: &[u32],
-) -> bool {
-    luminus_checker_state::path_index::opened_into_names(check, local, path)
-        .is_some_and(|opened| opened < path.len())
-}
-
-/// The name a statement gave the field at `path` of a record it opened:
-/// the variable the record is defined to hold there, as a statement that
-/// opens a variable defines it (`luminus_rules`, `open_statement`). None
-/// for any other path. O(the path).
-// tidy(as_it_stands): the variable a statement that opens a record defines a field to hold, as it
-// wrote it: a field that is no local, an unknown among them, names none
-pub fn named_field(
-    rules: &mut luminus_rules::Check<'_>,
-    local: luminus_rules::Local,
-    path: &[u32],
-) -> Stopping<Option<luminus_rules::Local>> {
-    if path.is_empty() {
-        return Ok(None);
-    }
-    let Some(mut value) = rules.converting().local_value(local) else {
-        return Ok(None);
-    };
-    for &field in path {
-        value = rules.typing().field_of(value, field)?;
-    }
-    Ok(rules
-        .converting()
-        .force(value)?
-        .as_it_stands()
-        .local()
-        .filter(|&field| field != local))
 }
 
 /// Whether a type is a `type` of another module that does not export a
