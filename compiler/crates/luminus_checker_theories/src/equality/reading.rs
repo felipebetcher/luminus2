@@ -796,8 +796,9 @@ fn seen_node<'s>(
 }
 
 /// The head of the tuples of a tuple type: a constructor of one case,
-/// which takes apart each field whose type reads no other; a field a
-/// later one reads is fixed. One head for types that convert.
+/// which takes apart each field whose type reads no other, its positions
+/// read as a constructor's are (`classified`), none fixed. One head for
+/// types that convert.
 // tidy(decides converts_with_parts_open): decided equality reads a goal: one head for each tuple
 // type
 fn tuple_head(
@@ -822,33 +823,10 @@ fn tuple_head(
             locals.push(check.checker.rules.converting().bind(&mut telescope)?);
         }
     }
-    let mut positions = Vec::with_capacity(count);
+    // A tuple's result reads none of its fields: none is fixed.
+    let (positions, dependents) = classified(check, (&types, &locals), &vec![false; count])?;
     let mut taken_apart = Vec::with_capacity(count);
     for position in 0..count {
-        let mut read_later = false;
-        for later in &types[position + 1..] {
-            if check.checker.rules.converting().names_any_through(
-                *later,
-                &[locals[position]],
-                &[],
-            )? {
-                read_later = true;
-                break;
-            }
-        }
-        let number = is_asked_of_the_arithmetic(&mut check.asking(), types[position])?;
-        positions.push(if read_later {
-            Position::Fixed
-        } else if check
-            .checker
-            .rules
-            .converting()
-            .is_proposition(types[position])?
-        {
-            Position::Skipped
-        } else {
-            Position::Compared { number }
-        });
         taken_apart.push(!check.checker.rules.converting().names_any_through(
             types[position],
             &locals[..position],
@@ -869,7 +847,7 @@ fn tuple_head(
     reader.callees.push(Callee {
         kind: Calls::Tuple,
         parameters: 0,
-        dependents: vec![Vec::new(); count],
+        dependents,
     });
     reader.tuples.push((type_, head));
     Ok(Some(head))
@@ -1102,6 +1080,61 @@ fn indices_read(
     Ok(nodes)
 }
 
+/// How congruence reads each binder of a head, the binders `fixed` fixed:
+/// one that later binders read is compared, and those are its
+/// dependents, which a congruence takes with it; a proposition is
+/// skipped, whatever it reads, since two proofs of one proposition are
+/// one; and a binder whose type reads earlier ones that are not fixed is
+/// a cast position, where the argument of one call is cast to the type
+/// of the other's (`language/theory.md`, the field whose type mentions
+/// earlier fields). With each binder, the later ones whose types read
+/// it. The one reading of the positions of a head, a member's, a
+/// constructor's or a tuple's. O(the binders squared), each a reading of
+/// a type.
+fn classified(
+    check: &mut Searching<'_, '_>,
+    (types, locals): (&[Value], &[luminus_rules::Local]),
+    fixed: &[bool],
+) -> Stopping<(Vec<Position>, Vec<Vec<usize>>)> {
+    let mut positions = Vec::with_capacity(types.len());
+    let mut dependents = vec![Vec::new(); types.len()];
+    let mut reads = vec![Vec::new(); types.len()];
+    for position in 0..types.len() {
+        for later in position + 1..types.len() {
+            if check.checker.rules.converting().names_any_through(
+                types[later],
+                &[locals[position]],
+                &[],
+            )? {
+                dependents[position].push(later);
+                if !fixed[position] {
+                    reads[later].push(position as u32);
+                }
+            }
+        }
+    }
+    for position in 0..types.len() {
+        let proposition = check
+            .checker
+            .rules
+            .converting()
+            .is_proposition(types[position])?;
+        positions.push(if fixed[position] {
+            Position::Fixed
+        } else if proposition {
+            Position::Skipped
+        } else if !reads[position].is_empty() {
+            Position::Cast {
+                reads: std::mem::take(&mut reads[position]),
+            }
+        } else {
+            let number = is_asked_of_the_arithmetic(&mut check.asking(), types[position])?;
+            Position::Compared { number }
+        });
+    }
+    Ok((positions, dependents))
+}
+
 fn read_head<'s>(
     check: &mut Searching<'_, 's>,
     reader: &mut Reader,
@@ -1154,56 +1187,19 @@ fn read_head<'s>(
     // indices its result reads are those its head holds (`head_of`). Where
     // the type its node is read at shows no index, as one that waits, the
     // fields its result reads stay fixed, so no two values at two indices
-    // meet. One that later binders read is compared, and those are its
-    // dependents, which a congruence takes with it: a proposition is
-    // skipped, and a binder whose type reads earlier ones that are not
-    // fixed is a cast position, where the argument of one call is cast to
-    // the type of the other's (`language/theory.md`, the field whose type
-    // mentions earlier fields).
-    let mut propositions = Vec::with_capacity(types.len());
+    // meet.
     let mut fixed = Vec::with_capacity(types.len());
-    for (position, type_) in types.iter().enumerate() {
-        propositions.push(check.checker.rules.converting().is_proposition(*type_)?);
+    for (position, &local) in locals.iter().enumerate() {
         fixed.push(match constructor {
             Some((_, _, parameters)) if indexed => position < parameters,
-            _ => check.checker.rules.converting().names_any_through(
-                result,
-                &[locals[position]],
-                &[],
-            )?,
+            _ => check
+                .checker
+                .rules
+                .converting()
+                .names_any_through(result, &[local], &[])?,
         });
     }
-    let mut positions = Vec::with_capacity(types.len());
-    let mut dependents = vec![Vec::new(); types.len()];
-    let mut reads = vec![Vec::new(); types.len()];
-    for position in 0..types.len() {
-        for later in position + 1..types.len() {
-            if check.checker.rules.converting().names_any_through(
-                types[later],
-                &[locals[position]],
-                &[],
-            )? {
-                dependents[position].push(later);
-                if !fixed[position] {
-                    reads[later].push(position as u32);
-                }
-            }
-        }
-    }
-    for position in 0..types.len() {
-        positions.push(if fixed[position] {
-            Position::Fixed
-        } else if !propositions[position] && !reads[position].is_empty() {
-            Position::Cast {
-                reads: std::mem::take(&mut reads[position]),
-            }
-        } else if propositions[position] {
-            Position::Skipped
-        } else {
-            let number = is_asked_of_the_arithmetic(&mut check.asking(), types[position])?;
-            Position::Compared { number }
-        });
-    }
+    let (positions, dependents) = classified(check, (&types, &locals), &fixed)?;
     let parameters = constructor.map_or(0, |(_, _, count)| count);
     let mut kind = Calls::Member(import);
     // How two values of its type are one, as the rows of `Equal` read

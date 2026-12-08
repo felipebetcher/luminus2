@@ -65,3 +65,15 @@ called_unknown = function (a: Q, b: Q) -> Equal(named(q = a), named(q = b)) { _ 
 Boxed = type (q: Q) { (value: Natural) };
 
 cast_along = function (a: Q, b: Q, sx: a.x == b.x, v: Boxed(a)) -> Boxed(b) { v };
+
+// A tuple type is read as a record is: a field a later field's type
+// reads is compared, and the proof that reads it is skipped, its two
+// proofs being one.
+with_tuple = function (a: (x: Natural, small: x < 10), b: (x: Natural, small: x < 10), sx: a.x == b.x) -> a == b { _ };
+with_tuple_unknown = function (a: (x: Natural, small: x < 10), b: (x: Natural, small: x < 10)) -> a == b { _ }; //~ ERROR LUS3002
+
+// The proof reads the field before it and a variable of the scope: the
+// first fields are equal through `r`, and the proofs are one.
+pairs = function (r: Natural, m: Natural, e: r == m) -> Equal(T = (k: Natural, h: r == k), (k = r, h = .Reflexivity), (k = m, h = e)) { _ };
+pairs_through_r = function (r: Natural, m: Natural, n: Natural, e: r == m, f: r == n) -> Equal(T = (k: Natural, h: r == k), (k = m, h = e), (k = n, h = f)) { _ };
+below_unknown = function (m: Natural, n: Natural, p: m < 10, q: n < 10) -> Equal(T = (k: Natural, h: k < 10), (k = m, h = p), (k = n, h = q)) { _ }; //~ ERROR LUS3002

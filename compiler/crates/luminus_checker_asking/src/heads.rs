@@ -717,8 +717,10 @@ pub(crate) fn waiting_part(asking: &AskingKept<'_>, unknown: Unknown) -> bool {
 }
 
 /// A step that cannot wait met `unknown` (`where_it_stands`): where it is
-/// a part of a head that waits, it is kept, and the answer is whether it
-/// was.
+/// a part of a head that waits, inside its body, it is kept, and the
+/// answer is whether it was. A part is a function of the body's binders,
+/// so before the body begins, as where the entry's call is read, there is
+/// nothing to keep it over, and it waits for the decision.
 pub fn keeps(check: &mut Asking<'_, '_>, unknown: Unknown) -> Stopping<bool> {
     let found = check
         .asking
@@ -726,7 +728,7 @@ pub fn keeps(check: &mut Asking<'_, '_>, unknown: Unknown) -> Stopping<bool> {
         .iter()
         .enumerate()
         .find_map(|(head, at)| {
-            let waits = at.opened.is_some() && at.decided.is_none();
+            let waits = at.opened.is_some() && at.decided.is_none() && at.body.is_some();
             let part = at.parts.iter().position(|part| part.unknown == unknown)?;
             waits.then_some((head, part))
         });
