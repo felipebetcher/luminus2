@@ -507,6 +507,9 @@ pub(crate) enum Operation {
         index: Id<Value>,
         size: u64,
     },
+    /// The address `bytes` past `base`, modulo 2^64, in the allocation of
+    /// `base` though it may lie outside the object.
+    Step { base: Id<Value>, bytes: Id<Value> },
     /// The address of a cell of the frame of `size` bytes, which `align`
     /// divides: one cell, made once on entry, whatever path reaches it.
     Slot { size: u64, align: u32 },

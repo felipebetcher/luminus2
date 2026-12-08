@@ -221,7 +221,7 @@ fn a_program_is_printed_with_its_symbols_data_and_functions() {
     assert_eq!(
         text_of_program(&program),
         "symbol puts(address) -> (i32)\n\
-         data d0 = \"hi\\x00\"\n\
+         data d0 = \"hi\\x00\", align 1\n\
          \n\
          function main() -> (i32) c {\n\
          b0():\n  v0 = address of d0\n  v1 = call symbol puts(v0)\n  v2 = constant i32 0\n  return v2\n}\n"

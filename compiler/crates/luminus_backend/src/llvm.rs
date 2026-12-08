@@ -83,12 +83,18 @@ pub fn llvm_text(program: &Program, target: Target) -> Result<String, NotEmitted
         let Some(object) = program.data_of(data) else {
             continue;
         };
+        let kind = if object.writable() {
+            "global"
+        } else {
+            "unnamed_addr constant"
+        };
         let _ = writeln!(
             out,
-            "\n@d{} = private unnamed_addr constant [{} x i8] c\"{}\", align 1",
+            "\n@d{} = private {kind} [{} x i8] c\"{}\", align {}",
             data.index(),
             object.bytes().len(),
-            Escaped(object.bytes())
+            Escaped(object.bytes()),
+            object.align()
         );
     }
     let mut shapes = Vec::new();
@@ -539,6 +545,7 @@ impl Writer<'_> {
                     | Operation::Store { .. }
                     | Operation::Offset { .. }
                     | Operation::Element { .. }
+                    | Operation::Step { .. }
                     | Operation::Slot { .. } => None,
                 };
             }
@@ -697,7 +704,8 @@ impl Writer<'_> {
             operation @ (Operation::Load { .. }
             | Operation::Store { .. }
             | Operation::Offset { .. }
-            | Operation::Element { .. }) => {
+            | Operation::Element { .. }
+            | Operation::Step { .. }) => {
                 memory::write(self.out, self.body, &self.literals, operation, results);
             }
             Operation::Slot { size, align } => {

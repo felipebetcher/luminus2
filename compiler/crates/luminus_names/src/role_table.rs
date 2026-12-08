@@ -432,7 +432,21 @@ roles! {
     Scalar = "Scalar": "ghost Type" { 0: "function (signed: Bool) -> Scalar" }
         constructors(ScalarKind::<Value>::NAMES),
     // A read and a write of a cell (`language/memory.md`).
-    Allocate = "allocate" known(Known::Allocates),
+    Allocate = "allocate" known(Known::Allocates) row(Row::Allocate),
+    // The heap of C (`language/compilation.md`, Declared functions):
+    // `malloc`, `realloc`, `free` and `memmove`.
+    AllocateArray = "allocate_array": "function (T: linear Type, instance: _ = _, state: _ = _, count: FixedInteger(.Unsigned, .Bits64), fits: _ = _) -> (state: _, made: _)"
+        row(Row::AllocateArray),
+    ResizeArray = "resize_array": "function (T: linear Type = _, n: Natural = _, instance: _ = _, state: _ = _, at: Pointer(Array(T, n)), cells: ghost Array(T, n), count: FixedInteger(.Unsigned, .Bits64), spare: _, access: _ = _, allocation: _ = _, fits: _ = _) -> (state: _, made: _)"
+        row(Row::ResizeArray),
+    Deallocate = "deallocate": "function (T: linear Type = _, instance: _ = _, state: _ = _, at: Pointer(T), access: _ = _, allocation: _ = _) -> (state)"
+        row(Row::Deallocate),
+    DeallocateArray = "deallocate_array": "function (T: linear Type = _, n: Natural = _, instance: _ = _, state: _ = _, at: Pointer(Array(T, n)), access: _ = _, allocation: _ = _) -> (state)"
+        row(Row::DeallocateArray),
+    DeallocateLibc = "deallocate_libc": "function (T: linear Type = _, at: Pointer(T), access: _ = _, allocation: _ = _)"
+        row(Row::DeallocateLibc),
+    MoveArray = "move_array": "function (T: linear Type = _, n: Natural = _, count: FixedInteger(.Unsigned, .Bits64), same: _ = _, cells: ghost Array(T, n) = _, source: Pointer(Array(T, n)), target: Pointer(Array(T, n)), from: _ = _, to: _ = _) -> (from: _, to: _)"
+        row(Row::MoveArray),
     Read = "read": "function (T: free Type = _, at: Pointer(T), content: Content(T) = _, part: Part = _, full: Full(content) = _, access: Access(at, content, part = part) = _) -> (got: T, same: .Initialized(got) == content, access: Access(at, content, part = part))"
         row(Row::Read),
     MoveOut = "move_out": "function (T: linear Type = _, at: Pointer(T), content: Content(T) = _, full: Full(content) = _, access: Access(at, content) = _) -> (got: T, same: .Initialized(got) == content, access: Access(at, .Uninitialized))"
@@ -502,8 +516,10 @@ roles! {
     AtCell = "at_cell": "ghost function (T: linear Type = _, n: Natural = _, at: Pointer(Array(T, n)), i: Natural) -> Pointer(T)",
     AtOffset = "at_offset" known(Known::AtOffset),
     Outer = "outer" known(Known::Outer),
-    Retype = "retype" known(Known::Retype),
-    WithAddress = "with_address" known(Known::WithAddress),
+    Retype = "retype" known(Known::Retype) row(Row::Retype),
+    WithAddress = "with_address" known(Known::WithAddress) row(Row::WithAddress),
+    Slice = "slice": "function (T: linear Type = _, n: Natural = _, at: Pointer(Array(T, n)), from: FixedInteger(.Unsigned, .Bits64), count: FixedInteger(.Unsigned, .Bits64), fits: _ = _) -> (piece: _, same: _)"
+        row(Row::Slice),
     Full = "Full": "ghost function (T: Type = _, content: Content(T)) -> ghost Type",
     // A content shown full opened to `.Initialized` of its value, which
     // the cut of an access by field asks (`language/tokens.md`, Cutting

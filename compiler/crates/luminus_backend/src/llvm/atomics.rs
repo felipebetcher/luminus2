@@ -192,6 +192,7 @@ pub(super) fn write(
         | Operation::Store { .. }
         | Operation::Offset { .. }
         | Operation::Element { .. }
+        | Operation::Step { .. }
         | Operation::Slot { .. } => Ok(()),
     };
 }

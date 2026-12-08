@@ -31,7 +31,7 @@
 (Effects, puts) = std.effects;
 memory = std.memory;
 
-main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
     cell: u64 = 42;
     at = cell.pointer;
     number = memory.address(at);
@@ -47,14 +47,14 @@ main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
     seen = memory.address(at = tagged);
     tag = seen % 2;
     set: natural(tag) == 1 = _;
-    puts(text = "the tag is set");
+    puts(text = "the tag is set"); //~ PRINTS the tag is set
     plain_number = seen - tag;
     (to = back) = memory.with_address(at = tagged, a = plain_number);
     // `back` is `at`: the two steps end at the number that `at` has.
     is_at = memory.moving_back_to_own_number_restores_address(at, tagged_number, plain_number, _, _, _, _, _);
     value = back.dereference;
     match value == 42 {
-        .Yes { puts(text = "the cell is read through the address"); }
+        .Yes { puts(text = "the cell is read through the address"); } //~ PRINTS the cell is read through the address
         .No { puts(text = "the cell holds another value"); }
     };
 };

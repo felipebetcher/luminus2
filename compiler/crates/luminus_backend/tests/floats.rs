@@ -495,7 +495,7 @@ fn program(checks: &[Check], planted: Option<(Row, Row)>) -> luminus_backend::co
             case += 1;
         }
     }
-    written.main(&statements, 1).expect("lowered")
+    written.framed(&statements, 1, None).expect("lowered")
 }
 
 #[test]

@@ -814,6 +814,15 @@ impl Verifier<'_> {
                 self.check(size > 0, Check::Types, "a cell of no byte")?;
                 self.results(results, &[MachineType::Address])
             }
+            Operation::Step { base, bytes } => {
+                self.address(base, at)?;
+                self.check(
+                    self.integer(bytes, at)? == MachineType::Integer(Width::Bits64),
+                    Check::Types,
+                    "an address stepped by what is no word",
+                )?;
+                self.results(results, &[MachineType::Address])
+            }
             Operation::Slot { align, .. } => {
                 self.alignment(align)?;
                 self.results(results, &[MachineType::Address])

@@ -646,7 +646,7 @@ fn program(checks: &[Check], planted: Option<(Row, Row)>) -> luminus_backend::co
             case += 1;
         }
     }
-    written.main(&statements, 2).expect("lowered")
+    written.framed(&statements, 2, None).expect("lowered")
 }
 
 /// The C type of a `Result` of a tuple of one integer and an error of no
@@ -869,7 +869,7 @@ fn a_byte_keeps_its_number_and_an_address_gives_its_number() {
             statements.push((None, written.call(check_decided, &arguments)));
         }
     }
-    let program = written.main(&statements, 6).expect("lowered");
+    let program = written.framed(&statements, 6, None).expect("lowered");
     let c = "#include <stdint.h>\n#include <stdio.h>\n\
              static int checked, failed;\n\
              static int cell;\n\
@@ -1382,7 +1382,7 @@ fn lanes_program(checks: &[Lanes], planted: Option<(Row, Row)>) -> luminus_backe
         }
     }
     let slots = 1 + u32::try_from(wide.len() * 6).expect("few slots");
-    written.main(&statements, slots).expect("lowered")
+    written.framed(&statements, slots, None).expect("lowered")
 }
 
 /// The key a row takes first: the empty record.

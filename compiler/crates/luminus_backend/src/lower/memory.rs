@@ -16,6 +16,14 @@
 //!   is not written: the indices leave one constructor at each copy, and
 //!   the copies do not say which.
 //!
+//! - `index` and `slice` are the address of a cell, `retype` the address
+//!   it is given, and `with_address` the address stepped by the
+//!   difference of the numbers, in its allocation.
+//! - The heap is C's (`compilation.md`, Declared functions): `allocate`
+//!   and `allocate_array` call `malloc`, `resize_array` calls `realloc`,
+//!   the three `deallocate` call `free`, and `move_array` calls
+//!   `memmove`.
+//!
 //! Each access is at the alignment its address is known to have: that
 //! of the type at the address, as the layout gives it, and at an offset
 //! the largest power of two that divides both. So a field of
@@ -25,12 +33,14 @@
 //! a block for each constructor with leaves of each variant in it.
 //! Space: the leaves.
 
+use crate::code::declarations::Symbol;
+use crate::code::function::Overflow;
 use crate::code::function::Value;
-use crate::code::{FunctionBuilder, MachineType, Paused};
+use crate::code::{Binary, BlockWriter, FunctionBuilder, MachineType, NoWrap, Paused, Width};
 use crate::lower::built::number_bits;
 use crate::lower::laid::{Kind, Laid, Laids, Shaped};
 use crate::lower::not_lowered::{Form, NotLowered, waits};
-use luminus_copies::Row;
+use luminus_copies::{CType, Prototype, Row};
 use luminus_structures::Id;
 
 /// What a row of `memory.lus` does to memory.
@@ -46,12 +56,28 @@ pub(super) enum Access {
     WriteAt,
     /// A cell of the frame: `cell`.
     Cell,
-    /// The address of the cell at an index: `index`.
+    /// The address of the cell at an index: `index`; of a range: `slice`.
     Index,
+    /// The address of the allocation of an address at another number:
+    /// `with_address`.
+    WithAddress,
+    /// An address as one of another type: `retype`, no instruction.
+    Retype,
+    /// `malloc` of the bytes of one cell, or of `count` cells, a count
+    /// whose bytes pass 2^64 asked as `SIZE_MAX`, which no `malloc` gives.
+    Allocate { array: bool },
+    /// `realloc` of an array to `count` cells, and of at least one byte:
+    /// C leaves `realloc` of no byte to each library, which may free the
+    /// block and give a null, where the text keeps the block.
+    Resize,
+    /// `free` of an address.
+    Free,
+    /// `memmove` of `count` cells from the second address to the third.
+    Move,
 }
 
 /// The row of each access.
-const ROWS: [(Row, Access); 8] = [
+const ROWS: [(Row, Access); 18] = [
     (Row::Read, Access::Read),
     (Row::MoveOut, Access::Read),
     (Row::Write, Access::Write),
@@ -60,6 +86,16 @@ const ROWS: [(Row, Access); 8] = [
     (Row::WriteAt, Access::WriteAt),
     (Row::Cell, Access::Cell),
     (Row::Index, Access::Index),
+    (Row::Slice, Access::Index),
+    (Row::WithAddress, Access::WithAddress),
+    (Row::Retype, Access::Retype),
+    (Row::Allocate, Access::Allocate { array: false }),
+    (Row::AllocateArray, Access::Allocate { array: true }),
+    (Row::ResizeArray, Access::Resize),
+    (Row::Deallocate, Access::Free),
+    (Row::DeallocateArray, Access::Free),
+    (Row::DeallocateLibc, Access::Free),
+    (Row::MoveArray, Access::Move),
 ];
 
 impl Access {
@@ -73,6 +109,34 @@ impl Access {
     /// Whether the last operand is the value written, of the type `T`.
     pub(super) fn writes(self) -> bool {
         matches!(self, Self::Write | Self::WriteAt)
+    }
+
+    /// The C function an access calls (`compilation.md`, Declared
+    /// functions), at the prototype C gives it.
+    pub(super) fn c_function(self) -> Option<(&'static [u8], Prototype)> {
+        const SIZE: CType = CType::Number {
+            bytes: 8,
+            signed: false,
+        };
+        let (name, parameters, result): (&[u8], Vec<CType>, _) = match self {
+            Self::Allocate { .. } => (b"malloc", vec![SIZE], Some(CType::Address)),
+            Self::Resize => (b"realloc", vec![CType::Address, SIZE], Some(CType::Address)),
+            Self::Free => (b"free", vec![CType::Address], None),
+            Self::Move => (
+                b"memmove",
+                vec![CType::Address, CType::Address, SIZE],
+                Some(CType::Address),
+            ),
+            Self::Read
+            | Self::Write
+            | Self::ReadAt
+            | Self::WriteAt
+            | Self::Cell
+            | Self::Index
+            | Self::WithAddress
+            | Self::Retype => return None,
+        };
+        Some((name, Prototype::new(parameters, None, result)))
     }
 
     /// Whether the address is of a cell at an index of an array: the
@@ -92,12 +156,86 @@ pub(super) fn access(
     laids: &Laids,
     (access, element, (size, align)): (Access, Id<Laid>, (u64, u64)),
     given: &[Id<Value>],
+    symbol: Option<Id<Symbol>>,
 ) -> Result<(Paused, Vec<Id<Value>>), NotLowered> {
     let short = NotLowered::Fault("an access of memory short of an operand");
-    if access == Access::Cell {
-        let mut writer = builder.resume(paused);
-        let address = writer.slot(size, align_word(align)?);
-        return Ok((writer.pause(), vec![address]));
+    let operand = |place: usize| given.get(place).copied().ok_or(short.clone());
+    let called = |writer: &mut BlockWriter<'_, '_>, arguments: &[Id<Value>]| {
+        let symbol = symbol.ok_or(NotLowered::Fault("a row of the heap with no C symbol"))?;
+        Ok::<_, NotLowered>(
+            writer
+                .call_symbol(symbol, arguments)
+                .iter()
+                .collect::<Vec<_>>(),
+        )
+    };
+    let word = MachineType::Integer(Width::Bits64);
+    match access {
+        Access::Retype => return Ok((paused, vec![operand(0)?])),
+        Access::Cell
+        | Access::WithAddress
+        | Access::Allocate { .. }
+        | Access::Resize
+        | Access::Free
+        | Access::Move => {
+            let mut writer = builder.resume(paused);
+            let results = match access {
+                Access::Cell => vec![writer.slot(size, align_word(align)?)],
+                Access::WithAddress => {
+                    // A byte offset by the difference of the numbers.
+                    let at = operand(0)?;
+                    let number = writer.number_of_address(at);
+                    let by = writer.binary(
+                        Binary::Difference(NoWrap {
+                            unsigned: false,
+                            signed: false,
+                        }),
+                        operand(1)?,
+                        number,
+                    );
+                    vec![writer.step(at, by)]
+                }
+                Access::Allocate { array } => {
+                    let bytes = if array {
+                        bytes_asked(&mut writer, operand(0)?, size)?
+                    } else {
+                        writer.constant(word, size)
+                    };
+                    called(&mut writer, &[bytes])?
+                }
+                Access::Resize => {
+                    let bytes = bytes_asked(&mut writer, operand(1)?, size)?;
+                    let one = writer.constant(word, 1);
+                    let bytes = writer.binary(Binary::Maximum { signed: false }, bytes, one);
+                    called(&mut writer, &[operand(0)?, bytes])?
+                }
+                Access::Free => {
+                    called(&mut writer, &[operand(0)?])?;
+                    Vec::new()
+                }
+                Access::Move => {
+                    // The cells exist, so their bytes are below 2^64.
+                    let size = writer.constant(word, size);
+                    let fits = NoWrap {
+                        unsigned: true,
+                        signed: false,
+                    };
+                    let bytes = writer.binary(Binary::Product(fits), operand(0)?, size);
+                    called(&mut writer, &[operand(2)?, operand(1)?, bytes])?;
+                    Vec::new()
+                }
+                Access::Read
+                | Access::Write
+                | Access::ReadAt
+                | Access::WriteAt
+                | Access::Index
+                | Access::Retype => {
+                    return Err(NotLowered::Fault("an access of memory as a call"));
+                }
+            };
+            return Ok((writer.pause(), results));
+        }
+        Access::Read | Access::Write | Access::ReadAt | Access::WriteAt | Access::Index => {}
     }
     let base = *given.first().ok_or(short.clone())?;
     let (paused, place, rest) = if access.indexed() {
@@ -127,8 +265,32 @@ pub(super) fn access(
             let paused = store(builder, paused, laids, element, place, rest)?;
             Ok((paused, Vec::new()))
         }
-        Access::Index | Access::Cell => Ok((paused, vec![place.address])),
+        Access::Index => Ok((paused, vec![place.address])),
+        Access::Cell
+        | Access::Retype
+        | Access::WithAddress
+        | Access::Allocate { .. }
+        | Access::Resize
+        | Access::Free
+        | Access::Move => Err(NotLowered::Fault("an access of memory of no load or store")),
     }
+}
+
+/// The bytes of `count` cells of `size` bytes, or `SIZE_MAX` where they
+/// pass 2^64, which no allocation gives.
+fn bytes_asked(
+    writer: &mut BlockWriter<'_, '_>,
+    count: Id<Value>,
+    size: u64,
+) -> Result<Id<Value>, NotLowered> {
+    let word = MachineType::Integer(Width::Bits64);
+    let size = writer.constant(word, size);
+    let product = writer.overflowing(Overflow::Product, false, count, size);
+    let (Some(bytes), Some(over)) = (product.get(0), product.get(1)) else {
+        return Err(NotLowered::Fault("a product of no two results"));
+    };
+    let most = writer.constant(word, u64::MAX);
+    Ok(writer.choose(over, most, bytes))
 }
 
 /// An address and the alignment it is known to have.

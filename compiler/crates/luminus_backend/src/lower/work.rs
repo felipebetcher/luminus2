@@ -102,6 +102,7 @@ pub(super) enum Work {
         element: Id<Laid>,
         arguments: usize,
         laid: Option<Id<Laid>>,
+        symbol: Option<Id<Symbol>>,
     },
     /// End the process: call `exit` with the status the last value is.
     End {

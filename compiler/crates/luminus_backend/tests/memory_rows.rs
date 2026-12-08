@@ -580,7 +580,10 @@ fn a_write_of_a_value_with_no_tag_waits() {
     });
     let erased = [written.erased(), written.erased()];
     let call = written.call(write, &[erased[0], address, erased[1], value]);
-    let refused = written.main(&[(None, call)], 0).err().expect("refused");
+    let refused = written
+        .framed(&[(None, call)], 0, None)
+        .err()
+        .expect("refused");
     assert!(
         matches!(
             refused,

@@ -57,10 +57,7 @@ impl Written {
         keys: &[u32],
         types: &[TypeArgument],
     ) -> Id<Declared> {
-        let owner = Owner {
-            block: None,
-            member: self.builder.reserve(),
-        };
+        let owner = self.owner();
         self.implementations.push(implementation);
         self.copies.declared_function(Declared {
             owner,
@@ -68,6 +65,15 @@ impl Written {
             keys: keys.to_vec(),
             types: types.to_vec(),
         })
+    }
+
+    /// A member of no block, as a declared function or a static cell of
+    /// the library has.
+    pub(crate) fn owner(&mut self) -> Owner {
+        Owner {
+            block: None,
+            member: self.builder.reserve(),
+        }
     }
 
     /// A number, its magnitude in words of 32 bits from the lowest.
@@ -92,17 +98,8 @@ impl Written {
     }
 
     /// `main` of these statements, each bound to its slot or to none,
-    /// giving nothing in the program; lowered.
-    pub(crate) fn main(
-        self,
-        statements: &[(Option<Slot>, Id<Node>)],
-        slots: u32,
-    ) -> Result<Program, NotLowered> {
-        self.framed(statements, slots, None)
-    }
-
-    /// `main` as `main` writes it, with the layout of each slot where a
-    /// frame is given.
+    /// giving nothing in the program, with the layout of each slot where
+    /// a frame is given; lowered.
     pub(crate) fn framed(
         mut self,
         statements: &[(Option<Slot>, Id<Node>)],

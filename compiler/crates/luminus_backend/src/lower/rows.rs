@@ -546,7 +546,17 @@ pub(super) fn instruction(
             | Row::MoveOutAt
             | Row::WriteAt
             | Row::Cell
-            | Row::Index,
+            | Row::Index
+            | Row::Slice
+            | Row::WithAddress
+            | Row::Retype
+            | Row::Allocate
+            | Row::AllocateArray
+            | Row::ResizeArray
+            | Row::Deallocate
+            | Row::DeallocateArray
+            | Row::DeallocateLibc
+            | Row::MoveArray,
             _,
         ) => {
             return Err("a row that is no instruction of scalars as one");

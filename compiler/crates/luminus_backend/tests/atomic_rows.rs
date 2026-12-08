@@ -365,7 +365,7 @@ fn program(checks: &[Check], planted: Option<(u32, u32)>) -> luminus_backend::co
             }
         }
     }
-    written.main(&statements, 3).expect("lowered")
+    written.framed(&statements, 3, None).expect("lowered")
 }
 
 #[test]

@@ -44,10 +44,11 @@ use crate::code::{
     Width, define,
 };
 use luminus_copies::{Callee, Copies, Copy, Implementation, Node};
-use luminus_structures::{Id, Map, strongly_connected};
+use luminus_structures::{Id, Map, Set, strongly_connected};
 
 mod body;
 mod built;
+mod image;
 mod laid;
 mod memory;
 mod not_lowered;
@@ -81,6 +82,7 @@ pub fn lower(
     let Reached {
         order: reached,
         calls,
+        data: reached_data,
     } = reached(copies, main)?;
     let conventions = conventions(&calls);
     let int = MachineType::Integer(Width::Bits32);
@@ -106,10 +108,21 @@ pub fn lower(
         });
         functions.insert(copy, function);
     }
+    let mut cells = Map::default();
+    for &data in &reached_data {
+        let cell = copies.data(data);
+        let (Some(layout), Some(value)) = (cell.layout, cell.value) else {
+            return Err(waits(Form::DataNotLaid));
+        };
+        let bytes = image::image(copies, &mut laids, layout, value)?;
+        let (_, align) = copies.layouts().size_and_align(layout);
+        cells.insert(data, program.cell(&bytes, align));
+    }
     let around = body::Around {
         copies,
         runs: &runs,
         functions: &functions,
+        cells: &cells,
     };
     {
         let (builder, start) =
@@ -160,10 +173,12 @@ pub fn lower(
 }
 
 /// The copies `main` reaches, `main` first, each once in the order met,
-/// and the calls of each, by their places in that order.
+/// the calls of each, by their places in that order, and the static cells
+/// they read, each once.
 struct Reached {
     order: Vec<Id<Copy>>,
     calls: Vec<Vec<usize>>,
+    data: Vec<Id<luminus_copies::Data>>,
 }
 
 fn reached(copies: &Copies, main: Id<Copy>) -> Result<Reached, NotLowered> {
@@ -171,6 +186,8 @@ fn reached(copies: &Copies, main: Id<Copy>) -> Result<Reached, NotLowered> {
     let mut place: Map<Id<Copy>, usize> = Map::default();
     place.insert(main, 0);
     let mut calls: Vec<Vec<usize>> = Vec::new();
+    let mut data = Vec::new();
+    let mut data_met: Set<Id<luminus_copies::Data>> = Set::default();
     let mut next = 0;
     while let Some(&copy) = order.get(next) {
         let body = copies
@@ -192,12 +209,17 @@ fn reached(copies: &Copies, main: Id<Copy>) -> Result<Reached, NotLowered> {
                 });
                 called.push(found);
             }
+            if let Node::Data(cell) = read
+                && data_met.insert(cell)
+            {
+                data.push(cell);
+            }
             parts(copies, read, &mut nodes);
         }
         calls.push(called);
         next += 1;
     }
-    Ok(Reached { order, calls })
+    Ok(Reached { order, calls, data })
 }
 
 /// Pushes the nodes a node holds.

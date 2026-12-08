@@ -1121,7 +1121,7 @@ public at_cell = ghost function (T: linear Type = _, n: Natural = _, at: Pointer
 public external index: function (T: linear Type = _, n: Natural = _, at: Pointer(Array(T, n)), i: u64, inside: i < n = _)
     -> (cell: Pointer(T), same: Equal(cell, at_cell(at, i)));
 
-#[operation_on_values]
+#[role(slice), operation_on_values]
 public external slice: function (
     T: linear Type = _,
     n: Natural = _,
@@ -1502,6 +1502,7 @@ public fractional_of_allocation = tracked function (T: Type, at: Pointer(T), by:
 public external allocate: function (T: linear Type, instance: Name = _, state: Heap(instance = instance) = _, fits: Unit = _)
     -> (state, made: Option((at: Pointer(T), access: Access(at, .Uninitialized), allocation: Allocation(at))));
 
+#[role(allocate_array)]
 public external allocate_array: function (T: linear Type, instance: Name = _, state: Heap(instance = instance) = _, count: u64, fits: Unit = _)
     -> (
         state,
@@ -1516,6 +1517,7 @@ public external allocate_array: function (T: linear Type, instance: Name = _, st
 // cells at an address `to`, with the prefix that was kept and the cells that
 // were added .Uninitialized. When it cannot, the access and the Allocation of `at` come
 // back as they were, and the caller decides.
+#[role(resize_array)]
 public external resize_array: function (
     T: linear Type = _,
     n: Natural = _,
@@ -1548,6 +1550,7 @@ public external resize_array: function (
 // .Uninitialized is asked, so a cell of copyable data is freed as it is, and a cell
 // that holds a value used once is not freed. deallocate_array asks every cell of its
 // array .Uninitialized.
+#[role(deallocate)]
 public external deallocate: function (
     T: linear Type = _,
     instance: Name = _,
@@ -1557,6 +1560,7 @@ public external deallocate: function (
     allocation: Allocation(at) = _,
 ) -> (state);
 
+#[role(deallocate_array)]
 public external deallocate_array: function (
     T: linear Type = _,
     n: Natural = _,
@@ -1569,6 +1573,7 @@ public external deallocate_array: function (
 
 // C's `free`, for memory that an `external` of C gave with an Allocation(at, libc).
 // It takes no Heap: the memory is not malloc's to count.
+#[role(deallocate_libc)]
 public external deallocate_libc: function (
     T: linear Type = _,
     at: Pointer(T),
@@ -1579,6 +1584,7 @@ public external deallocate_libc: function (
 // memmove of `count` cells into an array that is .Uninitialized, so nothing in the
 // target is overwritten. It leaves the source .Uninitialized: the values moved. The
 // two arrays are whole arrays or ranges that `slice` gave.
+#[role(move_array)]
 public external move_array: function (
     T: linear Type = _,
     n: Natural = _,

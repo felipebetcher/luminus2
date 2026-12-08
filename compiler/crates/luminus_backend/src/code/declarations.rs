@@ -136,15 +136,26 @@ impl Symbol {
     }
 }
 
-/// An object of read-only data: a constant or a string literal, once by
-/// its bytes.
+/// An object of data: read-only, a text once by its bytes; or a static
+/// cell, which the program writes, one object for each, at the alignment
+/// of its type.
 pub struct Data {
     pub(super) bytes: Vec<u8>,
+    pub(super) align: u64,
+    pub(super) writable: bool,
 }
 
 impl Data {
     pub(crate) fn bytes(&self) -> &[u8] {
         &self.bytes
+    }
+
+    pub(crate) fn align(&self) -> u64 {
+        self.align
+    }
+
+    pub(crate) fn writable(&self) -> bool {
+        self.writable
     }
 }
 

@@ -59,6 +59,12 @@ pub(super) fn write(
             operand(base),
             operand(index)
         ),
+        Operation::Step { base, bytes } => writeln!(
+            out,
+            "  %v{result} = getelementptr i8, ptr {}, i64 {}",
+            operand(base),
+            operand(bytes)
+        ),
         Operation::Slot { .. }
         | Operation::Constant { .. }
         | Operation::DataAddress(_)

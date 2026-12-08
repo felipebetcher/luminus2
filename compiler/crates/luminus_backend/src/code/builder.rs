@@ -680,6 +680,11 @@ impl BlockWriter<'_, '_> {
         )
     }
 
+    /// An address stepped by a number of bytes (`Operation::Step`).
+    pub(crate) fn step(&mut self, base: Id<Value>, bytes: Id<Value>) -> Id<Value> {
+        self.one(Operation::Step { base, bytes }, MachineType::Address)
+    }
+
     /// A cell of the frame (`Operation::Slot`).
     pub(crate) fn slot(&mut self, size: u64, align: u32) -> Id<Value> {
         self.one(Operation::Slot { size, align }, MachineType::Address)

@@ -1,0 +1,176 @@
+//! The bytes of a constant value at its layout, as a static cell holds
+//! them before the program runs (`language/compilation.md`, Values): each
+//! leaf at its offset, the tag of a variant of the tag shape, the niche
+//! number of a constructor that is not held, and zero in every other
+//! byte. The leaves and their offsets are those the loads and stores
+//! read (`laid.rs`), so a cell holds what a write of its value would
+//! leave. Every target is little-endian (`target.rs`).
+//!
+//! A value is a number, a tuple, a constructor or the items of an array,
+//! each of them closed: an address in a constant waits on its
+//! relocation.
+//!
+//! Time: O(the nodes of the value + the bytes of the cell). Space: the
+//! bytes, and a stack of the parts not yet laid.
+
+use crate::code::types::MachineType;
+use crate::lower::built::{bits, number_bits, number_of};
+use crate::lower::laid::{Kind, Laids, Shaped};
+use crate::lower::not_lowered::{Form, NotLowered, waits};
+use luminus_copies::{Copies, Layout, List, Node};
+use luminus_structures::Id;
+
+/// A part of the value still to lay: a node at its shape, or the fields
+/// of a record, each at the offset of the record.
+enum Pending {
+    Value(Id<Node>, Id<crate::lower::laid::Laid>, u64),
+    Fields(List, Id<crate::lower::laid::Laid>, u64),
+}
+
+/// The bytes of `value` at `layout`.
+pub(super) fn image(
+    copies: &Copies,
+    laids: &mut Laids,
+    layout: Id<Layout>,
+    value: Id<Node>,
+) -> Result<Vec<u8>, NotLowered> {
+    let (size, _) = copies.layouts().size_and_align(layout);
+    let laid = laids.of_layout(copies.layouts(), layout)?;
+    let size = usize::try_from(size).map_err(|_| waits(Form::Memory))?;
+    let mut bytes = vec![0; size];
+    let mut pending = vec![Pending::Value(value, laid, 0)];
+    while let Some(part) = pending.pop() {
+        match part {
+            Pending::Fields(fields, laid, offset) => {
+                let Shaped::Record(parts) = &laids.get(laid).shape else {
+                    return Err(NotLowered::Fault("the fields of no record"));
+                };
+                let fields = copies.items(fields);
+                if fields.len() != parts.len() {
+                    return Err(NotLowered::Fault("a record of another count of fields"));
+                }
+                for (&field, part) in fields.iter().zip(parts) {
+                    if let Some(part) = part {
+                        pending.push(Pending::Value(field, part.laid, offset + part.offset));
+                    }
+                }
+            }
+            Pending::Value(node, laid, offset) => {
+                let shaped = laids.get(laid);
+                match (&shaped.shape, copies.read(node)) {
+                    (
+                        Shaped::Scalar,
+                        Node::Number {
+                            negative,
+                            magnitude,
+                        },
+                    ) => {
+                        let [leaf] = shaped.leaves[..] else {
+                            return Err(NotLowered::Fault("a scalar of other than one leaf"));
+                        };
+                        let number = bits(copies.words(magnitude), negative, leaf)?;
+                        put(&mut bytes, offset, leaf, number)?;
+                    }
+                    (Shaped::Record(_), Node::Tuple(fields))
+                    | (
+                        Shaped::Record(_),
+                        Node::Constructed {
+                            constructor: 0,
+                            fields,
+                        },
+                    ) => pending.push(Pending::Fields(fields, laid, offset)),
+                    (
+                        Shaped::Variant { kind, constructors },
+                        Node::Constructed {
+                            constructor,
+                            fields,
+                        },
+                    ) => {
+                        let place = constructor as usize;
+                        let chosen = constructors
+                            .get(place)
+                            .ok_or(NotLowered::Fault("a constructor its type does not have"))?;
+                        match *kind {
+                            Kind::Tagged => {
+                                let tag = shaped.leaves[0];
+                                put(
+                                    &mut bytes,
+                                    offset + shaped.offsets[0],
+                                    tag,
+                                    number_bits(place as u128, tag)?,
+                                )?;
+                            }
+                            Kind::Niche { leaf, held, low } if place != held => {
+                                let niche = shaped.leaves[leaf];
+                                let rank = if place < held { place } else { place - 1 };
+                                let number = number_bits(low + rank as u128, niche)?;
+                                put(&mut bytes, offset + shaped.offsets[leaf], niche, number)?;
+                            }
+                            Kind::Niche { .. } | Kind::Untagged => {}
+                        }
+                        pending.push(Pending::Fields(
+                            fields,
+                            chosen.record,
+                            offset + chosen.start,
+                        ));
+                    }
+                    (
+                        &Shaped::Array {
+                            element,
+                            count,
+                            size,
+                        },
+                        Node::Items(items),
+                    ) => {
+                        let items = copies.items(items);
+                        if items.len() as u64 != count {
+                            return Err(NotLowered::Fault(
+                                "an array of another length than its type",
+                            ));
+                        }
+                        let mut at = offset;
+                        for &item in items {
+                            pending.push(Pending::Value(item, element, at));
+                            at += size;
+                        }
+                    }
+                    (
+                        &Shaped::Array {
+                            element,
+                            count,
+                            size,
+                        },
+                        Node::Repeated { item, count: times },
+                    ) => {
+                        if number_of(copies.words(times))? != count {
+                            return Err(NotLowered::Fault(
+                                "an array of another length than its type",
+                            ));
+                        }
+                        for cell in 0..count {
+                            pending.push(Pending::Value(item, element, offset + cell * size));
+                        }
+                    }
+                    _ => return Err(waits(Form::DataNotLaid)),
+                }
+            }
+        }
+    }
+    Ok(bytes)
+}
+
+/// The low bytes of `number`, as many as a leaf of its type has, at
+/// `offset`.
+fn put(bytes: &mut [u8], offset: u64, leaf: MachineType, number: u64) -> Result<(), NotLowered> {
+    let width = leaf
+        .bytes()
+        .and_then(|width| usize::try_from(width).ok())
+        .filter(|&width| width <= 8)
+        .ok_or(waits(Form::DataNotLaid))?;
+    let start = usize::try_from(offset).map_err(|_| waits(Form::Memory))?;
+    let place = bytes
+        .get_mut(start..start + width)
+        .ok_or(NotLowered::Fault("a leaf past the bytes of its cell"))?;
+    place.copy_from_slice(&number.to_le_bytes()[..width]);
+    Ok(())
+}

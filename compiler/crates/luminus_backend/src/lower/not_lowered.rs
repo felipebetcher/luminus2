@@ -35,8 +35,14 @@ pub enum Form {
     UntaggedMatch,
     /// A function written in a body, a function value, or a call of one.
     FunctionValue,
-    /// The address of a field of a cell, or a list or an array as a value.
+    /// A list or an array as a value past the leaves a value holds.
     Memory,
+    /// The address of a field in a cell, whose layout the copies do not
+    /// give at the address.
+    FieldAddress,
+    /// A static cell whose value is no number, tuple, constructor or
+    /// array of them, or holds an address.
+    DataNotLaid,
     /// A constant argument of `text_address` not written as its bytes.
     TextNotBytes,
     /// A `main` whose copy has a binder or a result in the program.
@@ -109,8 +115,18 @@ impl Form {
                 "B.9",
             ),
             Self::Memory => (
-                "the address of a field, or a list or an array as a value",
+                "a list or an array as a value past the leaves a value holds",
                 "memory.md",
+                "B.10",
+            ),
+            Self::FieldAddress => (
+                "the address of a field in a cell, whose layout the copies do not give at the address",
+                "memory.md",
+                "B.10",
+            ),
+            Self::DataNotLaid => (
+                "a static cell whose value is no number, tuple, constructor or array of them, or holds an address",
+                "compilation.md#values",
                 "B.10",
             ),
             Self::TextNotBytes => (

@@ -112,7 +112,7 @@ impl Program {
         id
     }
 
-    /// The object of these bytes, one for each run of bytes.
+    /// The read-only object of these bytes, one for each run of bytes.
     pub fn data(&mut self, bytes: &[u8]) -> Id<Data> {
         let hash = hash_bytes(bytes);
         let data = &self.data;
@@ -121,9 +121,21 @@ impl Program {
         }
         let id = self.data.push(Data {
             bytes: bytes.to_vec(),
+            align: 1,
+            writable: false,
         });
         self.data_bytes.insert(hash, id);
         id
+    }
+
+    /// A static cell of these bytes at first, its own object, at an
+    /// alignment.
+    pub(crate) fn cell(&mut self, bytes: &[u8], align: u64) -> Id<Data> {
+        self.data.push(Data {
+            bytes: bytes.to_vec(),
+            align,
+            writable: true,
+        })
     }
 
     /// A function, with no body yet.

@@ -44,7 +44,7 @@
 //! the values waiting, and the work waiting.
 
 use crate::code::Paused;
-use crate::code::declarations::Function;
+use crate::code::declarations::{Data, Function, Symbol};
 use crate::code::function::{Block, Value};
 use crate::code::{BlockWriter, FunctionBuilder, MachineType, NoWrap, Width};
 use crate::lower::built::{Built, Given, bits, given_leaves, number_bits, number_of};
@@ -63,6 +63,8 @@ pub(super) struct Around<'a> {
     pub(super) runs: &'a [Runs],
     /// The function of each copy but `main`'s.
     pub(super) functions: &'a Map<Id<Copy>, Id<Function>>,
+    /// The object of each static cell the copies reach.
+    pub(super) cells: &'a Map<Id<luminus_copies::Data>, Id<Data>>,
 }
 
 /// What a walk leaves: the builder, the block open at the end of the
@@ -281,7 +283,8 @@ impl<'a, 'program> Walk<'a, 'program> {
                 element,
                 arguments,
                 laid,
-            } => self.memory(access, layout, element, arguments, laid),
+                symbol,
+            } => self.memory((access, symbol), layout, element, arguments, laid),
             Work::End { symbol } => {
                 let status = leaves(vec![self.take_one()?]);
                 let [status] = status[..] else {
@@ -357,7 +360,7 @@ impl<'a, 'program> Walk<'a, 'program> {
     /// An access of memory: the leaves it gives, laid at its result.
     fn memory(
         &mut self,
-        access: Access,
+        (access, symbol): (Access, Option<Id<Symbol>>),
         layout: Id<luminus_copies::Layout>,
         element: Id<Laid>,
         arguments: usize,
@@ -375,6 +378,7 @@ impl<'a, 'program> Walk<'a, 'program> {
             self.laids,
             (access, element, measure),
             &given,
+            symbol,
         )?;
         let mut writer = self.builder.resume(paused);
         let results = if access.writes() {
@@ -590,8 +594,17 @@ impl<'a, 'program> Walk<'a, 'program> {
                 self.work
                     .push(Work::Lower(item, Expect::Laid(element), Exit::Push));
             }
-            Node::FieldAddress { .. } | Node::Data(_) => {
-                return Err(waits(Form::Memory));
+            Node::FieldAddress { .. } => return Err(waits(Form::FieldAddress)),
+            Node::Data(data) => {
+                let cell = *self
+                    .around
+                    .cells
+                    .get(&data)
+                    .ok_or(NotLowered::Fault("a static cell not laid"))?;
+                let mut writer = self.writer()?;
+                let address = writer.data_address(cell);
+                self.current = Some(writer.pause());
+                self.push(vec![address], None);
             }
             Node::Code(_) | Node::CallValue { .. } | Node::Function { .. } => {
                 return Err(waits(Form::FunctionValue));
@@ -902,6 +915,7 @@ impl<'a, 'program> Walk<'a, 'program> {
                 row,
                 prototype,
                 types,
+                symbol,
                 ..
             }) if let Some(access) = Access::of(*row) => {
                 let layout = types.first().copied().flatten().ok_or(NotLowered::Fault(
@@ -921,6 +935,7 @@ impl<'a, 'program> Walk<'a, 'program> {
                     element,
                     arguments: given.len(),
                     laid,
+                    symbol: *symbol,
                 });
                 let last = given.len().checked_sub(1);
                 for (place, &argument) in given.iter().enumerate().rev() {

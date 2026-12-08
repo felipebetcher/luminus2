@@ -36,7 +36,7 @@ fn lowered(
     slots: u32,
 ) -> Result<String, NotLowered> {
     written
-        .main(statements, slots)
+        .framed(statements, slots, None)
         .map(|program| text_of_program(&program))
 }
 
@@ -59,8 +59,8 @@ fn main_that_says_hello_twice_lays_one_datum() {
     assert_eq!(
         text,
         "symbol puts(address) -> (i32)\n\
-         data d0 = \"hello\\x00\"\n\
-         data d1 = \"world\\x00\"\n\
+         data d0 = \"hello\\x00\", align 1\n\
+         data d1 = \"world\\x00\", align 1\n\
          \n\
          function main() -> (i32) c {\n\
          b0():\n  \

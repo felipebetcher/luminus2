@@ -29,13 +29,13 @@ bump = function (
     mutable counter.dereference = counter.dereference + 1;
 };
 
-main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
     bump();
     bump();
     bump();
     count = counter.dereference;
     match count == 3 {
-        .Yes { puts(text = "the counter is 3"); }
+        .Yes { puts(text = "the counter is 3"); } //~ PRINTS the counter is 3
         .No { puts(text = "the counter is wrong"); }
     };
 };

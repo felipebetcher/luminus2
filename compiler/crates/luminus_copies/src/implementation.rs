@@ -144,6 +144,22 @@ pub enum Row {
     WriteAt,
     Cell,
     Index,
+    /// The address of a range of an array, an addition like `Index`; the
+    /// address at another number of the allocation of an address; and an
+    /// address as one of another type, which is no instruction.
+    Slice,
+    WithAddress,
+    Retype,
+    /// The heap: `malloc` of one cell and of an array, `realloc`, `free`
+    /// of a cell, of an array and of what C gave, and `memmove` of an
+    /// array.
+    Allocate,
+    AllocateArray,
+    ResizeArray,
+    Deallocate,
+    DeallocateArray,
+    DeallocateLibc,
+    MoveArray,
 }
 
 /// How a declared function runs.

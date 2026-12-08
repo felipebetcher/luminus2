@@ -504,6 +504,7 @@ impl Scalars<'_> {
             | Operation::Store { .. }
             | Operation::Offset { .. }
             | Operation::Element { .. }
+            | Operation::Step { .. }
             | Operation::Slot { .. } => return,
         };
         let _ = writeln!(self.out, "  %v{result} = {line}");

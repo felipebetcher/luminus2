@@ -54,11 +54,13 @@ fn write_program(program: &Program, out: &mut String) -> fmt::Result {
         let Some(object) = program.data_of(data) else {
             continue;
         };
+        let kind = if object.writable() { "cell" } else { "data" };
         writeln!(
             out,
-            "data d{} = \"{}\"",
+            "{kind} d{} = \"{}\", align {}",
             data.index(),
-            object.bytes().escape_ascii()
+            object.bytes().escape_ascii(),
+            object.align()
         )?;
     }
     for function in program.functions() {
@@ -531,6 +533,9 @@ fn write_operation(
             write!(out, "element v{} v{} {size}", base.index(), index.index())
         }
         Operation::Slot { size, align } => write!(out, "slot {size} align {align}"),
+        Operation::Step { base, bytes } => {
+            write!(out, "step v{} by v{}", base.index(), bytes.index())
+        }
     }
 }
 
