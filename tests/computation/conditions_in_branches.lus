@@ -1,0 +1,34 @@
+// theory.md, Rules of computation: a condition of a rule is decided over
+// the hypotheses of its goal, and a goal split by cases is asked again in
+// each branch, its conditions with it (proofs.md, Decided holes). An
+// answer found before the split holds in each branch, which only adds a
+// hypothesis; one found in a branch holds in that branch alone.
+external level: function (n: Natural) -> Natural;
+external level_low_proved: function (n: Natural, low: n < 5) -> Equal(level(n), 0);
+external level_high_proved: function (n: Natural, high: 5 <= n) -> Equal(level(n), 1);
+level_low = function (n: Natural, low: n < 5) -> Computes(level(n), 0) { level_low_proved(n, low) };
+level_high = function (n: Natural, high: 5 <= n) -> Computes(level(n), 1) { level_high_proved(n, high) };
+external size: function (m: Natural) -> Natural;
+external size_big_proved: function (m: Natural, big: 10 <= m) -> Equal(size(m), 2);
+external size_small_proved: function (m: Natural, small: m < 3) -> Equal(size(m), 0);
+size_big = function (m: Natural, big: 10 <= m) -> Computes(size(m), 2) { size_big_proved(m, big) };
+size_small = function (m: Natural, small: m < 3) -> Computes(size(m), 0) { size_small_proved(m, small) };
+// `10 <= m` is proved and `m < 3` refuted before the goal is split on
+// `n < 5`, and each branch needs the rule the first gives.
+both_branches = function (n: Natural, m: Natural, big: 10 <= m) -> level(n) + size(m) <= 3 { _ }; //~ RULE theory.md#conversion-and-equality/rules-of-computation
+// `5 <= n` is refuted in the branch where `n < 5`, and proved in the
+// other, which needs it.
+in_one_branch = function (n: Natural) -> level(n) <= 1 { _ };
+// `n < 5` is proved in the branch where it holds, and refuted in the
+// other, where the goal fails.
+fails_in_one_branch = function (n: Natural) -> level(n) <= 0 { _ }; //~ ERROR LUS3001
+// A condition refuted above a branch whose hypotheses contradict those
+// above it is proved there, as anything is: the branch reads the rule it
+// gives, as it would with nothing found above it.
+external shift: function (n: Natural) -> Natural;
+external shift_proved: function (n: Natural) -> Equal(shift(n), n + 1);
+shift_is_next = function (n: Natural) -> Computes(shift(n), n + 1) { shift_proved(n) };
+external wrap: function (n: Natural) -> Natural;
+external wrap_big_proved: function (n: Natural, big: 10 <= n) -> Equal(wrap(n), 0);
+wrap_big = function (n: Natural, big: 10 <= n) -> Computes(wrap(n), 0) { wrap_big_proved(n, big) };
+refuted_above = function (n: Natural, big: 10 <= n) -> Equal(wrap(shift(n)), 0) { _ };

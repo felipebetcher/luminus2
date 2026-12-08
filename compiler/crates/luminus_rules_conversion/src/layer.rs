@@ -71,6 +71,13 @@ pub trait ConversionReads<'s>: ReadsWork<'s> {
         self.state().region().in_force(refinement)
     }
 
+    /// Where the locals made so far end: a local made later is made since
+    /// it (`Local::made_since`). O(1).
+    #[must_use]
+    fn locals_made(&self) -> crate::value::LocalsMade {
+        self.state().region().locals_made()
+    }
+
     /// The unknown the first pair of a blocked answer waits on
     /// (`ConversionKept::first_waits_on`). O(the nodes above that pair).
     #[must_use]

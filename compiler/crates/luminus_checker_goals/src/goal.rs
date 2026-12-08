@@ -153,18 +153,27 @@ fn named(
     steps: &mut Vec<ProofStep>,
 ) -> Result<Value, Answer> {
     match answer {
-        Answer::Proved(proof) => {
-            let value = proof.placed(steps);
-            let named = check.writing().proof_binder(type_);
-            steps.push(ProofStep {
-                type_: ProofPart::Value(type_),
-                value,
-                names: Some(named),
-            });
-            Ok(Value::local(named))
-        }
+        Answer::Proved(proof) => Ok(named_proof(check, type_, proof, steps)),
         other @ (Answer::Fails(_) | Answer::NotMine | Answer::Waits(_)) => Err(other),
     }
+}
+
+/// A proof of `type_` placed as a step of `steps` that names it: the
+/// local that names it.
+pub fn named_proof(
+    check: &mut luminus_rules::Check<'_>,
+    type_: Value,
+    proof: Proof,
+    steps: &mut Vec<ProofStep>,
+) -> Value {
+    let value = proof.placed(steps);
+    let named = check.writing().proof_binder(type_);
+    steps.push(ProofStep {
+        type_: ProofPart::Value(type_),
+        value,
+        names: Some(named),
+    });
+    Value::local(named)
 }
 
 /// The formers of the splits a variable a split made comes from, each as
@@ -252,18 +261,6 @@ impl Goal<'_> {
     ) -> Stopping<Answer> {
         let bounded = self.within().is_some_and(|within| within.bounded);
         self.part_asked(check, type_, &[], bounded, Whole::Procedures)
-    }
-
-    /// `part_of_procedures`, its proof a step of `steps` that names it,
-    /// as `named_part`.
-    pub fn named_part_of_procedures(
-        &self,
-        check: &mut Searching<'_, '_>,
-        type_: Value,
-        steps: &mut Vec<ProofStep>,
-    ) -> Stopping<Result<Value, Answer>> {
-        let answer = self.part_of_procedures(check, type_)?;
-        Ok(named(&mut check.checker.rules, type_, answer, steps))
     }
 
     /// A part of the goal, as `part`, where `bounded` says the facts of

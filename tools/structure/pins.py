@@ -153,8 +153,9 @@ PINS = [
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
     ("modules_in_cycles", "luminus_checker_report", 3,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
-    ("modules_in_cycles", "luminus_checker_goals", 4,
-     "the part holds the door and the questions in work (`view.rs`, `goal.rs`, `in_work.rs`), "
+    ("modules_in_cycles", "luminus_checker_goals", 5,
+     "the part holds the door, the questions in work and the answers of conditions kept on the "
+     "path (`view.rs`, `goal.rs`, `in_work.rs`, `conditions_kept.rs`), "
      "whose signatures take the view, and a refutation names the splits of the goal (`answer.rs`)"),
     ("modules_in_cycles", "luminus_checker_propositions", 2,
      "`Valid` and the reading of a value in memory (`valid/`, `valid/reading.rs`), each asking the "

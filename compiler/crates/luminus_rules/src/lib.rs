@@ -162,6 +162,6 @@ pub use luminus_rules_writer::{RuleRefused, Stood};
 pub use luminus_structures::Stacks;
 pub use luminus_values::numbers::integer_spelling;
 pub use value::{
-    Addressed, Arguments, Blocking, Environment, Local, Neutral, ReadUnder, ReadingStart,
-    Refinement, Region, StuckOn, Value, ValueForm,
+    Addressed, Arguments, Blocking, Environment, Local, LocalsMade, Neutral, ReadUnder,
+    ReadingStart, Refinement, Region, StuckOn, Value, ValueForm,
 };

@@ -1,6 +1,8 @@
 //! What the search for proofs keeps over the block (`SearchKept`): the
 //! budget of the question in work, the calls whose conditions are
-//! decided, whether the closure is asking the arithmetic, and the holes
+//! decided, the answers of conditions kept at the levels of the search
+//! (`conditions_kept.rs`), whether the closure is asking the arithmetic,
+//! and the holes
 //! that wait with what decides them again or says their error. And the
 //! view a function of this crate is given (`Searching`): the checker,
 //! what the askers keep, and this part, one `&mut` each, which whoever
@@ -39,6 +41,9 @@ pub struct SearchKept {
     /// taken up, and a goal asked again in the scope of one in work is
     /// that question.
     in_work: Vec<(Value, crate::in_work::InWork)>,
+    /// The answers of the conditions of rules kept at the levels of the
+    /// search on its path (`conditions_kept.rs`).
+    pub(crate) conditions: crate::conditions_kept::ConditionsKept,
     /// What this part appends over the block.
     logs: Logs,
     /// The way from a decider back up to the driver (`goal.rs`,
@@ -127,6 +132,7 @@ pub struct Mark {
     closing: bool,
     question_budget: Option<QuestionBudget>,
     in_work: usize,
+    conditions: usize,
     logs: LogsMark,
 }
 
@@ -144,6 +150,7 @@ impl SearchKept {
             closing: false,
             question_budget: None,
             in_work: Vec::new(),
+            conditions: crate::conditions_kept::ConditionsKept::default(),
             logs: Logs::default(),
             driver_above,
         }
@@ -224,6 +231,7 @@ impl Part for SearchKept {
             closing,
             question_budget,
             in_work,
+            conditions,
             logs,
             // Set where the part is made, and never changed.
             driver_above: _,
@@ -232,6 +240,7 @@ impl Part for SearchKept {
             closing: *closing,
             question_budget: *question_budget,
             in_work: in_work.len(),
+            conditions: conditions.len(),
             logs: logs.mark(),
         }
     }
@@ -246,6 +255,7 @@ impl Part for SearchKept {
         self.closing = mark.closing;
         self.question_budget = mark.question_budget;
         self.in_work.truncate(mark.in_work);
+        self.conditions.truncate(mark.conditions);
         self.logs.back(mark.logs);
     }
 }

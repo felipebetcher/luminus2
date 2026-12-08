@@ -945,6 +945,7 @@ pub(crate) fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)
                 stuck: _,
                 compared_heads: _,
                 called: _,
+                conditions: _,
             },
         stacks: Stacks { room: _, first: _ },
         woken: _,

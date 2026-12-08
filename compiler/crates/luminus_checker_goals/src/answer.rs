@@ -51,6 +51,7 @@ pub enum Answer {
 
 /// A proof: steps, each a statement of one sequence, and the value of
 /// the sequence (`luminus_rules`, `writer/proof.rs`).
+#[derive(Clone)]
 pub struct Proof {
     pub steps: Vec<ProofStep>,
     pub result: ProofPart,

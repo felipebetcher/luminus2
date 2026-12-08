@@ -466,7 +466,9 @@ pub(crate) struct Asked {
 /// A goal asked, its proof as parts and nothing written: the decider of
 /// its head; where that does not prove it, a contradiction in scope
 /// (`language/proofs.md`, Contradiction); and then cases (`cases.rs`).
-/// A branch of a proof by cases asks its goal here again.
+/// A branch of a proof by cases asks its goal here again. One level of
+/// the search: the answers of conditions found in it are read by its
+/// parts and branches (`conditions_kept.rs`).
 // tidy(waits carried): passes: a wait passes up unchanged
 pub(crate) fn proved(
     check: &mut Searching<'_, '_>,
@@ -474,24 +476,26 @@ pub(crate) fn proved(
     decider: Option<(Role, Decider)>,
     when: When,
 ) -> Stopping<Asked> {
-    let start = check.checker.rules.converting().reading_starts();
-    let asked = proved_from(check, goal, decider, when, start)?;
-    Ok(match asked.answer {
-        Answer::Fails(Failure::Refuted(_)) if when != When::Last => {
-            match check
-                .checker
-                .rules
-                .converting()
-                .met_unsolved(start, Some(goal.hole()))
-            {
-                Some(on) => Asked {
-                    answer: Answer::Waits(on),
-                    of_head: None,
-                },
-                None => asked,
+    luminus_checker_goals::conditions_kept::level(check, |check| {
+        let start = check.checker.rules.converting().reading_starts();
+        let asked = proved_from(check, goal, decider, when, start)?;
+        Ok(match asked.answer {
+            Answer::Fails(Failure::Refuted(_)) if when != When::Last => {
+                match check
+                    .checker
+                    .rules
+                    .converting()
+                    .met_unsolved(start, Some(goal.hole()))
+                {
+                    Some(on) => Asked {
+                        answer: Answer::Waits(on),
+                        of_head: None,
+                    },
+                    None => asked,
+                }
             }
-        }
-        Answer::Proved(_) | Answer::Fails(_) | Answer::NotMine | Answer::Waits(_) => asked,
+            Answer::Proved(_) | Answer::Fails(_) | Answer::NotMine | Answer::Waits(_) => asked,
+        })
     })
 }
 

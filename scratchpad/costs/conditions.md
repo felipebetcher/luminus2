@@ -98,91 +98,71 @@ values.
 
 ## K.5: the answers kept at their level
 
-A design; no code yet.
+Landed: `luminus_checker_goals`, `conditions_kept.rs`, read and kept by
+`decided` in `conditional.rs`, its switch `Shortcuts::conditions`.
 
-**What is kept, keyed by what, dropped where.** A level is the extent of
-one goal the driver asks (`driver::proved`), with its scope (`in_work.rs`,
-`Scope`: the hypotheses and the refinement in force). `SearchKept` holds
-a stack of levels beside `in_work`; `proved` pushes one on entry and
-truncates the stack to it on every path out, as `qi_queue` pops a scope.
-`decided` in `conditional.rs` keeps in the innermost level each
-condition it proved, with the proof step `named_part_of_procedures`
-made, and each it refuted. It keeps no undecided one, which is what a
-branch's hypothesis may decide, and no answer of a search that stopped,
-which is no answer. A condition is found by its head, then by
-`converts_where_it_stands` against each kept one of that head.
+**What is kept, keyed by what, dropped where.** A level is the extent
+of one goal the driver asks (`driver::proved`). `decided` keeps at the
+innermost level each condition it proved, with its proof, and each it
+refuted, with the hypotheses of the goal that asked and the refinement
+in force; the stack is taken back to its mark when the level ends and
+when an attempt is given up. It keeps no undecided condition, no answer
+of a search that stopped, and no condition that names a local made
+since its level began, as the proof of a condition before it in a
+lemma's telescope. A lookup takes the answers of the condition's head
+whose refinement is in force and whose hypotheses begin the asking
+goal's, and converts each with the condition where the walk stands.
 
-**Why an answer holds below.** A goal asked at level L reads its
-conditions over L's hypotheses only (module top of `conditional.rs`,
-What a condition is decided over). Each level below L is a part or a
-branch of L's goal, and only adds to them: `Within` is cloned from the
-level above and extended. A proof under some hypotheses is a proof under
-more, and so is a proof of a negation. So a lookup reads the levels
-whose scope the asking scope extends (hypotheses beginning with the
-level's, and the same refinement or one that refines it further),
-innermost first. It finds this once for each goal, not once for each
-condition. The levels of a sibling branch are gone by then: the
-2 answers in `array_list` that a sibling turns are never read.
+**Why an answer holds below.** A condition is decided over its goal's
+hypotheses alone, and a part or a branch below only adds to them, so a
+proof under some hypotheses is one under more, and so is a proof of a
+negation. A sibling's answers are dropped before it is asked.
 
-**The refinement.** A split of a variable refines it in the branch. A
-condition that names it is another value there, so it is read against a
-kept one by conversion where the branch stands. The rule of `match`
-checks the branch's term by the same conversion, so the kept proof
-stands in it. A split on a decision, which is how a condition is split,
-refines only its own decision variable, which no condition names: the
-condition is the same shape, and the conversion answers on its first
-comparison. Each lookup converts with the kept conditions of its
-head at its levels, about 8 for a goal in
-`array_list` (557 distinct over 66 goals). That makes at most about
-20,000 conversions of a condition, against about 2,000 asks saved.
-Each ask is one run of the procedures, about 25 M instructions here
-(the asks are 53% of 126.8 G over 2,680 asks).
+**A refuted answer answers only the negation's question.** A branch
+whose hypotheses contradict those above it proves anything, a condition
+refuted above among them, and the plain path then reads the rule it
+gives. Read whole, a refutation would leave the rule out there. A probe
+over the quick run, asking the plain path beside every answer that
+would have been read:
 
-**It changes no answer.** A proved answer read where it does not hold
-puts its proof in the term, and the rule that checks the term refuses
-it: the check faults; it never accepts. A refuted answer read where it
-does not hold leaves a rule out where it holds, so a goal is not proved:
-a refusal the plain path does not make. A kept answer spends no budget
-of splits, so near a bound the plain path may stop where the kept one
-proves: a refusal by a limit, as `tagged.lus` stops on its steps with no
-shortcut. The switch is `Shortcuts::conditions`; off, `decided` asks
-every condition where it is met, as now. The whole run checks every
-program under the tunings with and without shortcuts against the same
-marks, so either wrong entry fails that program in the tuning with the
-shortcut.
+| Kept | Plain path | Asks |
+|---|---|---|
+| proved | proved | 1,455 |
+| refuted | refuted | 1,757 |
+| proved | not proved | 0 |
+| refuted | proved | 9: `computation/conditional.lus` 2 (`stepped_first`), `memory/cells.lus` 5, `memory/content_cases.lus` 2 |
 
-**Not starting the branch over.** A branch is a probe (`Typing::probing`
-in `split_decision`), given up after. Only what held under its own
-hypothesis is lost with it, and that is right to drop. What it does
-again that was already done is the asks of the conditions at the level
-above it, 53% of the samples. Reading the goal again, its rounds and
-the matching of its rules is about 2% (the rules with a condition, 54
-to 56%, less the asks). So the levels of answers are the branch not
-started over, for the work the count shows repeating: the answer is
-kept where it was found, and the branch takes it up. Carrying the same
-levels to the closure and the arithmetic, so that a branch pushes its
-literal on the goal's state as z3 does, would mean stating the
-refinement to the closure as an equation, in place of computing the
-goal under it. Every decider would then read the levels. Nothing the
-count shows needs that.
+The 9 are all of this case: in `stepped_first`, a branch under
+`Not(10 <= 1)` proves `10 <= 1`. The branch is not closed before its
+rules are met, since the driver asks the head's decider, whose rounds
+ask the conditions, before the contradiction (`driver.rs`,
+`proved_from`). Giving the refutation to the contradiction of the
+branch would not make the answers one either: the contradiction asks
+the arithmetic and the closure only, a condition may be proved by
+another decider, and a branch closed so may prove a goal the plain path
+does not. So the condition is asked where a refutation is read, and only
+its negation is not: the branch reads the rule exactly where the plain
+path does. Program: `computation/conditions_in_branches.lus`,
+`refuted_above`, accepted with the shortcut on and off.
 
-**Size, and what it ends at.** About 150 to 250 lines: the levels in
-`SearchKept` and their push and truncation in `proved`, the lookup and
-the keeping in `decided`, the switch, and two test programs: one
-whose goal is split on a condition, where both branches read an answer
-found above them; and one accepted only if an answer found in one
-branch is not read in its sibling, where it is false. Counted before
-any code, by a probe that prints each ask's level and the level of its
-first ask, so the estimates below become counts.
-The asks go from 2,680 to about 700 in `array_list` and from 802 to
-about 400 in `stream.lus`. In instructions, at the share of the asks:
-`constants/key_copy_of_a_library_call.lus` from 126.5 G to about 80 G,
-`stream.lus` from 174.3 G to about 125 G, and the quick run from
-765.6 G to about 670 G.
+**What it gives.** Counted with `perf stat -e instructions:u` and a
+probe at each ask of the procedures, a condition or its negation:
+
+| | Before | Refuted for the negation only (landed) | Proved only | Every answer read whole |
+|---|---|---|---|---|
+| `array_list` (`constants/key_copy_of_a_library_call.lus`) | 126.4 G, 4,244 asks | 112.6 G, 2,107 asks | 128.9 G, 3,309 asks | 71.9 G, 905 asks |
+| `library/stream.lus` | 174.5 G, 1,271 asks | 137.3 G, 861 asks | 166.7 G, 1,124 asks | 106.5 G, 598 asks |
+| The quick run | 765.6 G, 8,373 asks | 711.8 G, 5,156 asks | | |
+
+The asks a condition refuted above makes again, which fail before its
+negation is asked, are most of the cost: answered whole, they would take
+`array_list` from 112.6 G to 71.9 G. The lookup is 2% of the samples of
+`array_list`, half of it the hypotheses of the asking goal.
 
 ## The rows that follow
 
 | Row | Size | Ends at |
 |---|---|---|
-| K.5: the answers of the conditions of a goal kept at the level of its split | Designed, above, no code | the probe counted, then the code; the whole run and the closing run say what they say now |
+| K.5: the answers of the conditions of a goal kept at the level of its split | Done, above | — |
 | K.6: the same sequence of questions at several goals (up to 8 in `array_list`) read to the statements they come from | A reading | the statements named, and whether the questions are one by shape |
+| K.8: a refuted answer read whole where the branch's hypotheses are known to agree with those above | A design first: what tells that a branch contradicts nothing above it before its rules are read | `array_list` from 112.6 G toward 71.9 G, `stream.lus` from 137.3 G toward 106.5 G, with the 9 asks of K.5 answered as the plain path answers them |

@@ -12,6 +12,7 @@
 
 pub mod answer;
 pub mod case_readers;
+pub mod conditions_kept;
 pub mod decisions;
 pub mod goal;
 pub mod in_work;

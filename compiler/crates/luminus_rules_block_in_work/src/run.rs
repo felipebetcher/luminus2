@@ -604,6 +604,11 @@ pub struct Shortcuts {
     /// the call (`luminus_rules_conversion`, `equation.rs`, `called_value`).
     /// Off, it is computed again wherever it is opened.
     pub called: bool,
+    /// The answer of a condition of a rule, proved or refuted at a level
+    /// of the search, is read again by the parts and branches below it
+    /// (`luminus_checker_goals`, `conditions_kept.rs`). Off, each
+    /// condition is asked where it is met.
+    pub conditions: bool,
 }
 
 impl Shortcuts {
@@ -622,6 +627,7 @@ impl Shortcuts {
         stuck: true,
         compared_heads: true,
         called: true,
+        conditions: true,
     };
     /// None taken.
     pub const NONE: Self = Self {
@@ -638,6 +644,7 @@ impl Shortcuts {
         stuck: false,
         compared_heads: false,
         called: false,
+        conditions: false,
     };
 }
 

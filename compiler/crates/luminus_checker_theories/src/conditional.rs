@@ -154,7 +154,8 @@ use luminus_rules::HoldsWriting;
 use luminus_rules::{Budget, ProofPart, ProofStep, Value};
 
 use luminus_checker_goals::answer::{Answer, Proof};
-use luminus_checker_goals::goal::Goal;
+use luminus_checker_goals::conditions_kept::{self, ConditionAnswer};
+use luminus_checker_goals::goal::{Goal, named_proof};
 use luminus_checker_goals::view::Searching;
 use luminus_checker_state::checker::Stopping;
 use luminus_names::role_table::Role;
@@ -628,9 +629,13 @@ pub fn by_rules(
 /// negation are asked of the procedures alone (`Goal::part_of_procedures`):
 /// left undecided, the goal is split (`cases.rs`), as DPLL(T) splits on a
 /// literal the theory does not decide rather than inside the theory.
-// tidy(drops_error): a condition not proved, failing or waiting, is asked by its negation, and is
-// undecided where neither is proved: the rule is split on it (`Applied::Undecided`), and each case
-// asked again
+///
+/// An answer found further out is read where it holds (`conditions_kept.rs`).
+/// A proof is the answer. A negation proved further out answers only the
+/// question of the negation, and the condition is asked: a branch whose
+/// hypotheses contradict those further out proves it, as it proves
+/// anything, and reads the rule as it would with nothing found further
+/// out.
 // tidy(waits carried): answers now: a negation that waits leaves the condition undecided; its
 // solution could decide it
 fn decided(
@@ -639,8 +644,41 @@ fn decided(
     condition: Value,
     proof: &mut Vec<ProofStep>,
 ) -> Stopping<Option<Option<Value>>> {
-    if let Ok(named) = goal.named_part_of_procedures(check, condition, proof)? {
-        return Ok(Some(Some(named)));
+    let shortcut = check.checker.rules.limits().tuning.shortcuts.conditions;
+    let kept = match shortcut {
+        true => conditions_kept::read(check, goal, condition)?,
+        false => None,
+    };
+    let refuted_further_out = match kept {
+        Some(ConditionAnswer::Proved(found)) => {
+            return Ok(Some(Some(named_proof(
+                &mut check.checker.rules,
+                condition,
+                found,
+                proof,
+            ))));
+        }
+        Some(ConditionAnswer::Refuted) => true,
+        None => false,
+    };
+    if let Answer::Proved(found) = goal.part_of_procedures(check, condition)? {
+        if shortcut {
+            conditions_kept::keep(
+                check,
+                goal,
+                condition,
+                ConditionAnswer::Proved(found.clone()),
+            )?;
+        }
+        return Ok(Some(Some(named_proof(
+            &mut check.checker.rules,
+            condition,
+            found,
+            proof,
+        ))));
+    }
+    if refuted_further_out {
+        return Ok(None);
     }
     let Some(negation) = luminus_checker_asking::library::offered_applied(
         &mut check.asking(),
@@ -652,7 +690,12 @@ fn decided(
     };
     let refuted = goal.part_of_procedures(check, negation)?;
     Ok(match refuted {
-        Answer::Proved(_) => None,
+        Answer::Proved(_) => {
+            if shortcut {
+                conditions_kept::keep(check, goal, condition, ConditionAnswer::Refuted)?;
+            }
+            None
+        }
         Answer::Fails(_) | Answer::NotMine | Answer::Waits(_) => Some(None),
     })
 }

@@ -152,7 +152,7 @@ pub(crate) const COUNTS: &[(&str, Group, u32)] = &[
     ("decides unify_fit", Group::Checker, 9),
     ("decides unify_tokens_at", Group::Checker, 2),
     ("decides write_in_front", Group::Checker, 23),
-    ("drops_error", Group::Checker, 25),
+    ("drops_error", Group::Checker, 24),
     ("forces_wait claim_read", Group::Checker, 1),
     ("forces_wait decided_for_the_block", Group::Checker, 5),
     ("forces_wait definition_ends", Group::Checker, 1),

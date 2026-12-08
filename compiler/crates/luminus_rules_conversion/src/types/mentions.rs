@@ -185,6 +185,21 @@ impl<'s> Converting<'_, 's> {
         Ok(self.mentions(&mut walk, value, false)? == Mentions::No)
     }
 
+    /// Whether a value names, as written, a variable made since `mark`.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn names_local_made_since(
+        &mut self,
+        value: Value,
+        mark: crate::value::LocalsMade,
+    ) -> Result<bool, Wrong> {
+        let mut sought = |found: Met| matches!(found, Met::Local(met) if met.made_since(mark));
+        let mut walk = Walk::new(&mut sought);
+        Ok(self.mentions(&mut walk, value, false)? != Mentions::No)
+    }
+
     /// Whether a value names a variable, as written.
     ///
     /// # Errors
