@@ -60,6 +60,13 @@
 //! The policy of a drain is one function for the three (`drain_since`),
 //! each crate given the steps of its own and below to take up.
 //!
+//! **Where the walk stands.** A part read inside a step a drain took up
+//! meets what the steps taken before it left, and the order between two
+//! wakes is the run's. So a reader that answers by the order written
+//! (`waited.rs`, `answered_in_order_written`) asks whether the walk stands
+//! inside such a step (`in_a_step_taken_up`): `taken_up` counts the steps
+//! a drain is taking up, around each.
+//!
 //! **Giving up.** Inside an attempt each change to an entry, to a list or
 //! to a step is put on the trail with what it was, and giving up undoes
 //! the trail newest first: O(1) for each change. What the attempt
@@ -304,6 +311,9 @@ pub struct Unknowns {
     /// holds it to the end (`Woken::AtStatementEnd`). Set by
     /// `StatementEnding` alone.
     ending: bool,
+    /// How many steps a drain is taking up around the walk: none where
+    /// the walk stands in the order written (`drain_since`).
+    taken_up: u32,
 }
 
 impl Unknowns {
@@ -904,7 +914,10 @@ pub fn drain_since<'s, H: crate::holder::HoldsChecker<'s>, E>(
     let mut taken = false;
     let mut mark = mark;
     while let Some(kept) = next_ready(holder.checker(), mark, woken, by) {
-        match take_up(holder, kept)? {
+        crate::checker::unknowns(holder.checker()).taken_up += 1;
+        let taken_up = take_up(holder, kept);
+        crate::checker::unknowns(holder.checker()).taken_up -= 1;
+        match taken_up? {
             TakenUp::Step => taken = true,
             TakenUp::Walk => {
                 taken = true;
@@ -914,6 +927,12 @@ pub fn drain_since<'s, H: crate::holder::HoldsChecker<'s>, E>(
         }
     }
     Ok(taken)
+}
+
+/// Whether the walk stands inside a step a drain takes up, where a part
+/// meets what the steps taken before it left (`drain_since`). O(1).
+pub(crate) fn in_a_step_taken_up(check: &mut Checker<'_>) -> bool {
+    crate::checker::unknowns(check).taken_up > 0
 }
 
 /// Drops what is woken above the floor of the innermost attempt, what

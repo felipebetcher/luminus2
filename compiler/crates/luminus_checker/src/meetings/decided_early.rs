@@ -43,8 +43,9 @@ pub(crate) fn decided_before(
 /// the meeting is decided before the body of the join point
 /// (`join_point.rs`, `join_point`; `rows.rs`, a body several leaves take).
 /// `join` is the type of the join point.
-// tidy(waits answered_now): a solution of the class of the join point to one that carries a value
-// used once: it was decided early
+// tidy(waits in_order_written): what a path gives holds a value used once only where the class of
+// its type is known where the join point is read (`language/syntax.md`, Application, Read where it
+// stands)
 pub(crate) fn decided_unless_carried(
     check: &mut Walking<'_>,
     node: Node,
@@ -59,8 +60,10 @@ pub(crate) fn decided_unless_carried(
         .converting()
         .takes_or_gives_used_once(join)
         .refused_as_none()
-        .answered_now()?
-    {
+        .answered_in_order_written(
+            &mut check.checker,
+            luminus_checker_state::checker::node(node),
+        )? {
         Some(Some(true)) => Ok(()),
         Some(Some(false) | None) | None => decided_first(check, node, meeting),
     }

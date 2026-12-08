@@ -2004,15 +2004,14 @@ into a some-type (`dispatch/forms.rs`, `check_inferred`) and the
 `.Initialized` of a value (`roles.rs`, `played_call`) follow that order:
 `scratchpad/structure/order/woken_two.lus` and `woken_content.lus` swap
 their verdicts between `LastFirst` and the other two orders of `Woken`
-(the order's design, §11). The order written gives what `FirstFirst`
-gives. No program of `tests/` or of the library shows it: the whole run
-passes under every order.
-
-A `_` whose class waits is read as a hole where it is walked
-(`calls/entries.rs`, `hole`; the order's row 3), where a later solution
-could make it a request. Kept as a step, the `_` that ends a branch of a
-`match` is read by the branch's block where it stands, a read that
-waits and that nothing keeps: 33 pairs of `memory/valid.lus` fault so.
+(the order's design, §11). The text reads parts that wait in the order
+written once fixed (`language/syntax.md`, Application, Read where it
+stands), which gives what `FirstFirst` gives. No program of `tests/` or
+of the library shows it: the whole run passes under every order. So `check_inferred` and `number_expected`
+still answer now (`waits answered_now`) and `played_call` reads as it
+stands, where the `_` of a call (`hole`) and the join point
+(`decided_unless_carried`) answer by the order written and check it
+(`waited.rs`, `answered_in_order_written`).
 
 A `match` whose expected type is an unknown does not wait for it, as
 `language/syntax.md` says (Refinement): it is read at once, with that
@@ -2020,14 +2019,6 @@ unknown as its motive, which is the text's answer only where nothing
 later in the statement fixes the unknown. Keeping it as a step is the
 change Order 4 of the order tried for a form, which made 7 programs
 fault with LUS9003.
-
-A join point whose class waits is decided before its body as one that
-carries nothing used once (`meetings/decided_early.rs`,
-`decided_unless_carried`; the order's row 12, met 65 times on the quick
-run). Its calls read the meeting where they stand, so it cannot be left
-to its ends (26 programs fault so), and its place is no boundary the
-text names: the text says nothing of what a join point carries before
-its body fixes the class.
 
 ## Readers of a value as it stands with no reason yet
 

@@ -366,6 +366,9 @@ pub(crate) const QUESTIONS: &[Question] = &[
     // (`luminus_checker_state`, `waited.rs`): its mark names that
     // solution.
     Question { rule: "waits", name: "answered_now", texts: &[".answered_now(", "Waited::answered_now("], scope: &[Group::Checker] },
+    // A reader that answers by the order written (`waited.rs`): its mark
+    // names the sentence of the text it answers by.
+    Question { rule: "waits", name: "in_order_written", texts: &[".answered_in_order_written("], scope: &[Group::Checker] },
     // The wait variant of an enum of the checker that carries one of its
     // own (`waits.rs`, `keeps_wait`): each reader says by its mark
     // whether it keeps the wait, passes it up, or answers past it, and

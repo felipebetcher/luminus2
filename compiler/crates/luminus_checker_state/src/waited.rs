@@ -16,6 +16,11 @@
 //! - `read_again_by`: the way taken reads the same unknown and waits
 //!   itself (`Reader`). Nothing checks that it does.
 //! - `answered_at`: a boundary the text names (`Juncture`).
+//! - `answered_in_order_written`: the type as it stands where the walk
+//!   reads it in the order written (`language/syntax.md`, Application, Read
+//!   where it stands). It checks that reason: met inside a step a drain
+//!   took up, where the answer would follow the order of the work, the
+//!   wait is a fault of the compiler (`unknowns.rs`, `in_a_step_taken_up`).
 //! - `owed`: answered now, and checked later by what is named (`Later`).
 //! - `answered_now`: answered now, and nothing checks it later. Each call
 //!   says, by its mark `tidy(waits answered_now)`, the later solution that
@@ -28,7 +33,8 @@
 //! a `Blocked` value only by `ignoreBlocking`, named; these are the names
 //! here, one for each reason. Time: O(1) each.
 
-use crate::checker::{Refused, Rejection, Stop};
+use crate::checker::{Checker, Refused, Rejection, Stop, Where};
+use luminus_diagnostics::{Code, Message};
 use luminus_rules::terms::Unknown;
 use luminus_rules::{Escape, Refusal, Wrong};
 use std::convert::Infallible;
@@ -186,9 +192,46 @@ pub trait Waited: Sized {
         none_where_waits(self.keeping())
     }
 
+    /// None where it waits and the walk stands in the order written; a
+    /// fault of the compiler at `at` where it waits inside a step a drain
+    /// took up.
+    ///
+    /// # Errors
+    ///
+    /// The rest of the error, and the fault.
+    fn answered_in_order_written(
+        self,
+        check: &mut Checker<'_>,
+        at: impl Where,
+    ) -> Result<Option<Self::Answer>, Stop>
+    where
+        Stop: From<Self::Otherwise>,
+    {
+        match self.keeping()? {
+            AnswerOrWait::Answer(answer) => Ok(Some(answer)),
+            AnswerOrWait::Waits(_) if crate::unknowns::in_a_step_taken_up(check) => {
+                Err(taken_up_fault(check, at))
+            }
+            AnswerOrWait::Waits(_) => Ok(None),
+        }
+    }
+
     fn answered_now(self) -> Result<Option<Self::Answer>, Self::Otherwise> {
         none_where_waits(self.keeping())
     }
+}
+
+/// A wait read by the order written inside a step a drain took up: a
+/// fault of the compiler (LUS9003), said at `at`.
+fn taken_up_fault(check: &mut Checker<'_>, at: impl Where) -> Stop {
+    check.error(
+        Code::CompilerFault,
+        at,
+        Message::new(
+            "this reads what is not known yet inside a step taken up on a wake, where the answer \
+             would follow the order of the work: a fault of the compiler",
+        ),
+    )
 }
 
 fn none_where_waits<A, O>(kept: Result<AnswerOrWait<A>, O>) -> Result<Option<A>, O> {

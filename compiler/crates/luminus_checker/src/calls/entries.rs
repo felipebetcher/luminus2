@@ -405,8 +405,8 @@ pub(crate) fn argument(
 /// search fills, where it is given to a token; refused where a value of
 /// the program is asked (`language/syntax.md`, Holes). `expected` is its
 /// type, where one is known.
-// tidy(waits answered_now): a solution that makes the class of the `_` tracked: it was then a
-// request to the search, and stays a hole
+// tidy(waits in_order_written): a `_` is a request to the search only where its type is known
+// tracked where it is read (`language/syntax.md`, Application, Read where it stands)
 pub(crate) fn hole(
     check: &mut luminus_checker_tokens::view::Tokens<'_, '_>,
     statement_walk: &mut crate::walk::statement::StatementWalk<'_>,
@@ -458,7 +458,10 @@ pub(crate) fn hole(
     };
     // A class that waits on an unknown asks a value: a hole, which waits
     // as any other where its statement ends.
-    let role = match held.decided().answered_now()? {
+    let role = match held
+        .decided()
+        .answered_in_order_written(check.checker, at_node(node))?
+    {
         Some(Ok(Held::Tracked)) => Purpose::Token {
             name: None,
             later: luminus_checker_state::path_index::later(check.checker),
