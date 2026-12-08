@@ -9,10 +9,12 @@
 //!
 //! tidy(costless): the modules of the form
 
+mod builder;
 mod function;
 mod program;
 mod types;
 
+pub use builder::{BlockWriter, FunctionBuilder, Reserved, Unwritten};
 pub use function::{
     Block, Body, Case, Cases, Comparison, End, Instruction, Operands, Operation, Target, Value,
     Values,
