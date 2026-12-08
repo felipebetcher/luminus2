@@ -74,8 +74,11 @@ call, where […] `natural(upper)` = 1, `natural(lower✝)` = 0 […]
 In progress. The command `luminus` checks (`luminus check`) and prints the
 core terms of a file (`luminus dump core`); it makes no code yet. The library
 and the examples are the language this compiler is written for. It checks
-some of the examples, and not yet the library or the rest: the compiler is
-done when it checks every Luminus file here.
+every Luminus file here as its marks say: the library, the examples and the
+programs of `tests/`. Two examples still pass a budget of the check when it
+runs with no shortcut, and some rewrites of two programs through a loop are
+refused. `luminus check` names no file as the root of a build, so it refuses
+two examples the build of each accepts.
 
 ## What comes first
 
