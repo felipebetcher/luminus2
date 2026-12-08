@@ -39,7 +39,7 @@ right at run time: the text has no proof for it.
 | D2 | `Plain` of a `type` whose index leaves one constructor | LUS3005; one case LUS3001 | read: `whole` and `apart_in` of `bytes.lus`, the table of instances (`instances.rs`, `from_table`) | the index: `bytes.lus`, three lemmas, `model/`; the array: unknown | the owner decided the index; each half needs a design | neither |
 | D4 | A shell that crosses a meeting, its `taken` naming a token that crosses before it | LUS4018 at the mend after it | the text opens the part (syntax.md, Where paths meet, Parts that differ) | none until the text says; then `crossing.rs` and `decision.rs`, the tuple of the meeting a telescope over what crosses | the text must decide first | neither |
 | D3 | A candidate whose argument is a `match` that waits, every branch of another former | answers, LUS4020 | the text says such a candidate answers | none until the text says | the text must decide first | neither |
-| D5 | A niche read at the arguments of a type that differ in a variable of the program | `Found(items, key)` is 8 bytes in `main`, 16 in `binary_search` | the text reads the niche at the arguments (compilation.md, Layout) | none until the text says; then the layout walk (`luminus_rules_layout`) | the text must decide first | the backend: one value with two layouts |
+| D5 | A niche read at an erased argument that is closed where the type is written | `Found(items, key)` is 8 bytes in `main`, 16 in `binary_search` | the layout walk reads a fact at every argument; the text reads it at the `Type` arguments and the keys, every other argument unknown (compilation.md, Layout) | the layout walk (`luminus_rules_layout`) | needs reading | the backend: one value with two layouts |
 | E1 | `examples/lanes.lus` and `examples/tagged.lus` under the plain tuning | LUS9002, the budget `steps` | the shortcuts carry the count | unknown | needs a design | a cache: a budget passed depends on the work a shortcut saves |
 | E2 | `region_operations.lus` and `an_address_moved_back...` cost the most | 4.3G and 64.6G as written | read in part: a neutral opened again at each comparison | unknown | needs a design | a cache, as E1 |
 | E3 | A part asked of several pieces, compared by `q <= p` | `arc.lus` 42.5G | not read | unknown | needs reading | neither |
@@ -634,23 +634,25 @@ branched = function (flag: Bool, at: Pointer(Locked), v: ghost Locked, whole: Ac
 };
 ```
 
-### D5. A niche read at the arguments of a type that differ in a variable of the program
+### D5. A niche read at an erased argument that is closed where the type is written
 
-Two sentences of `compilation.md` pull apart. Layout: the niche of a
-field of unsigned integer type is the values its ghost fields leave,
-"read at the arguments of its type". Instances: "Two instances that
-differ only in a variable of the program are one". So one type has two
-layouts by where it is laid out. In `examples/binary_search.lus`,
-`Found(items, key)` is `Option((index: u64, holds: Holds(items, key,
-index)))`. In `main`, where `items` is the closed list of nine, `holds`
-says `index < 9`, which leaves a niche: 8 bytes, `.None` a value of
-`index` (`luminus dump copies`, layout `#7`). In the one copy of
-`binary_search`, where `items` is a variable, the fact bounds nothing:
-a tag of 1 byte, the record at 8, 16 bytes (layout `#9`). The copy gives
-back the 16 bytes, and `main` reads its result as the 8. The example's
-own comment says "Found is a tag and an index". The text could read the
-niche at the arguments as the instance has them, its variables as
-variables, so that a type has one layout in every copy that holds it.
+The compiler gives one type two layouts by where it is laid out. In
+`examples/binary_search.lus`, `Found(items, key)` is `Option((index: u64,
+holds: Holds(items, key, index)))`. In `main`, where `items` is the
+closed list of nine, the layout walk reads `holds` as `index < 9`, which
+leaves a niche: 8 bytes, `.None` a value of `index` (`luminus dump
+copies`, layout `#7`). In the one copy of `binary_search`, where `items`
+is a variable, the fact bounds nothing: a tag of 1 byte, the record at
+8, 16 bytes (layout `#9`). The copy gives back the 16 bytes, and `main`
+reads its result as the 8.
+
+The text refuses the 8: a fact is "read at the `Type` arguments and the
+keys of its type, every other argument unknown", since "A value has one
+layout in every copy that holds it, and a copy is made for the `Type`
+arguments and the keys alone" (compilation.md, Layout). `items` is
+erased, so `index < length(items)` leaves no niche in `main` either, and
+`Found` is a tag and an index, 16 bytes, at both. The fix is in the
+layout walk (`luminus_rules_layout`): the arguments a fact is read at.
 
 ## Costs and budgets
 
