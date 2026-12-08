@@ -421,7 +421,7 @@ fn join_in<'s>(
                 hand_on(check, body, ends);
                 if let Some(head) = head {
                     let binders: Vec<luminus_rules::Local> = check.checker.scope.entries()
-                        [inside..=inside + layout.written]
+                        [inside..inside + layout.given()]
                         .iter()
                         .map(|entry| entry.local)
                         .collect();

@@ -331,7 +331,7 @@ impl<'s> Scope<'s> {
     }
 
     /// The place in the scope of a local whose binder is in scope. O(1).
-    fn bound_at(&self, local: Local) -> Option<usize> {
+    pub fn bound_at(&self, local: Local) -> Option<usize> {
         let level = self.binders[*self.locals.get(&local)? as usize].level as usize;
         let entry = self.entries.get(level)?;
         (entry.local == local).then_some(level)

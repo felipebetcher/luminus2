@@ -268,27 +268,37 @@ fn opened_tuple(
     Ok(check.typing().value(&typed?)?)
 }
 
+/// What a loop carries, the values of it with parts, and the unknowns
+/// made so far for the parts of each, in order: what a carried type is
+/// written from (`carried_type`).
+type CarriedParts<'a, 's> = (&'a [Handed<'s>], &'a [Parted<'s>], &'a [Vec<Option<Value>>]);
+
 /// The unknowns of the parts of a value a loop carries (`luminus_checker_asking`, `heads.rs`), made
 /// in the scope around the loop, before its binders: each a function of
-/// the written variables and the opened binder, of the type of its place
-/// in the former, so the signature reads it applied to its binders and
-/// the body to its own, a Miller pattern either way. A join point's
+/// the binders of the join point before the value, the written
+/// variables, the opened binder and the values carried before it, each
+/// typed as the join point types it (`carried_type`), of the type of its
+/// place in the former, so the signature reads it applied to its binders
+/// and the body to its own, a Miller pattern either way. A join point's
 /// function is typed under its own name, a level past its type: an
 /// unknown made among the binders of the type would be read in the body
 /// at shifted levels, which nothing can solve another unknown to. The
 /// answer is, for each argument, the unknown and its value.
-fn part_unknowns(
-    check: &mut Walking<'_>,
+fn part_unknowns<'s>(
+    check: &mut Walking<'s>,
     node: Node,
-    written: &[&str],
+    written: &[&'s str],
+    before: CarriedParts<'_, 's>,
     (type_, opened): (Value, Value),
-    parted: &Parted<'_>,
+    parted: &Parted<'s>,
 ) -> Stopping<Vec<Option<(luminus_rules::terms::Unknown, Value)>>> {
     let forced = check.checker.rules.converting().force(type_)?;
     let Some(declared) = check.checker.rules.writing().head_type(forced)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    let rebinding = Rebinding::of(check.asking().checker, written, false, &[])?;
+    let rebinding = Rebinding::of(check.asking().checker, written, true, before.0)?;
+    // The binders of the join point before the value.
+    let count = written.len() + 1 + parted.index;
     let mut made: Vec<Option<(luminus_rules::terms::Unknown, Value)>> =
         Vec::with_capacity(parted.parts.len());
     for &part in &parted.parts {
@@ -300,7 +310,7 @@ fn part_unknowns(
         let level = WriterLevel::now(&check.asking());
         let typed = luminus_checker_asking::function_drivers::function_type_driven(
             check,
-            written.len() + 1,
+            count,
             Some(luminus_rules::KindStated::Given(
                 luminus_rules::terms::Kind::Erased,
             )),
@@ -311,7 +321,14 @@ fn part_unknowns(
                         let type_ = type_of(check, name)?;
                         rebinding.written(&mut check.checker, type_, level, position)?
                     }
-                    None => check.checker.rules.writing().written_typed(opened)?,
+                    None if position == written.len() => {
+                        check.checker.rules.writing().written_typed(opened)?
+                    }
+                    None => {
+                        let index = position - written.len() - 1;
+                        carried_type(check, before, (&rebinding, level), index, (depth, position))?
+                            .0
+                    }
                 };
                 Ok::<_, Stop>(BinderPart {
                     name: None,
@@ -375,6 +392,55 @@ fn part_unknowns(
         made.push(Some((unknown, hole)));
     }
     Ok(made)
+}
+
+/// The type and the mark of the value carried at `index`, the binder at
+/// `position` of a telescope of the join point's binders begun at
+/// `depth` of the scope: its type around the loop, written over the
+/// binders before it, and where it has parts (`parted`, `made`), its
+/// former on each part applied to those binders (`luminus_checker_asking`,
+/// `heads.rs`, The parts). The one writer of a carried type, which the
+/// join point and the unknown of each part read. O(its arguments).
+fn carried_type<'s>(
+    check: &mut Walking<'s>,
+    (carried, parted, made): CarriedParts<'_, 's>,
+    (rebinding, level): (&Rebinding, WriterLevel),
+    index: usize,
+    (depth, position): (usize, usize),
+) -> Stopping<(Typed, Option<luminus_rules::terms::Class>)> {
+    let (type_, mark) = handed_type(
+        &mut lend!(check, Tokens),
+        &mut check.cells,
+        carried,
+        index,
+        (depth, position),
+    )?;
+    let mut type_ = rebinding.written(&mut check.checker, type_, level, position)?;
+    let Some(at) = parted.iter().position(|one| one.index == index) else {
+        return Ok((type_, mark));
+    };
+    let binders: Vec<Value> = check.checker.scope.entries()[depth..depth + position]
+        .iter()
+        .map(|entry| Value::from(entry.local))
+        .collect();
+    let value = check.typing().value(&type_)?;
+    let mut arguments = luminus_checker_asking::heads::arguments(&mut check.asking(), value)?
+        .ok_or(luminus_rules::Wrong::malformed())?;
+    let parts = made.get(at).ok_or(luminus_rules::Wrong::malformed())?;
+    for (place, (argument, part)) in arguments.iter_mut().zip(parts).enumerate() {
+        if let Some(part) = part {
+            let callee = luminus_rules::Callee::Value(*part);
+            let applied =
+                luminus_checker_asking::unify::applied(&mut check.asking(), callee, &binders)?.0;
+            *argument = parted[at].argument_of(check, place, applied)?;
+        }
+    }
+    let with = check
+        .typing()
+        .with_arguments(value, &arguments)?
+        .ok_or(luminus_rules::Wrong::malformed())?;
+    type_ = check.checker.rules.writing().written_typed(with)?;
+    Ok((type_, mark))
 }
 
 /// The function type of a loop's join point (`Layout`): its written
@@ -462,7 +528,14 @@ pub(super) fn signature<'s>(
         };
         let local = standing(&check.checker, carried[one.index])?;
         let type_ = check.checker.rules.local_type(local);
-        let unknowns = part_unknowns(check, node, written, (type_, opened_type), one)?;
+        let unknowns = part_unknowns(
+            check,
+            node,
+            written,
+            (carried, &parted, &made),
+            (type_, opened_type),
+            one,
+        )?;
         let mut values = Vec::with_capacity(unknowns.len());
         for (argument, made) in unknowns.into_iter().enumerate() {
             let Some((unknown, value)) = made else {
@@ -515,48 +588,14 @@ pub(super) fn signature<'s>(
                     .writing()
                     .written_typed(opened_type.ok_or(luminus_rules::Wrong::malformed())?)?,
             }),
-            // What is carried is typed over the binders before it.
             Place::Carried(index) => {
-                let (type_, mark) = handed_type(
-                    &mut lend!(check, Tokens),
-                    &mut check.cells,
-                    carried,
+                let (type_, mark) = carried_type(
+                    check,
+                    (carried, &parted, &made),
+                    (&rebinding, level),
                     index,
                     (depth, position),
                 )?;
-                let mut type_ = rebinding.written(&mut check.checker, type_, level, position)?;
-                // A value with parts is its former on each part applied to
-                // the written variables and the opened binder.
-                if let Some(at) = parted.iter().position(|one| one.index == index) {
-                    let binders: Vec<Value> = check.checker.scope.entries()
-                        [depth..=depth + written.len()]
-                        .iter()
-                        .map(|entry| Value::from(entry.local))
-                        .collect();
-                    let value = check.typing().value(&type_)?;
-                    let mut arguments =
-                        luminus_checker_asking::heads::arguments(&mut check.asking(), value)?
-                            .ok_or(luminus_rules::Wrong::malformed())?;
-                    for (position, (argument, part)) in
-                        arguments.iter_mut().zip(&made[at]).enumerate()
-                    {
-                        if let Some(part) = part {
-                            let callee = luminus_rules::Callee::Value(*part);
-                            let applied = luminus_checker_asking::unify::applied(
-                                &mut check.asking(),
-                                callee,
-                                &binders,
-                            )?
-                            .0;
-                            *argument = parted[at].argument_of(check, position, applied)?;
-                        }
-                    }
-                    let with = check
-                        .typing()
-                        .with_arguments(value, &arguments)?
-                        .ok_or(luminus_rules::Wrong::malformed())?;
-                    type_ = check.checker.rules.writing().written_typed(with)?;
-                }
                 let name = carried[index]
                     .name
                     .map(|name| check.checker.rules.name(name));

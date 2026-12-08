@@ -75,14 +75,19 @@ pub(crate) fn mended_at(
         if !crate::search::relation::is_at(check, node, at, target)? {
             continue;
         }
-        // The shell gives back a token of its family, of the former asked.
-        let token = crate::moves::mend::pieces::family_at(
-            &mut check.asking(),
-            node,
-            family,
-            [of, at, content, part],
-        )?;
-        if token_head(&mut check.asking(), token)?.as_ref() == Some(former) {
+        // The shell gives back a token of its family, of the former asked,
+        // read where the mend stands: a family that is a part of a loop's
+        // head is kept.
+        let head = luminus_checker_asking::heads::where_it_stands(check, |check| {
+            let token = crate::moves::mend::pieces::family_at(
+                &mut check.asking(),
+                node,
+                family,
+                [of, at, content, part],
+            )?;
+            token_head(&mut check.asking(), token)
+        })?;
+        if head.as_ref() == Some(former) {
             shell = Some(held);
             break;
         }
@@ -597,7 +602,12 @@ enum Named {
 
 /// The tokens a shell names in `taken`, in order, where each is one.
 fn named_tokens(check: &mut Asking<'_, '_>, taken: Value) -> Stopping<Vec<Option<Named>>> {
-    let Some(named) = check.typing().named_pieces(taken)? else {
+    // Read where the mend stands: a list that is a part of a loop's head
+    // is kept at its value at the entry, which names the tokens.
+    let named = luminus_checker_asking::heads::where_it_stands(check, |check| {
+        Ok(check.typing().named_pieces(taken)?)
+    })?;
+    let Some(named) = named else {
         return Ok(Vec::new());
     };
     let mut tokens = Vec::with_capacity(named.len());
