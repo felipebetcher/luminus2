@@ -282,9 +282,10 @@ Each call names the copy it calls, or the declared function with its C
 prototype. Each constant is its value form.
 
 **Who writes it.** The rules. The walk of copies (`luminus_rules`,
-`copies.rs`) visits exactly this inside each copy it walks: "Only the
-parts that run are walked ... At each node it asks what a copy owes".
-Which copies it walks is narrower than a build ("The erased copies,
+`copies.rs`) was meant to visit exactly this: "Only the parts that run
+are walked ... At each node it asks what a copy owes". Read whole, it
+does not: it skips a call that runs whose result is held at `tracked`,
+and it walks fewer copies than a build needs ("The erased copies,
 read"). At each node it finds
 the class, the layout, the arm a key decides, and the prototype of a
 declared function (`Crossed`). Today it keeps only what stopped a copy
@@ -342,14 +343,48 @@ std=library`:
 Every node visited is in a copy of `binary_search` or of what it calls.
 With every call that runs made to demand its copy (the probe forced
 it), each program gained only copies of declared functions: here
-`main` calls nothing else with a body. What no walk visits is `main`.
+`main` calls nothing else with a body. What no walk visits is `main`,
+and, inside a copy, a call whose result is held at `tracked` (below).
 
-**(a) The walk visits every node the lowering needs: yes inside a copy,
-and no for which copies are walked.** Inside a copy `walk_part` goes into
-every form that runs: a form it does not enter is a proof (`Decided`,
-`Ap`), a type, a number or an erased lambda, and each argument runs or
-not by the one rule of the call (`computed_argument`, the class of the
-binder). Which copies are walked is narrower than a build:
+**(a) The walk visits every node the lowering needs: no.** It fails
+twice: inside a copy, and in which copies it walks.
+
+Inside a copy, `walk_part` goes into every form, but it decides by the
+class of a binder whether the value bound there is walked. A statement
+`x = v` walks `v` only where `x` is held `linear` or `free`
+(`copies/cases.rs`, `copy_sequence`, `Statement::Bind`), and an
+argument is walked only where its binder is (`copies/walk.rs`,
+`copy_call`). The text decides otherwise. `compilation.md`, first
+paragraph: a binder held at `ghost` or `tracked` is erased, and "a call
+of a total definition whose result has no byte and whose body reaches no
+`external` is no code"; so a call that reaches an `external` is code
+whatever its result is held at. Every effect is such a call: `puts`
+gives back tokens, which `puts(text = "hi");` binds at `tracked`. A
+probe, not landed, built this program:
+
+```
+(Effects, Event, puts) = std.effects;
+
+say = function (T: free Type = _, value: T, done: List(Event) = _, effects: Effects(done) = _) -> (effects: Effects(_) = _) {
+    puts(text = "hi");
+};
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
+    seven: u8 = 7;
+    say(value = seven);
+};
+```
+
+The copy `say(T = u8)` was walked, and the three values its sequence
+binds were not, each a call: `thaw` and `freeze`, which are erased, and
+`puts`, which runs. Its `puts` was crossed only because `say`'s own
+block demanded that copy, its values not waiting on `T`. A call whose
+instance values wait on `T`, bound so, is demanded by no one: its copy
+is never walked, and its layouts and its crossing are never asked. The
+probe did not go on to build a program the checker accepts for that
+reason.
+
+Which copies are walked is narrower than a build, three more ways:
 
 1. `main` is no copy. A copy is demanded only by a call (`compiled.rs`,
    `demanded`), and `main` is never called (LUS2041).
@@ -361,26 +396,37 @@ binder). Which copies are walked is narrower than a build:
    nothing (`walk_part`, `Form::Mention`): `spawn(worker)`, a function
    handed to C. Section 5 did not name this one.
 
-All three are the rule of demand, in `demanded` and in `walk_part`'s
-mention, and none is a second walk. In a build the walk starts at
-`main` at the end of its block. That block is checked after every block
-`main` reaches, since blocks are checked below their uses and `main` is
-named by none. There, a definition with no instance binder is the copy
-whose every value is none, which `walk_copy` already reads (a binder
-with none is a new variable of its type), and a definition named as a
-value is demanded as a call of it would be.
+These three are the rule of demand, and the build mode of section 5
+answers them: in a build the walk starts at `main` at the end of its
+block, which is checked after every block `main` reaches; a definition
+with no instance binder is the copy whose every value is none, which
+`walk_copy` already reads; and a definition named as a value is
+demanded as a call of it would be. The first failure is not of that
+kind.
 
 **(b) Writing the erased form needs no second walk and no second rule of
-what runs: yes.** Each answer is in hand at the node where the walk
-makes it: the class of each binder, the arguments that run, the arm a
-known value takes, the callee and the copy it demands, the prototype of
-a declared function. Two things are computed there and then reduced to
-a yes, and the writer keeps them: `has_layout` computes the layout
-(`Laid`) and keeps that it exists; `stuck_at` computes a constant and
-keeps that it is not stuck. One thing the walk lacks is the place of a
-part in its parent: it pushes parts on a stack and pops them in any
-order. Each part then carries the index of the node it fills, in a flat
-array of nodes, and the walk stays one loop over its stack.
+what runs: no.** The walk holds a rule of what runs of its own, the
+class of the binder, and it is not the text's (above), nor the count's:
+the count marks where code is compiled by the path it stands on
+(`luminus_rules_use_count`, `compiled_here`, `paths.here().compiled_code()`),
+and it logged the call of `puts` in `say` as compiled. Writing the
+erased form from this walk would write that second rule into the code.
+The rest holds: each other answer is in hand at the node where the walk
+makes it (the arm a known value takes, the callee and the copy it
+demands, the prototype of a declared function); `has_layout` computes
+the layout (`Laid`) and keeps that it exists, and `stuck_at` computes a
+constant and keeps that it is not stuck, so a writer would keep them;
+and each part would carry the index of the node it fills, in a flat
+array, so the walk stays one loop over its stack.
+
+What would make (a) and (b) hold: one rule of whether a part is code,
+read by the count and by the walk, in place of the class of the binder
+in the walk. The class of a binder then says only whether the binder has
+a layout. Where that rule lives, and whether it is decided per copy
+(the class of a type can change with the instance) or once for the
+definition, is a design of the rules, and it changes what the walk
+demands: a check may then walk copies it does not walk today, and stop
+at some.
 
 **(c) A check that is no build pays nothing: yes.** The walk runs at the
 end of every block today, in a check as in a build, and it stays as it
@@ -725,9 +771,9 @@ costs more than it.
 
 ## 7. What I am not sure of
 
-- **That writing the erased form is cheap.** The walk was read whole
-  ("The erased copies, read"), and each answer is in hand where it is
-  made. Writing is new code in the rules, sized in the rows of B.3.
+- **What a part that runs is, in one rule.** The walk of copies decides
+  it by the class of a binder, and the text and the count otherwise
+  ("The erased copies, read"). The erased copies wait on that rule.
 - **That the two rules of shape are general.** They come from one
   program. Each has a reason outside it: clang's shape for C, GHC's case
   of a known constructor, and the library's own comment. Move 4 measures
