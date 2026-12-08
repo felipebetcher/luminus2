@@ -437,7 +437,7 @@ shared part comes on top.
 Read in this round:
 
 - The erased copies: `design.md` whole; `luminus_rules/src/copies.rs`
-  header; `luminus_rules_layout/src/layout.rs` header, `Laid`, `CType`;
+  header, at `fa3ad59e6` (now the folder `copies/`); `luminus_rules_layout/src/layout.rs` header, `Laid`, `CType`;
   `luminus_terms/src/known.rs` (`Known`, `Table`, `Instruction`);
   `luminus_names/src/role_table.rs` header, `outside.rs` (`symbol`);
   `luminus_checker_report/src/copies.rs`; `library/prelude.lus`
