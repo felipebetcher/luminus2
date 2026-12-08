@@ -17,8 +17,8 @@ would touch, a guess from the reading, not a fix tried.
 
 | # | What | Today | Cause | Size | Difficulty | Matters for |
 |---|---|---|---|---|---|---|
-| B19 | A loop given as an argument of a call | LUS9003, "the checker gave a rule a part walked in another place" | not read | unknown | needs reading | neither |
-| B20 | A loop bound with no type inside a block or a loop, its type fixed by what follows | LUS9003 at `decision.rs:407` in a block; LUS4018 in a loop | not read | unknown | needs reading | neither |
+| B19 | A loop given as an argument of a call | LUS9003, "the checker gave a rule a part walked in another place" | read: the rows that open the loop's tuple in front take its part twice (`rows.rs`, `root`), one rule with B20 | unknown | needs a design | neither |
+| B20 | A loop bound with no type inside a block or a loop, its type fixed by what follows | LUS9003 at `decision.rs:407` in a block; LUS4018 in a loop | read: an end gives its value as a part before what crosses is known, then B19's rule | `meeting.rs`, `decision.rs`, `typed.rs`, then B19's | needs a design | neither |
 | B3 | R: a record opened into names before a loop that reads it whole | LUS4018, the same | read: `loops/handed.rs`, `handed_locals` | 2 files, about 100 lines | needs a design | neither |
 | B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | read: `sliced.rs`, `cut_by`, and `request.rs`, `decided`: no equation of two addresses of two types | 4 or 5 files, past 400 lines by the reading | the design of `b6-design.md` gives another reason than the text's; needs a design | neither |
 | B9 | A turn that ticks a log of the program's own monoid, then `spend` | LUS2001, the same | read in part: `log_entries.rs`, `as_join` | 2 or 3 files, unknown | needs a design | a cache: one term, two values by when it was evaluated |
@@ -168,7 +168,18 @@ LUS9003, "the checker gave a rule a part walked in another place", at
 the definition. The text accepts it: a loop that holds no call of a loop
 around it may stand where any value stands (values.md, `loop`, Where a
 call stands), and an argument is checked against the binder's type.
-Inside a block given as the argument it is the same. Not read.
+Inside a block given as the argument it is the same.
+
+Read, with B20: the loop's exits give a tuple, its value and `whole`,
+which crosses. A `match` in front of the statement opens it, and its
+rows take the scrutinee twice (`rows.rs`, `root`). They may only where
+the scrutinee is a path of a variable, or stood where nothing is counted
+(`again`). Here it is the loop's part, walked inside the argument where
+its uses count (`Counted(2)`), so the second take is refused. At the top
+of a body the loop is a statement of its own, named, and passes. The fix:
+a loop whose exits give a tuple, standing inside a part, is a statement
+of its own in front, as at the top of a body. Where that statement
+stands, and how the part reads it, is the design.
 
 ```
 (Pointer, Access) = std.memory;
@@ -186,7 +197,20 @@ outside the loop", which what follows may fix, as `y: u64 = x` does at
 the top of a body, where it passes. Inside a block it is LUS9003, "what
 the compiler reads at `luminus_checker/src/meetings/decision.rs:407` is
 malformed"; inside a loop whose `break` takes the value, LUS4018 at the
-token after them. Not read.
+token after them.
+
+Read: two causes. First, the end of the block decides whether to name
+its value before the value is walked (`meeting.rs`, `tuple_asked`,
+`live_held`). It finds no token live, and gives the part as walked. But
+reading `x` opens the loop's result, and `whole` with it, so the first
+end's `fixed` finds `whole` crossing, and the decision asks a tuple of a
+part (`decision.rs`, malformed). Taking the part into the tuple as its
+value was probed: then `carried_stands` (`typed.rs`) places the part's
+record where the tuple takes it but keeps the position it was walked at,
+so the tuple refuses it. Moving the position there for a counted part
+gets past that, to B19's rule: the rows that open the block's tuple in
+front take its part twice. So B20 is B19's rule, with the end's choice
+before it.
 
 ```
 (Pointer, Access) = std.memory;
