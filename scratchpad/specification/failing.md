@@ -27,7 +27,7 @@ would touch, a guess from the reading, not a fix tried.
 | C1 | What reads the value of a definition that failed | LUS2001 said beside the failure | read: a failed definition is written as an `external` | 21 files, more than a day | needs a design | neither |
 | C5 | A value whose type waits, a token in scope at its meeting, and a later statement that asks the token | LUS4018 there, where the text says LUS2025 or LUS2002 of the value first | probed: the token waits at the meeting of the value until its type is known | unknown | needs reading | neither |
 | C6 | A `match` on a comparison of two numbers with no type, given to a `break` | LUS9003, "this reads what is not known yet", where the text says LUS2002 | not read | unknown | needs reading | neither |
-| D1 | `Gate(k)`, a type empty only by cases | LUS4023 | the text decided (theory.md, Rules, rule 5): a `match` that waits has no constructor that can be built where no branch has; `built.rs` reads it so (`across`), whoever asks at the meeting does not | unknown | needs reading | neither |
+| D1 | `Gate(k)`, a type empty only by cases | LUS4023 | read: rule 5 of `g` waits on the entry `n` of `stop`, which only the last step of unification fixes; the meeting reads a rule 5 that waits as "reached" (`meeting.rs`, `ended_since`) | `meeting.rs`, `decision.rs` | the meeting's decision must wait on an end's reach, inside the decision; pressing the unknown at the end was built and refused other programs | neither |
 | D4 | A shell that crosses a meeting, its `taken` naming a token that crosses before it | LUS4018 at the mend after it | the text decided (syntax.md, Where paths meet, Parts that differ): the part is the token as it leaves, what leaves a telescope | `crossing.rs` and `decision.rs`, the tuple of the meeting a telescope over what crosses | needs a design | neither |
 | E1 | `examples/lanes.lus` and `examples/tagged.lus` under the plain tuning | LUS9002, the budget `steps` | the shortcuts carry the count | unknown | needs a design | a cache: a budget passed depends on the work a shortcut saves |
 | E2 | `region_operations.lus` and `an_address_moved_back...` cost the most | 4.3G and 64.6G as written | read in part: a neutral opened again at each comparison | unknown | needs a design | a cache, as E1 |
@@ -405,16 +405,36 @@ kept = function (at: Pointer(u64), v: ghost u64, whole: Access(at, v)) -> (whole
 ### D1. A type empty only by cases
 
 LUS4023 at the meeting, where the path that called `stop` holds `g:
-Gate(k)`, and `Gate(k)` is `Exited` for every `k`. The search and the
-count agree. theory.md, Rules, rule 5: "A path that holds a value of a
-type with no constructor that can be built [...] has ended", and "a
-field's type that waits on [the fields before it] is read over every value
-of them". The text now reads a `match` that waits on any other variable
-so too: it has no constructor that can be built where no branch of it
-has, so `Gate(k)` has none and the path has ended. `built.rs` answers
-rule 5 and joins the branches of such a `match` by `across`, which gives
-`Never` here; what asks at the meeting is not read yet. `match g { }` of
-such a `g` stays LUS2013: its type has no constructor to look at.
+Gate(k)`, and `Gate(k)` is `Exited` for every `k`. theory.md, Rules,
+rule 5, reads a `match` that waits on any variable over every value of
+it, so `Gate(k)` has no constructor that can be built and the path has
+ended. `built.rs` answers so: `Never`, each arm `Never` joined by
+`across`.
+
+**Why the meeting does not see it.** The binder `g` is entered as a
+hypothesis (`unify.rs`, `entered_scope`) while its type is still
+`Gate(n)`, with `n` the entry of `stop` left out. `n` is fixed by
+`Sized(add(n, 2))` against `Sized(add(k, 2))`: two stuck applications of
+one defined function whose arguments differ, which syntax.md, Unification,
+unifies only "as a last step". So rule 5 of `g` waits on `n`, the binder
+is stuck (`stuck_on`) and no hypothesis meanwhile, and the end's reading
+(`meeting.rs`, `reached` and `ended_since`, through `never_built_here`)
+answers "reached". With `n = k` written the program is accepted.
+
+**Tried.** The reading of an end made a step that waits where rule 5 of
+a binder in scope waits, pressed where paths meet (`stages.rs`,
+`pressed`): the entry's program is accepted, and seven programs of the
+quick run change. A press runs the stages, so where the unknown is one no
+press there fixes (`Kept` of a lambda's environment, the result of an
+inner `match`) it says LUS2002, and elsewhere it decides earlier what the
+search found later (`loops/address_and_part.lus` loses its LUS4008,
+`tokens/a_search_apart_from_a_part_that_failed.lus` its LUS4018).
+
+**What the text asks.** "What reads an unknown not fixed yet waits for
+it, and is read once it is fixed, as where it stands" (syntax.md,
+Unification): the end's reach waits on `n`, and the meeting's decision,
+which needs every end's reach, waits with it. That is a decision that
+waits (`decision.rs`), inside the work on the meetings.
 
 ```
 (Effects, Event, puts, Exited, exit) = std.effects;
