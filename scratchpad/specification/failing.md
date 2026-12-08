@@ -28,7 +28,7 @@ would touch, a guess from the reading, not a fix tried.
 | C7 | A request in a loop's body that asks the index at a log as it was at the entry, where a call of the loop adds to the log | LUS2001 at the call that adds | read: the end of the request's statement keeps the part (`kept_where_requests_wait`); a request left to wait breaks the reading of the next call's path (probed) | 3 files or more | needs a design | neither |
 | D1 | `Gate(k)`, a type empty only by cases | LUS4023 | read: rule 5 of `g` waits on the entry `n` of `stop`, which only the last step of unification fixes; the meeting reads a rule 5 that waits as "reached" (`meeting.rs`, `ended_since`) | `meeting.rs`, `decision.rs` | the meeting's decision must wait on an end's reach, inside the decision; pressing the unknown at the end was built and refused other programs | neither |
 | D4 | A shell that crosses a meeting, its `taken` naming a token that crosses before it | LUS4018 at the mend after it | the text decided (syntax.md, Where paths meet, Parts that differ): the part is the token as it leaves, what leaves a telescope | `crossing.rs` and `decision.rs`, the tuple of the meeting a telescope over what crosses | needs a design | neither |
-| E1 | `examples/lanes.lus` and `examples/tagged.lus` under the plain tuning | LUS9002, the budget `steps` | the shortcuts carry the count | unknown | needs a design | a cache: a budget passed depends on the work a shortcut saves |
+| E1 | `examples/lanes.lus` and `examples/tagged.lus` under the plain tuning | LUS9002, the budget `steps` | measured: the plain path spends 626M steps on one definition of `tagged.lus`, 14.3M as written; `lanes.lus` 277 passes `space` too | the runner's rule, `runner/mod.rs` | designed in the entry: B, the count is the work done and a tuning is checked to its answer | a cache: a budget passed depends on the work a shortcut saves |
 | E2 | `region_operations.lus` and `an_address_moved_back...` cost the most | 4.3G and 64.6G as written | read in part: a neutral opened again at each comparison | unknown | needs a design | a cache, as E1 |
 | E3 | A part asked of several pieces, compared by `q <= p` | `arc.lus` 42.5G | not read | unknown | needs reading | neither |
 | F1 | U11: moves taken up that wait again inside their place | no program | read | unknown | needs a design | neither |
@@ -444,13 +444,92 @@ library, a file of one line, is 27.3G.
 LUS9002, the budget `steps`, with no shortcut, no collection and the
 smallest stacks, the events of each form read against the text
 (`lanes.lus` 277, `tagged.lus` 55), and pass under every other tuning.
-So the closing run fails on them. The shortcuts carry the count: the plain
-path repeats work a shortcut holds once (E2). For a cache this is the
-question to settle first: the budget counts steps, so a step a cache
-saves is a step not counted, and a program can check within the budget
-with the cache warm and pass the budget with it cold. errors.md, Limits:
-"No answer depends on a budget"; a budget whose count follows what a
-cache saved makes LUS9002 depend on the cache.
+So the closing run fails on them. The budget is 2^28 steps a
+definition. As written, the costliest definition of the two spends
+14.3M steps. Under the plain tuning, with the budget raised to 2^36,
+the costliest of `tagged.lus` spends 626M, 44 times that and 2.3 times
+the budget, and `lanes.lus` 277 passes the budget `space` before it
+ends: its plain path holds more than the default bytes as well. The
+shortcuts carry the count.
+
+The question comes before any cache: a step a kept answer saves is a
+step not counted, so a definition can check within the budget with
+the answer kept and pass it with the answer found again. errors.md,
+Limits: "No answer depends on a budget", and a memo may save work and
+never change an answer.
+
+**How Lean holds it.** A heartbeat is a thousand small allocations,
+counted per command (`CoreM.lean`, `maxHeartbeats`, `initHeartbeats`,
+`checkMaxHeartbeats`); the kernel counts its own per declaration
+(`environment.cpp`, `lean_add_decl`, `scope_max_heartbeat`). Its
+caches, of `whnf`, `inferType`, `isDefEq`, instances and unfoldings
+(`Meta/Basic.lean`, `Cache`), live in the state of the one command,
+start empty and are emptied where the environment changes: the count
+follows the work the caches leave, which is the same at every run of
+the command, since the caches are always on and nothing turns them
+off. What Lean charges is what crosses that boundary: a result reused
+from an earlier run adds back the heartbeats it cost
+(`withRestoreOrSaveFull`, `passedHeartbeats`, "the state after
+running is identical in both runs"), and a task forked off starts
+from the heartbeats its parent spent, "such that forking off an
+action doesn't suddenly allow it to succeed from a lower heartbeat
+count". So a timeout is a function of the command, never of what was
+reused or of the thread it ran on; within the command the caches are
+part of the algorithm that is counted.
+
+**A. A kept answer charged what it cost.** Each kept answer holds the
+steps of its making, those it spent and those charged inside it, and
+reading it again spends them: one `u64` an answer and one addition
+where it is given again. The count is then that of the path with
+nothing kept, whatever was kept. Costs:
+
+- It holds only for the answers kept. The other shortcuts are no
+  answers kept: one value for a mention, one suspension for a term,
+  numbers computed in binary. For the count to be that of the plain
+  path each must charge what it saved, and the binary sum of two
+  64-bit numbers saves 2^64 steps of `.Successor`. A count that charges
+  some shortcuts and not others is the plain path of none.
+- The default must cover the plain count of every definition of the
+  library and the examples: 626M for `tagged.lus`, and more for
+  `lanes.lus` 277, which the measure did not reach, so 2^30 or more in
+  place of 2^28. A definition whose sharing makes its work linear and
+  its plain path exponential is LUS9002 at every default, where it
+  checks in a moment: that refuses programs the theory allows, which
+  come first.
+- A loop that never ends spends steps it really takes up to the raised
+  default before LUS9002: four times or more the work it spends now.
+
+**B. The count is the work done, and a tuning is checked to its
+answer.** The budget counts the steps taken, as now. Within one
+check what is kept is a function of the program and of the tuning,
+so the count is the same at every run, as Lean's within a command.
+LUS9002 is no answer but that the check stopped: the net that compares
+tunings already takes a budget passed under a smaller bound as no
+answer (`runner/mod.rs`, `tuning_holds`), and so takes it under the
+plain tuning, checking the definition again under that tuning with the
+budget raised until it answers, and comparing that answer. Nothing
+kept crosses a check now: a check empties the region it is handed
+(`State::new`). Whatever comes to cross one (a block's answers on the
+disk, an answer an editor reuses) is charged the steps it cost when it
+was made, as Lean's `passedHeartbeats`: then a check counts the same
+cold or warm. Costs: the runner's rule; the closing run spends the
+plain path's real work on the two examples, about 160 s of one thread
+for `lanes.lus`, and its bytes past the budget `space`, which is raised
+with the steps; one `u64` on
+what crosses a check, when something does.
+
+**C. A budget no shortcut moves.** Count what every tuning does alike,
+the unfoldings of a definition or the forms checked, in place of the
+steps. Costs: every shortcut saves steps inside an unfolding, so a
+loop inside one is bounded by no count, and a second budget of steps
+is still needed to end it: the question comes back with it.
+
+**Recommended: B.** A count of the steps taken is the count a user
+pays, and charging what a shortcut saved bounds the plain path, which
+the shortcuts exist to avoid and which is exponential where sharing is
+not. Lean counts the same way for the same reason, and charges only
+what crosses from another run: so should we, where an answer first
+crosses a check.
 
 ### E2. The costliest programs
 
