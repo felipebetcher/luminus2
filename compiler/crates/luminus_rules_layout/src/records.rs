@@ -22,7 +22,9 @@
 //! written. A tuple type has no declaration: a comparison written in it
 //! bounds nothing, and a ghost field of a declared type bounds a field
 //! beside it where that type is handed the field, read at the type's
-//! declaration with the fields beside put in (`tuple_fact`).
+//! declaration with the fields beside put in: a type of one constructor
+//! by the types of its fields, as a constructor's facts are
+//! (`tuple_facts`).
 //!
 //! A fact or a difference of one unknown,
 //! `natural` of an unsigned field, bounds that field or puts a value out,
@@ -468,7 +470,8 @@ fn narrowed(
             }
             return Ok(true);
         }
-        return Ok(true);
+        // An equation of no field with a number, as one of `natural` of a
+        // field, is read by decided arithmetic.
     }
     let Some(reading) = check.read_fact(fact)? else {
         return Ok(false);
@@ -609,23 +612,27 @@ pub(crate) fn as_declared(
     Ok(Ok(RigidNode::new(mention, Some(check.given(&telescope)))))
 }
 
-/// The fact a ghost field of a tuple states, whose type is `type_`: a
+/// The facts a ghost field of a tuple states, whose type is `type_`: a
 /// declared type read at its declaration (`as_declared`), the fields
 /// before it `beside`; none for any other type, as a comparison written
-/// in the tuple, which a proof of an equation may make another. Where
-/// the type is not known yet, or the declared type is stuck, what it is
-/// stuck on.
-fn tuple_fact(
+/// in the tuple, which a proof of an equation may make another. A type
+/// of one constructor states the types of its fields that are not in
+/// the program, each read as a fact of a constructor is
+/// (`laid_constructor_record`); a type of several, itself. Where the
+/// type is not known yet, or the declared type is stuck, what it is
+/// stuck on. O(the binders of the former and the fields of its
+/// constructor).
+fn tuple_facts(
     check: &mut Converting<'_, '_>,
     type_: Value,
     beside: &[Local],
-) -> Result<Result<Option<Value>, Value>, Wrong> {
+) -> Result<Result<Vec<Value>, Value>, Wrong> {
     let head = check.weak_head(type_)?;
     if head.blocking() == luminus_values::value::Blocking::OnAnUnknown {
         return Ok(Err(head));
     }
     let Some(rigid) = head.as_it_stands_or_fault()?.rigid() else {
-        return Ok(Ok(None));
+        return Ok(Ok(Vec::new()));
     };
     let node = check.state().region()[rigid];
     let (writer, machine) = check.work_and_state();
@@ -634,14 +641,32 @@ fn tuple_fact(
         .and_then(Declaration::former)
         .is_none()
     {
-        return Ok(Ok(None));
+        return Ok(Ok(Vec::new()));
     }
     let read = match as_declared(check, node, beside)? {
         Ok(read) => read,
         Err(stuck) => return Ok(Err(stuck)),
     };
     let (writer, machine) = check.work_and_state();
-    Ok(Ok(Some(machine.member_at(writer, read)?)))
+    let constructors = machine.constructor_mentions(writer, read.mention());
+    let [constructor] = constructors[..] else {
+        let (writer, machine) = check.work_and_state();
+        return Ok(Ok(vec![machine.member_at(writer, read)?]));
+    };
+    let (Some(mut fields), _) = check.fields_of(read, constructor)? else {
+        return Ok(Ok(Vec::new()));
+    };
+    let mut facts = Vec::new();
+    while fields.given() < fields.count() {
+        let field = check.parameter(&fields)?;
+        match check.in_program(field)? {
+            Some(Answer::No) => facts.push(field),
+            Some(_) => {}
+            None => return Ok(Err(field)),
+        }
+        check.bind(&mut fields)?;
+    }
+    Ok(Ok(facts))
 }
 
 /// The record of constructor `number` of a `type` at its arguments,
@@ -673,7 +698,7 @@ pub(crate) fn laid_constructor_record(
 /// in `declared`, the same fields as the `type` declares them. The facts
 /// among the fields of a declared type are read off `facts`, its fields
 /// at its declaration; those of a tuple, which has none, from its ghost
-/// fields of a declared type (`tuple_fact`).
+/// fields of a declared type (`tuple_facts`).
 pub(crate) fn laid_record(
     check: &mut Converting<'_, '_>,
     words: Words,
@@ -715,8 +740,11 @@ pub(crate) fn laid_record(
             let fact = match (stated, &read) {
                 (Some(stated), _) => Some(stated),
                 (None, Some(_)) => None,
-                (None, None) => match tuple_fact(check, type_, &variables)? {
-                    Ok(fact) => fact,
+                (None, None) => match tuple_facts(check, type_, &variables)? {
+                    Ok(stated) => {
+                        facts.extend(stated);
+                        None
+                    }
                     Err(stuck) => return Ok(stuck_on(laying, stuck)),
                 },
             };

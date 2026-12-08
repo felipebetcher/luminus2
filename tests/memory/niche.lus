@@ -8,3 +8,14 @@ nonzero: Equal(size(Option(NonZero)), 1) = .Reflexivity;
 Bounded = type { (value: u8, low: 10 < natural(value), high: natural(value) < 200) };
 bounded: Equal(size(Option(Bounded)), 1) = .Reflexivity;
 tuple: Equal(size(Option((value: u8, below: value < 200))), 2) = .Reflexivity;
+// The same fact written by a declaration: of the type, or of a field's type
+// handed the field beside it.
+declared: Equal(size(Option(type { (value: u8, below: value < 200) })), 1) = .Reflexivity;
+Below = type (value: u8) { (below: value < 200) };
+handed: Equal(size(Option((value: u8, below: Below(value)))), 1) = .Reflexivity;
+// A type handed the field states the facts of its fields: an equation at
+// the field's own type, or of its number.
+Seven = type (value: u64) { (same: value == 7) };
+seven: Equal(size(Option((got: u64, same: Seven(got)))), 8) = .Reflexivity;
+NumberSeven = type (value: u64) { (same: natural(value) == 7) };
+number_seven: Equal(size(Option((got: u64, same: NumberSeven(got)))), 8) = .Reflexivity;

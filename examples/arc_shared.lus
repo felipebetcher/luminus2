@@ -19,9 +19,12 @@ threads = std.threads;
 
 Holder = (handle: Arc(T = u64, 7));
 
-// What a thread read is the value of the Arc.
+// What a thread read is the value of the Arc. A declared type states it,
+// so a value of `Read` leaves the other values of `got` free for a niche
+// (compilation.md, Layout).
+Seven = type (value: u64) { (same: value == 7) };
 Read = function (state: Holder) -> Type {
-    (got: u64, same: got == 7)
+    (got: u64, same: Seven(got))
 };
 
 // Two loads, and a subtract: on the last handle a fence and a free too. A
