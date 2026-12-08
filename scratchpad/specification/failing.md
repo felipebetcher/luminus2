@@ -32,7 +32,6 @@ right at run time: the text has no proof for it.
 | B10 | Y with `h` a parameter of the scope | LUS3001, the same | read: `proof.rs`, `over_variable`, only for a binder the goal opens | 2 or 3 files, about 100 lines | needs a design | neither |
 | B15 | `(e, .Reflexivity)` given where the equality of two such tuples is asked | LUS9003 at `writes.rs:512` | read: `fields_row` casts a field with no proof, which `construct` writes back through `written_back` | 3 files, 200 to 300 lines | designed: the row a telescope over the equalities before each field | neither |
 | C1 | What reads the value of a definition that failed | LUS2001 said beside the failure | read: a failed definition is written as an `external` | 21 files, more than a day | needs a design | neither |
-| C2 | LUS2057 at a type former declared ahead and defined with its header | warning, the same | not read | unknown | needs reading | neither |
 | D1 | `Gate(k)`, a type empty only by cases | LUS4023 | the text does not say | none until the text says | the text must decide first | neither |
 | D2 | `Plain` of a `type` whose index leaves one constructor | LUS3005; one case LUS3001 | read: `whole` and `apart_in` of `bytes.lus`, the table of instances (`instances.rs`, `from_table`) | the index: `bytes.lus`, three lemmas, `model/`; the array: unknown | the owner decided the index; each half needs a design | neither |
 | D4 | A shell that crosses a meeting, its `taken` naming a token that crosses before it | LUS4018 at the mend after it | the text opens the part (syntax.md, Where paths meet, Parts that differ) | none until the text says; then `crossing.rs` and `decision.rs`, the tuple of the meeting a telescope over what crosses | the text must decide first | neither |
@@ -476,20 +475,6 @@ uses = function (w: u64) -> Unit {
     same: Equal(bad(w = w), 1) = .Reflexivity;              // LUS2001
     .()
 };
-```
-
-### C2. LUS2057 at a type former declared ahead and defined with its header
-
-"a `ghost function` does not take a value used once" at the binder of
-the definition; defined alone, it says nothing. theory.md, Three kinds of
-function, warns only in a function written `ghost function`. Not read.
-
-```
-(Name) = std.logical;
-(Stake) = std.invariant;
-State = (name: Name = _, stake: Stake(name, 1/2) = _);
-Back: function (state: State) -> Type;
-Back = function (state: State) -> Type { (stake: Stake(state.name, 1/2)) };   // LUS2057
 ```
 
 ## Where the text must decide

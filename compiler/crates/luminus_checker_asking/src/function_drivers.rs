@@ -104,7 +104,7 @@ pub fn argument_holes(
 pub fn function_type_driven<'s, L: crate::view::HoldsAsking<'s>>(
     check: &mut L,
     count: usize,
-    stated: Option<Kind>,
+    stated: Option<luminus_rules::KindStated>,
     (builds, signature): (Option<usize>, Option<AwaitedSignature>),
     mut binder: impl FnMut(&mut L, usize, Environment) -> Stopping<BinderPart>,
     mut default: impl FnMut(&mut L, usize, Environment, Expected) -> Stopping<DefaultPart>,

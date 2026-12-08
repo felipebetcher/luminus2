@@ -117,7 +117,7 @@ pub fn monoid_type(
     let (typed, _) = crate::function_drivers::function_type_driven(
         check,
         binder + 1,
-        Some(Kind::Erased),
+        Some(luminus_rules::KindStated::Given(Kind::Erased)),
         (None, None),
         |check, position, _| {
             given(check, &mut telescope.borrow_mut(), &bound.borrow())?;

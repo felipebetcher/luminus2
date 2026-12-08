@@ -21,7 +21,7 @@ use luminus_checker_tokens::waits::stages::settled_in_scope;
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::HoldsWriting;
 use luminus_rules::TypingReads;
-use luminus_rules::terms::{Class, Kind, Kinded, Unknown};
+use luminus_rules::terms::{Class, Kinded, Unknown};
 use luminus_rules::{AwaitedSignature, BinderPart, DefaultPart, Expected, Typed};
 
 /// The binders of a list as they are written, with none added.
@@ -304,7 +304,7 @@ impl<'a> SourceBinders<'a> {
 /// type of the member in work. The scope is left as it was found.
 pub(crate) fn binders_to<'s>(
     check: &mut Walking<'s>,
-    stated: Option<Kind>,
+    stated: Option<luminus_rules::KindStated>,
     builds: (Option<usize>, Option<AwaitedSignature>),
     binders: &[Item],
     result: impl FnOnce(&mut Walking<'s>) -> Stopping<Typed>,

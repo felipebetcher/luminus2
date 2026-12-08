@@ -302,7 +302,7 @@ fn type_labelled<'s>(
             // constructor says nothing, and is not found.
             binders_to(
                 check,
-                Some(Kind::Runs),
+                Some(luminus_rules::KindStated::Given(Kind::Runs)),
                 (Some(items.len() - fields.len()), None),
                 &items,
                 result,

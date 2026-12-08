@@ -360,7 +360,7 @@ impl Rows {
         let typed = luminus_checker_asking::function_drivers::function_type_driven(
             check,
             given.len() + facts.len(),
-            Some(kind),
+            Some(luminus_rules::KindStated::Given(kind)),
             (None, None),
             |check, position, _| {
                 // A fact of the paths, after the names, is no name.
@@ -736,7 +736,9 @@ fn difference(check: &mut Walking<'_>, node: Node, sides: [Value; 3]) -> Stoppin
     let typed = luminus_checker_asking::function_drivers::function_type_driven(
         check,
         1,
-        Some(luminus_rules::terms::Kind::Erased),
+        Some(luminus_rules::KindStated::Given(
+            luminus_rules::terms::Kind::Erased,
+        )),
         (None, None),
         |check, _, _| {
             let equal = luminus_checker_asking::library::equal_of_role(

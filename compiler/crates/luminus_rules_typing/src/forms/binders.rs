@@ -28,7 +28,10 @@
 //! and result allow: erased where every part is, tracked where one is
 //! used once, and one that runs otherwise (`language/theory.md`, Three
 //! kinds of function). It stands at the `max` of the levels of its parts,
-//! and a tuple type at the `max` of those of its fields.
+//! and a tuple type at the `max` of those of its fields. The kind it
+//! states is written, or given where none is written (`KindStated`): a
+//! binder that writes no mark owes LUS2057 only where `ghost function` is
+//! written, never where the kind is that of the type expected.
 //!
 //! **A function** is checked against a function type of its kind and of
 //! as many binders, and never inferred, since the type of its body is a
@@ -162,6 +165,27 @@ pub struct OfFunctionType {
 /// The binders of a tuple type.
 pub struct OfTupleType;
 
+/// The kind a function type states: one its source writes, or one the
+/// rule is given where none is written, the kind of the type expected
+/// (`language/theory.md`, Three kinds of function) or that of a finished
+/// term. Only a `ghost` written asks its binders to write `ghost`
+/// (LUS2057).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum KindStated {
+    Written(Kind),
+    Given(Kind),
+}
+
+impl KindStated {
+    /// The kind stated.
+    #[must_use]
+    pub fn kind(self) -> Kind {
+        match self {
+            Self::Written(kind) | Self::Given(kind) => kind,
+        }
+    }
+}
+
 /// A telescope of binders in work, between two steps. Only its rule makes
 /// one and advances it; each step holds it in one box.
 pub struct Binders<E> {
@@ -171,8 +195,9 @@ pub struct Binders<E> {
     count: usize,
     /// The binder asked next.
     position: usize,
-    /// Whether they are the binders of a function stated erased: one that
-    /// writes no mark is told where its type is known to be used once.
+    /// Whether they are the binders of a function written `ghost`: one
+    /// that writes no mark is told where its type is known to be used
+    /// once.
     ghost: bool,
     /// How many first binders may be keys whose type names no binder
     /// before it that runs: every one of a function type, and those of the
@@ -635,7 +660,7 @@ impl<'s> Typing<'_, 's> {
     }
 
     /// The rule of a function type (the top of this module): its first
-    /// step. `stated` is the kind the type states.
+    /// step. `stated` is the kind the type states, written or given.
     ///
     /// A default stands on a binder that does not run, or on any binder
     /// of an erased function, and a token takes `= _` alone
@@ -657,7 +682,7 @@ impl<'s> Typing<'_, 's> {
         &mut self,
         node: Fresh,
         count: usize,
-        stated: Option<Kind>,
+        stated: Option<KindStated>,
         builds: Option<usize>,
         signature: Option<AwaitedSignature>,
     ) -> Rule<FunctionTypeStep<'s>> {
@@ -669,9 +694,9 @@ impl<'s> Typing<'_, 's> {
             None => false,
         };
         self.count_kept_mut().enter_type();
-        let ghost = stated == Some(Kind::Erased);
+        let ghost = stated == Some(KindStated::Written(Kind::Erased));
         let of = OfFunctionType {
-            stated,
+            stated: stated.map(KindStated::kind),
             builds,
             of_signature,
         };

@@ -94,6 +94,7 @@ pub use luminus_rules_layout::{
     LayoutNode, ScalarKind, TagBytes, lanes_counted, lanes_of_count, layout_node, lays_out,
     scalar_kind, tag_bytes,
 };
+pub use luminus_rules_typing::binders::KindStated;
 pub use luminus_rules_typing::binders::{BindersStep, Closing, FunctionStep};
 pub use luminus_rules_typing::brackets::Driver;
 pub use luminus_rules_typing::brackets::Later;

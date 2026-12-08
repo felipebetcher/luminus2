@@ -290,7 +290,7 @@ fn label_signature<'s>(
     let typed = luminus_checker_asking::function_drivers::function_type_driven(
         check,
         given.len(),
-        Some(kind),
+        Some(luminus_rules::KindStated::Given(kind)),
         (None, None),
         |check, position, _| {
             let (name, type_) = given[position];

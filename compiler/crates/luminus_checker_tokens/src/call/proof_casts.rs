@@ -153,7 +153,7 @@ fn family_of(check: &mut Tokens<'_, '_>, of: Value, whole: Value, leaf: Value) -
     let family_type = luminus_checker_asking::function_drivers::function_type_driven(
         check,
         1,
-        Some(Kind::Erased),
+        Some(luminus_rules::KindStated::Given(Kind::Erased)),
         (None, None),
         // Written `ghost`, as the fix of LUS2057 writes it: the family
         // takes no value of `of`.

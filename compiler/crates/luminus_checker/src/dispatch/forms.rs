@@ -165,7 +165,7 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
             Marking::Kind(kind, function_node) => function(
                 check,
                 function_node,
-                Some(kind),
+                Some(luminus_rules::KindStated::Written(kind)),
                 Before::Nothing,
                 Awaited::default(),
             )
@@ -385,7 +385,8 @@ pub(crate) fn check_form<'s>(
         // the kind of the type expected, as a lambda is, whether it writes
         // `->` or not (`language/theory.md`, Three kinds of function).
         Expression::Function { .. } => {
-            let kind = expected_kind(&mut check.checker.rules, expected)?;
+            let kind = expected_kind(&mut check.checker.rules, expected)?
+                .map(luminus_rules::KindStated::Given);
             let written = function(
                 check,
                 node,

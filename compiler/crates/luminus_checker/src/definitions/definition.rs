@@ -371,7 +371,7 @@ fn definition_of<'s>(
                         function(
                             check,
                             form,
-                            kind,
+                            kind.map(luminus_rules::KindStated::Written),
                             crate::functions::function::Before::Declare(&mut declare),
                             awaited,
                         )
@@ -500,6 +500,7 @@ fn own_signature(
                 body: None,
                 signature: Some(awaited),
             };
+            let kind = kind.map(luminus_rules::KindStated::Written);
             self::function(check, function, kind, Before::Nothing, awaited)
                 .map(|written| written.typed)
         })
@@ -528,7 +529,7 @@ fn own_body<'s>(
             match (kind, statement.expression(function).function()) {
                 // As `infer_other` walks a function under its kind.
                 (Some(kind), _) => {
-                    let kind = Some(kind);
+                    let kind = Some(luminus_rules::KindStated::Written(kind));
                     let written = self::function(check, function, kind, Before::Nothing, awaited)?;
                     against_declared(&mut check.tokens(), value, written.typed, expected)
                 }
@@ -537,7 +538,8 @@ fn own_body<'s>(
                     lambda(check, function, (parameters, body), expected, awaited.body)
                 }
                 (None, Some(FunctionWritten::Function { .. })) => {
-                    let kind = expected_kind(&mut check.checker.rules, expected)?;
+                    let kind = expected_kind(&mut check.checker.rules, expected)?
+                        .map(luminus_rules::KindStated::Given);
                     let before = Before::Expected(expected.type_());
                     let written = self::function(check, function, kind, before, awaited)?;
                     against_declared(&mut check.tokens(), value, written.typed, expected)

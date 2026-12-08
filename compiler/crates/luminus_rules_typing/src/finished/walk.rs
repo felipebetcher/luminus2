@@ -1210,7 +1210,8 @@ impl<'s> Typing<'_, 's> {
         // hold a kind not found yet, which the reading waits on.
         let kind = self.counting().kind_value(kind)?;
         let node = Self::read_node(term, environment);
-        let step = self.function_type(node, binders.len(), Some(kind), builds, signature)?;
+        let stated = Some(crate::binders::KindStated::Given(kind));
+        let step = self.function_type(node, binders.len(), stated, builds, signature)?;
         let asking = self.binders_walked(step, &binders)?;
         let walked = self.infer_written(result, asking.inside())?;
         let (typed, _, levels) = asking.answer(self, walked)?;

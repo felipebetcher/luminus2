@@ -48,6 +48,7 @@ use luminus_names::marks::{Marking, marking};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
+use luminus_rules::KindStated;
 use luminus_rules::terms::{Kind, Unknown};
 use luminus_rules::{
     Asked, AwaitedBody, AwaitedSignature, Expected, Fresh, Nesting, Refusal, Typed, Value,
@@ -234,7 +235,7 @@ impl SettledSignature {
 pub(crate) fn function<'s>(
     check: &mut Walking<'s>,
     node: Node,
-    kind: Option<Kind>,
+    kind: Option<KindStated>,
     before: Before<'_, 's>,
     awaited: Awaited,
 ) -> Stopping<Written> {
@@ -299,7 +300,7 @@ fn form(statement: luminus_abstract_syntax::Statement<'_>, node: Node) -> Option
 pub(crate) fn signature(
     check: &mut Walking<'_>,
     node: Node,
-    kind: Option<Kind>,
+    kind: Option<KindStated>,
     awaited: Option<AwaitedSignature>,
 ) -> Stopping<Signature> {
     let unsettled = Unsettled::begin(&mut check.asking());
@@ -323,7 +324,7 @@ pub(crate) fn signature(
 fn signature_walked(
     check: &mut Walking<'_>,
     node: Node,
-    kind: Option<Kind>,
+    kind: Option<KindStated>,
     awaited: Option<AwaitedSignature>,
 ) -> Stopping<(Typed, Vec<Item>)> {
     let statement = check.checker.here.statement();
@@ -346,7 +347,7 @@ fn signature_walked(
         },
         None => (None, false),
     };
-    if checked && kind.is_some_and(|kind| kind != Kind::Checked) {
+    if checked && kind.is_some_and(|kind| kind.kind() != Kind::Checked) {
         return Err(check.checker.error_found_by(
             Code::MarkDoesNotFit,
             "values.md#constants-and-keys",
@@ -358,8 +359,8 @@ fn signature_walked(
     }
     // A function with no `->` states that it runs.
     let stated = match checked {
-        true => Some(Kind::Checked),
-        false => kind.or(result.is_none().then_some(Kind::Runs)),
+        true => Some(KindStated::Written(Kind::Checked)),
+        false => kind.or(result.is_none().then_some(KindStated::Written(Kind::Runs))),
     };
     let mut binders = of_signature(&check.checker, &binders);
     // The body of `main` of one of its types is entered under what the
@@ -378,7 +379,7 @@ fn signature_walked(
 /// them and its result.
 fn written_signature(
     check: &mut Walking<'_>,
-    stated: Option<Kind>,
+    stated: Option<KindStated>,
     awaited: Option<AwaitedSignature>,
     binders: &[Item],
     (node, result): (Node, Option<Node>),

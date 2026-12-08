@@ -1,0 +1,12 @@
+// theory.md, Three kinds of function: a function that writes no kind has
+// the kind of the type expected, and only a binder of a function written
+// `ghost function` is told to write `ghost` (LUS2057). A type former
+// declared ahead is erased, and its definition writes no kind: its binder
+// of a type used once is no warning, as where it is defined alone.
+//~ RULE theory.md#where-marks-are-written/three-kinds-of-function
+external Token: tracked Type;
+State = (token: Token);
+Back: function (state: State) -> Type;
+Back = function (state: State) -> Type { Unit };
+Alone = function (state: State) -> Type { Unit };
+Written = ghost function (state: State) -> Type { Unit }; //~ WARNING LUS2057

@@ -144,7 +144,7 @@ pub(crate) fn fueled_type<'s>(
     let typed = luminus_checker_asking::function_drivers::function_type_driven(
         check,
         count + 1,
-        kind,
+        kind.map(luminus_rules::KindStated::Given),
         (None, None),
         |check, position, _| {
             if position == count {

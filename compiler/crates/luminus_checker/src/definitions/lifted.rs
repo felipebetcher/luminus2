@@ -156,8 +156,9 @@ pub(crate) fn lifted_function(
 ) -> Stopping<Typed> {
     lifted(check, (node, kind), expected, |check, body, signature| {
         let kind = match kind {
-            None => expected_kind(&mut check.checker.rules, expected)?,
-            kind => kind,
+            None => expected_kind(&mut check.checker.rules, expected)?
+                .map(luminus_rules::KindStated::Given),
+            Some(kind) => Some(luminus_rules::KindStated::Written(kind)),
         };
         let written = function(
             check,

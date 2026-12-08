@@ -169,7 +169,9 @@ fn excluded(check: &mut Tokens<'_, '_>, node: Node, exclusion: &Exclusion) -> St
     let typed = luminus_checker_asking::function_drivers::function_type_driven(
         check,
         count + 1,
-        Some(luminus_rules::terms::Kind::Erased),
+        Some(luminus_rules::KindStated::Given(
+            luminus_rules::terms::Kind::Erased,
+        )),
         (None, None),
         |check, position, _| {
             let type_ = {

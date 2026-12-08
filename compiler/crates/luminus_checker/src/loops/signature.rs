@@ -301,7 +301,9 @@ fn part_unknowns(
         let typed = luminus_checker_asking::function_drivers::function_type_driven(
             check,
             written.len() + 1,
-            Some(luminus_rules::terms::Kind::Erased),
+            Some(luminus_rules::KindStated::Given(
+                luminus_rules::terms::Kind::Erased,
+            )),
             (None, None),
             |check, position, _| {
                 let type_ = match written.get(position) {
@@ -484,7 +486,7 @@ pub(super) fn signature<'s>(
     let typed = luminus_checker_asking::function_drivers::function_type_driven(
         check,
         layout.count(),
-        Some(kind),
+        Some(luminus_rules::KindStated::Given(kind)),
         (None, None),
         |check, position, _| match layout.place(position) {
             Place::Written(at) => {
