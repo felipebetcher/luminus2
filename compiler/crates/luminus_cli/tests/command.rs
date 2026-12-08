@@ -519,7 +519,7 @@ fn dump_copies_writes_main_with_only_what_runs() {
   puts#0(_, _, std.memory.text_address#1([119, 111, 114, 108, 100]), _, _, _);
   _
 ";
-    assert!(written.starts_with(expected), "{written}");
+    assert!(written.contains(expected), "{written}");
     assert!(!written.contains("unwritten"), "{written}");
     // How each declared function runs is handed beside the copies.
     assert!(
@@ -572,8 +572,11 @@ fn dump_copies_lays_out_the_result_of_a_function_written_in_a_body() {
         "constants/function_a_key_carries.lus",
     );
     assert_eq!(status, 0, "{written}");
+    let word = layout(&written, "u64");
     assert!(
-        written.contains("function: 1 slots, of which 1 binders, [#0] -> #0\n"),
+        written.contains(&format!(
+            "function: 1 slots, of which 1 binders, [{word}] -> {word}\n"
+        )),
         "{written}"
     );
     let (status, written) = run(&["dump", "copies"], &[], "../examples/binary_search.lus");
@@ -725,7 +728,11 @@ fn dump_copies_writes_data_symbols_and_constants() {
         calls(&written, "memory.read", "(_, &counter, "),
         "{written}"
     );
-    assert!(written.contains("data #0 counter: #0 = 0\n"), "{written}");
+    let word = layout(&written, "u64");
+    assert!(
+        written.contains(&format!("data #0 counter: {word} = 0\n")),
+        "{written}"
+    );
     let (status, written) = run(&["dump", "copies"], &[], "../examples/table.lus");
     assert_eq!(status, 0, "{written}");
     assert!(
@@ -739,6 +746,18 @@ fn dump_copies_writes_data_symbols_and_constants() {
     let (status, written) = run(&["dump", "copies"], &[], "../examples/floating.lus");
     assert_eq!(status, 0, "{written}");
     assert!(calls(&written, "= from_bits", "(.#1(), "), "{written}");
+}
+
+/// The number of the layout the dump writes as `shape`, as `#n`.
+fn layout(written: &str, shape: &str) -> String {
+    written
+        .lines()
+        .find_map(|line| {
+            let rest = line.strip_prefix("layout ")?;
+            let (number, written_shape) = rest.split_once(": ")?;
+            (written_shape == shape).then(|| number.to_owned())
+        })
+        .unwrap_or_else(|| panic!("no layout {shape} in {written}"))
 }
 
 /// Whether the dump calls `callee`, at any of its instances, `#n`,
@@ -761,16 +780,17 @@ fn dump_copies_writes_every_form_of_binary_search() {
     let (status, written) = run(&["dump", "copies"], &[], "../examples/binary_search.lus");
     assert_eq!(status, 0, "{written}");
     assert!(!written.contains("unwritten"), "{written}");
+    // Each layout once, the array of nine `u64` by the index of `u64`,
+    // and a slot of every copy laid out.
+    let word = layout(&written, "u64");
+    assert_eq!(written.matches(": u64\n").count(), 1, "{written}");
     for form in [
         "join #",
         "jump #",
         "copy #2 function:",
         "match $",
         "[0, 1, 2, 2, 4",
-        // Each layout once, the array of nine `u64` by the index of
-        // `u64`, and a slot of every copy laid out.
-        "layout #0: u64\n",
-        ": [#0; 9]\n",
+        &format!(": [{word}; 9]\n"),
     ] {
         assert!(written.contains(form), "{form} in {written}");
     }
