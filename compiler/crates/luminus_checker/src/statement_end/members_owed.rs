@@ -137,7 +137,7 @@ pub(crate) fn statement_ends(
                 Err(wrong) => Stop::from(wrong),
             };
             {
-                let ended = luminus_checker_report::blame::wait_said(
+                let ended = luminus_checker_report::blame::open_where_it_ends(
                     &mut check.checker,
                     stop,
                     at_node(root),
@@ -184,7 +184,7 @@ pub(crate) fn statement_ends(
     for (owed, member) in check.statement_owed.known_owed.take() {
         if let Err(stop) = role_owed(check, owed, member) {
             {
-                let ended = luminus_checker_report::blame::wait_said(
+                let ended = luminus_checker_report::blame::open_where_it_ends(
                     &mut check.checker,
                     stop,
                     at_node(root),
@@ -196,7 +196,7 @@ pub(crate) fn statement_ends(
     for (attribute, member) in check.statement_owed.instances_owed.take() {
         if let Err(stop) = instance_owed(check, attribute, member) {
             {
-                let ended = luminus_checker_report::blame::wait_said(
+                let ended = luminus_checker_report::blame::open_where_it_ends(
                     &mut check.checker,
                     stop,
                     at_node(root),
@@ -208,7 +208,7 @@ pub(crate) fn statement_ends(
     for (binders, type_) in check.statement_owed.defaults_owed.take() {
         if let Err(stop) = defaults_owed(check, &binders, type_) {
             {
-                let ended = luminus_checker_report::blame::wait_said(
+                let ended = luminus_checker_report::blame::open_where_it_ends(
                     &mut check.checker,
                     stop,
                     at_node(root),

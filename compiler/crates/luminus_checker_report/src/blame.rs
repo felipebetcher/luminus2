@@ -28,6 +28,55 @@ pub fn blame_ended<'s, C: crate::printer::Says<'s>>(
     Reported
 }
 
+/// LUS2002 at `at`: `unknown` is still open where nothing more fixes it.
+fn cannot_infer<'s, C: crate::printer::Says<'s>>(
+    check: &mut Checker<'s, C>,
+    unknown: luminus_rules::terms::Unknown,
+    at: impl Where,
+) -> Stop {
+    let message = unknowns(check).get(unknown).map_or_else(
+        || Message::new("nothing fixes what stands here"),
+        |entry| crate::blame::open_message(&entry.role),
+    );
+    let section = unknowns(check)
+        .get(unknown)
+        .map_or("syntax.md#application", |entry| {
+            crate::blame::open_section(&entry.role)
+        });
+    check.error_found_by(Code::CannotInfer, section, at, message)
+}
+
+/// A stop where a statement ends, after its walk: what its end reads
+/// there, the stages once each read its question as it stands, what the
+/// statement decides for the rest of its block, a member that ends with
+/// it, is read once what the statement fixes is fixed, and an unknown it
+/// meets still open is LUS2002 at `at` (`language/syntax.md`, Application,
+/// Unification: "An unknown such a reading meets still open there is
+/// LUS2002"), nothing where a part of the statement failed. The rest
+/// passes on as it is.
+// tidy(waits stop_waits): where a statement ends, an unknown a reading meets still open is LUS2002
+pub fn open_where_it_ends<'s, C: crate::printer::Says<'s>>(
+    check: &mut Checker<'s, C>,
+    stop: Stop,
+    at: impl Where,
+) -> Ended {
+    match Waited::keeping(stop) {
+        Err(ended) => ended,
+        Ok(AnswerOrWait::Waits(unknown)) => {
+            if luminus_checker_state::unknowns::a_part_failed(
+                check,
+                luminus_checker_state::unknowns::Asked::WherePathsMeet,
+            ) {
+                return Ended::Reported;
+            }
+            match cannot_infer(check, unknown, at) {
+                Stop::Refusal(refused) => Ended::Refusal(refused),
+                Stop::Reported | Stop::Waits(_) => Ended::Reported,
+            }
+        }
+    }
+}
+
 /// A stop whose wait goes no further: the wait is said at `at`, and the
 /// rest passes on as it is. A wait that reaches it was kept by no place,
 /// which is a fault of the compiler, whatever step it was: a step that
@@ -158,18 +207,7 @@ pub fn blame<'s, C: crate::printer::Says<'s>>(
         {
             return Stop::Reported;
         }
-        Stop::Waits(unknown) => {
-            let message = unknowns(check).get(unknown).map_or_else(
-                || Message::new("nothing fixes what stands here"),
-                |entry| crate::blame::open_message(&entry.role),
-            );
-            let section = unknowns(check)
-                .get(unknown)
-                .map_or("syntax.md#application", |entry| {
-                    crate::blame::open_section(&entry.role)
-                });
-            return check.error_found_by(Code::CannotInfer, section, at, message);
-        }
+        Stop::Waits(unknown) => return cannot_infer(check, unknown, at),
     };
     let (code, section, message) = match refusal {
         Rejection::Differs(Wrong::Mismatch, differ) => {

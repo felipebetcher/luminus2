@@ -1965,21 +1965,6 @@ side, each concept is a part and a view, and nothing forwards
   reached through `Externals`); the verification of the design of
   conversion found it (`scratchpad/structure/designs/verify-conversion.md`).
 
-## A wait said where a statement ends, not pressed there
-
-A statement's walk holds no wait by its type: each walk of a form goes
-through a door at the form's node (`walk/entries.rs`, `form_walked`),
-and `blame_ended` takes an end that holds none. What a statement's end
-runs after its walk still returns `Stopping`: the stages and the steps
-`ended` settles, `paths::close`, `members_end`, `role_owed`,
-`instance_owed`, `defaults_owed`, the cells of a block's binders
-(`binder_cells`) and the type of `main` (`root_module::typed`). A wait
-that leaves one is said by `wait_said` at seven places where the
-statement ends: a fault of the compiler, LUS2002 where the definition is
-finishing, nothing where a part failed. None of the seven reads its
-wait as an answer at the boundary (`answered_at`), which the text names
-(`language/syntax.md`, Unification): each would be a press of its own.
-
 ## What an order of the work still reaches
 
 The requests of one statement that cut one token are compared by the
