@@ -93,6 +93,12 @@
 //! call, as Lean's kernel reads a term again in its caches of the weak
 //! head by the term itself (`type_checker.cpp`, `whnf_core`, `whnf`).
 //!
+//! **A call met inside its own computation**, through the type of a
+//! field that reads one left to it, `small: Bounded(found)`, is the call,
+//! which nothing opens (`Comparisons::call_begins`), as GHC's black hole
+//! stops a thunk that enters itself: the outer computation leaves that
+//! field as it is too.
+//!
 //! **The externals conversion opens and does not define.** `layout(T)`
 //! and `rep(T, v)` are computed by `luminus_rules_layout`, above this crate:
 //! the check is made with the two functions (`Externals`), and a call of
@@ -422,8 +428,14 @@ impl<'s> Converting<'_, 's> {
         {
             return Ok(Some(self.machine.values().answer(kept)));
         }
+        // A call met inside its own computation is not opened.
+        if !self.kept.comparisons_mut().call_begins(shape) {
+            return Ok(None);
+        }
         let start = self.reading_starts();
-        let Some(value) = self.computed_call(member, runs, Some(call))? else {
+        let value = self.computed_call(member, runs, Some(call));
+        self.kept.comparisons_mut().call_ends();
+        let Some(value) = value? else {
             return Ok(None);
         };
         let computed = Computed { value, call };

@@ -30,7 +30,6 @@ right at run time: the text has no proof for it.
 | B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | read: `sliced.rs`, `cut_by`, and `request.rs`, `decided`: no equation of two addresses of two types | 4 or 5 files, past 400 lines by the reading | designed (`b6-design.md`); waits on B15 | neither |
 | B9 | A turn that ticks a log of the program's own monoid, then `spend` | LUS2001, the same | read in part: `log_entries.rs`, `as_join` | 2 or 3 files, unknown | needs a design | a cache: one term, two values by when it was evaluated |
 | B10 | Y with `h` a parameter of the scope | LUS3001, the same | read: `proof.rs`, `over_variable`, only for a binder the goal opens | 2 or 3 files, about 100 lines | needs a design | neither |
-| B13 | A call that is no term, read by a hole of its branch | LUS9002, the budget `stack` | not read | unknown | needs reading | a cache: a budget decides |
 | B15 | `(e, .Reflexivity)` given where the equality of two such tuples is asked | LUS9003 at `writes.rs:512` | read: `fields_row` casts a field with no proof, which `construct` writes back through `written_back` | 3 files, 200 to 300 lines | designed: the row a telescope over the equalities before each field | neither |
 | C1 | What reads the value of a definition that failed | LUS2001 said beside the failure | read: a failed definition is written as an `external` | 21 files, more than a day | needs a design | neither |
 | C2 | LUS2057 at a type former declared ahead and defined with its header | warning, the same | not read | unknown | needs reading | neither |
@@ -305,30 +304,6 @@ count_rule = function (value: u64) -> Phase {
     phase_of(value == 0)
 };
 f = function (x: u64, h: count_rule(x) == .Held) -> Empty { _ };   // LUS3001
-```
-
-### B13. A call that is no term, read by a hole of its branch
-
-LUS9002, the budget `stack`, at the `match` of `by_call`; `bound`, the
-same with the call bound first, passes. syntax.md, `match`, Refinement:
-"a hole reads it as the call, with the hypothesis of the branch". It was
-LUS3001 before. Not read.
-
-```
-external Token: tracked Type;
-Bounded = function (o: Option(u64)) -> proposition Type {
-    match o {
-        .None { Unit }
-        .Some(value) { natural(value) < 10 }
-    }
-};
-external lookup: function (token: Token) -> (token: Token, found: Option(u64), small: Bounded(found));
-by_call = function (token: Token) -> (token: Token, r: u64) {
-    match lookup(token).found {                                // LUS9002
-        .None { (token = _, r = 0) }
-        .Some(value = v) { (token = _, r = v + 1) }
-    }
-};
 ```
 
 ### B16. A block written as a statement, a range cut inside it

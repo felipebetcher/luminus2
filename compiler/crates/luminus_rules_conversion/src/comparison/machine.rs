@@ -141,6 +141,10 @@ pub(crate) struct Comparisons {
     /// The pairs of the terms of two cases whose arms a comparison is
     /// inside of (`cases_begin`).
     matches_in_work: Vec<Matches>,
+    /// The shapes of the calls of declared functions being computed by
+    /// the equation of their result (`reduction/equation.rs`,
+    /// `called_value`), the outermost first.
+    calls_in_work: Vec<u32>,
     /// The reading of the turn of conversion in work, which a difference
     /// found in it rests on (`readings.rs`, `different`).
     comparing: Option<Comparing>,
@@ -202,6 +206,21 @@ impl Comparisons {
     /// The arms of the two cases compared last end.
     pub(crate) fn match_ends(&mut self) {
         self.matches_in_work.pop();
+    }
+
+    /// A call of the shape `shape` begins to be computed, where it is not
+    /// already: one met again inside its own computation is not opened.
+    pub(crate) fn call_begins(&mut self, shape: u32) -> bool {
+        if self.calls_in_work.contains(&shape) {
+            return false;
+        }
+        self.calls_in_work.push(shape);
+        true
+    }
+
+    /// The call computed last ends.
+    pub(crate) fn call_ends(&mut self) {
+        self.calls_in_work.pop();
     }
 }
 

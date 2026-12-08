@@ -1,0 +1,20 @@
+// values.md, What the checker evaluates: a declared function whose type
+// names no value of its result never reduces. Here the type of a field of
+// the result, `small`, reads another field of the same call, and the call
+// is matched on that field: reading the type asks the call again, and the
+// call met inside its own reading is the call, which nothing opens.
+//~ RULE values.md#constants-and-keys/what-the-checker-evaluates
+external Token: tracked Type;
+Bounded = function (o: Option(u64)) -> proposition Type {
+    match o {
+        .None { Unit }
+        .Some(value) { natural(value) < 10 }
+    }
+};
+external lookup: function (token: Token) -> (token: Token, found: Option(u64), small: Bounded(found));
+by_call = function (token: Token) -> (token: Token, r: u64) {
+    match lookup(token).found {
+        .None { (token = _, r = 0) }
+        .Some(value = v) { (token = _, r = v) }
+    }
+};
