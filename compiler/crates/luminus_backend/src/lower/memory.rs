@@ -86,6 +86,9 @@ pub(super) enum Access {
     /// A load, a `freeze` and a store of each of `count` bytes:
     /// `freeze_bytes`.
     Freeze,
+    /// The address `bytes` past the one given: of a field of a record in
+    /// a cell (`language/memory.md`, A record in a cell), no row's.
+    Field { bytes: u64 },
 }
 
 /// The row of each access.
@@ -153,7 +156,8 @@ impl Access {
             | Self::WithAddress
             | Self::Retype
             | Self::Measure { .. }
-            | Self::Freeze => return None,
+            | Self::Freeze
+            | Self::Field { .. } => return None,
         };
         Some((name, Prototype::new(parameters, None, result)))
     }
@@ -197,6 +201,11 @@ pub(super) fn access(
             return Ok((writer.pause(), vec![measure]));
         }
         Access::Freeze => return freeze_bytes(builder, paused, operand(0)?, operand(1)?),
+        Access::Field { bytes } => {
+            let mut writer = builder.resume(paused);
+            let address = writer.offset(operand(0)?, bytes);
+            return Ok((writer.pause(), vec![address]));
+        }
         Access::Cell
         | Access::WithAddress
         | Access::Allocate { .. }
@@ -256,7 +265,8 @@ pub(super) fn access(
                 | Access::Index
                 | Access::Retype
                 | Access::Measure { .. }
-                | Access::Freeze => {
+                | Access::Freeze
+                | Access::Field { .. } => {
                     return Err(NotLowered::Fault("an access of memory as a call"));
                 }
             };
@@ -301,7 +311,8 @@ pub(super) fn access(
         | Access::Free
         | Access::Move { .. }
         | Access::Measure { .. }
-        | Access::Freeze => Err(NotLowered::Fault("an access of memory of no load or store")),
+        | Access::Freeze
+        | Access::Field { .. } => Err(NotLowered::Fault("an access of memory of no load or store")),
     }
 }
 
@@ -342,6 +353,23 @@ fn freeze_bytes(
     let next = writer.binary(Binary::Sum(fits), index, one);
     writer.jump(head, &[next]);
     Ok((builder.open(exit).pause(), Vec::new()))
+}
+
+/// The access of the address of a field of the record of a constructor
+/// in a cell of the layout `cell` (`language/memory.md`, A record in a
+/// cell), and the shape of an address.
+pub(super) fn field(
+    copies: &Copies,
+    laids: &mut Laids,
+    cell: Id<Layout>,
+    (constructor, field): (u32, u32),
+) -> Result<(Access, Id<Laid>), NotLowered> {
+    let laid = laids.of_layout(copies.layouts(), cell)?;
+    let bytes = laids
+        .field(laid, constructor as usize, field as usize)?
+        .ok_or(NotLowered::Fault("the address of a field with no cell"))?
+        .offset;
+    Ok((Access::Field { bytes }, laids.of_c(&CType::Address)?))
 }
 
 /// The shape of the cell a row of memory reaches, its size and its

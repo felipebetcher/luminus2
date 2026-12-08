@@ -43,7 +43,7 @@ use luminus_rules_use_count::layer::HoldsCounting;
 use luminus_rules_use_count::rules_only::CompiledForRules;
 use luminus_rules_use_count::rules_only::ConstantForRules;
 use luminus_structures::Id;
-use luminus_terms::{Class, Declaration, Form, Kind, Kinded, SequenceStatement, Term};
+use luminus_terms::{Class, Declaration, Form, Kind, Kinded, Primitive, SequenceStatement, Term};
 use luminus_values::value::ValueForm;
 
 use crate::admission::check::Check;
@@ -393,7 +393,7 @@ impl<'s> Check<'s> {
     #[allow(clippy::too_many_arguments)]
     fn walk_part(
         &mut self,
-        (layout, writing): (Option<RigidNode>, Option<&mut Writing>),
+        (layout, mut writing): (Option<RigidNode>, Option<&mut Writing>),
         instance: Instance,
         part: Part,
         erased: &[crate::value::Local],
@@ -550,14 +550,22 @@ impl<'s> Check<'s> {
                 parts.push(subject);
             }
             Form::Primitive { primitive, .. } => {
-                let writes = writing.zip(fills);
                 let primitive = primitive.owned();
+                let cell = match (&primitive, writing.as_deref_mut()) {
+                    (Primitive::FieldAddress { address, .. }, Some(writing)) => {
+                        let at = (instance, address.term(), environment);
+                        self.field_record(layout, writing, at)?
+                    }
+                    _ => None,
+                };
+                let writes = writing.zip(fills);
                 copy_primitive(
                     &mut self.converting(),
                     (instance, environment, term),
                     primitive,
                     parts,
                     writes,
+                    cell,
                 )?;
             }
             // A value seen at another type is that value.

@@ -30,7 +30,7 @@ use luminus_structures::Id;
 use luminus_terms::Declaration;
 
 use crate::admission::check::Check;
-use crate::value::{RigidNode, Value};
+use crate::value::{Environment, Instance, RigidNode, Value};
 use luminus_copies::Node;
 use luminus_rules_block_in_work::run::{Refusal, Wrong};
 use luminus_rules_conversion::mentions::{Met, Walk};
@@ -515,5 +515,33 @@ impl<'s> Check<'s> {
         }
         *writing.copies.layouts_mut() = laying.layouts.take().unwrap_or_default();
         Ok(laid)
+    }
+
+    /// The layout of the record whose field the address `at` names,
+    /// as its type says it: `Pointer` of the cell, whose frame is that
+    /// record (`cell_record`), at its first byte where the cell is
+    /// `Unaligned` of it or a some-type of it, whose binders left out are
+    /// ghosts. None where the type stays stuck.
+    pub(super) fn field_record(
+        &mut self,
+        layout: Option<RigidNode>,
+        writing: &mut Writing,
+        (instance, address, environment): (Instance, Term, Environment),
+    ) -> Result<Option<Id<Layout>>, Refusal> {
+        let address = self
+            .machine
+            .evaluate(&self.writer, instance, address, environment)?;
+        let record = match self.typing().type_of_value(address)? {
+            Some(type_) => match self.typing().pointed(type_)? {
+                Some(cell) => self.typing().cell_record(cell)?,
+                None => None,
+            },
+            None => None,
+        };
+        Ok(self
+            .laid_in_build(layout, writing, &[record])?
+            .first()
+            .copied()
+            .flatten())
     }
 }

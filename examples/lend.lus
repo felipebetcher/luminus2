@@ -16,7 +16,7 @@
 array_list = std.array_list;
 trade = std.trade;
 
-main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
     open_heap();
     .Some(value = numbers) = array_list.new(T = u64, capacity = 16).made else {
         .None {
@@ -38,7 +38,7 @@ main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
     // The access to the element goes, and the access to `numbers` is back.
     trade.use();
     match first == 7 {
-        .Yes { puts(text = "the first element is 7"); }
+        .Yes { puts(text = "the first element is 7"); } //~ PRINTS the first element is 7
         .No { puts(text = "the first element is wrong"); }
     };
     array_list.clear(vector = numbers.pointer);

@@ -313,9 +313,11 @@ fn node(copies: &Copies, name: &dyn Fn(&Owner) -> String, at: Id<Node>, out: &mu
                 address,
                 constructor,
                 field,
+                cell,
             } => {
                 out.push_str("&(");
-                work.push(Work::Owned(format!(").#{constructor}.{field}")));
+                let cell = cell.map_or("_".to_owned(), |cell| format!("#{}", cell.index()));
+                work.push(Work::Owned(format!(").#{constructor}.{field} in {cell}")));
                 work.push(Work::Node(address));
             }
             Node::Call { callee, arguments } => {

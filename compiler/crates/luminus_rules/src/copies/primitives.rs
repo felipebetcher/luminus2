@@ -18,7 +18,7 @@
 use super::part::{Part, Stands};
 use super::writing::Writing;
 use crate::value::{ClosureNode, Environment, Instance};
-use luminus_copies::Node;
+use luminus_copies::{Layout, Node};
 use luminus_rules_block_in_work::run::Refusal;
 use luminus_rules_conversion::layer::Converting;
 use luminus_rules_conversion::rules_only::WorkForRules;
@@ -36,6 +36,7 @@ pub(super) fn copy_primitive(
     primitive: Primitive<Vec<luminus_terms::Inferable>, Vec<Term>>,
     parts: &mut Vec<Part>,
     mut writes: Option<(&mut Writing, Id<Node>)>,
+    cell: Option<Id<Layout>>,
 ) -> Result<(), Refusal> {
     let length = parts.len();
     // A part pushed, filling a node of its own where a build writes.
@@ -63,6 +64,7 @@ pub(super) fn copy_primitive(
                     address,
                     constructor,
                     field,
+                    cell,
                 };
                 writing.copies.write(node, written);
             }

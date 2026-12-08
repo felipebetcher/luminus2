@@ -37,8 +37,8 @@ pub enum Form {
     FunctionValue,
     /// A list or an array as a value past the leaves a value holds.
     Memory,
-    /// The address of a field in a cell, whose layout the copies do not
-    /// give at the address.
+    /// The address of a field in a cell whose type stays stuck at the
+    /// copy, so that its layout is not known.
     FieldAddress,
     /// A static cell whose value is no number, tuple, constructor or
     /// array of them, or holds an address.
@@ -120,7 +120,7 @@ impl Form {
                 "B.10",
             ),
             Self::FieldAddress => (
-                "the address of a field in a cell, whose layout the copies do not give at the address",
+                "the address of a field in a cell whose type stays stuck at the copy",
                 "memory.md",
                 "B.10",
             ),

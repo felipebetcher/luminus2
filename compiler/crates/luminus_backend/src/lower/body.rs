@@ -194,6 +194,17 @@ impl<'a, 'program> Walk<'a, 'program> {
         Ok(self.writer_and_shapes()?.0)
     }
 
+    /// Writes where the path goes, which goes on after.
+    fn write<T>(
+        &mut self,
+        write: impl FnOnce(&mut BlockWriter<'_, 'program>) -> T,
+    ) -> Result<T, NotLowered> {
+        let mut writer = self.writer()?;
+        let written = write(&mut writer);
+        self.current = Some(writer.pause());
+        Ok(written)
+    }
+
     /// A writer where the path goes, and the shapes laid, which a value
     /// is written at.
     fn writer_and_shapes(&mut self) -> Result<(BlockWriter<'_, 'program>, &Laids), NotLowered> {
@@ -249,9 +260,7 @@ impl<'a, 'program> Walk<'a, 'program> {
                 laid,
             } => {
                 let given = leaves(self.take(arguments)?);
-                let mut writer = self.writer()?;
-                let results = writer.call_symbol(symbol, &given);
-                self.current = Some(writer.pause());
+                let results = self.write(|writer| writer.call_symbol(symbol, &given))?;
                 let results = if kept {
                     results.iter().collect()
                 } else {
@@ -304,9 +313,7 @@ impl<'a, 'program> Walk<'a, 'program> {
                 laid,
             } => {
                 let given = leaves(self.take(arguments)?);
-                let mut writer = self.writer()?;
-                let results = writer.call(function, &given);
-                self.current = Some(writer.pause());
+                let results = self.write(|writer| writer.call(function, &given))?;
                 self.push(results.iter().collect(), laid);
                 Ok(())
             }
@@ -547,9 +554,7 @@ impl<'a, 'program> Walk<'a, 'program> {
                         return Err(NotLowered::Fault("a number of no scalar"));
                     };
                     let bits = bits(copies.words(magnitude), negative, machine_type)?;
-                    let mut writer = self.writer()?;
-                    let constant = writer.constant(machine_type, bits);
-                    self.current = Some(writer.pause());
+                    let constant = self.write(|writer| writer.constant(machine_type, bits))?;
                     self.push(vec![constant], Some(laid));
                 }
             },
@@ -568,9 +573,7 @@ impl<'a, 'program> Walk<'a, 'program> {
             } => {
                 let arguments = copies.items(arguments);
                 if let Some((bytes, align)) = self.call(declared, arguments, expect)? {
-                    let mut writer = self.writer()?;
-                    let address = writer.address_of_bytes(&bytes, align);
-                    self.current = Some(writer.pause());
+                    let address = self.write(|writer| writer.address_of_bytes(&bytes, align))?;
                     self.push(vec![address], None);
                 }
             }
@@ -594,16 +597,32 @@ impl<'a, 'program> Walk<'a, 'program> {
                 self.work
                     .push(Work::Lower(item, Expect::Laid(element), Exit::Push));
             }
-            Node::FieldAddress { .. } => return Err(waits(Form::FieldAddress)),
+            Node::FieldAddress {
+                address,
+                constructor,
+                field,
+                cell,
+            } => {
+                let cell = cell.ok_or(waits(Form::FieldAddress))?;
+                let (access, at) = memory::field(copies, self.laids, cell, (constructor, field))?;
+                self.work.push(Work::Memory {
+                    access,
+                    measure: (0, 1),
+                    element: at,
+                    arguments: 1,
+                    laid: Some(at),
+                    symbol: None,
+                });
+                self.work
+                    .push(Work::Lower(address, Expect::Laid(at), Exit::Push));
+            }
             Node::Data(data) => {
                 let cell = *self
                     .around
                     .cells
                     .get(&data)
                     .ok_or(NotLowered::Fault("a static cell not laid"))?;
-                let mut writer = self.writer()?;
-                let address = writer.data_address(cell);
-                self.current = Some(writer.pause());
+                let address = self.write(|writer| writer.data_address(cell))?;
                 self.push(vec![address], None);
             }
             Node::Code(_) | Node::CallValue { .. } | Node::Function { .. } => {
@@ -1279,53 +1298,27 @@ impl<'a, 'program> Walk<'a, 'program> {
         fields: List,
     ) -> Result<(), NotLowered> {
         let copies = self.around.copies;
-        let shaped = self.laids.get(scrutinee.laid);
-        let (record, slots): (Id<Laid>, Option<Vec<usize>>) = match &shaped.shape {
-            Shaped::Variant { constructors, .. } => {
-                let found = constructors.get(constructor).ok_or(NotLowered::Fault(
-                    "an arm of a constructor its type does not have",
-                ))?;
-                (found.record, Some(found.slots.clone()))
-            }
-            Shaped::Record(_) => (scrutinee.laid, None),
-            Shaped::Scalar | Shaped::Array { .. } => {
-                return Err(NotLowered::Fault("fields of a scalar or an array"));
-            }
-        };
-        let Shaped::Record(parts) = &self.laids.get(record).shape else {
-            return Err(NotLowered::Fault("a constructor of no record"));
-        };
-        let parts = parts.clone();
-        for (&field, part) in copies.items(fields).iter().zip(&parts) {
-            let Node::Local(slot) = copies.read(field) else {
+        for (place, &node) in copies.items(fields).iter().enumerate() {
+            let Node::Local(slot) = copies.read(node) else {
                 continue;
             };
-            let Some(part) = part else {
-                return Err(NotLowered::Fault("a field of no byte bound to a slot"));
-            };
-            let count = self.laids.get(part.laid).leaves.len();
-            let mut leaves = Vec::with_capacity(count);
-            for place in part.start..part.start + count {
-                let slot_place = match &slots {
-                    Some(slots) => *slots
-                        .get(place)
-                        .ok_or(NotLowered::Fault("a field past its record"))?,
-                    None => place,
-                };
-                leaves.push(
-                    *scrutinee
-                        .leaves
-                        .get(slot_place)
-                        .ok_or(NotLowered::Fault("a field past the leaves of its value"))?,
-                );
-            }
+            let field = self
+                .laids
+                .field(scrutinee.laid, constructor, place)?
+                .ok_or(NotLowered::Fault("a field of no byte bound to a slot"))?;
+            let leaves = field
+                .places
+                .iter()
+                .map(|&place| scrutinee.leaves.get(place).copied())
+                .collect::<Option<Vec<_>>>()
+                .ok_or(NotLowered::Fault("a field past the leaves of its value"))?;
             let place = self
                 .held
                 .get_mut(slot.0 as usize)
                 .ok_or(NotLowered::Fault("a slot outside its frame"))?;
             *place = Some(Made {
                 leaves,
-                laid: Some(part.laid),
+                laid: Some(field.laid),
             });
         }
         Ok(())

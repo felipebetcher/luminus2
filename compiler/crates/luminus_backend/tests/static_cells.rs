@@ -9,7 +9,8 @@
 //! at odd offsets; a variant of the tag shape in a constructor with
 //! fields and in one with none; one of the niche shape, its held
 //! constructor and one other; an array written as one item repeated; and
-//! a negative number. A cell the program writes holds what it wrote.
+//! a negative number. A cell the program writes holds what it wrote,
+//! and the address of a field is at the offset C gives it.
 
 mod clang;
 mod written;
@@ -209,7 +210,7 @@ fn checks(written: &mut Written) -> Vec<Check> {
 /// The C that checks each cell.
 fn c_checks(checks: &[Check]) -> String {
     let mut c = format!(
-        "#include <stdint.h>\n#include <stdio.h>\n#include <string.h>\n{C_TYPES}\
+        "#include <stddef.h>\n#include <stdint.h>\n#include <stdio.h>\n#include <string.h>\n{C_TYPES}\
          static int checked, failed;\n\
          __attribute__((destructor)) static void counted(void) {{ printf(\"%d checked, %d failed\\n\", checked, failed); }}\n"
     );
@@ -234,6 +235,7 @@ fn each_static_cell_holds_the_bytes_c_gives_its_value() {
     let mut written = Written::new();
     let checks = checks(&mut written);
     let mut statements = Vec::new();
+    let mut cells = Vec::new();
     for (index, check) in checks.iter().enumerate() {
         let owner = written.owner();
         let cell = written.copies.data_symbol(Data {
@@ -241,6 +243,7 @@ fn each_static_cell_holds_the_bytes_c_gives_its_value() {
             layout: Some(check.layout),
             value: Some(check.value),
         });
+        cells.push(cell);
         let checker = written.declared(
             Some(luminus_copies::Implementation::Symbol(
                 format!("check_{index}").into(),
@@ -300,13 +303,52 @@ fn each_static_cell_holds_the_bytes_c_gives_its_value() {
         Some(Prototype::new(vec![CType::Address], None, None)),
     );
     statements.push((None, written.call(reader, &[address])));
+    // The address of a field: of a record, of a record of `Unaligned`
+    // fields, and of the record of a constructor of a variant, each at the
+    // offset C's `offsetof` gives.
+    let fields = [
+        (0, 0, 1, "offsetof(padded, b)"),
+        (1, 0, 2, "offsetof(unaligned, c)"),
+        (2, 1, 1, "offsetof(tagged, u.b.z)"),
+    ];
+    let mut c_fields = String::new();
+    for (index, &(check, constructor, field, offset)) in fields.iter().enumerate() {
+        let base = written.copies.node(Node::Data(cells[check]));
+        let address = written.copies.node(Node::Data(cells[check]));
+        let address = written.copies.node(Node::FieldAddress {
+            address,
+            constructor,
+            field,
+            cell: Some(checks[check].layout),
+        });
+        let checker = written.declared(
+            Some(luminus_copies::Implementation::Symbol(
+                format!("field_{index}").into(),
+            )),
+            Some(Prototype::new(
+                vec![CType::Address, CType::Address],
+                None,
+                None,
+            )),
+        );
+        statements.push((None, written.call(checker, &[base, address])));
+        let _ = writeln!(
+            c_fields,
+            "void field_{index}(unsigned char *base, unsigned char *at) {{ checked++; \
+             if (at != base + {offset}) {{ failed++; printf(\"{offset}: at %ld\\n\", (long)(at - base)); }} }}"
+        );
+    }
     let c = c_checks(&checks)
+        + &c_fields
         + "void written(uint64_t *at) { checked++; if (*at != 9) { failed++; printf(\"the cell holds %llu\\n\", (unsigned long long)*at); } }\n";
     let program = written.framed(&statements, 0, None).expect("lowered");
     for printed in printed("static_cells", &program, &c, &["-O0", "-O2"], true) {
         assert_eq!(
             printed,
-            format!("{} checked, 0 failed\n", 2 * checks.len() + 1)
+            format!(
+                "{} checked, 0 failed\n",
+                2 * checks.len() + 1 + fields.len()
+            )
         );
     }
 }

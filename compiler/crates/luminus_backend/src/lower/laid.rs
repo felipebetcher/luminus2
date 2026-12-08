@@ -81,6 +81,15 @@ pub(super) struct Constructor {
     pub(super) slots: Vec<usize>,
 }
 
+/// A field of the record of a constructor, in a value of a variant or a
+/// record: its offset in the value, its shape, and the place of each of
+/// its leaves among the value's.
+pub(super) struct Field {
+    pub(super) offset: u64,
+    pub(super) laid: Id<Laid>,
+    pub(super) places: Vec<usize>,
+}
+
 /// Which constructor a variant holds.
 #[derive(Clone, Copy)]
 pub(super) enum Kind {
@@ -104,6 +113,48 @@ pub(super) struct Laids {
 impl Laids {
     pub(super) fn get(&self, laid: Id<Laid>) -> &Laid {
         &self.table[laid]
+    }
+
+    /// The field `field` of the record of the constructor `constructor`
+    /// in a value of the shape `laid`, a record its one constructor: none
+    /// for a field of no byte.
+    pub(super) fn field(
+        &self,
+        laid: Id<Laid>,
+        constructor: usize,
+        field: usize,
+    ) -> Result<Option<Field>, NotLowered> {
+        let (start, record, slots) = match &self.get(laid).shape {
+            Shaped::Variant { constructors, .. } => {
+                let found = constructors.get(constructor).ok_or(NotLowered::Fault(
+                    "a field of a constructor its type does not have",
+                ))?;
+                (found.start, found.record, Some(&found.slots))
+            }
+            Shaped::Record(_) => (0, laid, None),
+            Shaped::Scalar | Shaped::Array { .. } => {
+                return Err(NotLowered::Fault("a field of a scalar or an array"));
+            }
+        };
+        let Shaped::Record(parts) = &self.get(record).shape else {
+            return Err(NotLowered::Fault("a constructor of no record"));
+        };
+        let Some(part) = parts.get(field).copied().flatten() else {
+            return Ok(None);
+        };
+        let run = part.start..part.start + self.get(part.laid).leaves.len();
+        let places = match slots {
+            Some(slots) => slots
+                .get(run)
+                .ok_or(NotLowered::Fault("a field past its record"))?
+                .to_vec(),
+            None => run.collect(),
+        };
+        Ok(Some(Field {
+            offset: start + part.offset,
+            laid: part.laid,
+            places,
+        }))
     }
 
     /// The leaves of a layout of the copies.

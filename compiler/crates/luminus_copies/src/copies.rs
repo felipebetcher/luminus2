@@ -111,11 +111,13 @@ pub enum Node {
     Field { value: Id<Node>, field: u32 },
     /// The address of the field of that number of the constructor of that
     /// number, in the cell at `address` (`language/memory.md`, A record
-    /// in a cell).
+    /// in a cell), of the layout `cell` of the record whose field it is,
+    /// which starts at the cell's first byte: none where it stays stuck.
     FieldAddress {
         address: Id<Node>,
         constructor: u32,
         field: u32,
+        cell: Option<Id<Layout>>,
     },
     /// A call, given one node for each binder of the callee, in order.
     Call { callee: Callee, arguments: List },
