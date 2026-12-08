@@ -181,11 +181,93 @@ one under another, and a level's answers are dropped when its goal
 ends. An answer found under some hypotheses holds for a later goal whose
 hypotheses begin with them, as it does for a branch.
 
+## K.7: the answers of the statement
+
+Landed: the outermost level of each goal keeps its answers until the
+next statement starts (`conditions_kept.rs`, `ConditionsKept::end`,
+`statement_starts`), and a later goal of the statement reads them.
+
+**What is compared.** A goal reads two things of its scope: the list of
+its hypotheses (`Goal::hypotheses`, each a proof and its type, the
+scope's outermost first, then a branch's, then the binders the goal
+opened), and the tokens of the scope with their facts, through the
+index of the scope (`luminus_checker_asking`, `unify.rs`,
+`Hypotheses`), which no list shows. Between two goals of a statement a
+block or a branch ends, a token is used up, a fact is given back, a
+local is written. An answer of the statement is read where:
+
+- the list it was found under begins the asking goal's: a slice
+  compared, O(the hypotheses it was found under), O(1) where the two
+  share their list; the asking goal's list is read once for each
+  lookup, O(its scope), where an answer of the head is in force;
+- the binders of the scope it was found in still stand under the
+  numbers they were entered under: the binder at its last place still
+  holds its number, one lookup (`scope_begins_with`), since a binder that
+  leaves the scope or is entered again takes every binder after it.
+
+A fact of one token holds of any token held, and one of two where they
+were in hand together, which the uses before the later binding decide
+(`token_facts.rs`): the same at every goal where both binders stand. A
+local written is a new local. The answers on the path of the goal in
+work are read with no lookup of the scope: they were found in it.
+
+The answers are kept by head (`ConditionsKept::by_head`), so a lookup
+reads the answers of its condition's head and no other.
+
+**The probe**, over the quick run, before the scope was compared: for
+each ask an answer of the statement would have answered, the answer
+kept and the plain path's.
+
+| Kept | Plain path | Asks |
+|---|---|---|
+| proved | proved | 188 |
+| refuted | refuted | 248 |
+| proved | not proved | 0 |
+| refuted | proved | 0 |
+
+Program: `computation/conditions_of_the_statement.lus`. `lost` proves a
+condition in a block from a hypothesis of the block, and asks it again
+after the block: refused, LUS3001, with the shortcut on and off; `kept`
+asks it twice in one scope and is accepted.
+
+**What it gives.**
+
+| | K.5 | K.7 |
+|---|---|---|
+| `array_list` | 112.6 G, 2,107 asks | 112.4 G, 2,046 asks |
+| `library/stream.lus` | 137.3 G, 861 asks | 133.4 G, 783 asks |
+| The quick run | 712.4 G, 5,156 asks | 706.4 G, 4,726 asks |
+
+Less than K.6 promised, for two causes, counted with probes:
+
+- An answer of the statement is found under hypotheses the later goal
+  does not have. Of the asks in `array_list` where an answer of the
+  same head and condition stood, 86 failed the comparison, every one
+  missing hypotheses it was found under (the fields of `held.self`
+  opened by an earlier goal, an initialized cell); none had them all in
+  another order. In `stream.lus`, 229, missing 5 to 10 each.
+- Most of the asks left are of K.8. The conditions decided in the quick
+  run: 770 proved, 561 refuted, 407 undecided, and 2,008 refuted before
+  and asked again, since a refutation answers only its negation's
+  question. In `array_list`, 1,241 of 1,723.
+
+## K.8: a refutation read where nothing was added
+
+Of the 2,019 refutations read in the quick run, 749 are read by a goal
+whose hypotheses are exactly those the refutation was found under (the
+same length, once the list begins with them) under the same refinement.
+The plain path asks the condition there again, the question that failed
+when the refutation was found: all 749 fail again. The 11 the plain
+path proves are all read under more hypotheses, the branches of K.5. So
+a refutation read where the list has its length and the refinement is
+its own answers the condition whole, two comparisons of O(1).
+
 ## The rows that follow
 
 | Row | Size | Ends at |
 |---|---|---|
 | K.5: the answers of the conditions of a goal kept at the level of its split | Done, above | — |
 | K.6: the same sequence of questions at several goals read to the statements it comes from | Done, above | — |
-| K.7: the answers of conditions kept for the statement, read by every later goal whose hypotheses begin with those they were found under, dropped where the statement ends | A design, then the levels of K.5 given a level for the statement; its own switch or `Shortcuts::conditions` | `array_list` from 2,107 asks toward the 98 distinct by statement and condition, `stream.lus` from 861 toward 147, both counted in instructions; the whole run says what it says now |
-| K.8: a refuted answer read whole where the branch's hypotheses are known to agree with those above | A design first: what tells that a branch contradicts nothing above it before its rules are read | `array_list` from 112.6 G toward 71.9 G, `stream.lus` from 137.3 G toward 106.5 G, with the 9 asks of K.5 answered as the plain path answers them |
+| K.7: the answers of conditions kept for the statement, read by every later goal whose hypotheses begin with those they were found under, dropped where the statement ends | Done, above | — |
+| K.8: a refutation read whole where the asking goal's hypotheses and refinement are those it was found under | Above: two comparisons of O(1); 749 asks of the quick run | the quick run from 4,726 asks toward 3,977, counted in instructions; the whole run says what it says now |
+| K.8b: a refutation read whole in a branch that contradicts nothing above it | A design first: what tells it before the branch's rules are read | the 1,259 refutations read under more hypotheses, and the 11 of them the plain path proves answered as it answers them |
