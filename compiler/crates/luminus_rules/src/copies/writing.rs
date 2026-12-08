@@ -36,7 +36,7 @@
 //! the sequences waiting.
 
 use crate::value::{Frame, Value};
-use luminus_copies::{Callee, Copies, Declared, Node, Owner, Prototype, Slot};
+use luminus_copies::{Callee, Copies, Data, Declared, Node, Owner, Prototype, Slot};
 use luminus_rules_use_count::replay::compiled::Copy;
 use luminus_structures::{Id, Map};
 use luminus_terms::Term;
@@ -150,23 +150,10 @@ impl Writing {
     }
 
     /// The declared function of that member at that prototype, one for
-    /// each. A member is its block and its place there: a block may be
-    /// read under several sources in one check. O(the declared functions).
+    /// each. O(the declared functions).
     pub(super) fn function(&mut self, owner: Owner, prototype: Option<Prototype>) -> Callee {
-        let same_block =
-            |one: &Option<std::sync::Arc<luminus_terms::Block>>,
-             other: &Option<std::sync::Arc<luminus_terms::Block>>| {
-                match (one, other) {
-                    (Some(one), Some(other)) => std::sync::Arc::ptr_eq(one, other),
-                    (None, None) => true,
-                    _ => false,
-                }
-            };
         let found = self.functions.iter().find(|(other_prototype, id)| {
-            let other = &self.copies.declared(*id).owner;
-            *other_prototype == prototype
-                && other.member == owner.member
-                && same_block(&other.block, &owner.block)
+            *other_prototype == prototype && same_member(&self.copies.declared(*id).owner, &owner)
         });
         if let Some(&(_, id)) = found {
             return Callee::Declared(id);
@@ -177,6 +164,18 @@ impl Writing {
         });
         self.functions.push((prototype, id));
         Callee::Declared(id)
+    }
+
+    /// The data symbol of a member, where it is declared. O(the data
+    /// symbols).
+    pub(super) fn data_of(&self, owner: &Owner) -> Option<Id<Data>> {
+        (0..self.copies.data_count())
+            .map(Id::from_index)
+            .find(|&data| same_member(&self.copies.data(data).owner, owner))
+    }
+
+    pub(super) fn declare_data(&mut self, data: Data) -> Id<Data> {
+        self.copies.data_symbol(data)
     }
 
     /// The functions written in a body declared so far, each with its
@@ -401,4 +400,15 @@ impl Writing {
             self.copies.write(unfinished.node, node);
         }
     }
+}
+
+/// Whether two owners are one member. A member is its block and its place
+/// there: a block may be read under several sources in one check. O(1).
+fn same_member(one: &Owner, other: &Owner) -> bool {
+    let same_block = match (&one.block, &other.block) {
+        (Some(one), Some(other)) => std::sync::Arc::ptr_eq(one, other),
+        (None, None) => true,
+        _ => false,
+    };
+    one.member == other.member && same_block
 }

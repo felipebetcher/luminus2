@@ -482,6 +482,26 @@ fn dump_copies_walks_one_copy_for_each_instance() {
 }
 
 #[test]
+fn dump_copies_writes_data_symbols_and_constants() {
+    // A cell of static memory is a data symbol, its address `&counter`,
+    // with the value it starts with; an array the checker computed is its
+    // items, and a float literal the field of the call that gives it.
+    let (status, written) = run(&["dump", "copies"], &[], "../examples/counter.lus");
+    assert_eq!(status, 0, "{written}");
+    assert!(written.contains("memory.read(_, &counter, "), "{written}");
+    assert!(written.contains("data #0 counter: #0 = 0\n"), "{written}");
+    let (status, written) = run(&["dump", "copies"], &[], "../examples/table.lus");
+    assert_eq!(status, 0, "{written}");
+    assert!(
+        written.contains("constant_address(_, [1, 2, 4, 8, 16, 32, 64, 128])"),
+        "{written}"
+    );
+    let (status, written) = run(&["dump", "copies"], &[], "../examples/floating.lus");
+    assert_eq!(status, 0, "{written}");
+    assert!(written.contains("= from_bits(.#1(), "), "{written}");
+}
+
+#[test]
 fn dump_copies_writes_every_form_of_binary_search() {
     // The loop is a join point its turns jump to, the order of `u64` a
     // function written in a body that the key carries, called as a copy

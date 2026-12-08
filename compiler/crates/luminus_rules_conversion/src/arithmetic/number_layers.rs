@@ -109,6 +109,31 @@ impl<'s> Converting<'_, 's> {
         Ok(form.rest().is_none().then(|| form.closed().clone()))
     }
 
+    /// The words of a literal number, a natural or an integer at or
+    /// above zero, the lowest first; none for any other value. O(the
+    /// words).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn literal_words(&mut self, value: Value) -> Result<Option<Vec<u32>>, Wrong> {
+        let Some(literal) = self.weak_head(value)?.as_it_stands_or_fault()?.literal() else {
+            return Ok(None);
+        };
+        let magnitude = match self.machine.region()[literal] {
+            LiteralNode::Natural { magnitude, .. }
+            | LiteralNode::Word {
+                negative: false,
+                magnitude,
+                ..
+            } => magnitude,
+            LiteralNode::Word { .. } | LiteralNode::Offset { .. } | LiteralNode::List { .. } => {
+                return Ok(None);
+            }
+        };
+        Ok(Some(self.machine.region().words(magnitude).to_vec()))
+    }
+
     /// The layers of a value, the rest kept as met or opened.
     fn layers(&mut self, mut value: Value, as_met: bool) -> Result<Layer, Wrong> {
         let (mut closed, mut of) = (Vec::new(), None);

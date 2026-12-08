@@ -3,11 +3,16 @@
 //! of parts: a call, a function written in a body, a declared function
 //! crossed. An unknown of the block in work is its solution. A build
 //! writes each part at the node it carries (`writing.rs`): a variable at
-//! its slot, a value the checker computed as its value form, a tuple and
+//! its slot, a value the checker computed as its value form (an array as
+//! its items; a member alone that is a data symbol as its
+//! address; a field of what a declared function gives as that field of
+//! the call), a tuple and
 //! a field, a function written in a body, the primitives of memory, a
 //! call of a copy, of a declared function or of a function value with one
 //! node for each binder, a value of a constructor, and a call of a
-//! tracked function as what runs in its arguments. A function written in
+//! tracked function as what runs in its arguments. A callee that is a
+//! path, a name and the fields taken of it, runs nothing, and is walked
+//! only where the call reads its value. A function written in
 //! a body that a value the checker computed carries is a copy of its own
 //! (`walk_function`), whose variables outside it are known.
 //!
@@ -24,9 +29,11 @@ use crate::value::{Arguments, ListItems, LiteralNode};
 use luminus_copies::{Callee, List, Node, Prototype};
 use luminus_rules_block_in_work::layer::HoldsWork;
 use luminus_rules_conversion::checked::{Builds, ComputedArgument};
+use luminus_rules_conversion::known::InHand;
 use luminus_rules_conversion::layer::HoldsConverting;
 use luminus_rules_conversion::rules_only::CheckedForRules;
 use luminus_rules_conversion::rules_only::ClassForRules;
+use luminus_rules_conversion::rules_only::KnownForRules;
 use luminus_rules_conversion::rules_only::TelescopeForRules;
 use luminus_rules_conversion::weak_head::SettledHead;
 use luminus_rules_use_count::layer::HoldsCounting;
@@ -670,9 +677,9 @@ impl<'s> Check<'s> {
                     let closure = ClosureNode::new(instance, term, environment);
                     let count = self.machine.repeated_count(&self.writer, closure)?;
                     if let Some(count) = count
-                        && let Some(magnitude) = self.magnitude_of(writing, count)?
+                        && let Some(words) = self.converting().literal_words(count)?
                     {
-                        let count = magnitude;
+                        let count = writing.copies.magnitude(&words);
                         writing.copies.write(node, Node::Repeated { item, count });
                     }
                 }
@@ -680,35 +687,6 @@ impl<'s> Check<'s> {
             Primitive::Sized { .. } => {}
         }
         Ok(())
-    }
-
-    /// The magnitude of a natural number the checker computed, written in
-    /// the pool of words; none for a value that is no natural number.
-    fn magnitude_of(
-        &mut self,
-        writing: &mut Writing,
-        value: Value,
-    ) -> Result<Option<luminus_copies::Magnitude>, Refusal> {
-        let form = self
-            .converting()
-            .weak_head(value)?
-            .as_it_stands_or_fault()?;
-        let Some(literal) = form.literal() else {
-            return Ok(None);
-        };
-        let magnitude = match self.machine.region()[literal] {
-            LiteralNode::Natural { magnitude, .. }
-            | LiteralNode::Word {
-                negative: false,
-                magnitude,
-                ..
-            } => magnitude,
-            LiteralNode::Word { .. } | LiteralNode::Offset { .. } | LiteralNode::List { .. } => {
-                return Ok(None);
-            }
-        };
-        let words = self.machine.region().words(magnitude).to_vec();
-        Ok(Some(writing.copies.magnitude(&words)))
     }
 
     /// A tuple that runs: each field the count's rule does not erase is
@@ -840,29 +818,21 @@ impl<'s> Check<'s> {
             stands: Stands::UNTYPED,
             fills: None,
         };
-        // The node of a callee that is no name, a function value a build
-        // calls.
+        // The node of a callee that is no path, a name and the fields taken
+        // of it: what runs in it is walked. A path runs nothing, and is
+        // walked only where a build calls the value it reads
+        // (`call_of_value`).
         let mut callee_node = None;
-        if !match self.machine.form(&self.writer, instance, function) {
-            Form::Mention(..) | Form::Variable(..) => true,
-            Form::Sort(..)
-            | Form::FunctionType { .. }
-            | Form::Function { .. }
-            | Form::Application { .. }
-            | Form::Sequence { .. }
-            | Form::Match(..)
-            | Form::TupleType { .. }
-            | Form::Tuple { .. }
-            | Form::Projection { .. }
-            | Form::Primitive { .. }
-            | Form::Cast { .. }
-            | Form::Decided { .. }
-            | Form::Ap { .. }
-            | Form::Number { .. }
-            | Form::Offset { .. }
-            | Form::List { .. }
-            | Form::Unknown { .. } => false,
-        } {
+        let mut base = function;
+        let path = loop {
+            let form = self.machine.form(&self.writer, instance, base);
+            if let Some((value, _)) = form.projection() {
+                base = value.term();
+            } else {
+                break form.mention().is_some() || form.variable().is_some();
+            }
+        };
+        if !path {
             callee_node = writing
                 .as_deref_mut()
                 .map(|writing| writing.copies.reserve());
@@ -925,6 +895,11 @@ impl<'s> Check<'s> {
             return Ok(None);
         };
         let kind = telescope.kind();
+        // A callee that is not called in the program is no code: a call
+        // the checker runs, an erased one, and a tracked one.
+        if !path && matches!(kind, Some(Kind::Checked | Kind::Erased | Kind::Tracked)) {
+            parts.truncate(length);
+        }
         match kind {
             Some(Kind::Runs | Kind::Tracked) | None => {}
             // A call of a function the checker runs is a constant.
@@ -1035,6 +1010,13 @@ impl<'s> Check<'s> {
             nodes.extend(node);
             self.converting().give(&mut telescope, value)?;
         }
+        if tracked {
+            // What runs in what it is given, then nothing.
+            if let (Some(writing), Some(node)) = (writing, fills) {
+                writing.erased_after(length, node, &nodes);
+            }
+            return Ok(None);
+        }
         // Each binder given, for a call written: a call given fewer, or
         // given more, is not written yet.
         let whole = telescope.given() == telescope.count() && nodes.len() == values.len();
@@ -1043,16 +1025,15 @@ impl<'s> Check<'s> {
                 let closure = weak.function().map(|_| head);
                 let callee = (instance, environment, function, closure);
                 let called = (callee_node, &nodes[..]);
-                if let Some(written) = self.call_of_value(writing, callee, called, work)? {
-                    writing.copies.write(node, written);
-                }
+                let written = self.call_of_value(writing, callee, called, parts, work)?;
+                writing.copies.write(node, written);
             }
             return Ok(None);
         };
         // A value of a constructor: its fields, after its parameters; held
         // where it is not in the program, what runs in its fields.
         if let (Some(Builds::Constructor { parameters }), Some(writing), Some(node), true) =
-            (builds, writing.as_deref_mut(), fills, whole && !tracked)
+            (builds, writing.as_deref_mut(), fills, whole)
             && let Some((_, _, number, _)) = declaration.and_then(Declaration::constructor)
             && let Some(fields) = nodes.get(parameters as usize..)
         {
@@ -1069,13 +1050,6 @@ impl<'s> Check<'s> {
                     );
                 }
                 Held::Ghost | Held::Tracked => writing.erased_after(length, node, fields),
-            }
-            return Ok(None);
-        }
-        if tracked {
-            // What runs in what it is given, then nothing.
-            if let (Some(writing), Some(node)) = (writing, fills) {
-                writing.erased_after(length, node, &nodes);
             }
             return Ok(None);
         }
@@ -1124,14 +1098,15 @@ impl<'s> Check<'s> {
     /// called with: a jump where it is a join point or a label; a call of
     /// a copy where it is a function written in a body that a value the
     /// checker computed carries; and a call of the value in a slot or
-    /// that its node computes. None where the callee is not written.
+    /// that its node computes, a path walked here.
     fn call_of_value(
         &mut self,
         writing: &mut Writing,
         (instance, environment, function, closure): (Instance, Environment, Term, Option<Value>),
         (callee_node, arguments): (Option<Id<Node>>, &[Id<Node>]),
+        parts: &mut Vec<Part>,
         work: &mut Work,
-    ) -> Result<Option<Node>, Refusal> {
+    ) -> Result<Node, Refusal> {
         // The variable the callee is read from, through its fields.
         let mut base = function;
         let mut projected = false;
@@ -1160,13 +1135,23 @@ impl<'s> Check<'s> {
             (Some(Placed::Slot(slot)), _) if !projected => {
                 Called::Value(writing.copies.node(Node::Local(slot)))
             }
-            _ => match callee_node {
-                Some(node) => Called::Value(node),
-                None => return Ok(None),
-            },
+            // The value the callee reads, walked now that it is called.
+            _ => Called::Value(match callee_node {
+                Some(node) => node,
+                None => {
+                    let node = writing.copies.reserve();
+                    parts.push(Part {
+                        term: function,
+                        environment,
+                        stands: Stands::UNTYPED,
+                        fills: Some(node),
+                    });
+                    node
+                }
+            }),
         };
         let arguments = writing.copies.list(arguments);
-        Ok(Some(match called {
+        Ok(match called {
             Called::Jump(target) => Node::Jump { target, arguments },
             Called::Copy(copy) => Node::Call {
                 callee: Callee::Copy(copy),
@@ -1176,7 +1161,7 @@ impl<'s> Check<'s> {
                 function,
                 arguments,
             },
-        }))
+        })
     }
 
     /// A declared function called at a copy: no binder in the program as
@@ -1323,7 +1308,23 @@ impl<'s> Check<'s> {
                     Node::Tuple(parts(writing, &values))
                 }
                 ValueForm::Constructed(_) => {
-                    let Some((number, fields)) = self.machine.taken(&self.writer, value)? else {
+                    let constructed = Value::from(form);
+                    // Where code runs a list is an array in hand, and a
+                    // content the value it holds.
+                    match self.converting().in_hand(constructed)? {
+                        Some(InHand::Items(items)) => {
+                            let items = parts(writing, &items);
+                            writing.copies.write(node, Node::Items(items));
+                            continue;
+                        }
+                        Some(InHand::Held(held)) => {
+                            waiting.push((held, node));
+                            continue;
+                        }
+                        None => {}
+                    }
+                    let Some((number, fields)) = self.machine.taken(&self.writer, constructed)?
+                    else {
                         continue;
                     };
                     let values = self.arguments_of(fields);
@@ -1339,6 +1340,12 @@ impl<'s> Check<'s> {
                 ValueForm::Rigid(rigid) => {
                     let rigid = self.machine.region()[rigid];
                     let Some(arguments) = rigid.arguments() else {
+                        // A member alone: the address of a data symbol.
+                        let Some((data, first)) = self.data_symbol(layout, writing, value)? else {
+                            continue;
+                        };
+                        waiting.extend(first);
+                        writing.copies.write(node, Node::Data(data));
                         continue;
                     };
                     let arguments = self.arguments_of(arguments);
@@ -1363,12 +1370,25 @@ impl<'s> Check<'s> {
                     let arguments = writing.copies.list(&written);
                     Node::Call { callee, arguments }
                 }
+                // A field of what a declared function gives, as of the
+                // float a literal is: the field of the call.
+                ValueForm::Neutral(neutral) => {
+                    let neutral = self.machine.region()[neutral];
+                    let (Some(field), Some(eliminated)) = (
+                        neutral.elimination().and_then(|step| step.projection()),
+                        neutral.eliminated(),
+                    ) else {
+                        continue;
+                    };
+                    let value = writing.copies.reserve();
+                    waiting.push((eliminated, value));
+                    Node::Field { value, field }
+                }
                 ValueForm::Sort(..)
                 | ValueForm::FunctionType(_)
                 | ValueForm::TupleType(_)
                 | ValueForm::Local(_)
                 | ValueForm::Unknown(_)
-                | ValueForm::Neutral(_)
                 | ValueForm::Suspended(_)
                 | ValueForm::Over(_) => continue,
             };
@@ -1431,17 +1451,26 @@ impl<'s> Check<'s> {
             return Ok(None);
         };
         let mut telescope = self.converting().telescope_of(closure)?;
+        let kind = telescope.kind();
         let mut runs = Vec::with_capacity(arguments.len());
         for &argument in arguments {
             if telescope.given() >= telescope.count() {
                 return Ok(None);
             }
-            let mark = self.converting().next_binder(&telescope)?.mark;
+            let binder = self.converting().next_binder(&telescope)?;
             let type_ = self.converting().parameter(&telescope)?;
-            let held =
-                self.counting()
-                    .held_where_given(Held::Linear, type_, mark, Given::binder())?;
-            runs.push(held.is_some());
+            // A key of a declared function is in the call, as at a call
+            // in the program (`copy_call`).
+            runs.push(
+                match self.converting().computed_argument(kind, &binder, type_)? {
+                    ComputedArgument::Closed => true,
+                    ComputedArgument::UpToVariables => false,
+                    ComputedArgument::Held => self
+                        .counting()
+                        .held_where_given(Held::Linear, type_, binder.mark, Given::binder())?
+                        .is_some(),
+                },
+            );
             self.converting().give(&mut telescope, argument)?;
         }
         let given: Vec<_> = arguments.iter().copied().map(Some).collect();

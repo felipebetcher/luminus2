@@ -2,13 +2,15 @@
 //! what a block states of them): the role of a member, a member the
 //! block in work states it read for a role, a known former applied, and
 //! the instance of a judgment at a former: stated by the block, or a
-//! field of a key record (`instances_at_field`).
+//! field of a key record (`instances_at_field`); and a value of a known
+//! former as the program holds it where code runs (`in_hand`).
 //!
 //! Time: O(1) expected for each read; O(the binders of the instance) for
 //! its premises, and O(the fields of the record) for an instance at a
-//! field. Space: none.
+//! field; a step for each item of a list in hand. Space: none, and the
+//! items of a list in hand.
 
-use crate::enumerations::BoundForm;
+use crate::enumerations::{BoundForm, ContentForm, ListForm};
 use crate::layer::Converting;
 use crate::layer::{Aside as _, Gives};
 use crate::rules_only::ConstructorsForRules;
@@ -23,6 +25,8 @@ use crate::value::Environment;
 use crate::value::Global;
 use crate::value::Head;
 use crate::value::Instance;
+use crate::value::ListItems;
+use crate::value::LiteralNode;
 use crate::value::RigidNode;
 use crate::value::Value;
 use luminus_rules_block_in_work::run::Refusal;
@@ -327,27 +331,72 @@ impl<'s> Converting<'_, 's> {
         Ok(Some((known, rigid.global(), arguments)))
     }
 
-    /// The known former a value is a constructor of, with the number of
-    /// the constructor; none for a value that is no constructor of a
-    /// known former. A rule reads which constructor it is through the
-    /// table of that former (`luminus_values`, `enumerations.rs`).
-    fn known_constructed(
-        &mut self,
-        value: Value,
-    ) -> Result<Option<(Known, ConstructorNumber)>, Wrong> {
-        // A value is read at its weak head: an argument of a type is
-        // suspended until then.
-        let value = self.weak_head(value)?;
-        let Some(constructor) = self.machine.constructor_of(self.writer, value)? else {
-            return Ok(None);
-        };
-        let former = self
-            .machine
-            .former_of(self.writer, constructor.global())
-            .ok_or(Wrong::malformed())?;
-        Ok(self
-            .known_name(former)
-            .map(|known| (known, constructor.number())))
+    /// The items of a list in hand, in order (`in_hand`).
+    fn items_in_hand(&mut self, list: Value) -> Result<Option<Vec<Value>>, Wrong> {
+        let mut items = Vec::new();
+        let mut at = list;
+        loop {
+            self.machine.step()?;
+            let cell = self.weak_head(at)?;
+            if let Some(literal) = cell.as_it_stands_or_fault()?.literal() {
+                let region = self.machine.region();
+                match region[literal] {
+                    LiteralNode::List {
+                        items: ListItems::Each(each),
+                        ..
+                    } => {
+                        items.extend(
+                            (0..each.count())
+                                .filter_map(|position| region.argument(each, position)),
+                        );
+                        return Ok(Some(items));
+                    }
+                    LiteralNode::List {
+                        items: ListItems::Repeated { item, count },
+                        ..
+                    } => {
+                        let count = region
+                            .words(count)
+                            .iter()
+                            .rev()
+                            .fold(0_u64, |count, &word| {
+                                count
+                                    .saturating_mul(1 << 32)
+                                    .saturating_add(u64::from(word))
+                            });
+                        for _ in 0..count {
+                            self.machine.step()?;
+                            items.push(item);
+                        }
+                        return Ok(Some(items));
+                    }
+                    LiteralNode::Natural { .. }
+                    | LiteralNode::Word { .. }
+                    | LiteralNode::Offset { .. } => return Ok(None),
+                }
+            }
+            let Some((Known::List, number)) = self.known_constructed(cell)? else {
+                return Ok(None);
+            };
+            match ListForm::of_number(number) {
+                Some(ListForm::Nil) => return Ok(Some(items)),
+                Some(ListForm::Prepend) => {
+                    let Some((_, fields)) = self.machine.taken(self.writer, cell)? else {
+                        return Ok(None);
+                    };
+                    let region = self.machine.region();
+                    let fields: Vec<Value> = (0..fields.count())
+                        .filter_map(|position| region.argument(fields, position))
+                        .collect();
+                    let [.., item, rest] = fields[..] else {
+                        return Ok(None);
+                    };
+                    items.push(item);
+                    at = rest;
+                }
+                None => return Ok(None),
+            }
+        }
     }
 
     /// Whether a value is the empty list of the known `List`. O(1)
@@ -439,6 +488,14 @@ pub struct FieldInstance {
 /// A known name applied: the name, and its arguments.
 type KnownApplied = (Known, Vec<Value>);
 
+/// A value of a ghost former the program holds where code runs
+/// (`language/memory.md`, Arrays): a list is an array in hand, its items
+/// in order, and a content in hand is the value it holds.
+pub enum InHand {
+    Items(Vec<Value>),
+    Held(Value),
+}
+
 /// A member the block in work states it read, and its mention evaluated
 /// (`Check::stated_mention`).
 type StatedMention = (Global, Value);
@@ -447,6 +504,29 @@ type StatedMention = (Global, Value);
 /// whoever drives the rules cannot: `luminus_rules` does not re-export
 /// it. Each method is written once, in the `impl` below.
 pub trait KnownForRules<'s> {
+    /// A value of a known former where code runs, as the program holds
+    /// it: a `List` and a `Content` are ghost, so a list is an array in
+    /// hand, each cell `Prepend` to `Nil` or to a literal list whose items
+    /// follow, a repeated item once for each time it repeats; and
+    /// `.Initialized` of a value is that value. None for any other value,
+    /// and for a list whose end waits. O(the items), a step for each.
+    ///
+    /// # Errors
+    ///
+    /// The bound of the check.
+    fn in_hand(&mut self, value: Value) -> Result<Option<InHand>, Wrong>;
+    /// The known former a value is a constructor of, with the number of
+    /// the constructor; none for a value that is no constructor of a
+    /// known former. A rule reads which constructor it is through the
+    /// table of that former (`luminus_values`, `enumerations.rs`).
+    ///
+    /// # Errors
+    ///
+    /// The bound of the check.
+    fn known_constructed(
+        &mut self,
+        value: Value,
+    ) -> Result<Option<(Known, ConstructorNumber)>, Wrong>;
     /// The known name a member is stated to be. O(1).
     fn known_name(&self, global: Global) -> Option<Known>;
     /// The place of the part of a former, and its type: its first binder
@@ -541,6 +621,48 @@ pub trait KnownForRules<'s> {
 }
 
 impl<'s> KnownForRules<'s> for Converting<'_, 's> {
+    fn in_hand(&mut self, value: Value) -> Result<Option<InHand>, Wrong> {
+        let value = self.weak_head(value)?;
+        match self.known_constructed(value)? {
+            Some((Known::Content, number))
+                if ContentForm::of_number(number) == Some(ContentForm::Initialized) =>
+            {
+                let Some((_, fields)) = self.machine.taken(self.writer, value)? else {
+                    return Ok(None);
+                };
+                let last = fields.count().checked_sub(1);
+                Ok(last
+                    .and_then(|last| self.machine.region().argument(fields, last))
+                    .map(InHand::Held))
+            }
+            Some((Known::List, _)) => Ok(self.items_in_hand(value)?.map(InHand::Items)),
+            _ => Ok(None),
+        }
+    }
+
+    /// The known former a value is a constructor of, with the number of
+    /// the constructor; none for a value that is no constructor of a
+    /// known former. A rule reads which constructor it is through the
+    /// table of that former (`luminus_values`, `enumerations.rs`).
+    fn known_constructed(
+        &mut self,
+        value: Value,
+    ) -> Result<Option<(Known, ConstructorNumber)>, Wrong> {
+        // A value is read at its weak head: an argument of a type is
+        // suspended until then.
+        let value = self.weak_head(value)?;
+        let Some(constructor) = self.machine.constructor_of(self.writer, value)? else {
+            return Ok(None);
+        };
+        let former = self
+            .machine
+            .former_of(self.writer, constructor.global())
+            .ok_or(Wrong::malformed())?;
+        Ok(self
+            .known_name(former)
+            .map(|known| (known, constructor.number())))
+    }
+
     fn known_name(&self, global: Global) -> Option<Known> {
         self.machine.known(self.writer, global)
     }

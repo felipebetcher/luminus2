@@ -19,12 +19,13 @@
 use super::writing::{Waiting, Work, Writing};
 use super::{Copied, Copies, CopiesWalked, CopyFails};
 use crate::value::Global;
-use luminus_copies::Owner;
+use luminus_copies::{Data, Layout, Owner};
 use luminus_rules_conversion::layer::HoldsConverting;
 use luminus_rules_conversion::rules_only::KnownForRules;
 use luminus_rules_conversion::rules_only::QuestionsForRules;
 use luminus_rules_use_count::layer::HoldsCountKept;
 use luminus_structures::Id;
+use luminus_terms::Declaration;
 
 use crate::admission::check::Check;
 use crate::value::{RigidNode, Value};
@@ -40,6 +41,10 @@ use luminus_rules_typing::quote::{Escape, quote_over_variables};
 use luminus_rules_use_count::faults::StuckAt;
 use luminus_rules_use_count::replay::compiled::Copy;
 use luminus_terms::Term;
+
+/// A data symbol, and for a cell of static memory declared now, the value
+/// it starts with and the node to write it at.
+type DataSymbol = (Id<Data>, Option<(Value, Id<Node>)>);
 
 impl<'s> Check<'s> {
     /// Walks each copy the block demanded, and the copies they demand,
@@ -354,32 +359,96 @@ impl<'s> Check<'s> {
     ) -> Result<(), Wrong> {
         let slots = writing.slots();
         writing.copies.write_body(copy, (parameters, slots), body);
+        let mut types: Vec<Option<Value>> =
+            writing.slot_types().iter().copied().map(Some).collect();
+        types.push(result);
+        let mut frame = self.laid_in_build(layout, writing, &types)?;
+        let result = frame.pop().flatten();
+        writing.copies.write_frame(copy, &frame, result);
+        Ok(())
+    }
+
+    /// The data symbol a value the checker computed is the address of,
+    /// one for each member (`language/compilation.md`, Values): a cell of
+    /// static memory, of the type it holds, with the value it starts
+    /// with, given back with the node to write it at; or a declared value
+    /// of type `Pointer(T)`, of `T`. None for any other value.
+    ///
+    /// # Errors
+    ///
+    /// The bound of the check.
+    pub(super) fn data_symbol(
+        &mut self,
+        layout: Option<RigidNode>,
+        writing: &mut Writing,
+        value: Value,
+    ) -> Result<Option<DataSymbol>, Refusal> {
+        let Some(node) = self
+            .converting()
+            .weak_head(value)?
+            .as_it_stands_or_fault()?
+            .member_applied(self.machine.region())
+        else {
+            return Ok(None);
+        };
+        if node.given().count() > 0 {
+            return Ok(None);
+        }
+        let owner = self.owner(node.global());
+        if let Some(data) = writing.data_of(&owner) {
+            return Ok(Some((data, None)));
+        }
+        let (held, first) = match self.converting().cell_of_static_memory(value)? {
+            Some((type_, first)) => (type_, Some(first)),
+            None => {
+                let declared = self.machine.declaration(&self.writer, node.global());
+                if declared.and_then(Declaration::external).is_none() {
+                    return Ok(None);
+                }
+                let type_ = self.machine.declared_type(&self.writer, node.mention())?;
+                let Some(held) = self.typing().pointed(type_)? else {
+                    return Ok(None);
+                };
+                (held, None)
+            }
+        };
+        let laid = self.laid_in_build(layout, writing, &[Some(held)])?;
+        let at = first.map(|_| writing.copies.reserve());
+        let data = writing.declare_data(Data {
+            owner,
+            layout: laid.first().copied().flatten(),
+            value: at,
+        });
+        Ok(Some((data, first.zip(at))))
+    }
+
+    /// Lays out each type in the build's layouts as the copy's check
+    /// asked: a constructor whose building waits on a variable may be
+    /// built there (`has_layout`). None for one that stays stuck, and for
+    /// each where the program has no layout to read.
+    fn laid_in_build(
+        &mut self,
+        layout: Option<RigidNode>,
+        writing: &mut Writing,
+        types: &[Option<Value>],
+    ) -> Result<Vec<Option<Id<Layout>>>, Wrong> {
         let words = match layout {
             Some(call) => self.converting().layout_words(call)?,
             None => None,
         };
-        // Laid out as the copy's check asked: a constructor whose building
-        // waits on a variable may be built there (`has_layout`).
         let mut laying = Laying::keeping_stuck();
         laying.layouts = Some(std::mem::take(writing.copies.layouts_mut()));
-        let mut lay = |check: &mut Self, type_: Value| match words {
-            Some(words) => Ok(check
-                .converting()
-                .laid(words, type_, &mut laying)?
-                .and_then(|laid| laid.layout)),
-            None => Ok::<_, Wrong>(None),
-        };
-        let mut frame = Vec::with_capacity(slots as usize);
-        for index in 0..slots as usize {
-            let type_ = writing.slot_types()[index];
-            frame.push(lay(self, type_)?);
+        let mut laid = Vec::with_capacity(types.len());
+        for &type_ in types {
+            laid.push(match (words, type_) {
+                (Some(words), Some(type_)) => self
+                    .converting()
+                    .laid(words, type_, &mut laying)?
+                    .and_then(|laid| laid.layout),
+                _ => None,
+            });
         }
-        let result = match result {
-            Some(type_) => lay(self, type_)?,
-            None => None,
-        };
         *writing.copies.layouts_mut() = laying.layouts.take().unwrap_or_default();
-        writing.copies.write_frame(copy, &frame, result);
-        Ok(())
+        Ok(laid)
     }
 }
