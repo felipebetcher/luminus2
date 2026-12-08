@@ -104,9 +104,12 @@ struct Node {
     agree: u32,
     joined: Option<Spot>,
     joined_event: u32,
-    /// The time of the use in the last branch that used it: what is
-    /// bound after the `match` comes in after it, and what a branch
-    /// bound, of the last branch, stands where the path goes on.
+    /// The time of the use in the first branch that used it, the
+    /// earliest, as the branches are read in order: what is bound after
+    /// the `match` comes in after it. A binding of a branch, which only
+    /// a question asked past the `match` names, is read as after a use
+    /// in any branch before it, so the time of a branch whose use came
+    /// after the binding never makes two tokens in hand together.
     joined_at: u32,
 }
 
@@ -1101,7 +1104,6 @@ impl Uses {
             agreed += 1;
             if entry.stamp == number {
                 self.nodes[node].agree += 1;
-                self.nodes[node].joined_at = entry.used_at;
             } else {
                 self.touched(
                     node,
