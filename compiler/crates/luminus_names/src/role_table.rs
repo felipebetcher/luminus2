@@ -460,6 +460,10 @@ roles! {
     // The number of an address, and `==` and `!=` on two.
     AddressOf = "address": "function (T: Type = _, at: Pointer(T)) -> FixedInteger(.Unsigned, .Bits64)"
         row(Row::NumberOfAddress),
+    Expose = "expose": "function (T: Type = _, at: Pointer(T), content: _ = _, part: _ = _, sized: _ = _, access: _ = _) -> (number: FixedInteger(.Unsigned, .Bits64), same: _, exposed: _, access: _)"
+        row(Row::Expose),
+    FromExposed = "from_exposed": "function (T: Type = _, a: FixedInteger(.Unsigned, .Bits64), at: ghost Pointer(T), content: _ = _, part: _ = _, exposed: _ = _, same: _ = _, access: _ = _) -> (back: Pointer(T), is: _, access: _)"
+        row(Row::FromExposed),
     DecideAddressEqual = "decide_address_equal": "function (T: Type, a: Pointer(T), b: Pointer(T)) -> Decision(address(at = a) == address(at = b))"
         row(Row::DecideAddressEqual),
     DecideAddressNotEqual = "decide_address_not_equal": "function (T: Type, a: Pointer(T), b: Pointer(T)) -> Decision(address(at = a) != address(at = b))"
@@ -761,6 +765,14 @@ roles! {
         known(count = LaneCount => Known::Former { table: Some(Table::Vector { count }), memory: None, cells: None }),
     LaneCount = "count": "function (lanes: _) -> Natural",
     Lane = "lane" known(Known::Lane),
+    LoadLanes = "load_lanes": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _, n: Natural = _, at: Pointer(Array(FixedInteger(sign, width), n)), cells: ghost Array(FixedInteger(sign, width), n) = _, part: _ = _, i: FixedInteger(.Unsigned, .Bits64), fits: _ = _, full: _ = _, access: _ = _) -> (v: Vector(sign, width, lanes), same: _, access: _)"
+        row(Row::LoadLanes),
+    LoadLanesAligned = "load_lanes_aligned": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _, n: Natural = _, at: Pointer(Array(FixedInteger(sign, width), n)), cells: ghost Array(FixedInteger(sign, width), n) = _, part: _ = _, i: FixedInteger(.Unsigned, .Bits64), fits: _ = _, multiple: _ = _, aligned: _ = _, full: _ = _, access: _ = _) -> (v: Vector(sign, width, lanes), same: _, access: _)"
+        row(Row::LoadLanesAligned),
+    StoreLanes = "store_lanes": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _ = _, n: Natural = _, at: Pointer(Array(FixedInteger(sign, width), n)), cells: ghost Array(FixedInteger(sign, width), n) = _, i: FixedInteger(.Unsigned, .Bits64), fits: _ = _, access: _ = _, v: Vector(sign, width, lanes)) -> (written: ghost Array(FixedInteger(sign, width), count(lanes)), filled: _, same: _, access: _)"
+        row(Row::StoreLanes),
+    StoreLanesAligned = "store_lanes_aligned": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _ = _, n: Natural = _, at: Pointer(Array(FixedInteger(sign, width), n)), cells: ghost Array(FixedInteger(sign, width), n) = _, i: FixedInteger(.Unsigned, .Bits64), fits: _ = _, multiple: _ = _, aligned: _ = _, access: _ = _, v: Vector(sign, width, lanes)) -> (written: ghost Array(FixedInteger(sign, width), count(lanes)), filled: _, same: _, access: _)"
+        row(Row::StoreLanesAligned),
     Splat = "splat": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _, x: FixedInteger(sign, width)) -> (v: Vector(sign, width, lanes), same: _)"
         known(Known::VectorLiteral)
         row(Row::Splat),

@@ -410,6 +410,11 @@ impl BlockWriter<'_, '_> {
         )
     }
 
+    /// The address of a number (`Operation::AddressOfNumber`).
+    pub(crate) fn address_of_number(&mut self, number: Id<Value>) -> Id<Value> {
+        self.one(Operation::AddressOfNumber(number), MachineType::Address)
+    }
+
     /// The operand fixed where it is undefined (`Operation::Freeze`).
     pub(crate) fn freeze(&mut self, operand: Id<Value>) -> Id<Value> {
         let machine_type = self.type_of(operand);

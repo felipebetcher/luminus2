@@ -695,6 +695,7 @@ public cell_bits = function (sign: Sign = _, width: Width = _, cell: Content(Fix
 
 // Lane `j` is the bits of cell `i + j`. The cells read are full, and any part
 // of the access reads them.
+#[role(load_lanes)]
 public external load_lanes: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -717,6 +718,7 @@ public external load_lanes: function (
     access,
 );
 
+#[role(load_lanes_aligned)]
 public external load_lanes_aligned: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -746,6 +748,7 @@ public external load_lanes_aligned: function (
 // is dropped. The content is written out, so a hole reads a later load of any
 // cells through it: those before `i` and after the lanes as they were, and
 // `written` by `filled` and `same`.
+#[role(store_lanes)]
 public external store_lanes: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -768,6 +771,7 @@ public external store_lanes: function (
     ),
 );
 
+#[role(store_lanes_aligned)]
 public external store_lanes_aligned: function (
     sign: constant Sign = _,
     width: constant Width = _,

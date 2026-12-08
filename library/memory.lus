@@ -1363,6 +1363,7 @@ public external Exposed: function (T: Type = _, at: Pointer(T)) -> ghost Type;
 // (lang.md 1.3, rule 6). The cell has a size, `sized`: a cell of no size is at
 // any address, so the access tells no address of a number from another, and
 // the number would give back no one address (lang.md 2.10).
+#[role(expose)]
 public external expose: function (
     T: Type = _,
     at: Pointer(T),
@@ -1379,6 +1380,7 @@ public external expose: function (
 // the number of a cell allocated since, so it names no one address. The
 // access also gives the bound of the number: `at` is not null and ends below
 // 2^64 (`placed` below), and `back` is `at`.
+#[role(from_exposed)]
 public external from_exposed: function (
     T: Type = _,
     a: u64,

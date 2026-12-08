@@ -15,7 +15,8 @@
 //! address. A variant with no tag is read and taken apart by its one
 //! constructor; its write waits on which constructor a copy holds. The
 //! accesses of `Unaligned` fields are at alignment 1. A write through a
-//! layout planted wrong is seen to fail.
+//! layout planted wrong is seen to fail. The lanes of a vector loaded
+//! and stored by `simd.lus` move the cells C's `memcpy` does.
 
 mod clang;
 mod written;
@@ -594,4 +595,131 @@ fn a_write_of_a_value_with_no_tag_waits() {
         ),
         "{refused:?}"
     );
+}
+
+/// The lanes of a vector of four `u32` loaded from the cells of an array
+/// at an index on and stored at another, each at the alignment of a lane
+/// or of the vector, move the bytes C's `memcpy` of the same cells does.
+#[test]
+fn the_lanes_of_a_vector_are_loaded_and_stored_as_c_moves_their_cells() {
+    let mut written = Written::new();
+    let lanes = CType::Vector {
+        lane_bytes: 4,
+        count: 4,
+        signed: false,
+    };
+    let vector = written.copies.layouts_mut().write(Shape::Scalar {
+        machine: Machine::Vector {
+            lane_bytes: 4,
+            count: 4,
+            signed: false,
+        },
+        size: 16,
+        align: 16,
+    });
+    let loaded = record(&mut written, &[(0, vector)], 16, 16);
+    let address = scalar(&mut written, Machine::Address, 8);
+    let keys = [0, 1, 2];
+    let loader = |written: &mut Written, which| {
+        written.keyed(
+            row(which),
+            Some(Prototype::new(
+                vec![CType::Address, int(8, false)],
+                None,
+                Some(CType::Record(vec![lanes.clone()])),
+            )),
+            &keys,
+        )
+    };
+    let storer = |written: &mut Written, which| {
+        written.keyed(
+            row(which),
+            Some(Prototype::new(
+                vec![CType::Address, int(8, false), lanes.clone()],
+                None,
+                None,
+            )),
+            &keys,
+        )
+    };
+    let load = loader(&mut written, Row::LoadLanes);
+    let load_aligned = loader(&mut written, Row::LoadLanesAligned);
+    let store = storer(&mut written, Row::StoreLanes);
+    let store_aligned = storer(&mut written, Row::StoreLanesAligned);
+    let symbol = |name: &str| Some(luminus_copies::Implementation::Symbol(name.into()));
+    let gives_address = Some(Prototype::new(Vec::new(), None, Some(CType::Address)));
+    let source = written.declared(symbol("lane_source"), gives_address.clone());
+    let target = written.declared(symbol("lane_target"), gives_address);
+    let checker = written.declared(
+        symbol("lanes_checked"),
+        Some(Prototype::new(Vec::new(), None, None)),
+    );
+    let local = |written: &mut Written, slot| written.copies.node(Node::Local(Slot(slot)));
+    // The keys `sign`, `width` and `lanes`, then the binders of `simd.lus`.
+    let keyed = |written: &mut Written| -> Vec<Id<Node>> {
+        (0..3)
+            .map(|constructor| {
+                let fields = written.copies.list(&[]);
+                written.copies.node(Node::Constructed {
+                    constructor,
+                    fields,
+                })
+            })
+            .collect()
+    };
+    let mut statements = vec![
+        (Some(Slot(0)), written.call(source, &[])),
+        (Some(Slot(1)), written.call(target, &[])),
+    ];
+    // From cell 1, at a lane's alignment, to cell 4 at the vector's; from
+    // cell 8 at the vector's to cell 3 at a lane's.
+    for (slot, (from, read), (to, wrote)) in [
+        (2, (1, load), (4, store_aligned)),
+        (4, (8, load_aligned), (3, store)),
+    ] {
+        let mut arguments = keyed(&mut written);
+        arguments.push(written.erased());
+        arguments.push(local(&mut written, 0));
+        arguments.push(written.erased());
+        arguments.push(written.erased());
+        arguments.push(written.number(false, &[from]));
+        let call = written.call(read, &arguments);
+        statements.push((Some(Slot(slot)), call));
+        let got = local(&mut written, slot);
+        let value = written.copies.node(Node::Field {
+            value: got,
+            field: 0,
+        });
+        statements.push((Some(Slot(slot + 1)), value));
+        let mut arguments = keyed(&mut written);
+        arguments.push(written.erased());
+        arguments.push(local(&mut written, 1));
+        arguments.push(written.erased());
+        arguments.push(written.number(false, &[to]));
+        arguments.push(local(&mut written, slot + 1));
+        statements.push((None, written.call(wrote, &arguments)));
+    }
+    statements.push((None, written.call(checker, &[])));
+    let frame = [
+        Some(address),
+        Some(address),
+        Some(loaded),
+        Some(vector),
+        Some(loaded),
+        Some(vector),
+    ];
+    let program = written
+        .framed(&statements, 6, Some(&frame))
+        .expect("lowered");
+    let c = "#include <stdint.h>\n#include <stdio.h>\n#include <string.h>\n\
+        static uint32_t source[16] __attribute__((aligned(16)));\n\
+        static uint32_t target[16] __attribute__((aligned(16)));\n\
+        void *lane_source(void) { for (int i = 0; i < 16; i++) source[i] = 0x01010101u * (uint32_t)(i + 1); return source; }\n\
+        void *lane_target(void) { memset(target, 0xaa, sizeof target); return target; }\n\
+        void lanes_checked(void) { uint32_t expected[16]; memset(expected, 0xaa, sizeof expected); \
+        memcpy(expected + 4, source + 1, 16); memcpy(expected + 3, source + 8, 16); \
+        printf(\"%s\\n\", memcmp(expected, target, sizeof target) == 0 ? \"same\" : \"different\"); }\n";
+    for printed in printed("lane_rows", &program, c, &["-O0", "-O2"], true) {
+        assert_eq!(printed, "same\n");
+    }
 }

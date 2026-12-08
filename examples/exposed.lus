@@ -18,7 +18,7 @@
 (Effects, puts) = std.effects;
 memory = std.memory;
 
-main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
     cell: u64 = 7;
     home = cell.pointer;
     // The access to `cell` goes and comes back. Exposed(home) stays in scope,
@@ -32,7 +32,7 @@ main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
     // `back` is `home`, so the access to `cell` answers the read.
     value = back.dereference;
     match value == 7 {
-        .Yes { puts(text = "the cell is read through the number"); }
+        .Yes { puts(text = "the cell is read through the number"); } //~ PRINTS the cell is read through the number
         .No { puts(text = "the cell holds another value"); }
     };
 };

@@ -75,6 +75,10 @@ pub enum Row {
     /// The number of an address, and `==` and `!=` of two: `.Yes` where
     /// their numbers are equal, or are not.
     NumberOfAddress,
+    /// The number of an address, given out with the right to make the
+    /// address again; and the address made again from that number.
+    Expose,
+    FromExposed,
     DecideAddressEqual,
     DecideAddressNotEqual,
     /// The decisions of the comparisons of `fixed_integers.lus`: `.Yes`
@@ -164,6 +168,13 @@ pub enum Row {
     DeallocateArray,
     DeallocateLibc,
     MoveArray,
+    /// The loads and stores of `simd.lus`: the lanes of a vector from the
+    /// cells of an array at an index on, at the alignment of a lane or,
+    /// where `aligned`, of the vector.
+    LoadLanes,
+    LoadLanesAligned,
+    StoreLanes,
+    StoreLanesAligned,
     /// The rows of `bytes.lus` over `count` bytes: `memcpy`, and a load,
     /// a `freeze` and a store of each byte.
     CopyBytes,

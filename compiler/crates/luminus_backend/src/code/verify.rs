@@ -595,6 +595,15 @@ impl Verifier<'_> {
                 )?;
                 self.results(results, &[to])
             }
+            Operation::AddressOfNumber(number) => {
+                let number = self.used(number, at)?;
+                self.check(
+                    number == MachineType::Integer(Width::Bits64),
+                    Check::Types,
+                    "the address of what is no integer of 64 bits",
+                )?;
+                self.results(results, &[MachineType::Address])
+            }
             Operation::Freeze(operand) => {
                 let operand = self.used(operand, at)?;
                 self.check(

@@ -401,6 +401,9 @@ pub(crate) enum Operation {
     Bits { operand: Id<Value>, to: MachineType },
     /// The number of an address, an integer of 64 bits.
     NumberOfAddress(Id<Value>),
+    /// The address an integer of 64 bits is the number of, of the
+    /// allocation whose address was exposed at it: LLVM's `inttoptr`.
+    AddressOfNumber(Id<Value>),
     /// A byte or an integer that is some fixed value of its type where
     /// the operand is undefined, and the operand otherwise: LLVM's
     /// `freeze`.

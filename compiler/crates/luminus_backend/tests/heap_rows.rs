@@ -6,7 +6,7 @@
 //! cell to the fourth with `copy_bytes` and freeze the four with
 //! `freeze_bytes`, which keeps each byte that holds a number; step its address
 //! by one byte with `with_address` and retype it, which C finds at the
-//! addresses it expects; resize it to no cell, which keeps a block; and
+//! addresses it expects; expose it and make it again from its number; resize it to no cell, which keeps a block; and
 //! free it. An array whose bytes pass 2^64 is `.None`, the null address,
 //! and one cell is allocated and freed.
 
@@ -51,6 +51,10 @@ void copied(void) {
     for (int b = 0; b < 24; b++) same &= block[b] == b && block[72 + b] == b;
     for (int b = 0; b < 48; b++) same &= block[24 + b] == b;
     CHECK(same, \"the copy or the freeze is not C's\");
+}
+void exposed(uint64_t number, void *at) {
+    CHECK(number == (uint64_t)(uintptr_t)block, \"expose is not the number of the address\");
+    CHECK(at == block, \"from_exposed is not the address of the number\");
 }
 uint64_t number_past(void *at) { return (uint64_t)(uintptr_t)at + 1; }
 void stepped(void *at) { CHECK(at == block + 1, \"with_address is not at the number\"); }
@@ -167,6 +171,19 @@ fn program() -> luminus_backend::code::Program {
     );
     let moved = c_function(&mut written, "moved", Vec::new(), None);
     let copied = c_function(&mut written, "copied", Vec::new(), None);
+    let exposed = c_function(&mut written, "exposed", vec![u64.clone(), at.clone()], None);
+    let expose = typed(
+        &mut written,
+        Row::Expose,
+        vec![at.clone()],
+        Some(u64.clone()),
+    );
+    let from_exposed = typed(
+        &mut written,
+        Row::FromExposed,
+        vec![u64.clone()],
+        Some(at.clone()),
+    );
     let fourth_cell = c_function(
         &mut written,
         "fourth_cell",
@@ -214,6 +231,11 @@ fn program() -> luminus_backend::code::Program {
     let bytes = written.number(false, &[96]);
     step(&mut written, None, freeze_bytes, &[bytes, block]);
     step(&mut written, None, copied, &[]);
+    step(&mut written, Some(10), expose, &[block]);
+    let number = local(&mut written, 10);
+    step(&mut written, Some(11), from_exposed, &[number]);
+    let back = local(&mut written, 11);
+    step(&mut written, None, exposed, &[number, back]);
     step(&mut written, Some(3), number_past, &[block]);
     let number = local(&mut written, 3);
     step(&mut written, Some(4), with_address, &[block, number]);
@@ -247,9 +269,11 @@ fn program() -> luminus_backend::code::Program {
         Some(address),
         Some(address),
         Some(address),
+        Some(word),
+        Some(address),
     ];
     written
-        .framed(&statements, 10, Some(&frame))
+        .framed(&statements, 12, Some(&frame))
         .expect("lowered")
 }
 
@@ -257,6 +281,6 @@ fn program() -> luminus_backend::code::Program {
 fn each_row_of_the_heap_does_what_its_c_function_does() {
     let program = program();
     for printed in printed("heap_rows", &program, C_CHECKS, &["-O0", "-O2"], true) {
-        assert_eq!(printed, "10 checked, 0 failed\n");
+        assert_eq!(printed, "12 checked, 0 failed\n");
     }
 }

@@ -83,6 +83,7 @@ pub(super) fn write(
         | Operation::Bits { .. }
         | Operation::NumberOfAddress(_)
         | Operation::Freeze(_)
+        | Operation::AddressOfNumber(_)
         | Operation::Float { .. }
         | Operation::FloatOfInteger { .. }
         | Operation::IntegerOfFloat { .. }

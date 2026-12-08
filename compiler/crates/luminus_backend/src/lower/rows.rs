@@ -83,6 +83,7 @@
 //!
 //! Time: O(1) for each row.
 
+use crate::code::c_layout::c_layout;
 use crate::code::function::Value;
 use crate::code::function::{Float, FloatClass, FloatComparison, Overflow, Reduction};
 use crate::code::{
@@ -456,13 +457,54 @@ pub(super) fn instruction(
     let leaves = match (row, prototype.parameters().first().and_then(integer)) {
         (Row::ByteOfNumber, _) => vec![writer.bits(one(0)?, MachineType::Byte)],
         (Row::NumberOfByte, _) => vec![writer.bits(one(0)?, MachineType::Integer(Width::Bits8))],
-        (Row::NumberOfAddress, _) => vec![writer.number_of_address(one(0)?)],
+        // `ptrtoint` exposes the address (`llvm/scalars.rs`).
+        (Row::NumberOfAddress | Row::Expose, _) => vec![writer.number_of_address(one(0)?)],
+        (Row::FromExposed, _) => vec![writer.address_of_number(one(0)?)],
         (Row::FloatOfBits, _) => {
             vec![writer.bits(one(0)?, MachineType::Float(target_precision()?))]
         }
         (Row::BitsOfFloat, _) => {
             let (_, to) = result_field(prototype).and_then(integer).ok_or(fault)?;
             vec![writer.bits(one(0)?, MachineType::Integer(to))]
+        }
+        (
+            row @ (Row::LoadLanes
+            | Row::LoadLanesAligned
+            | Row::StoreLanes
+            | Row::StoreLanesAligned),
+            _,
+        ) => {
+            let stores = matches!(row, Row::StoreLanes | Row::StoreLanesAligned);
+            let c_type = if stores {
+                prototype.parameters().get(2)
+            } else {
+                result_field(prototype)
+            };
+            let Some(&CType::Vector {
+                lane_bytes, count, ..
+            }) = c_type
+            else {
+                return Err(fault);
+            };
+            let vector = MachineType::Vector {
+                lane: width(lane_bytes).ok_or(fault)?,
+                lanes: u32::try_from(count).map_err(|_| fault)?,
+            };
+            // An aligned access is at a multiple of the vector's size from
+            // an address aligned for it.
+            let align = if matches!(row, Row::LoadLanesAligned | Row::StoreLanesAligned) {
+                c_type.and_then(c_layout).ok_or(fault)?.align
+            } else {
+                u64::from(lane_bytes)
+            };
+            let align = u32::try_from(align).map_err(|_| fault)?;
+            let address = writer.element(one(0)?, one(1)?, u64::from(lane_bytes));
+            if stores {
+                writer.store(address, one(2)?, align);
+                Vec::new()
+            } else {
+                vec![writer.load(address, vector, align)]
+            }
         }
         (Row::DecideBefore, _) => return ordered(writer, FloatComparison::Before),
         (Row::DecideBeforeOrSame, _) => return ordered(writer, FloatComparison::BeforeOrSame),
