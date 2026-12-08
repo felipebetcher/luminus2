@@ -33,11 +33,11 @@ would touch, a guess from the reading, not a fix tried.
 | E1 | `examples/lanes.lus` and `examples/tagged.lus` under the plain tuning | LUS9002, the budget `steps` | the shortcuts carry the count | unknown | needs a design | a cache: a budget passed depends on the work a shortcut saves |
 | E2 | `region_operations.lus` and `an_address_moved_back...` cost the most | 4.3G and 64.6G as written | read in part: a neutral opened again at each comparison | unknown | needs a design | a cache, as E1 |
 | E3 | A part asked of several pieces, compared by `q <= p` | `arc.lus` 42.5G | not read | unknown | needs reading | neither |
-| E5 | The region grows outside a run of the machine, and no budget sees it | LUS9002 at `steps`, 738 MB held | read: `space` is asked only inside a run | 2 files | needs a design | a cache: what is held |
+| E5 | The log of reads grows inside one statement, and no budget sees it | LUS9002 at `steps`, 752 MB held, 266 MB of it the log | read and measured: `Readings::refined_reads` grows at each answer kept and replayed (`State::waits`), emptied only at a statement's end | `readings.rs`, the log | the budget of bytes made was built and measured: it does not part the program from the suite | a cache: what is held |
 | F1 | U11: moves taken up that wait again inside their place | no program | read | unknown | needs a design | neither |
 | F2 | X: writers that announced the subject after the part | no program, before the fix or after | read | done | fixed at each writer | neither |
 | F3 | D: a call judged at its site that names a binder the goal opens | no program | read | unknown | needs a design | neither |
-| F4 | A `match` on a `type` declared ahead with no constructor built yet | no program | read | unknown | needs a design | neither |
+| F4 | A `match` decided before a `type` it reads through a field is written | LUS2014 where the text accepts | probed: the type declared ahead is a neutral, read as `Shape::Waiting`, a final `Waits` | `walk.rs`, `matching.rs`, a count obligation | designed in the entry | neither |
 | F5 | `merged` reads `natural_sum` as offered | no program | read | small | a run without the role grows unbounded first | neither |
 | F6 | A part walked later read where it is placed | no program | read | unknown | needs a design | a cache: the order of the log |
 | G1 | The marks of an attempt still written by hand | no program fails | read | unknown | needs a design | neither |
@@ -268,6 +268,52 @@ in_a_loop = function (at: Pointer(u64), v: ghost u64, whole: Access(at, v)) -> (
     (whole = _)   // LUS4018
 };
 ```
+
+### F4. A `match` decided before a `type` it reads through a field is written
+
+```
+Later: Type;
+Holder = type { Holds(later: Later) };
+Pair = (h: Holder, why: match h { });                     // LUS2014
+Later = type { Never(gone: Empty), Odd(pair: Pair) };
+```
+
+The text accepts it. Once the block is whole, `Never` is never built (an
+`Empty` field), and `Odd` holds `Pair`, which holds `Holder`, which holds
+`Later` again: rule 5 takes the least fixed point, so no constructor of
+`Later` can be built, `Holds` is never built, and the `match` needs no
+branch. With `Kept(byte: u8)` in place of `Never` it is LUS2014, rightly.
+
+`Later`'s definition reads `Pair`, so `Pair` is checked before `Later`
+is written. There `Later` is a neutral, a definition declared ahead
+whose cycle is not whole, and the walk reads it as `Shape::Waiting`
+(`walk.rs`, `shape_of`): rule 5 answers `Waits` with nothing noted, a
+final answer, and coverage reads it as "needs its branch"
+(`matching.rs`, `enter_constructor`). Only a rigid of a member declared
+ahead is `Shape::Ahead`, which notes `Least`. Where the program
+mentions `Later` only in bodies, or after it is written, the `match` is
+checked after `Later`, and the answer is the text's.
+
+The design, as the class of a `type` does where it read a `type` that
+lacks constructors (`declarations.rs`, `former_ends`, `former_owed`):
+
+- The walk reads a neutral whose head is a member of the block in work
+  declared ahead and not yet written as `Shape::Ahead`, as a rigid of
+  one: `known_by_type_alone` notes `Least`, and an answer that read it
+  is not final.
+- Coverage asks rule 5 of a constructor with no branch inside
+  `answered` (`layer.rs`). `Final(Never)` needs no branch, `Final(_)`
+  needs one, as now. `NotFinal(_)` is a branch owed: the constructor
+  is left out of the `match` as one never built, and the count keeps
+  an obligation at the `match`, the former, the constructor and its
+  arguments, which `judge_whole` asks again where the block is whole.
+  There `Never` holds the `match`, and anything else is LUS2014 at it.
+- So nothing is admitted on a guess: the block is refused at its end
+  where the branch was owed, and the `match` waits for the block as
+  any decision that read a member declared ahead does.
+
+The tests: the program above, accepted; with `Kept(byte: u8)`, LUS2014
+at the `match`.
 
 ## Messages and warnings
 
@@ -573,25 +619,68 @@ over fractions costs over half a billion instructions. `library/arc.lus`
 costs 42.5G with the base, where the single equality cost 33.0G. Not read
 further.
 
-### E5. The region grows outside a run of the machine
-
-The budget `space` is asked only inside a run of the machine, after a
-collection (`luminus_values`, `machine.rs`, `collect_at`), and of the size
-of a number. The region grows outside a run too, by every value
-conversion, the readers and the deciders make, and no budget sees it.
-The program below is LUS9002 at `steps` after 978G instructions, holding
-738 MB: the field `rest` asks `Again(n)` again under one more hypothesis,
-so the loop check of the deciders (`in_work.rs`, `asked_further_out`)
-never meets it. Outside a run nothing knows the roots, so the region
-cannot be collected there, and a bound on the bytes held would refuse at a
-point that depends on when the last collection ran. What would hold is a
-count no tuning moves: the bytes the region made since the definition
-began, at each node made (`Region`, `luminus_values/src/value.rs`).
+### E5. The log of reads grows inside one statement
 
 ```
 Again = ghost type (n: Natural) { (small: n < 3, rest: function (more: n < 4) -> Self(n)) };
 again = function (n: Natural, small: n < 2) -> Again(n) { _ };       // LUS9002
 ```
+
+LUS9002 at `steps` after 978G instructions, holding 752 MB. The search
+for the hole nests one level for each `rest` (`goal.rs`, `part_asked`,
+`under_binders`; `one_constructor.rs`), each under one more hypothesis,
+so the loop check of the deciders (`in_work.rs`, `asked_further_out`)
+never meets it.
+
+Measured, with the program run under `MallocStackLogging` and the
+bytes counted where they are made:
+
+- The nodes of the region the definition made are 19 MB, and the region
+  holds 19.6 MB when `steps` runs out. The region does not grow outside
+  a run.
+- What grows is one `Vec`, doubling past 512 MB: `Readings::refined_reads`
+  (`luminus_values`, `readings.rs`), with `met` beside it. Each answer a
+  memo keeps and gives again (`State::waits`, `Readings::answer`) writes
+  again what it read (`read_refinement`, `passed_a_variable`,
+  `met.extend`), and only the end of a statement empties the two
+  (`forget_met`). `note_read` drops a read only where it repeats the
+  last one. The search of one hole is one statement, so the log grows
+  with each answer given again: 266 MB of it when `steps` runs out.
+
+The design asked was a budget of the bytes the region made since the
+definition began, counted at each node made and compared where a step
+is spent. It was built: a count at each of the 17 makers of
+`nodes/tables.rs`, at `reserve` and `magnitude`, and at each push of the
+four logs of `readings.rs`, never lowered by a collection or a
+take-back, set where a definition begins (`State::within`) and set
+aside with the steps (`steps_aside`). It does not refuse the program by
+name: the largest count of one definition of the quick run as written
+is 222 MB, and this program has made 266 MB when `steps` refuses it.
+The plain tuning makes more than as written (E2), so no default lies
+between the two. The code was taken back.
+
+From Lean (`reference/repos/lean4`): the heartbeat
+(`src/Lean/CoreM.lean`, `maxHeartbeats`) is the count of small
+allocations since the command began, compared at `checkSystem` points
+against the start (`initHeartbeats`). The kernel sets its own bound for
+each declaration (`src/kernel/environment.cpp`, `lean_add_decl`,
+`scope_max_heartbeat`). `withRestoreOrSaveFull` hands back what a
+reused attempt spent, as `steps_aside` does here. Equality adds its
+own heartbeats in batches where it compares and allocates nothing
+(`src/kernel/expr_eq_fn.cpp`). Taken: a count of what was made, never
+of what is held, so a collection moves no answer; one bound for each
+definition; the comparison where a budget already counts. Left:
+`max_memory` (`src/Lean/Shell.lean`), a bound on resident memory,
+whose answer follows when the allocator gave memory back.
+
+What is left is the structure of the log. A reading asks only which
+refinements, unknowns and passes were read since it began, a set, and
+the log holds each read once for each time it was read. A read already
+noted since the innermost reading open began need not be noted again:
+every reading open began at or before that one, so none misses it, and
+the log is then bounded by what is distinct inside each reading
+open, a set kept for the innermost one. That
+is a change of `readings.rs` alone (`note_read`, and `met` likewise).
 
 ## With no program
 
@@ -622,20 +711,16 @@ Each was tried once and no program reaches it.
   `writes.rs`, `closed_decided`). Lean lifts such a proof whole, closed
   over the inner binder too. The checker writes no such call: those it
   writes inside a function name only locals of the site.
-- F4. A `match` with no branch for a constructor whose answer of rule 5
-  waits on a member of the block declared ahead (`Shape::Ahead`,
-  `built.rs`): coverage (`matching.rs`, `enter_constructor`) reads the
-  wait as "can be built" and refuses with LUS2014, where the answer once
-  the block is whole may be "never built". Tried: a `type` declared
-  ahead, a `match` with no branch on it, then its definition of one
-  constructor of an `Empty` field; it is accepted.
 - F5. `merged` (`addresses.rs`) takes `natural_sum` as offered: where the
   run plays none, two offsets stay two steps, where the law of two offsets
   needs the role. It reads an address with no node in hand, so nothing
   says where. Tried: a `std` with only `natural_sum` taken out, as
-  `without_role` (`command.rs`) makes one; checking a program over it
-  grows the region past 9 GB in readback (`Quote::of_shape`) and does
-  not end, the shape of E5. The other reads are closed: the fuel, a
+  `without_role` (`command.rs`) makes one, and `x: u8 = 1;` over it: a
+  number is then read in unary, one level of `read_number` for each
+  `Successor` (`polynomials.rs`, `read_number_once`), nested on the
+  growing stack. The process holds 4.2 GB after a minute. That is no
+  growth of the region, and the budget of bytes made of E5 did not stop
+  it. The other reads are closed: the fuel, a
   proof of bytes, the contradiction, a default branch's hypothesis and
   the entry of `main` say LUS1004 (`command.rs`, `a_measure_needs_the_fuel`
   and the three after it). `ToBytes` and `Full` are read by the head of
