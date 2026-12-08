@@ -1,0 +1,29 @@
+# Order 8's count: the reaches of the way of the order written that meet a wait, by caller, order, inside a step taken up, out of its turn
+# forms.rs 619 row 8, 639 row 9; entries.rs row 3; decided_early.rs row 12; library.rs r1
+## The quick run
+  65 ORDER8 decided_early.rs:63 AtOnce inside=false out=false
+   2 ORDER8 entries.rs:463 AtOnce inside=false out=false
+ 982 ORDER8 forms.rs:619 AtOnce inside=false out=false
+   5 ORDER8 forms.rs:619 AtOnce inside=true out=false
+ 982 ORDER8 forms.rs:639 AtOnce inside=false out=false
+   5 ORDER8 forms.rs:639 AtOnce inside=true out=false
+3177 ORDER8 library.rs:284 AtOnce inside=false out=false
+  53 ORDER8 library.rs:284 AtOnce inside=true out=false
+   1 ORDER8 library.rs:284 AtOnce inside=true out=true
+programs: 880 programs, 1 failed, 0 owed
+## library/ and examples/ under tunings=all
+   6 ORDER8 decided_early.rs:63 AtOnce inside=false out=false
+   1 ORDER8 decided_early.rs:63 AtStatementEnd inside=false out=false
+   6 ORDER8 entries.rs:463 AtOnce inside=false out=false
+   1 ORDER8 entries.rs:463 AtStatementEnd inside=false out=false
+3925 ORDER8 forms.rs:619 AtOnce inside=false out=false
+ 671 ORDER8 forms.rs:619 AtStatementEnd inside=false out=false
+3925 ORDER8 forms.rs:639 AtOnce inside=false out=false
+ 671 ORDER8 forms.rs:639 AtStatementEnd inside=false out=false
+10801 ORDER8 library.rs:284 AtOnce inside=false out=false
+  96 ORDER8 library.rs:284 AtOnce inside=true out=false
+1865 ORDER8 library.rs:284 AtStatementEnd inside=false out=false
+  16 ORDER8 library.rs:284 AtStatementEnd inside=true out=false
+programs: 49 programs, 2 failed, 0 owed
+## Out of its turn (memory/array_cut.lus, the 0 of contents([0; 2]) at 24:80)
+ORDER8TURN drain by walk, mark 1, took step 1 (walk) while step 0 (walk, woken at wake 0, before the mark) waited

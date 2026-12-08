@@ -1996,6 +1996,17 @@ answer read off a written form, a reader of the rules that says "no" of
 an unknown (106 marks of `as_it_stands`), or a walk that reads in
 another sequence than the text.
 
+A drain where a part ends takes only what woke since the part began
+(`walk/steps.rs`, `part_ends`), so a walk woken before the part, of
+lesser key, waits while one woken inside is taken: the step is taken out
+of its turn (`unknowns.rs`, `next_ready`). In `memory/array_cut.lus` the
+`0` of `contents([0; 2])` (24:80) is read so, by `call_read` of
+`library.rs` (`played_call`, the order's r1), which therefore still reads
+an unknown as it stands: with the way of the order written it faults
+there (`scratchpad/structure/order/order8_count.txt`). The mark is the
+nesting `LastFirst` had; taking every step woken at a part's end, in its
+turn, is the move that closes it.
+
 A `match` whose expected type is an unknown does not wait for it, as
 `language/syntax.md` says (Refinement): it is read at once, with that
 unknown as its motive, which is the text's answer only where nothing

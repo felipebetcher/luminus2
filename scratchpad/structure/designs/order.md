@@ -925,3 +925,42 @@ a step taken up, and how many inside one taken out of its turn.
   taken up) for a pick, where `LastFirst` was O(the steps of a wake).
   The queues hold the steps of one statement. The quick run's
   instructions say what it costs.
+
+## The count after the move, and rows 8, 9 and r1
+
+The count of Order 7 again, with the move in and the five places on the
+way of the order written (`scratchpad/structure/order/order8_count.patch`,
+not landed; the counts in `order8_count.txt`). Where a reach meets a
+wait it prints its place, the order of `Woken`, whether it stands inside
+a step taken up and whether one of those was taken out of its turn.
+
+| Place | Quick run: written / in a step in its turn / out of its turn | Library, `AtOnce` | `AtStatementEnd` |
+|---|---|---|---|
+| 3 | 2 / 0 / 0 | 6 / 0 / 0 | 1 / 0 / 0 |
+| 8 | 982 / 5 / 0 | 3,925 / 0 / 0 | 671 / 0 / 0 |
+| 9 | 982 / 5 / 0 | 3,925 / 0 / 0 | 671 / 0 / 0 |
+| 12 | 65 / 0 / 0 | 6 / 0 / 0 | 1 / 0 / 0 |
+| r1 | 3,177 / 53 / 1 | 10,801 / 96 / 0 | 1,865 / 16 / 0 |
+
+No two orders differ on a program: the whole run passes under both, and
+the library under every tuning fails only at the two budgets of
+`failing.md`.
+
+**What the way checks now.** That every step being taken up around the
+walk was taken in its turn: where it was taken, no step waiting in any
+queue had a lesser key. Inside a step taken in its turn, a part is read
+in the order written, and the way answers. Inside one taken out of its
+turn, a wait it meets is LUS9003 at its place.
+
+**Rows 8 and 9 take the way**: 0 reaches out of their turn.
+
+**r1 does not.** Its one reach out of its turn is in
+`memory/array_cut.lus`, the `0` of `contents([0; 2])` at 24:80, and the
+way faults there. The drain at the end of a part takes only what woke
+since the part began (`part_ends`, by the mark). Step 1, woken inside
+the part, was taken while step 0, a walk woken before the part began,
+still waited. That mark is the nesting `LastFirst` had. The move that
+closes it takes every step woken at a part's end, in its turn. It
+changes which steps every program takes at the end of each part, so it
+is not part of this one (`failing.md`). `played_call` keeps its mark of
+`as_it_stands`, and `call_read` reads an unknown as no call.

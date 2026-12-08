@@ -602,16 +602,21 @@ fn computed(
 /// Whether a number is expected, `Natural` or `Integer`. Where the type
 /// expected is not known yet none is: the form's own type fits it, and
 /// fixes it (`checked`). O(the head of the type).
-// tidy(waits answered_now): a solution of the type expected to a number: the form is read as no
-// number, and its own type then fixes the unknown
-fn number_expected(rules: &mut luminus_rules::Check<'_>, wanted: Value) -> Stopping<bool> {
+// tidy(waits in_order_written): a word is read as a number only where a number is known expected
+// where it is read (`language/syntax.md`, Application, Read where it stands)
+fn number_expected(
+    check: &mut luminus_checker_state::checker::Checker<'_>,
+    node: Node,
+    wanted: Value,
+) -> Stopping<bool> {
     use luminus_checker_state::waited::Waited;
     Ok(matches!(
-        rules
+        check
+            .rules
             .converting()
             .numeric(wanted)
             .refused_as_none()
-            .answered_now()?,
+            .answered_in_order_written(check, at_node(node))?,
         Some(Some(
             luminus_rules::Numeric::Natural | luminus_rules::Numeric::Integer
         ))
@@ -621,8 +626,8 @@ fn number_expected(rules: &mut luminus_rules::Check<'_>, wanted: Value) -> Stopp
 /// A form whose type is found, against the type expected: the two fit.
 /// Apart from `check_form`, whose frame the walk nests on.
 #[inline(never)]
-// tidy(waits answered_now): a solution of the type expected to a some-type: the form is not packed,
-// and its own type then fixes the unknown
+// tidy(waits in_order_written): a value is packed only where a some-type is known expected where
+// it is read (`language/syntax.md`, Application, Read where it stands)
 fn check_inferred(check: &mut Walking<'_>, node: Node, expected: Expected) -> Stopping<Typed> {
     // Where some value of a type is expected, a value of the full type
     // is packed, and where a number is, a word is read: the part then
@@ -630,12 +635,10 @@ fn check_inferred(check: &mut Walking<'_>, node: Node, expected: Expected) -> St
     let wanted = expected.type_();
     // A type expected not known yet is no some-type: the form's own type
     // fits it, and fixes it (`checked`).
-    let read = match Waited::answered_now(luminus_checker_tokens::moves::mend::pieces::fields(
-        check.checker(),
-        wanted,
-    ))? {
+    let fields = luminus_checker_tokens::moves::mend::pieces::fields(check.checker(), wanted);
+    let read = match fields.answered_in_order_written(&mut check.checker, at_node(node))? {
         Some(Some(_)) => true,
-        Some(None) | None => number_expected(&mut check.checker.rules, wanted)?,
+        Some(None) | None => number_expected(&mut check.checker, node, wanted)?,
     };
     let typed = if read {
         let walked = luminus_rules::Typing::part_apart(check, |check| infer(check, node))?;
