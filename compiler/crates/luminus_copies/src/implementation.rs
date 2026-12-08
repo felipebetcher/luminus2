@@ -25,7 +25,8 @@ pub enum Row {
     /// list of bytes of a program.
     TextAddress,
     /// The operations of `fixed_integers.lus`, each of its operands, by
-    /// the declaration that plays it.
+    /// the declaration that plays it, and those of `simd.lus` that are
+    /// one of them lane by lane.
     Sum,
     Difference,
     Product,
@@ -59,6 +60,36 @@ pub enum Row {
     NumberOfByte,
     /// The number of an address.
     NumberOfAddress,
+    /// The operations of `floats.lus`, each of its operands, by the
+    /// declaration that plays it.
+    FloatOfBits,
+    BitsOfFloat,
+    FloatSum,
+    FloatDifference,
+    FloatProduct,
+    FloatQuotient,
+    SquareRoot,
+    FusedMultiplyAdd,
+    FloatNegation,
+    FloatAbsolute,
+    CopySign,
+    IntegerOfFloat,
+    FloatOfInteger,
+    FloatOfFloat,
+    /// The operations of `simd.lus` that no operation of an integer
+    /// plays lane by lane.
+    Splat,
+    Extract,
+    Insert,
+    LanesLess,
+    LanesEqual,
+    Select,
+    ReduceSum,
+    ReduceAnd,
+    ReduceOr,
+    ReduceXor,
+    ReduceMinimum,
+    ReduceMaximum,
 }
 
 /// How a declared function runs.

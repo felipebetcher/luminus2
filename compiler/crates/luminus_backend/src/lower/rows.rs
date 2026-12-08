@@ -1,5 +1,5 @@
-//! The rows of the backend's table that are an instruction over scalars:
-//! the operations of `fixed_integers.lus`, each one operation of the code
+//! The rows of the backend's table that are an instruction over scalars
+//! and vectors: the operations of `fixed_integers.lus`, each one operation of the code
 //! form at the sign and the width of its operands, which its prototype
 //! carries (`luminus_copies`, `Prototype`); and those of `bytes.lus` and
 //! `memory.lus` over a scalar. `number` and `value` are the same bits
@@ -35,11 +35,31 @@
 //! byte, and a conversion to its own width the value, so neither is an
 //! instruction.
 //!
+//! The rows of `floats.lus` that give a float or an integer are each a
+//! float operation at the precision of their operands, and "none reads
+//! the floating-point environment: the rounding of a conversion is to the
+//! nearest, ties to even, which is LLVM's". No sentence gives a flag of
+//! fast math, so none is written and nothing is contracted: a product
+//! then a sum round twice, and `fused_multiply_add` once. `to_integer` is
+//! "rounded towards zero and saturated at the ends of the range of the
+//! type; a NaN is zero", which the saturating conversions of LLVM are.
+//! `to_bits` and `from_bits` move no bit ("the bits stay where they
+//! are"), and a conversion to its own precision is the value.
+//!
+//! The rows of `simd.lus` are the operations of integers lane by lane,
+//! at the vector type the prototype carries: "Each is one instruction or
+//! intrinsic of LLVM on its vector type, and `splat`, a comparison and
+//! `select` are two". The lane-wise sums, differences and products are
+//! the wrapping forms, and carry no fact.
+//!
 //! Time: O(1) for each row.
 
 use crate::code::c_layout::c_layout;
 use crate::code::function::Value;
-use crate::code::{Binary, BlockWriter, MachineType, NoWrap, Unary, Wide, Width};
+use crate::code::function::{Float, Reduction};
+use crate::code::{
+    Binary, BlockWriter, Comparison, MachineType, NoWrap, Precision, Unary, Wide, Width,
+};
 use luminus_copies::{CType, Prototype, Row};
 use luminus_structures::Id;
 
@@ -54,18 +74,51 @@ fn width(bytes: u8) -> Option<Width> {
     }
 }
 
-/// The sign and the width of an integer C type.
+/// The sign and the width of an integer C type, or of a lane of a
+/// vector of integers.
 fn integer(c_type: &CType) -> Option<(bool, Width)> {
     match *c_type {
-        CType::Number { bytes, signed } => Some((signed, width(bytes)?)),
+        CType::Number { bytes, signed }
+        | CType::Vector {
+            lane_bytes: bytes,
+            signed,
+            ..
+        } => Some((signed, width(bytes)?)),
         CType::Byte
         | CType::Float { .. }
+        | CType::Address
+        | CType::Array(..)
+        | CType::Unaligned(_)
+        | CType::Record(_)
+        | CType::Variant { .. } => None,
+    }
+}
+
+/// The precision of a float C type.
+fn precision(c_type: &CType) -> Option<Precision> {
+    match *c_type {
+        CType::Float { bytes: 4 } => Some(Precision::Single),
+        CType::Float { bytes: 8 } => Some(Precision::Double),
+        CType::Float { .. }
+        | CType::Number { .. }
+        | CType::Byte
         | CType::Vector { .. }
         | CType::Address
         | CType::Array(..)
         | CType::Unaligned(_)
         | CType::Record(_)
         | CType::Variant { .. } => None,
+    }
+}
+
+/// The one field of the record a prototype gives.
+fn result_field(prototype: &Prototype) -> Option<&CType> {
+    let CType::Record(fields) = prototype.result()? else {
+        return None;
+    };
+    match &fields[..] {
+        [one] => Some(one),
+        _ => None,
     }
 }
 
@@ -92,7 +145,7 @@ pub(super) fn instruction(
     prototype: &Prototype,
     operands: &[Id<Value>],
 ) -> Result<Vec<Id<Value>>, &'static str> {
-    let fault = "an operation of integers given what is no integer";
+    let fault = "an operation over scalars given what its row does not take";
     let one = |place: usize| operands.get(place).copied().ok_or(fault);
     let binary = |writer: &mut BlockWriter<'_, '_>, operation| -> Result<_, &'static str> {
         Ok(vec![writer.binary(operation, one(0)?, one(1)?)])
@@ -103,12 +156,49 @@ pub(super) fn instruction(
     let wide = |writer: &mut BlockWriter<'_, '_>, operation| -> Result<_, &'static str> {
         Ok(writer.wide(operation, operands).iter().collect())
     };
+    let float = |writer: &mut BlockWriter<'_, '_>, operation| -> Result<_, &'static str> {
+        Ok(vec![writer.float(operation, operands)])
+    };
+    let target_precision = || result_field(prototype).and_then(precision).ok_or(fault);
     let wraps = NoWrap::default();
     // The sign and the width of the first operand, where it is an integer.
     let leaves = match (row, prototype.parameters().first().and_then(integer)) {
         (Row::ByteOfNumber, _) => vec![writer.bits(one(0)?, MachineType::Byte)],
         (Row::NumberOfByte, _) => vec![writer.bits(one(0)?, MachineType::Integer(Width::Bits8))],
         (Row::NumberOfAddress, _) => vec![writer.number_of_address(one(0)?)],
+        (Row::FloatOfBits, _) => {
+            vec![writer.bits(one(0)?, MachineType::Float(target_precision()?))]
+        }
+        (Row::BitsOfFloat, _) => {
+            let (_, to) = result_field(prototype).and_then(integer).ok_or(fault)?;
+            vec![writer.bits(one(0)?, MachineType::Integer(to))]
+        }
+        (Row::FloatSum, _) => float(writer, Float::Sum)?,
+        (Row::FloatDifference, _) => float(writer, Float::Difference)?,
+        (Row::FloatProduct, _) => float(writer, Float::Product)?,
+        (Row::FloatQuotient, _) => float(writer, Float::Quotient)?,
+        (Row::SquareRoot, _) => float(writer, Float::SquareRoot)?,
+        (Row::FusedMultiplyAdd, _) => float(writer, Float::FusedMultiplyAdd)?,
+        (Row::FloatNegation, _) => float(writer, Float::Negation)?,
+        (Row::FloatAbsolute, _) => float(writer, Float::Absolute)?,
+        (Row::CopySign, _) => float(writer, Float::CopySign)?,
+        (Row::IntegerOfFloat, _) => {
+            let (signed, to) = result_field(prototype).and_then(integer).ok_or(fault)?;
+            vec![writer.integer_of_float(one(0)?, to, signed)]
+        }
+        (Row::FloatOfFloat, _) => {
+            let from = prototype
+                .parameters()
+                .first()
+                .and_then(precision)
+                .ok_or(fault)?;
+            let to = target_precision()?;
+            if from == to {
+                vec![one(0)?]
+            } else {
+                vec![writer.float_of_float(one(0)?, to)]
+            }
+        }
         (Row::Puts | Row::Exit | Row::TextAddress, _) => {
             return Err("a row that is no instruction as one");
         }
@@ -140,6 +230,33 @@ pub(super) fn instruction(
         (Row::WideProduct, Some(_)) => wide(writer, Wide::Product)?,
         (Row::SumWithCarry, Some(_)) => wide(writer, Wide::SumWithCarry)?,
         (Row::DifferenceWithBorrow, Some(_)) => wide(writer, Wide::DifferenceWithBorrow)?,
+        (Row::Splat, Some(_)) => {
+            let Some(CType::Vector { count, .. }) = result_field(prototype) else {
+                return Err(fault);
+            };
+            let lanes = u32::try_from(*count).map_err(|_| fault)?;
+            vec![writer.splat(one(0)?, lanes)]
+        }
+        (Row::Extract, Some(_)) => vec![writer.extract(one(0)?, one(1)?)],
+        (Row::Insert, Some(_)) => vec![writer.insert(one(0)?, one(2)?, one(1)?)],
+        (Row::LanesLess, Some((signed, _))) => {
+            vec![writer.mask(Comparison::Less { signed }, one(0)?, one(1)?)]
+        }
+        (Row::LanesEqual, Some(_)) => vec![writer.mask(Comparison::Equal, one(0)?, one(1)?)],
+        (Row::Select, Some(_)) => vec![writer.select(one(0)?, one(1)?, one(2)?)],
+        (Row::ReduceSum, Some(_)) => vec![writer.reduce(Reduction::Sum, one(0)?)],
+        (Row::ReduceAnd, Some(_)) => vec![writer.reduce(Reduction::And, one(0)?)],
+        (Row::ReduceOr, Some(_)) => vec![writer.reduce(Reduction::Or, one(0)?)],
+        (Row::ReduceXor, Some(_)) => vec![writer.reduce(Reduction::Xor, one(0)?)],
+        (Row::ReduceMinimum, Some((signed, _))) => {
+            vec![writer.reduce(Reduction::Minimum { signed }, one(0)?)]
+        }
+        (Row::ReduceMaximum, Some((signed, _))) => {
+            vec![writer.reduce(Reduction::Maximum { signed }, one(0)?)]
+        }
+        (Row::FloatOfInteger, Some((signed, _))) => {
+            vec![writer.float_of_integer(one(0)?, target_precision()?, signed)]
+        }
         (Row::Convert | Row::WrappingConvert, Some((signed, of))) => {
             let Some(CType::Record(fields)) = prototype.result() else {
                 return Err(fault);

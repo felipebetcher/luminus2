@@ -662,7 +662,26 @@ roles! {
     DecidePartEqual = "decide_part_equal": "ghost function (a: Part = _, b: Part = _) -> Decision(a == b)",
     // The floats of `floats.lus`: a literal, its bits, the operators, the
     // propositions and the decisions of a comparison.
-    FromBits = "from_bits" known(bits_of = BitsOf => Known::FromBits { bits_of }),
+    FromBits = "from_bits" known(bits_of = BitsOf => Known::FromBits { bits_of })
+        row(Row::FloatOfBits),
+    FloatToBits = "float_to_bits": "function (precision: constant _ = _, x: Float(precision)) -> (bits: _, same: _)"
+        row(Row::BitsOfFloat),
+    FloatNegation = "float_negation": "function (precision: constant _ = _, x: Float(precision)) -> (result: Float(precision), same: _)"
+        row(Row::FloatNegation),
+    FloatAbsolute = "float_absolute": "function (precision: constant _ = _, x: Float(precision)) -> (result: Float(precision), same: _)"
+        row(Row::FloatAbsolute),
+    CopySign = "copy_sign": "function (precision: constant _ = _, x: Float(precision), y: Float(precision)) -> (result: Float(precision), same: _)"
+        row(Row::CopySign),
+    FloatToInteger = "float_to_integer": "function (precision: constant _ = _, sign: constant Sign, width: constant Width, x: Float(precision)) -> (n: FixedInteger(sign, width), same: _)"
+        row(Row::IntegerOfFloat),
+    FloatFromInteger = "float_from_integer": "function (sign: constant Sign = _, width: constant Width = _, precision: constant _, n: FixedInteger(sign, width)) -> (x: Float(precision), same: _)"
+        row(Row::FloatOfInteger),
+    SquareRoot = "square_root": "function (precision: constant _ = _, x: Float(precision)) -> (result: Float(precision), same: _)"
+        row(Row::SquareRoot),
+    FusedMultiplyAdd = "fused_multiply_add": "function (precision: constant _ = _, a: Float(precision), b: Float(precision), c: Float(precision)) -> (result: Float(precision), same: _)"
+        row(Row::FusedMultiplyAdd),
+    ToPrecision = "to_precision": "function (from: constant _ = _, precision: constant _, x: Float(from)) -> (result: Float(precision), same: _)"
+        row(Row::FloatOfFloat),
     FloatLiteral = "float_literal": "function (precision: constant _, single: FixedInteger(.Unsigned, .Bits32), double: FixedInteger(.Unsigned, .Bits64)) -> Float(precision)",
     // The vectors of `simd.lus`: the former and the count of its lanes,
     // which `layout` reads, the lanes a vector is known by, and what a
@@ -672,9 +691,67 @@ roles! {
     LaneCount = "count": "function (lanes: _) -> Natural",
     Lane = "lane" known(Known::Lane),
     Splat = "splat": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _, x: FixedInteger(sign, width)) -> (v: Vector(sign, width, lanes), same: _)"
-        known(Known::VectorLiteral),
+        known(Known::VectorLiteral)
+        row(Row::Splat),
     Insert = "insert": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _ = _, v: Vector(sign, width, lanes), i: FixedInteger(.Unsigned, .Bits64), x: FixedInteger(sign, width), inside: _ = _) -> (result: Vector(sign, width, lanes), at: lane(result, _) == _, others: ghost function (j: Natural, below: j < count(lanes), other: _) -> lane(result, j) == lane(v, j))"
-        known(Known::VectorLiteral),
+        known(Known::VectorLiteral)
+        row(Row::Insert),
+    Extract = "extract": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _ = _, v: Vector(sign, width, lanes), i: FixedInteger(.Unsigned, .Bits64), inside: _ = _) -> (x: FixedInteger(sign, width), same: _)"
+        row(Row::Extract),
+    LanesWrappingSum = "lanes_wrapping_sum": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _ = _, a: Vector(sign, width, lanes), b: Vector(sign, width, lanes)) -> (sum: Vector(sign, width, lanes), same: _)"
+        row(Row::WrappingSum),
+    LanesWrappingDifference = "lanes_wrapping_difference": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _ = _, a: Vector(sign, width, lanes), b: Vector(sign, width, lanes)) -> (difference: Vector(sign, width, lanes), same: _)"
+        row(Row::WrappingDifference),
+    LanesWrappingProduct = "lanes_wrapping_product": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _ = _, a: Vector(sign, width, lanes), b: Vector(sign, width, lanes)) -> (product: Vector(sign, width, lanes), same: _)"
+        row(Row::WrappingProduct),
+    LanesMinimum = "lanes_minimum": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _ = _, a: Vector(sign, width, lanes), b: Vector(sign, width, lanes)) -> (result: Vector(sign, width, lanes), same: _)"
+        row(Row::Minimum),
+    LanesMaximum = "lanes_maximum": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _ = _, a: Vector(sign, width, lanes), b: Vector(sign, width, lanes)) -> (result: Vector(sign, width, lanes), same: _)"
+        row(Row::Maximum),
+    LanesAnd = "lanes_and": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _ = _, a: Vector(sign, width, lanes), b: Vector(sign, width, lanes)) -> (result: Vector(sign, width, lanes), same: _)"
+        row(Row::And),
+    LanesOr = "lanes_or": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _ = _, a: Vector(sign, width, lanes), b: Vector(sign, width, lanes)) -> (result: Vector(sign, width, lanes), same: _)"
+        row(Row::Or),
+    LanesXor = "lanes_xor": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _ = _, a: Vector(sign, width, lanes), b: Vector(sign, width, lanes)) -> (result: Vector(sign, width, lanes), same: _)"
+        row(Row::Xor),
+    LanesNot = "lanes_not": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _ = _, a: Vector(sign, width, lanes)) -> (result: Vector(sign, width, lanes), same: _)"
+        row(Row::Not),
+    LanesShiftLeft = "lanes_shift_left": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _ = _, a: Vector(sign, width, lanes), b: Vector(sign, width, lanes), shifts: _) -> (result: Vector(sign, width, lanes), same: _)"
+        row(Row::ShiftLeft),
+    LanesShiftRight = "lanes_shift_right": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _ = _, a: Vector(sign, width, lanes), b: Vector(sign, width, lanes), shifts: _) -> (result: Vector(sign, width, lanes), same: _)"
+        row(Row::ShiftRight),
+    LanesRotateLeft = "lanes_rotate_left": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _ = _, a: Vector(sign, width, lanes), b: Vector(sign, width, lanes)) -> (result: Vector(sign, width, lanes), same: _)"
+        row(Row::RotateLeft),
+    LanesRotateRight = "lanes_rotate_right": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _ = _, a: Vector(sign, width, lanes), b: Vector(sign, width, lanes)) -> (result: Vector(sign, width, lanes), same: _)"
+        row(Row::RotateRight),
+    LanesCountOnes = "lanes_count_ones": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _ = _, a: Vector(sign, width, lanes)) -> (counts: Vector(sign, width, lanes), same: _)"
+        row(Row::CountOnes),
+    LanesCountLeadingZeros = "lanes_count_leading_zeros": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _ = _, a: Vector(sign, width, lanes)) -> (counts: Vector(sign, width, lanes), same: _)"
+        row(Row::CountLeadingZeros),
+    LanesCountTrailingZeros = "lanes_count_trailing_zeros": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _ = _, a: Vector(sign, width, lanes)) -> (counts: Vector(sign, width, lanes), same: _)"
+        row(Row::CountTrailingZeros),
+    LanesSwapBytes = "lanes_swap_bytes": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _ = _, a: Vector(sign, width, lanes)) -> (result: Vector(sign, width, lanes), same: _)"
+        row(Row::SwapBytes),
+    LanesReverseBits = "lanes_reverse_bits": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _ = _, a: Vector(sign, width, lanes)) -> (result: Vector(sign, width, lanes), same: _)"
+        row(Row::ReverseBits),
+    LanesLess = "lanes_less": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _ = _, a: Vector(sign, width, lanes), b: Vector(sign, width, lanes)) -> (mask: Vector(sign, width, lanes), same: _)"
+        row(Row::LanesLess),
+    LanesEqual = "lanes_equal": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _ = _, a: Vector(sign, width, lanes), b: Vector(sign, width, lanes)) -> (mask: Vector(sign, width, lanes), same: _)"
+        row(Row::LanesEqual),
+    LanesSelect = "lanes_select": "function (mask_sign: constant Sign = _, sign: constant Sign = _, width: constant Width = _, lanes: constant _ = _, mask: Vector(mask_sign, width, lanes), a: Vector(sign, width, lanes), b: Vector(sign, width, lanes)) -> (result: Vector(sign, width, lanes), same: _)"
+        row(Row::Select),
+    ReduceSum = "reduce_sum": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _ = _, v: Vector(sign, width, lanes)) -> (sum: FixedInteger(sign, width), same: _)"
+        row(Row::ReduceSum),
+    ReduceAnd = "reduce_and": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _ = _, v: Vector(sign, width, lanes)) -> (result: FixedInteger(sign, width), same: _)"
+        row(Row::ReduceAnd),
+    ReduceOr = "reduce_or": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _ = _, v: Vector(sign, width, lanes)) -> (result: FixedInteger(sign, width), same: _)"
+        row(Row::ReduceOr),
+    ReduceXor = "reduce_xor": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _ = _, v: Vector(sign, width, lanes)) -> (result: FixedInteger(sign, width), same: _)"
+        row(Row::ReduceXor),
+    ReduceMinimum = "reduce_minimum": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _ = _, v: Vector(sign, width, lanes)) -> (least: FixedInteger(sign, width), same: _)"
+        row(Row::ReduceMinimum),
+    ReduceMaximum = "reduce_maximum": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _ = _, v: Vector(sign, width, lanes)) -> (greatest: FixedInteger(sign, width), same: _)"
+        row(Row::ReduceMaximum),
     // A value seen through its layout (the prelude, `rep`) and the words
     // of `bytes.lus` it gives.
     Rep = "rep" known(layout = LayoutOf => Known::Rep { layout }),
@@ -706,10 +783,14 @@ roles! {
     Whole = "whole": "function (layout: Layout) -> Bool" known(Known::Whole),
     SizeOf = "size_of": "function (layout: _) -> Natural" known(Known::SizeOf),
     BitsOf = "bits_of" known(of = Natural => Known::NumberOf { number: NumberOf::Bits, of }),
-    FloatSum = "float_sum": "function (precision: constant _, a: Float(precision), b: Float(precision)) -> (sum: Float(precision), same: _)",
-    FloatDifference = "float_difference": "function (precision: constant _, a: Float(precision), b: Float(precision)) -> (difference: Float(precision), same: _)",
-    FloatProduct = "float_product": "function (precision: constant _, a: Float(precision), b: Float(precision)) -> (product: Float(precision), same: _)",
-    FloatQuotient = "float_quotient": "function (precision: constant _, a: Float(precision), b: Float(precision)) -> (quotient: Float(precision), same: _)",
+    FloatSum = "float_sum": "function (precision: constant _, a: Float(precision), b: Float(precision)) -> (sum: Float(precision), same: _)"
+        row(Row::FloatSum),
+    FloatDifference = "float_difference": "function (precision: constant _, a: Float(precision), b: Float(precision)) -> (difference: Float(precision), same: _)"
+        row(Row::FloatDifference),
+    FloatProduct = "float_product": "function (precision: constant _, a: Float(precision), b: Float(precision)) -> (product: Float(precision), same: _)"
+        row(Row::FloatProduct),
+    FloatQuotient = "float_quotient": "function (precision: constant _, a: Float(precision), b: Float(precision)) -> (quotient: Float(precision), same: _)"
+        row(Row::FloatQuotient),
     Before = "Before": "function (precision: _ = _, a: Float(precision), b: Float(precision)) -> ghost Type"
         operator("<"),
     BeforeOrSame = "BeforeOrSame": "function (precision: _ = _, a: Float(precision), b: Float(precision)) -> ghost Type"

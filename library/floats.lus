@@ -76,7 +76,7 @@ public f64 = Float(.Double);
 #[role(bits_of)]
 public external bits_of: function (precision: Precision = _, x: Float(precision)) -> Natural;
 
-#[operation_on_values]
+#[role(float_to_bits), operation_on_values]
 public external to_bits: function (precision: constant Precision = _, x: Float(precision))
     -> (bits: FixedInteger(.Unsigned, width_of(precision)), same: bits == bits_of(x));
 
@@ -169,19 +169,19 @@ public class_of = function (precision: Precision, b: Natural) -> Class {
 // `fabs` and `copy_sign` on the bits.
 
 // `x` with its sign bit flipped.
-#[operation_on_values]
+#[role(float_negation), operation_on_values]
 public external negation: function (precision: constant Precision = _, x: Float(precision)) -> (
     result: Float(precision),
     same: bits_of(result) == natural_total_remainder(bits_of(x) + sign_place(precision), power_of_two(bits(width_of(precision)))),
 );
 
 // `x` with its sign bit cleared.
-#[operation_on_values]
+#[role(float_absolute), operation_on_values]
 public external absolute: function (precision: constant Precision = _, x: Float(precision))
     -> (result: Float(precision), same: bits_of(result) == unsigned_bits(precision, bits_of(x)));
 
 // `x` with the sign bit of `y`.
-#[operation_on_values]
+#[role(copy_sign), operation_on_values]
 public external copy_sign: function (precision: constant Precision = _, x: Float(precision), y: Float(precision))
     -> (
     result: Float(precision),
@@ -383,7 +383,7 @@ public rounded = function (precision: Precision, n: Integer) -> Natural {
 
 // `x` as an integer of the type the call names, rounded towards zero and
 // saturated at the ends of the range of the type; a NaN is zero.
-#[operation_on_values]
+#[role(float_to_integer), operation_on_values]
 public external to_integer: function (
     precision: constant Precision = _,
     sign: constant Sign,
@@ -393,7 +393,7 @@ public external to_integer: function (
 
 // The float of the precision the call names nearest `n`, a tie to the even
 // one. Where `n` has at most `fraction_bits + 1` digits it is `n` exactly.
-#[operation_on_values]
+#[role(float_from_integer), operation_on_values]
 public external from_integer: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -922,12 +922,12 @@ external float_quotient: function (precision: constant Precision, a: Float(preci
     same: Gives(precision, quotient_outcome(precision, bits_of(a), bits_of(b)), bits_of(quotient)),
 );
 
-#[operation_on_values]
+#[role(square_root), operation_on_values]
 public external square_root: function (precision: constant Precision = _, x: Float(precision))
     -> (result: Float(precision), same: Gives(precision, root_outcome(precision, bits_of(x)), bits_of(result)));
 
 // a * b + c with one rounding.
-#[operation_on_values]
+#[role(fused_multiply_add), operation_on_values]
 public external fused_multiply_add: function (
     precision: constant Precision = _,
     a: Float(precision),
@@ -941,7 +941,7 @@ public external fused_multiply_add: function (
 // `x` at the precision the call names: `fpext` to a wider one, `fptrunc` to a
 // narrower one, which rounds to the nearest, and nothing to its own. It owes
 // nothing; of a NaN it gives any NaN.
-#[operation_on_values]
+#[role(to_precision), operation_on_values]
 public external to_precision: function (from: constant Precision = _, precision: constant Precision, x: Float(from))
     -> (result: Float(precision), same: Gives(precision, converted_outcome(from, precision, bits_of(x)), bits_of(result)));
 

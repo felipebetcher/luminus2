@@ -476,15 +476,15 @@ impl Verifier<'_> {
                 self.results(results, signature.results())
             }
             Operation::Binary { left, right, .. } => {
-                let left = self.integer(left, at)?;
+                let left = self.integers(left, at)?;
                 let right = self.used(right, at)?;
                 self.check(left == right, Check::Types, "an operation of two types")?;
                 self.results(results, &[left])
             }
             Operation::Unary { operation, operand } => {
-                let operand = self.integer(operand, at)?;
+                let operand = self.integers(operand, at)?;
                 self.check(
-                    operation != Unary::SwapBytes || operand != MachineType::Integer(Width::Bits8),
+                    operation != Unary::SwapBytes || lane(operand) != Some(Width::Bits8),
                     Check::Types,
                     "a swap of the bytes of one byte, which is the byte",
                 )?;
@@ -556,7 +556,129 @@ impl Verifier<'_> {
                 }
                 self.results(results, &[first, first])
             }
+            Operation::Float {
+                operation,
+                operands,
+            } => {
+                let operands = self.operands(operands);
+                self.check(
+                    operands.len() == operation.operands(),
+                    Check::Types,
+                    "an operation of floats of another count of operands",
+                )?;
+                let first = self.float(operands[0], at)?;
+                for &operand in &operands[1..] {
+                    let other = self.used(operand, at)?;
+                    self.check(other == first, Check::Types, "an operation of two types")?;
+                }
+                self.results(results, &[first])
+            }
+            Operation::FloatOfInteger { operand, to, .. } => {
+                self.integer(operand, at)?;
+                self.results(results, &[MachineType::Float(to)])
+            }
+            Operation::IntegerOfFloat { operand, to, .. } => {
+                self.float(operand, at)?;
+                self.results(results, &[MachineType::Integer(to)])
+            }
+            Operation::Splat { operand, lanes } => {
+                let MachineType::Integer(lane) = self.integer(operand, at)? else {
+                    return Err(self.refuse(Check::Types, "a splat of no integer"));
+                };
+                self.check(
+                    lanes >= 2 && lanes.is_power_of_two(),
+                    Check::Types,
+                    "a vector of a count of lanes that is no power of two from 2",
+                )?;
+                self.results(results, &[MachineType::Vector { lane, lanes }])
+            }
+            Operation::Extract { vector, index } => {
+                let (_, lane) = self.vector(vector, at)?;
+                self.index(index, at)?;
+                self.results(results, &[MachineType::Integer(lane)])
+            }
+            Operation::Insert {
+                vector,
+                value,
+                index,
+            } => {
+                let (vector, lane) = self.vector(vector, at)?;
+                let value = self.used(value, at)?;
+                self.check(
+                    value == MachineType::Integer(lane),
+                    Check::Types,
+                    "a lane of another type",
+                )?;
+                self.index(index, at)?;
+                self.results(results, &[vector])
+            }
+            Operation::Mask { left, right, .. } => {
+                let (left, _) = self.vector(left, at)?;
+                let right = self.used(right, at)?;
+                self.check(left == right, Check::Types, "an operation of two types")?;
+                self.results(results, &[left])
+            }
+            Operation::Select {
+                mask,
+                chosen,
+                other,
+            } => {
+                let (mask, _) = self.vector(mask, at)?;
+                let chosen = self.used(chosen, at)?;
+                let other = self.used(other, at)?;
+                self.check(
+                    mask == chosen && chosen == other,
+                    Check::Types,
+                    "a select of lanes of another width or count than its mask's",
+                )?;
+                self.results(results, &[chosen])
+            }
+            Operation::Reduce { vector, .. } => {
+                let (_, lane) = self.vector(vector, at)?;
+                self.results(results, &[MachineType::Integer(lane)])
+            }
+            Operation::FloatOfFloat { operand, to } => {
+                let from = self.float(operand, at)?;
+                self.check(
+                    from != MachineType::Float(to),
+                    Check::Types,
+                    "a float at its own precision, which is the operand",
+                )?;
+                self.results(results, &[MachineType::Float(to)])
+            }
         }
+    }
+
+    /// The type of a value used, which is an integer or a vector of
+    /// integers.
+    fn integers(&self, value: Id<Value>, at: usize) -> Result<MachineType, Refusal> {
+        let machine_type = self.used(value, at)?;
+        self.check(
+            lane(machine_type).is_some(),
+            Check::Types,
+            "an operation of integers given no integer and no vector of them",
+        )?;
+        Ok(machine_type)
+    }
+
+    /// The type of a value used, which is a vector.
+    fn vector(&self, value: Id<Value>, at: usize) -> Result<(MachineType, Width), Refusal> {
+        let machine_type = self.used(value, at)?;
+        let MachineType::Vector { lane, .. } = machine_type else {
+            return Err(self.refuse(Check::Types, "an operation of lanes given no vector"));
+        };
+        Ok((machine_type, lane))
+    }
+
+    /// The type of a value used, which is a float.
+    fn float(&self, value: Id<Value>, at: usize) -> Result<MachineType, Refusal> {
+        let machine_type = self.used(value, at)?;
+        self.check(
+            matches!(machine_type, MachineType::Float(_)),
+            Check::Types,
+            "an operation of floats given no float",
+        )?;
+        Ok(machine_type)
     }
 
     /// The type of a value used, which is an integer.
@@ -568,6 +690,16 @@ impl Verifier<'_> {
             "an operation of integers given no integer",
         )?;
         Ok(machine_type)
+    }
+
+    /// An index of a lane, an integer of 64 bits.
+    fn index(&self, index: Id<Value>, at: usize) -> Result<(), Refusal> {
+        let index = self.used(index, at)?;
+        self.check(
+            index == MachineType::Integer(Width::Bits64),
+            Check::Types,
+            "an index of a lane that is no integer of 64 bits",
+        )
     }
 
     fn jump_to(&self, target: Target, at: usize) -> Result<(), Refusal> {
@@ -626,5 +758,17 @@ impl Verifier<'_> {
             }
             End::Unreachable => Ok(()),
         }
+    }
+}
+
+/// The width of an integer, or of a lane of a vector of integers.
+fn lane(machine_type: MachineType) -> Option<Width> {
+    match machine_type {
+        MachineType::Integer(width) | MachineType::Vector { lane: width, .. } => Some(width),
+        MachineType::Byte
+        | MachineType::Float(_)
+        | MachineType::Address
+        | MachineType::Code
+        | MachineType::Condition => None,
     }
 }

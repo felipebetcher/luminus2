@@ -185,7 +185,7 @@ public external splat: function (
 );
 
 // Lane `i`, below the count.
-#[operation_on_values]
+#[role(extract), operation_on_values]
 public external extract: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -281,7 +281,7 @@ public external shuffle: function (
 // The wrapping forms: each lane modulo pow2 of the width, as add_wrap,
 // sub_wrap and mul_wrap of fixed_integers.lus give it.
 
-#[operation_on_values]
+#[role(lanes_wrapping_sum), operation_on_values]
 public external wrapping_sum: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -294,7 +294,7 @@ public external wrapping_sum: function (
         -> lane(sum, i) == natural_total_remainder(lane(a, i) + lane(b, i), power_of_two(bits(width))),
 );
 
-#[operation_on_values]
+#[role(lanes_wrapping_difference), operation_on_values]
 public external wrapping_difference: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -306,7 +306,7 @@ public external wrapping_difference: function (
     same: function (i: Natural, below: i < count(lanes)) -> lane(difference, i) == natural_total_remainder(lane(a, i) + truncated_difference(power_of_two(bits(width)), lane(b, i)), power_of_two(bits(width))),
 );
 
-#[operation_on_values]
+#[role(lanes_wrapping_product), operation_on_values]
 public external wrapping_product: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -320,7 +320,7 @@ public external wrapping_product: function (
 );
 
 // The lesser and the greater of each pair of lanes, by the values at the sign.
-#[operation_on_values]
+#[role(lanes_minimum), operation_on_values]
 public external lanes_minimum: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -332,7 +332,7 @@ public external lanes_minimum: function (
     same: function (i: Natural, below: i < count(lanes)) -> value_of(sign, width, lane(result, i)) == integer_minimum(value_of(sign, width, lane(a, i)), value_of(sign, width, lane(b, i))),
 );
 
-#[operation_on_values]
+#[role(lanes_maximum), operation_on_values]
 public external lanes_maximum: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -346,7 +346,7 @@ public external lanes_maximum: function (
 
 // ---- Bits ------------------------------------------------------------------
 
-#[operation_on_values]
+#[role(lanes_and), operation_on_values]
 public external and: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -359,7 +359,7 @@ public external and: function (
         -> lane(result, i) == bitwise(.And, bits(width), lane(a, i), lane(b, i)),
 );
 
-#[operation_on_values]
+#[role(lanes_or), operation_on_values]
 public external or: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -372,7 +372,7 @@ public external or: function (
         -> lane(result, i) == bitwise(.Or, bits(width), lane(a, i), lane(b, i)),
 );
 
-#[operation_on_values]
+#[role(lanes_xor), operation_on_values]
 public external xor: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -386,7 +386,7 @@ public external xor: function (
 );
 
 // Every bit flipped.
-#[operation_on_values]
+#[role(lanes_not), operation_on_values]
 public external not: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -403,7 +403,7 @@ public external not: function (
 // below zero, since its bits are then those of a number below pow2 of the
 // width. A shift right of a signed lane keeps its sign: it is the quotient by
 // pow2 of the count, rounded down.
-#[operation_on_values]
+#[role(lanes_shift_left), operation_on_values]
 public external shift_left: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -417,7 +417,7 @@ public external shift_left: function (
         -> lane(result, i) == natural_total_remainder(lane(a, i) * power_of_two(lane(b, i)), power_of_two(bits(width))),
 );
 
-#[operation_on_values]
+#[role(lanes_shift_right), operation_on_values]
 public external shift_right: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -431,7 +431,7 @@ public external shift_right: function (
 );
 
 // The bits of each lane of `a` turned by the lane of `b`, modulo the width.
-#[operation_on_values]
+#[role(lanes_rotate_left), operation_on_values]
 public external rotate_left: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -443,7 +443,7 @@ public external rotate_left: function (
     same: function (i: Natural, below: i < count(lanes)) -> lane(result, i) == rotation(bits(width), natural_total_remainder(lane(b, i), bits(width)), lane(a, i)),
 );
 
-#[operation_on_values]
+#[role(lanes_rotate_right), operation_on_values]
 public external rotate_right: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -456,7 +456,7 @@ public external rotate_right: function (
 );
 
 // The counts of the bits of each lane. `count_leading_zeros` and `count_trailing_zeros` of zero are the width.
-#[operation_on_values]
+#[role(lanes_count_ones), operation_on_values]
 public external count_ones: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -468,7 +468,7 @@ public external count_ones: function (
         -> lane(counts, i) == ones(bits(width), lane(a, i)),
 );
 
-#[operation_on_values]
+#[role(lanes_count_leading_zeros), operation_on_values]
 public external count_leading_zeros: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -480,7 +480,7 @@ public external count_leading_zeros: function (
         -> lane(counts, i) == leading_zeros(bits(width), lane(a, i)),
 );
 
-#[operation_on_values]
+#[role(lanes_count_trailing_zeros), operation_on_values]
 public external count_trailing_zeros: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -493,7 +493,7 @@ public external count_trailing_zeros: function (
 );
 
 // The bytes of each lane in the other order, and its bits in the other order.
-#[operation_on_values]
+#[role(lanes_swap_bytes), operation_on_values]
 public external swap_bytes: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -505,7 +505,7 @@ public external swap_bytes: function (
         -> lane(result, i) == reverse_digits(8, natural_total_quotient(bits(width), 8), lane(a, i)),
 );
 
-#[operation_on_values]
+#[role(lanes_reverse_bits), operation_on_values]
 public external reverse_bits: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -524,7 +524,7 @@ public external reverse_bits: function (
 // it says. The blends of x86-64 from SSE4.1 read that bit; arm64 tests it and
 // selects bitwise.
 
-#[operation_on_values]
+#[role(lanes_less), operation_on_values]
 public external lanes_less: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -536,7 +536,7 @@ public external lanes_less: function (
     same: function (i: Natural, below: i < count(lanes)) -> lane(mask, i) == mask_lane(width, integer_before(value_of(sign, width, lane(a, i)), value_of(sign, width, lane(b, i)))),
 );
 
-#[operation_on_values]
+#[role(lanes_equal), operation_on_values]
 public external lanes_equal: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -552,7 +552,7 @@ public external lanes_equal: function (
 // Each lane of `a` where the top bit of the lane of the mask is set, and of
 // `b` where it is clear. The mask has the width and the count of `a` and `b`,
 // of either sign.
-#[operation_on_values]
+#[role(lanes_select), operation_on_values]
 public external select: function (
     mask_sign: constant Sign = _,
     sign: constant Sign = _,
@@ -623,7 +623,7 @@ public greatest_lanes = function (
 };
 
 // The sum of the lanes, modulo pow2 of the width.
-#[operation_on_values]
+#[role(reduce_sum), operation_on_values]
 public external reduce_sum: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -634,7 +634,7 @@ public external reduce_sum: function (
     same: pattern(sum) == natural_total_remainder(sum_lanes(v, count(lanes)), power_of_two(bits(width))),
 );
 
-#[operation_on_values]
+#[role(reduce_and), operation_on_values]
 public external reduce_and: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -642,7 +642,7 @@ public external reduce_and: function (
     v: Vector(sign, width, lanes),
 ) -> (result: FixedInteger(sign, width), same: pattern(result) == bits_lanes(.And, v, count(lanes)));
 
-#[operation_on_values]
+#[role(reduce_or), operation_on_values]
 public external reduce_or: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -650,7 +650,7 @@ public external reduce_or: function (
     v: Vector(sign, width, lanes),
 ) -> (result: FixedInteger(sign, width), same: pattern(result) == bits_lanes(.Or, v, count(lanes)));
 
-#[operation_on_values]
+#[role(reduce_xor), operation_on_values]
 public external reduce_xor: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -658,7 +658,7 @@ public external reduce_xor: function (
     v: Vector(sign, width, lanes),
 ) -> (result: FixedInteger(sign, width), same: pattern(result) == bits_lanes(.Xor, v, count(lanes)));
 
-#[operation_on_values]
+#[role(reduce_minimum), operation_on_values]
 public external reduce_minimum: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -666,7 +666,7 @@ public external reduce_minimum: function (
     v: Vector(sign, width, lanes),
 ) -> (least: FixedInteger(sign, width), same: least == least_lanes(v, count(lanes)));
 
-#[operation_on_values]
+#[role(reduce_maximum), operation_on_values]
 public external reduce_maximum: function (
     sign: constant Sign = _,
     width: constant Width = _,

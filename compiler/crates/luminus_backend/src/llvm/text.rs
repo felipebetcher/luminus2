@@ -3,7 +3,7 @@
 //!
 //! Time: O(1) for each.
 
-use crate::code::function::Value;
+use crate::code::function::{Comparison, Value};
 use crate::code::types::MachineType;
 use crate::llvm::c_abi::float_text;
 use luminus_structures::Id;
@@ -37,4 +37,16 @@ pub(super) fn value_text(literals: &[Option<String>], value: Id<Value>) -> Strin
         .cloned()
         .flatten()
         .unwrap_or_else(|| format!("%v{}", value.index()))
+}
+
+/// The predicate of `icmp` of a comparison.
+pub(super) fn predicate(comparison: Comparison) -> &'static str {
+    match comparison {
+        Comparison::Equal => "eq",
+        Comparison::NotEqual => "ne",
+        Comparison::Less { signed: true } => "slt",
+        Comparison::Less { signed: false } => "ult",
+        Comparison::LessOrEqual { signed: true } => "sle",
+        Comparison::LessOrEqual { signed: false } => "ule",
+    }
 }

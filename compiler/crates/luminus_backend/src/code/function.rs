@@ -11,6 +11,7 @@
 //! block names no end. Where a value is defined is not stored: the
 //! verifier derives it.
 //!
+//! An operation of integers takes a vector of integers too, lane by lane.
 //! The ends and operations are those of the forms lowered so far; a
 //! switch, for a match, comes with the first that makes one. An
 //! operation of integers is one of the backend's table, as the library
@@ -22,7 +23,7 @@
 //! slice.
 
 use crate::code::declarations::{Data, Function, Symbol};
-use crate::code::types::{MachineType, Width};
+use crate::code::types::{MachineType, Precision, Width};
 use luminus_structures::{Id, Table};
 
 /// A value of a function: a parameter of a block or a result of an
@@ -184,6 +185,55 @@ pub(crate) enum Wide {
     DifferenceWithBorrow,
 }
 
+/// An operation of floats of one precision, which gives one of it. None
+/// reads the floating-point environment or carries a fact: it rounds to
+/// the nearest, ties to even, and gives any NaN where its result is one.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Float {
+    /// Of two operands.
+    Sum,
+    Difference,
+    Product,
+    Quotient,
+    /// The first with the sign bit of the second, and its other bits.
+    CopySign,
+    /// Of one operand. A negation and an absolute value change the sign
+    /// bit and no other, of a NaN too.
+    Negation,
+    Absolute,
+    SquareRoot,
+    /// Of three: the first times the second plus the third, rounded once.
+    FusedMultiplyAdd,
+}
+
+impl Float {
+    /// How many operands it takes.
+    pub(crate) fn operands(self) -> usize {
+        match self {
+            Self::Negation | Self::Absolute | Self::SquareRoot => 1,
+            Self::Sum | Self::Difference | Self::Product | Self::Quotient | Self::CopySign => 2,
+            Self::FusedMultiplyAdd => 3,
+        }
+    }
+}
+
+/// A fold of the lanes of a vector of integers into one integer of its
+/// lane, lane 0 first.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Reduction {
+    /// Modulo pow2 of the width.
+    Sum,
+    And,
+    Or,
+    Xor,
+    Minimum {
+        signed: bool,
+    },
+    Maximum {
+        signed: bool,
+    },
+}
+
 /// What an instruction does. Its results are the instruction's.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Operation {
@@ -234,6 +284,55 @@ pub(crate) enum Operation {
     Bits { operand: Id<Value>, to: MachineType },
     /// The number of an address, an integer of 64 bits.
     NumberOfAddress(Id<Value>),
+    /// Its operands, as many as the operation takes, in the pool.
+    Float {
+        operation: Float,
+        operands: Operands,
+    },
+    /// The float nearest an integer, a tie to the even one.
+    FloatOfInteger {
+        operand: Id<Value>,
+        to: Precision,
+        signed: bool,
+    },
+    /// A float rounded towards zero, saturated at the ends of the range
+    /// of the integer, and zero of a NaN.
+    IntegerOfFloat {
+        operand: Id<Value>,
+        to: Width,
+        signed: bool,
+    },
+    /// A float at another precision: exact where it widens, rounded to
+    /// the nearest where it narrows.
+    FloatOfFloat { operand: Id<Value>, to: Precision },
+    /// A vector of `lanes` lanes, each the operand.
+    Splat { operand: Id<Value>, lanes: u32 },
+    /// The lane of a vector at an index of 64 bits below its count.
+    Extract { vector: Id<Value>, index: Id<Value> },
+    /// A vector with the lane at an index below its count made the value.
+    Insert {
+        vector: Id<Value>,
+        value: Id<Value>,
+        index: Id<Value>,
+    },
+    /// The mask of a comparison of two vectors, lane by lane: every bit of
+    /// a lane set where it holds, and none where it does not.
+    Mask {
+        comparison: Comparison,
+        left: Id<Value>,
+        right: Id<Value>,
+    },
+    /// Each lane of `chosen` where the top bit of the lane of `mask` is
+    /// set, and of `other` where it is clear.
+    Select {
+        mask: Id<Value>,
+        chosen: Id<Value>,
+        other: Id<Value>,
+    },
+    Reduce {
+        reduction: Reduction,
+        vector: Id<Value>,
+    },
 }
 
 /// An instruction: what it does and the values it defines.

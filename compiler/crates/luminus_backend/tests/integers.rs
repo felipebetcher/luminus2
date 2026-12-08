@@ -10,93 +10,29 @@
 //! The text is built at `-O0` and at `-O2`, where a fact the row does
 //! not hold would let LLVM change the answer. A row planted wrong is seen
 //! to fail. What `clang` writes goes under `compiler/target/tmp`.
+//!
+//! The rows of `simd.lus` are checked the same way at each lane type, in
+//! vectors of 128 and of 256 bits: each operand is one of six vectors of
+//! a table C holds too (none set, the edges lane by lane from two
+//! starts, counts below the width up and down, every bit set), and C
+//! computes the answer lane by lane with the code of the integer check.
+//! A vector of 16 bytes crosses whole; a wider one crosses to no C
+//! (LUS6015), so the program makes its vectors from their lanes with the
+//! rows of `splat` and `insert` and gives C each lane of its answer by
+//! the row of `lane`, on two cases of each row.
 
+mod clang;
 mod written;
 
-use luminus_backend::llvm::llvm_text;
-use luminus_backend::target::triple;
+use clang::{Type, integer, printed, types};
 use luminus_copies::{CType, Declared, Node, Prototype, Row, Slot};
 use luminus_structures::{Id, Map};
-use luminus_target::Target;
 use std::fmt::Write as _;
-use std::path::PathBuf;
-use std::process::{Command, Stdio};
 use written::{Written, int, row};
 
-/// An integer type of the library.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-struct Type {
-    bytes: u8,
-    signed: bool,
-}
-
-impl Type {
-    fn bits(self) -> u32 {
-        u32::from(self.bytes) * 8
-    }
-
-    fn lowest(self) -> i128 {
-        if self.signed {
-            -(1 << (self.bits() - 1))
-        } else {
-            0
-        }
-    }
-
-    fn highest(self) -> i128 {
-        let bits = if self.signed {
-            self.bits() - 1
-        } else {
-            self.bits()
-        };
-        (1 << bits) - 1
-    }
-
-    fn holds(self, value: i128) -> bool {
-        self.lowest() <= value && value <= self.highest()
-    }
-
-    fn c(self) -> String {
-        format!("{}int{}_t", if self.signed { "" } else { "u" }, self.bits())
-    }
-
-    fn c_type(self) -> CType {
-        int(self.bytes, self.signed)
-    }
-
-    /// The constructor of `Sign` and of `Width` it is, by place.
-    fn keys(self) -> [u32; 2] {
-        [
-            u32::from(self.signed),
-            u32::from(self.bytes).trailing_zeros(),
-        ]
-    }
-
-    /// The values at the edges of the type.
-    fn edges(self) -> Vec<i128> {
-        let bits = self.bits();
-        let sign = 1i128 << (bits - 1);
-        [0, 1, i128::from(bits) - 1, sign - 1, sign, (1 << bits) - 1]
-            .into_iter()
-            .map(|pattern| {
-                if self.signed && pattern >= sign {
-                    pattern - (1 << bits)
-                } else {
-                    pattern
-                }
-            })
-            .collect()
-    }
-}
-
-fn types() -> Vec<Type> {
-    let mut types = Vec::new();
-    for bytes in [1, 2, 4, 8] {
-        for signed in [false, true] {
-            types.push(Type { bytes, signed });
-        }
-    }
-    types
+/// The constructor of `Sign` and of `Width` a type is, by place.
+fn keys(of: Type) -> [u32; 2] {
+    [u32::from(of.signed), u32::from(of.bytes).trailing_zeros()]
 }
 
 /// What a row takes and what it is in C.
@@ -121,145 +57,218 @@ struct Instruction {
     shape: Shape,
     proofs: usize,
     c: &'static str,
+    owes: Owes,
 }
 
-const fn instruction(row: Row, shape: Shape, proofs: usize, c: &'static str) -> Instruction {
+const fn instruction(
+    row: Row,
+    shape: Shape,
+    proofs: usize,
+    c: &'static str,
+    owes: Owes,
+) -> Instruction {
     Instruction {
         row,
         shape,
         proofs,
         c,
+        owes,
     }
 }
 
 const INSTRUCTIONS: &[Instruction] = &[
-    instruction(Row::Sum, Shape::Binary, 2, "e0 = (T)(a + b);"),
-    instruction(Row::Difference, Shape::Binary, 2, "e0 = (T)(a - b);"),
-    instruction(Row::Product, Shape::Binary, 2, "e0 = (T)(a * b);"),
-    instruction(Row::Quotient, Shape::Binary, 2, "e0 = (T)(a / b);"),
-    instruction(Row::Remainder, Shape::Binary, 2, "e0 = (T)(a % b);"),
-    instruction(Row::Minimum, Shape::Binary, 0, "e0 = a < b ? a : b;"),
-    instruction(Row::Maximum, Shape::Binary, 0, "e0 = a < b ? b : a;"),
-    instruction(Row::And, Shape::Binary, 0, "e0 = (T)(a & b);"),
-    instruction(Row::Or, Shape::Binary, 0, "e0 = (T)(a | b);"),
-    instruction(Row::Xor, Shape::Binary, 0, "e0 = (T)(a ^ b);"),
+    instruction(Row::Sum, Shape::Binary, 2, "e0 = (T)(a + b);", sum_fits),
+    instruction(
+        Row::Difference,
+        Shape::Binary,
+        2,
+        "e0 = (T)(a - b);",
+        difference_fits,
+    ),
+    instruction(
+        Row::Product,
+        Shape::Binary,
+        2,
+        "e0 = (T)(a * b);",
+        product_fits,
+    ),
+    instruction(Row::Quotient, Shape::Binary, 2, "e0 = (T)(a / b);", divides),
+    instruction(
+        Row::Remainder,
+        Shape::Binary,
+        2,
+        "e0 = (T)(a % b);",
+        divides,
+    ),
+    instruction(
+        Row::Minimum,
+        Shape::Binary,
+        0,
+        "e0 = a < b ? a : b;",
+        nothing,
+    ),
+    instruction(
+        Row::Maximum,
+        Shape::Binary,
+        0,
+        "e0 = a < b ? b : a;",
+        nothing,
+    ),
+    instruction(Row::And, Shape::Binary, 0, "e0 = (T)(a & b);", nothing),
+    instruction(Row::Or, Shape::Binary, 0, "e0 = (T)(a | b);", nothing),
+    instruction(Row::Xor, Shape::Binary, 0, "e0 = (T)(a ^ b);", nothing),
     instruction(
         Row::ShiftLeft,
         Shape::Binary,
         2,
         "e0 = (T)(U)((uint64_t)(U)a << b);",
+        counts,
     ),
-    instruction(Row::ShiftRight, Shape::Binary, 2, "e0 = (T)(a >> b);"),
+    instruction(
+        Row::ShiftRight,
+        Shape::Binary,
+        2,
+        "e0 = (T)(a >> b);",
+        counts,
+    ),
     instruction(
         Row::WrappingSum,
         Shape::Binary,
         0,
         "e0 = (T)(U)((uint64_t)(U)a + (uint64_t)(U)b);",
+        nothing,
     ),
     instruction(
         Row::WrappingDifference,
         Shape::Binary,
         0,
         "e0 = (T)(U)((uint64_t)(U)a - (uint64_t)(U)b);",
+        nothing,
     ),
     instruction(
         Row::WrappingProduct,
         Shape::Binary,
         0,
         "e0 = (T)(U)((uint64_t)(U)a * (uint64_t)(U)b);",
+        nothing,
     ),
     instruction(
         Row::RotateLeft,
         Shape::Binary,
         0,
         "e0 = (T)rotated((U)a, (U)b % W, W);",
+        nothing,
     ),
     instruction(
         Row::RotateRight,
         Shape::Binary,
         0,
         "e0 = (T)rotated((U)a, (W - (U)b % W) % W, W);",
+        nothing,
     ),
-    instruction(Row::Not, Shape::Unary, 0, "e0 = (T)~a;"),
-    instruction(Row::CountOnes, Shape::Unary, 0, "e0 = (T)ones((U)a, W);"),
+    instruction(Row::Not, Shape::Unary, 0, "e0 = (T)~a;", nothing),
+    instruction(
+        Row::CountOnes,
+        Shape::Unary,
+        0,
+        "e0 = (T)ones((U)a, W);",
+        nothing,
+    ),
     instruction(
         Row::CountLeadingZeros,
         Shape::Unary,
         0,
         "e0 = (T)leading((U)a, W);",
+        nothing,
     ),
     instruction(
         Row::CountTrailingZeros,
         Shape::Unary,
         0,
         "e0 = (T)trailing((U)a, W);",
+        nothing,
     ),
-    instruction(Row::SwapBytes, Shape::Unary, 0, "e0 = (T)swapped((U)a, W);"),
+    instruction(
+        Row::SwapBytes,
+        Shape::Unary,
+        0,
+        "e0 = (T)swapped((U)a, W);",
+        nothing,
+    ),
     instruction(
         Row::ReverseBits,
         Shape::Unary,
         0,
         "e0 = (T)reversed((U)a, W);",
+        nothing,
     ),
     instruction(
         Row::WideProduct,
         Shape::Wide { operands: 2 },
         0,
         "unsigned __int128 w = (unsigned __int128)a * b; e0 = (T)w; e1 = (T)(w >> W);",
+        nothing,
     ),
     instruction(
         Row::SumWithCarry,
         Shape::Wide { operands: 3 },
         1,
         "unsigned __int128 w = (unsigned __int128)a + b + c; e0 = (T)w; e1 = (T)(w >> W);",
+        a_bit,
     ),
     instruction(
         Row::DifferenceWithBorrow,
         Shape::Wide { operands: 3 },
         1,
         "__int128 w = (__int128)a - b - c; e0 = (T)w; e1 = (T)(w < 0);",
+        a_bit,
     ),
-    instruction(Row::Convert, Shape::Convert, 2, "e0 = (R)a;"),
-    instruction(Row::WrappingConvert, Shape::Convert, 0, "e0 = (R)a;"),
+    instruction(Row::Convert, Shape::Convert, 2, "e0 = (R)a;", fits_target),
+    instruction(
+        Row::WrappingConvert,
+        Shape::Convert,
+        0,
+        "e0 = (R)a;",
+        nothing,
+    ),
 ];
 
-/// Whether the row owes nothing these operands break: what its
-/// declaration asks of them.
-fn owes_nothing(row: Row, from: Type, to: Type, operands: &[i128]) -> bool {
-    let (a, b) = (operands[0], operands.get(1).copied().unwrap_or(0));
-    match row {
-        Row::Sum => from.holds(a + b),
-        Row::Difference => from.holds(a - b),
-        Row::Product => a.checked_mul(b).is_some_and(|product| from.holds(product)),
-        Row::Quotient | Row::Remainder => b != 0 && !(a == from.lowest() && b == -1),
-        Row::ShiftLeft | Row::ShiftRight => 0 <= b && b < i128::from(from.bits()),
-        Row::SumWithCarry | Row::DifferenceWithBorrow => operands[2] <= 1,
-        Row::Convert => to.holds(a),
-        Row::Puts
-        | Row::Exit
-        | Row::TextAddress
-        | Row::Minimum
-        | Row::Maximum
-        | Row::And
-        | Row::Or
-        | Row::Xor
-        | Row::WrappingSum
-        | Row::WrappingDifference
-        | Row::WrappingProduct
-        | Row::Not
-        | Row::CountOnes
-        | Row::CountLeadingZeros
-        | Row::CountTrailingZeros
-        | Row::SwapBytes
-        | Row::ReverseBits
-        | Row::RotateLeft
-        | Row::RotateRight
-        | Row::WideProduct
-        | Row::WrappingConvert
-        | Row::ByteOfNumber
-        | Row::NumberOfByte
-        | Row::NumberOfAddress => true,
-    }
+/// What a row's declaration asks of its operands, `from` their type
+/// and `to` that of its result.
+type Owes = fn(from: Type, to: Type, operands: &[i128]) -> bool;
+
+fn nothing(_: Type, _: Type, _: &[i128]) -> bool {
+    true
+}
+
+fn sum_fits(from: Type, _: Type, operands: &[i128]) -> bool {
+    from.holds(operands[0] + operands[1])
+}
+
+fn difference_fits(from: Type, _: Type, operands: &[i128]) -> bool {
+    from.holds(operands[0] - operands[1])
+}
+
+fn product_fits(from: Type, _: Type, operands: &[i128]) -> bool {
+    operands[0]
+        .checked_mul(operands[1])
+        .is_some_and(|product| from.holds(product))
+}
+
+fn divides(from: Type, _: Type, operands: &[i128]) -> bool {
+    operands[1] != 0 && !(operands[0] == from.lowest() && operands[1] == -1)
+}
+
+fn counts(from: Type, _: Type, operands: &[i128]) -> bool {
+    0 <= operands[1] && operands[1] < i128::from(from.bits())
+}
+
+fn a_bit(_: Type, _: Type, operands: &[i128]) -> bool {
+    operands[2] <= 1
+}
+
+fn fits_target(_: Type, to: Type, operands: &[i128]) -> bool {
+    to.holds(operands[0])
 }
 
 /// One check: a row at its types, the C function that checks it, and
@@ -296,9 +305,9 @@ impl Check {
 
     fn keys(&self) -> Vec<u32> {
         match self.shape {
-            Shape::Binary | Shape::Unary => self.from.keys().to_vec(),
-            Shape::Wide { .. } => vec![self.from.keys()[1]],
-            Shape::Convert => [self.from.keys(), self.to.keys()].concat(),
+            Shape::Binary | Shape::Unary => keys(self.from).to_vec(),
+            Shape::Wide { .. } => vec![keys(self.from)[1]],
+            Shape::Convert => [keys(self.from), keys(self.to)].concat(),
         }
     }
 }
@@ -342,7 +351,7 @@ fn checks() -> Vec<Check> {
                 };
                 check.operands = every(&from.edges(), check.operand_count())
                     .into_iter()
-                    .filter(|operands| owes_nothing(instruction.row, from, to, operands))
+                    .filter(|operands| (instruction.owes)(from, to, operands))
                     .collect();
                 checks.push(check);
             }
@@ -354,24 +363,7 @@ fn checks() -> Vec<Check> {
 /// The C that gives each operand and checks each result, and prints the
 /// count of checks and of those that failed when the program ends.
 fn c_checks(checks: &[Check]) -> String {
-    let mut c = String::from(
-        "#include <stdint.h>\n#include <stdio.h>\n\
-         static int checked, failed;\n\
-         static uint64_t ones(uint64_t x, int w) { int n = 0; for (int i = 0; i < w; i++) n += (x >> i) & 1; return n; }\n\
-         static uint64_t leading(uint64_t x, int w) { int n = 0; for (int i = w - 1; i >= 0 && !((x >> i) & 1); i--) n++; return n; }\n\
-         static uint64_t trailing(uint64_t x, int w) { int n = 0; for (int i = 0; i < w && !((x >> i) & 1); i++) n++; return n; }\n\
-         static uint64_t swapped(uint64_t x, int w) { uint64_t r = 0; for (int i = 0; i < w / 8; i++) r = (r << 8) | ((x >> (8 * i)) & 0xff); return r; }\n\
-         static uint64_t reversed(uint64_t x, int w) { uint64_t r = 0; for (int i = 0; i < w; i++) r = (r << 1) | ((x >> i) & 1); return r; }\n\
-         static uint64_t rotated(uint64_t x, uint64_t s, int w) { uint64_t mask = w == 64 ? ~0ull : (1ull << w) - 1; return s == 0 ? x : ((x << s) | (x >> (w - s))) & mask; }\n\
-         __attribute__((destructor)) static void counted(void) { printf(\"%d checked, %d failed\\n\", checked, failed); }\n",
-    );
-    for from in types() {
-        let t = from.c();
-        let _ = writeln!(
-            c,
-            "__attribute__((noinline)) {t} given_{t}({t} x) {{ return x; }}"
-        );
-    }
+    let mut c = c_start();
     for (index, check) in checks.iter().enumerate() {
         let (t, r) = (check.from.c(), check.to.c());
         let fields: String = (0..check.result_count())
@@ -404,19 +396,34 @@ fn c_checks(checks: &[Check]) -> String {
             },
         );
     }
-    let _ = c;
     c
 }
 
-/// A number of the copies.
-fn number(written: &mut Written, value: i128) -> Id<Node> {
-    let magnitude = value.unsigned_abs();
-    let words: Vec<u32> = [magnitude as u32, (magnitude >> 32) as u32]
-        .into_iter()
-        .take(if magnitude >> 32 == 0 { 1 } else { 2 })
-        .collect();
-    written.number(value < 0, &words)
+/// The prelude, and a function C does not see through that gives back
+/// a number of each type.
+fn c_start() -> String {
+    let mut c = String::from(PRELUDE);
+    for from in types() {
+        let t = from.c();
+        let _ = writeln!(
+            c,
+            "__attribute__((noinline)) {t} given_{t}({t} x) {{ return x; }}"
+        );
+    }
+    c
 }
+
+/// What the C of every check starts with: the counts and how C counts
+/// bits, swaps bytes and rotates.
+const PRELUDE: &str = "#include <stdint.h>\n#include <stdio.h>\n#include <string.h>\n\
+         static int checked, failed;\n\
+         static uint64_t ones(uint64_t x, int w) { int n = 0; for (int i = 0; i < w; i++) n += (x >> i) & 1; return n; }\n\
+         static uint64_t leading(uint64_t x, int w) { int n = 0; for (int i = w - 1; i >= 0 && !((x >> i) & 1); i--) n++; return n; }\n\
+         static uint64_t trailing(uint64_t x, int w) { int n = 0; for (int i = 0; i < w && !((x >> i) & 1); i++) n++; return n; }\n\
+         static uint64_t swapped(uint64_t x, int w) { uint64_t r = 0; for (int i = 0; i < w / 8; i++) r = (r << 8) | ((x >> (8 * i)) & 0xff); return r; }\n\
+         static uint64_t reversed(uint64_t x, int w) { uint64_t r = 0; for (int i = 0; i < w; i++) r = (r << 1) | ((x >> i) & 1); return r; }\n\
+         static uint64_t rotated(uint64_t x, uint64_t s, int w) { uint64_t mask = w == 64 ? ~0ull : (1ull << w) - 1; return s == 0 ? x : ((x << s) | (x >> (w - s))) & mask; }\n\
+         __attribute__((destructor)) static void counted(void) { printf(\"%d checked, %d failed\\n\", checked, failed); }\n";
 
 /// `main`, which calls each row of the checks on each of its operands
 /// and passes the result to its check. `planted` gives a check the row
@@ -474,16 +481,16 @@ fn program(checks: &[Check], planted: Option<(Row, Row)>) -> luminus_backend::co
                 })
                 .collect();
             for &operand in operands {
-                let value = number(&mut written, operand);
+                let value = integer(&mut written, operand);
                 arguments.push(written.call(opaque, &[value]));
             }
             for _ in 0..check.proofs {
                 arguments.push(written.erased());
             }
             statements.push((Some(Slot(0)), written.call(declared, &arguments)));
-            let mut arguments = vec![number(&mut written, case)];
+            let mut arguments = vec![integer(&mut written, case)];
             for &operand in operands {
-                arguments.push(number(&mut written, operand));
+                arguments.push(integer(&mut written, operand));
             }
             arguments.push(written.copies.node(Node::Local(Slot(0))));
             statements.push((None, written.call(checker, &arguments)));
@@ -491,63 +498,6 @@ fn program(checks: &[Check], planted: Option<(Row, Row)>) -> luminus_backend::co
         }
     }
     written.main(&statements, 1).expect("lowered")
-}
-
-/// What a program and its C print, `name` its files, on this machine
-/// at each level of optimization; on every other target, where
-/// `elsewhere`, its text is only built.
-fn printed(
-    name: &str,
-    program: &luminus_backend::code::Program,
-    c: &str,
-    levels: &[&str],
-    elsewhere: bool,
-) -> Vec<String> {
-    let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
-    let source = folder.join(format!("{name}.c"));
-    std::fs::write(&source, c).expect("the C is written");
-    let mut printed = Vec::new();
-    for target in Target::ALL {
-        let host = Target::host() == Some(target);
-        if !host && !elsewhere {
-            continue;
-        }
-        let emitted = folder.join(format!("{name}.{}.ll", target.name()));
-        std::fs::write(&emitted, llvm_text(program, target).expect("emitted"))
-            .expect("the text is written");
-        for level in levels {
-            let mut command = Command::new("clang");
-            command
-                .arg(format!("--target={}", triple(target)))
-                .args([*level, "-Wno-override-module", "-x", "ir"])
-                .arg(&emitted)
-                .stdin(Stdio::null());
-            let output = if host {
-                command.args(["-x", "c", "-O0"]).arg(&source);
-                folder.join(format!("{name}.{}{level}", target.name()))
-            } else {
-                command.arg("-c");
-                folder.join(format!("{name}.{}{level}.o", target.name()))
-            };
-            let built = command.arg("-o").arg(&output).output().expect("clang runs");
-            assert!(
-                built.status.success(),
-                "clang refused {name} for {} at {level}:\n{}",
-                target.name(),
-                String::from_utf8_lossy(&built.stderr)
-            );
-            if host {
-                let ran = Command::new(&output).output().expect("the checks run");
-                assert!(
-                    ran.status.success(),
-                    "the checks ended with {:?}",
-                    ran.status
-                );
-                printed.push(String::from_utf8_lossy(&ran.stdout).into_owned());
-            }
-        }
-    }
-    printed
 }
 
 #[test]
@@ -653,13 +603,13 @@ fn a_byte_keeps_its_number_and_an_address_gives_its_number() {
     }
     .edges();
     for &edge in &edges {
-        let operand = number(&mut written, edge);
+        let operand = integer(&mut written, edge);
         let operand = written.call(given, &[operand]);
         statements.push((Some(Slot(0)), written.call(byte, &[operand])));
         let held = local(&mut written, 0);
         statements.push((Some(Slot(1)), written.call(value, &[held])));
         let arguments = [
-            number(&mut written, edge),
+            integer(&mut written, edge),
             local(&mut written, 0),
             local(&mut written, 1),
         ];
@@ -683,5 +633,622 @@ fn a_byte_keeps_its_number_and_an_address_gives_its_number() {
              __attribute__((destructor)) static void counted(void) { printf(\"%d checked, %d failed\\n\", checked, failed); }\n";
     for printed in printed("scalars", &program, c, &["-O0", "-O2"], true) {
         assert_eq!(printed, format!("{} checked, 0 failed\n", edges.len() + 1));
+    }
+}
+
+/// What an operation of `simd.lus` takes: a vector, by its place in the
+/// table of vectors of its type; the index of a lane; or a lane.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Taken {
+    Vector,
+    Index,
+    Lane,
+}
+
+/// A row on vectors of one type, what it takes and gives, the C that
+/// sets `E`, the lanes of the vector it gives, or `e`, the lane, from the
+/// lanes `A`, `B` and `C` of its vectors, `i` and `x`, and its cases.
+struct Lanes {
+    row: Row,
+    of: Type,
+    lanes: u32,
+    taken: Vec<Taken>,
+    gives_vector: bool,
+    c: String,
+    cases: Vec<Vec<i128>>,
+}
+
+impl Lanes {
+    fn vector(&self) -> CType {
+        CType::Vector {
+            lane_bytes: self.of.bytes,
+            count: u64::from(self.lanes),
+            signed: self.of.signed,
+        }
+    }
+
+    fn c_vector(&self) -> String {
+        format!("v_{}x{}", self.of.c(), self.lanes)
+    }
+
+    /// Whether its vectors are wider than a vector that crosses to C
+    /// (LUS6015): the program then makes them from their lanes with the
+    /// rows of `splat` and `insert`, and gives C each lane of a vector
+    /// it gives by the row of `lane`.
+    fn wide(&self) -> bool {
+        u32::from(self.of.bytes) * self.lanes > 16
+    }
+
+    /// The checks C makes of its cases: one for each lane of a wide
+    /// vector, else one.
+    fn counted(&self) -> usize {
+        let each = if self.wide() && self.gives_vector {
+            self.lanes as usize
+        } else {
+            1
+        };
+        self.cases.len() * each
+    }
+}
+
+/// The cases kept of a check: where the vectors are wide, the first and
+/// the middle one. Each is checked lane by lane there, and the edges are
+/// the narrow vectors' to check: a wide vector runs the same text.
+fn kept(cases: Vec<Vec<i128>>, wide: bool) -> Vec<Vec<i128>> {
+    if wide && cases.len() > 2 {
+        let middle = cases.len() / 2;
+        cases
+            .into_iter()
+            .enumerate()
+            .filter(|&(place, _)| place == 0 || place == middle)
+            .map(|(_, case)| case)
+            .collect()
+    } else {
+        cases
+    }
+}
+
+/// The vectors of a type each case names by its place: none set, the
+/// edges of the type lane by lane from two starts, counts below the
+/// width up and down, and every bit set.
+fn vectors(of: Type, lanes: u32) -> Vec<Vec<i128>> {
+    let edges = of.edges();
+    let bits = i128::from(of.bits());
+    (0..6)
+        .map(|vector| {
+            (0..lanes)
+                .map(|lane| {
+                    let lane = i128::from(lane);
+                    let place =
+                        |start: i128| edges[usize::try_from((lane + start) % 6).unwrap_or(0)];
+                    match vector {
+                        0 => 0,
+                        1 => place(0),
+                        2 => place(3),
+                        3 => lane % bits,
+                        4 => bits - 1 - lane % bits,
+                        _ => edges[5],
+                    }
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// Every check of the operations of `simd.lus`, at each lane type in
+/// vectors of `bits`.
+fn lanes_checks(bits: u32) -> Vec<Lanes> {
+    let lane_wise = [
+        Row::WrappingSum,
+        Row::WrappingDifference,
+        Row::WrappingProduct,
+        Row::Minimum,
+        Row::Maximum,
+        Row::And,
+        Row::Or,
+        Row::Xor,
+        Row::Not,
+        Row::ShiftLeft,
+        Row::ShiftRight,
+        Row::RotateLeft,
+        Row::RotateRight,
+        Row::CountOnes,
+        Row::CountLeadingZeros,
+        Row::CountTrailingZeros,
+        Row::SwapBytes,
+        Row::ReverseBits,
+    ];
+    let mut checks = Vec::new();
+    for of in types() {
+        let lanes = bits / of.bits();
+        let table = vectors(of, lanes);
+        let check = |row, taken: Vec<Taken>, gives_vector, c: String, cases| Lanes {
+            row,
+            of,
+            lanes,
+            taken,
+            gives_vector,
+            c,
+            cases: kept(cases, bits > 128),
+        };
+        for row in lane_wise {
+            let Some(instruction) = INSTRUCTIONS.iter().find(|found| found.row == row) else {
+                continue;
+            };
+            let count = match instruction.shape {
+                Shape::Binary => 2,
+                Shape::Unary | Shape::Wide { .. } | Shape::Convert => 1,
+            };
+            // A pair of vectors is given where every pair of lanes is.
+            let cases = every(&(0..6).collect::<Vec<i128>>(), count)
+                .into_iter()
+                .filter(|places| {
+                    (0..lanes as usize).all(|lane| {
+                        let operands: Vec<i128> = places
+                            .iter()
+                            .map(|&place| table[usize::try_from(place).unwrap_or(0)][lane])
+                            .collect();
+                        (instruction.owes)(of, of, &operands)
+                    })
+                })
+                .collect();
+            let c = format!(
+                "for (int l = 0; l < N; l++) {{ T a = A[l], b = B[l]; T e0 = 0, e1 = 0; (void)b; (void)e1; {} E[l] = e0; }}",
+                instruction.c
+            );
+            checks.push(check(row, vec![Taken::Vector; count], true, c, cases));
+        }
+        let vectors: Vec<i128> = (0..6).collect();
+        let lane_values = of.edges();
+        let indices = [0, 1, i128::from(lanes) - 1];
+        let inserted = [lane_values[1], lane_values[4]];
+        checks.push(check(
+            Row::Splat,
+            vec![Taken::Lane],
+            true,
+            "for (int l = 0; l < N; l++) E[l] = x;".to_owned(),
+            every(&lane_values, 1),
+        ));
+        checks.push(check(
+            Row::Extract,
+            vec![Taken::Vector, Taken::Index],
+            false,
+            "e = A[i];".to_owned(),
+            vectors
+                .iter()
+                .flat_map(|&vector| indices.map(|index| vec![vector, index]))
+                .collect(),
+        ));
+        checks.push(check(
+            Row::Insert,
+            vec![Taken::Vector, Taken::Index, Taken::Lane],
+            true,
+            "memcpy(E, A, sizeof E); E[i] = x;".to_owned(),
+            vectors
+                .iter()
+                .flat_map(|&vector| {
+                    indices
+                        .iter()
+                        .flat_map(move |&index| inserted.map(|lane| vec![vector, index, lane]))
+                        .collect::<Vec<_>>()
+                })
+                .collect(),
+        ));
+        checks.push(check(
+            Row::LanesLess,
+            vec![Taken::Vector; 2],
+            true,
+            "for (int l = 0; l < N; l++) E[l] = A[l] < B[l] ? (T)~(U)0 : 0;".to_owned(),
+            every(&vectors, 2),
+        ));
+        checks.push(check(
+            Row::LanesEqual,
+            vec![Taken::Vector; 2],
+            true,
+            "for (int l = 0; l < N; l++) E[l] = A[l] == B[l] ? (T)~(U)0 : 0;".to_owned(),
+            every(&vectors, 2),
+        ));
+        checks.push(check(
+            Row::Select,
+            vec![Taken::Vector; 3],
+            true,
+            "for (int l = 0; l < N; l++) E[l] = ((U)A[l] >> (W - 1)) & 1 ? B[l] : C[l];".to_owned(),
+            every(&vectors, 1)
+                .into_iter()
+                .map(|mask| [mask, vec![1, 2]].concat())
+                .collect(),
+        ));
+        for (row, c) in [
+            (
+                Row::ReduceSum,
+                "U s = 0; for (int l = 0; l < N; l++) s += (U)A[l]; e = (T)s;",
+            ),
+            (
+                Row::ReduceAnd,
+                "U s = (U)~(U)0; for (int l = 0; l < N; l++) s &= (U)A[l]; e = (T)s;",
+            ),
+            (
+                Row::ReduceOr,
+                "U s = 0; for (int l = 0; l < N; l++) s |= (U)A[l]; e = (T)s;",
+            ),
+            (
+                Row::ReduceXor,
+                "U s = 0; for (int l = 0; l < N; l++) s ^= (U)A[l]; e = (T)s;",
+            ),
+            (
+                Row::ReduceMinimum,
+                "e = A[0]; for (int l = 1; l < N; l++) e = A[l] < e ? A[l] : e;",
+            ),
+            (
+                Row::ReduceMaximum,
+                "e = A[0]; for (int l = 1; l < N; l++) e = A[l] > e ? A[l] : e;",
+            ),
+        ] {
+            checks.push(check(
+                row,
+                vec![Taken::Vector],
+                false,
+                c.to_owned(),
+                every(&vectors, 1),
+            ));
+        }
+    }
+    checks
+}
+
+/// The C that gives the vectors of each check and checks each result.
+fn c_lanes(checks: &[Lanes]) -> String {
+    let mut c = c_start();
+    let mut declared: Map<(Type, u32), ()> = Map::default();
+    for check in checks {
+        if declared.insert((check.of, check.lanes), ()).is_some() {
+            continue;
+        }
+        let given = if check.wide() {
+            String::new()
+        } else {
+            let v = check.c_vector();
+            format!(
+                "__attribute__((noinline)) {v} given_{v}(int32_t which) {{ {v} made; memcpy(&made, table_{v}[which], sizeof made); return made; }}"
+            )
+        };
+        let (t, v, n) = (check.of.c(), check.c_vector(), check.lanes);
+        let rows: Vec<String> = vectors(check.of, n)
+            .iter()
+            .map(|vector| {
+                let lanes: Vec<String> = vector
+                    .iter()
+                    .map(|&lane| {
+                        format!(
+                            "({t}){}ULL",
+                            u64::try_from(lane.rem_euclid(1 << 64)).unwrap_or(0)
+                        )
+                    })
+                    .collect();
+                format!("{{ {} }}", lanes.join(", "))
+            })
+            .collect();
+        let _ = writeln!(
+            c,
+            "typedef {t} {v} __attribute__((vector_size({bytes})));\n\
+             static const {t} table_{v}[6][{n}] = {{ {rows} }};\n{given}",
+            bytes = u32::from(check.of.bytes) * n,
+            rows = rows.join(", "),
+        );
+    }
+    for (index, check) in checks.iter().enumerate() {
+        let (t, v, n) = (check.of.c(), check.c_vector(), check.lanes);
+        let mut parameters = String::new();
+        let mut taken = String::new();
+        let mut vector = 0;
+        for &kind in &check.taken {
+            match kind {
+                Taken::Vector => {
+                    let name = ["A", "B", "C"][vector];
+                    let _ = write!(parameters, ", int32_t {name}_place");
+                    let _ = write!(taken, "{name} = table_{v}[{name}_place]; ");
+                    vector += 1;
+                }
+                Taken::Index => parameters.push_str(", uint64_t i"),
+                Taken::Lane => {
+                    let _ = write!(parameters, ", {t} x");
+                }
+            }
+        }
+        let (result, compare, shown) = if check.wide() && check.gives_vector {
+            parameters.push_str(", uint64_t lane");
+            (
+                t.clone(),
+                "int differs = r.v0 != E[lane];",
+                "(long long)r.v0, (long long)E[lane]",
+            )
+        } else if check.gives_vector {
+            (
+                v.clone(),
+                "T got[N]; memcpy(got, &r.v0, sizeof got); int differs = memcmp(got, E, sizeof E) != 0;",
+                "(long long)got[0], (long long)E[0]",
+            )
+        } else {
+            (
+                t.clone(),
+                "int differs = r.v0 != e;",
+                "(long long)r.v0, (long long)e",
+            )
+        };
+        let _ = writeln!(
+            c,
+            "struct lanes_{index} {{ {result} v0; }};\n\
+             void check_lanes_{index}(int32_t number{parameters}, struct lanes_{index} r) {{\n  \
+             typedef {t} T; typedef uint{bits}_t U; enum {{ W = {bits}, N = {n} }};\n  \
+             const T *A = table_{v}[0], *B = A, *C = A; {taken}(void)B; (void)C;\n  \
+             T E[N]; T e = 0; (void)E; (void)e;\n  {{ {code} }}\n  {compare}\n  checked++;\n  \
+             if (differs) {{ failed++; printf(\"row {row:?} of {v}, case %d: %lld where C gives %lld\\n\", number, {shown}); }}\n}}",
+            bits = check.of.bits(),
+            code = check.c,
+            row = check.row,
+        );
+    }
+    c
+}
+
+/// `main`, which calls each row of the checks on each of its cases and
+/// passes the result to its check.
+fn lanes_program(checks: &[Lanes], planted: Option<(Row, Row)>) -> luminus_backend::code::Program {
+    let mut written = Written::new();
+    let symbol = |name: String| Some(luminus_copies::Implementation::Symbol(name.into_bytes()));
+    let mut given_lane: Map<Type, Id<Declared>> = Map::default();
+    for of in types() {
+        let prototype = Prototype::new(vec![of.c_type()], None, Some(of.c_type()));
+        let declared = written.declared(symbol(format!("given_{}", of.c())), Some(prototype));
+        given_lane.insert(of, declared);
+    }
+    let index_type = Type {
+        bytes: 8,
+        signed: false,
+    };
+    let given_index = *given_lane.get(&index_type).expect("a given u64");
+    let mut given_vector: Map<(Type, u32), Id<Declared>> = Map::default();
+    let mut wide: Map<(Type, u32), Wide> = Map::default();
+    let mut statements = Vec::new();
+    let mut case = 0;
+    for (index, check) in checks.iter().enumerate() {
+        let vector = check.vector();
+        let lane = *given_lane.get(&check.of).expect("a given lane");
+        if check.wide() && wide.get(&(check.of, check.lanes)).is_none() {
+            let first = 1 + 6 * u32::try_from(wide.len()).expect("few slots");
+            let made = Wide::made(
+                &mut written,
+                check,
+                lane,
+                given_index,
+                first,
+                &mut statements,
+            );
+            wide.insert((check.of, check.lanes), made);
+        }
+        let opaque = (!check.wide()).then(|| {
+            *given_vector
+                .entry((check.of, check.lanes))
+                .or_insert_with(|| {
+                    written.declared(
+                        symbol(format!("given_{}", check.c_vector())),
+                        Some(Prototype::new(
+                            vec![int(4, true)],
+                            None,
+                            Some(vector.clone()),
+                        )),
+                    )
+                })
+        });
+        let parameters: Vec<CType> = check
+            .taken
+            .iter()
+            .map(|kind| match kind {
+                Taken::Vector => vector.clone(),
+                Taken::Index => index_type.c_type(),
+                Taken::Lane => check.of.c_type(),
+            })
+            .collect();
+        let gives = if check.gives_vector {
+            vector.clone()
+        } else {
+            check.of.c_type()
+        };
+        let result = CType::Record(vec![gives]);
+        let ran = match planted {
+            Some((own, instead)) if own == check.row => instead,
+            _ => check.row,
+        };
+        let declared = written.declared(
+            row(ran),
+            Some(Prototype::new(parameters, None, Some(result.clone()))),
+        );
+        let mut checker_parameters = vec![int(4, true)];
+        checker_parameters.extend(check.taken.iter().map(|kind| match kind {
+            Taken::Vector => int(4, true),
+            Taken::Index => index_type.c_type(),
+            Taken::Lane => check.of.c_type(),
+        }));
+        let by_lane = check.wide() && check.gives_vector;
+        if by_lane {
+            checker_parameters.push(index_type.c_type());
+            checker_parameters.push(CType::Record(vec![check.of.c_type()]));
+        } else {
+            checker_parameters.push(result);
+        }
+        let checker = written.declared(
+            symbol(format!("check_lanes_{index}")),
+            Some(Prototype::new(checker_parameters, None, None)),
+        );
+        let made = wide.get(&(check.of, check.lanes));
+        for operands in &check.cases {
+            let mut arguments = vec![key(&mut written)];
+            for (&kind, &operand) in check.taken.iter().zip(operands) {
+                let opaque = match (kind, made) {
+                    (Taken::Vector, Some(made)) => {
+                        let place = usize::try_from(operand).expect("a place");
+                        arguments.push(written.copies.node(Node::Local(made.vectors[place])));
+                        continue;
+                    }
+                    (Taken::Vector, None) => opaque.expect("a vector C gives"),
+                    (Taken::Index, _) => given_index,
+                    (Taken::Lane, _) => lane,
+                };
+                let value = integer(&mut written, operand);
+                arguments.push(written.call(opaque, &[value]));
+            }
+            statements.push((Some(Slot(0)), written.call(declared, &arguments)));
+            let mut arguments = vec![integer(&mut written, case)];
+            for &operand in operands {
+                arguments.push(integer(&mut written, operand));
+            }
+            let given = written.copies.node(Node::Local(Slot(0)));
+            match made {
+                Some(made) if by_lane => {
+                    for place in 0..check.lanes {
+                        let vector = given;
+                        let at = integer(&mut written, i128::from(place));
+                        let at = written.call(given_index, &[at]);
+                        let read = key(&mut written);
+                        let read = written.call(made.extract, &[read, vector, at]);
+                        let mut arguments = arguments.clone();
+                        arguments.push(integer(&mut written, i128::from(place)));
+                        arguments.push(read);
+                        statements.push((None, written.call(checker, &arguments)));
+                    }
+                }
+                _ => {
+                    arguments.push(given);
+                    statements.push((None, written.call(checker, &arguments)));
+                }
+            }
+            case += 1;
+        }
+    }
+    let slots = 1 + u32::try_from(wide.len() * 6).expect("few slots");
+    written.main(&statements, slots).expect("lowered")
+}
+
+/// The key a row takes first: the empty record.
+fn key(written: &mut Written) -> Id<Node> {
+    let fields = written.copies.list(&[]);
+    written.copies.node(Node::Constructed {
+        constructor: 0,
+        fields,
+    })
+}
+
+/// The vectors of a wide type, made once from their lanes into slots,
+/// and the row that reads a lane of one.
+struct Wide {
+    vectors: Vec<Slot>,
+    extract: Id<Declared>,
+}
+
+impl Wide {
+    fn made(
+        written: &mut Written,
+        check: &Lanes,
+        lane: Id<Declared>,
+        given_index: Id<Declared>,
+        first: u32,
+        statements: &mut Vec<(Option<Slot>, Id<Node>)>,
+    ) -> Self {
+        let vector = check.vector();
+        let index = CType::Number {
+            bytes: 8,
+            signed: false,
+        };
+        let given = |c_type: CType| Some(CType::Record(vec![c_type]));
+        let splat = written.declared(
+            row(Row::Splat),
+            Some(Prototype::new(
+                vec![check.of.c_type()],
+                None,
+                given(vector.clone()),
+            )),
+        );
+        let insert = written.declared(
+            row(Row::Insert),
+            Some(Prototype::new(
+                vec![vector.clone(), index.clone(), check.of.c_type()],
+                None,
+                given(vector.clone()),
+            )),
+        );
+        let extract = written.declared(
+            row(Row::Extract),
+            Some(Prototype::new(
+                vec![vector, index],
+                None,
+                given(check.of.c_type()),
+            )),
+        );
+        let slots: Vec<Slot> = (0..6).map(|place| Slot(first + place)).collect();
+        for (lanes, &slot) in vectors(check.of, check.lanes).iter().zip(&slots) {
+            let opaque = |written: &mut Written, value: i128, given: Id<Declared>| {
+                let value = integer(written, value);
+                written.call(given, &[value])
+            };
+            let first = opaque(written, lanes[0], lane);
+            let made_key = key(written);
+            let mut made = written.call(splat, &[made_key, first]);
+            for (place, &value) in lanes.iter().enumerate().skip(1) {
+                let field = made;
+                let at = opaque(written, i128::try_from(place).expect("a lane"), given_index);
+                let value = opaque(written, value, lane);
+                let made_key = key(written);
+                made = written.call(insert, &[made_key, field, at, value]);
+            }
+            let field = made;
+            statements.push((Some(slot), field));
+        }
+        Self {
+            vectors: slots,
+            extract,
+        }
+    }
+}
+
+/// Runs the checks of the operations of `simd.lus` on vectors of `bits`.
+fn lanes_agree(bits: u32) {
+    let checks = lanes_checks(bits);
+    let count: usize = checks.iter().map(Lanes::counted).sum();
+    let program = lanes_program(&checks, None);
+    let name = format!("lanes_{bits}");
+    for printed in printed(&name, &program, &c_lanes(&checks), &["-O0", "-O2"], true) {
+        assert_eq!(printed, format!("{count} checked, 0 failed\n"));
+    }
+}
+
+#[test]
+fn every_lane_operation_of_simd_gives_what_c_gives_in_vectors_of_128_bits() {
+    lanes_agree(128);
+}
+
+#[test]
+fn every_lane_operation_of_simd_gives_what_c_gives_in_vectors_of_256_bits() {
+    lanes_agree(256);
+}
+
+/// A reduction to the least lane run as one to the greatest is seen.
+#[test]
+fn a_lane_row_planted_wrong_is_seen() {
+    let checks: Vec<Lanes> = lanes_checks(128)
+        .into_iter()
+        .filter(|check| check.row == Row::ReduceMinimum)
+        .collect();
+    let program = lanes_program(&checks, Some((Row::ReduceMinimum, Row::ReduceMaximum)));
+    for printed in printed(
+        "lanes_planted",
+        &program,
+        &c_lanes(&checks),
+        &["-O0"],
+        false,
+    ) {
+        assert!(
+            !printed.ends_with(" 0 failed\n"),
+            "a least lane run as the greatest passed:\n{printed}"
+        );
     }
 }

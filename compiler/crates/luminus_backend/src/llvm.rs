@@ -33,13 +33,13 @@
 
 mod arm64;
 mod c_abi;
-mod integers;
+mod scalars;
 mod text;
 mod x86_64;
 
 use crate::code::c_layout::{CLayout, c_layout};
 use crate::code::declarations::{Convention, Function, ScalarFacts, Symbol};
-use crate::code::function::{Body, Comparison, End, Operands, Operation, Value, Values};
+use crate::code::function::{Body, End, Operands, Operation, Value, Values};
 use crate::code::program::Program;
 use crate::code::types::{MachineType, Width};
 use crate::target::{data_layout, triple};
@@ -48,7 +48,7 @@ use luminus_copies::{CType, Prototype};
 use luminus_structures::{Id, Map, Set};
 use luminus_target::Target;
 use std::fmt::Write as _;
-use text::{TypeText, type_text, value_text};
+use text::{TypeText, predicate, type_text, value_text};
 
 /// What the emitter does not write yet, and where.
 #[derive(Debug, PartialEq, Eq)]
@@ -509,7 +509,17 @@ impl Writer<'_> {
                     | Operation::Convert { .. }
                     | Operation::Wide { .. }
                     | Operation::Bits { .. }
-                    | Operation::NumberOfAddress(_) => None,
+                    | Operation::NumberOfAddress(_)
+                    | Operation::Float { .. }
+                    | Operation::FloatOfInteger { .. }
+                    | Operation::IntegerOfFloat { .. }
+                    | Operation::FloatOfFloat { .. }
+                    | Operation::Splat { .. }
+                    | Operation::Extract { .. }
+                    | Operation::Insert { .. }
+                    | Operation::Mask { .. }
+                    | Operation::Select { .. }
+                    | Operation::Reduce { .. } => None,
                 };
             }
         }
@@ -599,14 +609,7 @@ impl Writer<'_> {
                 left,
                 right,
             } => {
-                let predicate = match comparison {
-                    Comparison::Equal => "eq",
-                    Comparison::NotEqual => "ne",
-                    Comparison::Less { signed: true } => "slt",
-                    Comparison::Less { signed: false } => "ult",
-                    Comparison::LessOrEqual { signed: true } => "sle",
-                    Comparison::LessOrEqual { signed: false } => "ule",
-                };
+                let predicate = predicate(comparison);
                 let result = results.get(0).map_or(0, Id::index);
                 let _ = writeln!(
                     self.out,
@@ -640,7 +643,17 @@ impl Writer<'_> {
             | Operation::Convert { .. }
             | Operation::Wide { .. }
             | Operation::Bits { .. }
-            | Operation::NumberOfAddress(_)) => integers::Integers {
+            | Operation::NumberOfAddress(_)
+            | Operation::Float { .. }
+            | Operation::FloatOfInteger { .. }
+            | Operation::IntegerOfFloat { .. }
+            | Operation::FloatOfFloat { .. }
+            | Operation::Splat { .. }
+            | Operation::Extract { .. }
+            | Operation::Insert { .. }
+            | Operation::Mask { .. }
+            | Operation::Select { .. }
+            | Operation::Reduce { .. }) => scalars::Scalars {
                 body: self.body,
                 literals: &self.literals,
                 intrinsics: &mut *self.intrinsics,

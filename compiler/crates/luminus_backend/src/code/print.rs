@@ -10,7 +10,8 @@
 
 use crate::code::declarations::{Convention, Function, ScalarFacts, Signature};
 use crate::code::function::{
-    Binary, Body, Comparison, End, NoWrap, Operands, Operation, Target, Unary, Value, Values, Wide,
+    Binary, Body, Comparison, End, Float, NoWrap, Operands, Operation, Reduction, Target, Unary,
+    Value, Values, Wide,
 };
 use crate::code::program::Program;
 use crate::code::types::{MachineType, Precision};
@@ -207,17 +208,13 @@ fn write_operation(
             comparison,
             left,
             right,
-        } => {
-            let name = match comparison {
-                Comparison::Equal => "equal",
-                Comparison::NotEqual => "not equal",
-                Comparison::Less { signed: true } => "less signed",
-                Comparison::Less { signed: false } => "less unsigned",
-                Comparison::LessOrEqual { signed: true } => "at most signed",
-                Comparison::LessOrEqual { signed: false } => "at most unsigned",
-            };
-            write!(out, "{name} v{}, v{}", left.index(), right.index())
-        }
+        } => write!(
+            out,
+            "{} v{}, v{}",
+            comparison_name(comparison),
+            left.index(),
+            right.index()
+        ),
         Operation::Call {
             function,
             arguments,
@@ -311,10 +308,114 @@ fn write_operation(
             write_type(to, out)
         }
         Operation::NumberOfAddress(address) => write!(out, "number of v{}", address.index()),
+        Operation::Float {
+            operation,
+            operands,
+        } => {
+            let name = match operation {
+                Float::Sum => "float sum",
+                Float::Difference => "float difference",
+                Float::Product => "float product",
+                Float::Quotient => "float quotient",
+                Float::CopySign => "copy sign",
+                Float::Negation => "float negation",
+                Float::Absolute => "float absolute",
+                Float::SquareRoot => "square root",
+                Float::FusedMultiplyAdd => "fused multiply add",
+            };
+            write!(out, "{name}")?;
+            write_arguments(body, operands, out)
+        }
+        Operation::FloatOfInteger {
+            operand,
+            to,
+            signed,
+        } => {
+            let name = by_sign(signed, "float of signed", "float of");
+            write!(out, "{name} v{} to ", operand.index())?;
+            write_type(MachineType::Float(to), out)
+        }
+        Operation::IntegerOfFloat {
+            operand,
+            to,
+            signed,
+        } => {
+            let name = by_sign(signed, "signed of float", "unsigned of float");
+            write!(out, "{name} v{} to ", operand.index())?;
+            write_type(MachineType::Integer(to), out)
+        }
+        Operation::Splat { operand, lanes } => write!(out, "splat v{} to {lanes}", operand.index()),
+        Operation::Extract { vector, index } => {
+            write!(out, "lane v{} of v{}", index.index(), vector.index())
+        }
+        Operation::Insert {
+            vector,
+            value,
+            index,
+        } => write!(
+            out,
+            "insert v{} at v{} of v{}",
+            value.index(),
+            index.index(),
+            vector.index()
+        ),
+        Operation::Mask {
+            comparison,
+            left,
+            right,
+        } => write!(
+            out,
+            "mask {} v{}, v{}",
+            comparison_name(comparison),
+            left.index(),
+            right.index()
+        ),
+        Operation::Select {
+            mask,
+            chosen,
+            other,
+        } => write!(
+            out,
+            "select v{} of v{}, v{}",
+            mask.index(),
+            chosen.index(),
+            other.index()
+        ),
+        Operation::Reduce { reduction, vector } => {
+            let name = match reduction {
+                Reduction::Sum => "reduce sum",
+                Reduction::And => "reduce and",
+                Reduction::Or => "reduce or",
+                Reduction::Xor => "reduce xor",
+                Reduction::Minimum { signed } => {
+                    by_sign(signed, "reduce minimum signed", "reduce minimum")
+                }
+                Reduction::Maximum { signed } => {
+                    by_sign(signed, "reduce maximum signed", "reduce maximum")
+                }
+            };
+            write!(out, "{name} v{}", vector.index())
+        }
+        Operation::FloatOfFloat { operand, to } => {
+            write!(out, "float v{} to ", operand.index())?;
+            write_type(MachineType::Float(to), out)
+        }
     }
 }
 
 /// The name of an operation that reads a sign, of the sign it reads.
+/// The name of a comparison.
+fn comparison_name(comparison: Comparison) -> &'static str {
+    match comparison {
+        Comparison::Equal => "equal",
+        Comparison::NotEqual => "not equal",
+        Comparison::Less { signed: true } => "less signed",
+        Comparison::Less { signed: false } => "less unsigned",
+        Comparison::LessOrEqual { signed: true } => "at most signed",
+        Comparison::LessOrEqual { signed: false } => "at most unsigned",
+    }
+}
+
 fn by_sign(signed: bool, if_signed: &'static str, if_unsigned: &'static str) -> &'static str {
     if signed { if_signed } else { if_unsigned }
 }

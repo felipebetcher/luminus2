@@ -32,11 +32,11 @@
 
 use crate::code::declarations::{Convention, Data, Function, Symbol};
 use crate::code::function::{
-    Binary, Block, Body, Comparison, End, Instruction, NoWrap, Operands, Operation, Target, Unary,
-    Value, Values, Wide,
+    Binary, Block, Body, Comparison, End, Float, Instruction, NoWrap, Operands, Operation,
+    Reduction, Target, Unary, Value, Values, Wide,
 };
 use crate::code::program::Program;
-use crate::code::types::{MachineType, Width};
+use crate::code::types::{MachineType, Precision, Width};
 use luminus_structures::{Id, Table};
 
 /// A block reserved and not written yet. Opening it consumes it.
@@ -304,6 +304,156 @@ impl BlockWriter<'_, '_> {
             Operation::NumberOfAddress(address),
             MachineType::Integer(Width::Bits64),
         )
+    }
+
+    /// An operation of floats (`Operation::Float`), of the type of its
+    /// first operand.
+    pub(crate) fn float(&mut self, operation: Float, operands: &[Id<Value>]) -> Id<Value> {
+        let result = operands
+            .first()
+            .map_or(MachineType::Condition, |&first| self.type_of(first));
+        let operands = self.builder.operands(operands);
+        self.one(
+            Operation::Float {
+                operation,
+                operands,
+            },
+            result,
+        )
+    }
+
+    /// The float nearest an integer (`Operation::FloatOfInteger`).
+    pub(crate) fn float_of_integer(
+        &mut self,
+        operand: Id<Value>,
+        to: Precision,
+        signed: bool,
+    ) -> Id<Value> {
+        let operation = Operation::FloatOfInteger {
+            operand,
+            to,
+            signed,
+        };
+        self.one(operation, MachineType::Float(to))
+    }
+
+    /// A float as a saturated integer (`Operation::IntegerOfFloat`).
+    pub(crate) fn integer_of_float(
+        &mut self,
+        operand: Id<Value>,
+        to: Width,
+        signed: bool,
+    ) -> Id<Value> {
+        let operation = Operation::IntegerOfFloat {
+            operand,
+            to,
+            signed,
+        };
+        self.one(operation, MachineType::Integer(to))
+    }
+
+    /// A float at another precision (`Operation::FloatOfFloat`).
+    pub(crate) fn float_of_float(&mut self, operand: Id<Value>, to: Precision) -> Id<Value> {
+        self.one(
+            Operation::FloatOfFloat { operand, to },
+            MachineType::Float(to),
+        )
+    }
+
+    /// A vector of `lanes` lanes, each the operand (`Operation::Splat`).
+    pub(crate) fn splat(&mut self, operand: Id<Value>, lanes: u32) -> Id<Value> {
+        let result = match self.type_of(operand) {
+            MachineType::Integer(lane) => MachineType::Vector { lane, lanes },
+            MachineType::Byte
+            | MachineType::Float(_)
+            | MachineType::Vector { .. }
+            | MachineType::Address
+            | MachineType::Code
+            | MachineType::Condition => MachineType::Condition,
+        };
+        self.one(Operation::Splat { operand, lanes }, result)
+    }
+
+    /// A lane of a vector (`Operation::Extract`).
+    pub(crate) fn extract(&mut self, vector: Id<Value>, index: Id<Value>) -> Id<Value> {
+        let result = match self.type_of(vector) {
+            MachineType::Vector { lane, .. } => MachineType::Integer(lane),
+            MachineType::Integer(_)
+            | MachineType::Byte
+            | MachineType::Float(_)
+            | MachineType::Address
+            | MachineType::Code
+            | MachineType::Condition => MachineType::Condition,
+        };
+        self.one(Operation::Extract { vector, index }, result)
+    }
+
+    /// A vector with one lane made a value (`Operation::Insert`).
+    pub(crate) fn insert(
+        &mut self,
+        vector: Id<Value>,
+        value: Id<Value>,
+        index: Id<Value>,
+    ) -> Id<Value> {
+        let result = self.type_of(vector);
+        self.one(
+            Operation::Insert {
+                vector,
+                value,
+                index,
+            },
+            result,
+        )
+    }
+
+    /// The mask of a comparison of two vectors (`Operation::Mask`).
+    pub(crate) fn mask(
+        &mut self,
+        comparison: Comparison,
+        left: Id<Value>,
+        right: Id<Value>,
+    ) -> Id<Value> {
+        let result = self.type_of(left);
+        self.one(
+            Operation::Mask {
+                comparison,
+                left,
+                right,
+            },
+            result,
+        )
+    }
+
+    /// The lanes a mask picks of two vectors (`Operation::Select`).
+    pub(crate) fn select(
+        &mut self,
+        mask: Id<Value>,
+        chosen: Id<Value>,
+        other: Id<Value>,
+    ) -> Id<Value> {
+        let result = self.type_of(chosen);
+        self.one(
+            Operation::Select {
+                mask,
+                chosen,
+                other,
+            },
+            result,
+        )
+    }
+
+    /// A fold of the lanes of a vector (`Operation::Reduce`).
+    pub(crate) fn reduce(&mut self, reduction: Reduction, vector: Id<Value>) -> Id<Value> {
+        let result = match self.type_of(vector) {
+            MachineType::Vector { lane, .. } => MachineType::Integer(lane),
+            MachineType::Integer(_)
+            | MachineType::Byte
+            | MachineType::Float(_)
+            | MachineType::Address
+            | MachineType::Code
+            | MachineType::Condition => MachineType::Condition,
+        };
+        self.one(Operation::Reduce { reduction, vector }, result)
     }
 
     /// An operation that gives two words: the low one, then the one above.
