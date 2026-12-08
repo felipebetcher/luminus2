@@ -1,83 +1,83 @@
 # B6: a range equal to the token only by arithmetic
 
-The design of the fix of `failing.md`, B6. It gives another reason than
-the text's: the text proves the address the same by decided equality,
-whose congruence casts a later argument along the equation (proofs.md,
-Decided equality), and writes no family over a pair (`failing.md`, B6).
+The design of the fix of `failing.md`, B6, where the text puts it: in
+decided equality. It stops on a question the text does not settle.
 
 ## The cause
 
-A request at `at_offset(at, i, count = m)` meets a token at
-`at_offset(at, i, count = r)`, where `m` and `r` are one number only by
-decided arithmetic (`relation.rs`, `SameNumber::ByArithmetic`).
-`cut_by` (`sliced.rs`) cuts the token at the count asked, `m`. The
-piece after it holds `r - m` cells, which arithmetic proves 0. But it is
-a token, used once, and nothing takes it (LUS4001).
+A request at `at_offset(at, i, count = m)` meets a token
+`Access(at_offset(at, i, count = r), c)`, with `c: Array(T, r)`, where
+`r` and `m` are one number only by decided arithmetic. The request's
+address is a fixed argument, proved the same as the candidate's "by
+conversion, then by Decided equality" (proofs.md, Fixed arguments;
+tokens.md, The address). Decided equality does not prove it, so the
+search cuts the token at `m` (`sliced.rs`, `cut_by`). The piece after it
+holds no cell but is a token nothing takes: LUS4001. With no cut to make,
+LUS4008 (`request.rs`, `decided`).
 
-The text answers the request with the token proved the same, cast along
-the equation of the two counts (tokens.md, The address; proofs.md,
-Equal types). No piece is cut, so none is left.
+## The rule, as far as the text goes
 
-## Why one cast does not serve
+The two `Access` types are proved equal whole (proofs.md, Equal types:
+the address's type reads `T`, so the family is no type):
 
-The count stands in two places of the token's type:
-`Access(at_offset(at, i, count = r), c)`, with `c: Array(T, r)`. A
-family over the count alone, `function (k) { Access(at_offset(at, i,
-count = k), c) }`, is not well typed: `c` is an `Array(T, r)`, not an
-`Array(T, k)`. The family the search writes for a cast
-(`proof_casts.rs`, `family_of`) abstracts one leaf, so it cannot write
-this one.
+1. Position `T` of `Access`: `Array(T, r)` and `Array(T, m)` are one by
+   congruence, since `Array`'s result does not read its count, and
+   `r == m` by the arithmetic.
+2. Position `at`, whose type `Pointer(T)` reads `T`: "the later argument
+   of one call is cast along the equation and compared with the other's"
+   (proofs.md, Decided equality). The closure reads that position as a
+   cast position already (`reading.rs`, `arguments_cast`). It casts the
+   candidate's address to `Pointer(Array(T, m))` and gives up: the cast
+   between two `Pointer` types waits (`cast_opened`), and a cast that
+   waits is no node, since its term holds a proof.
+3. Position `content`, of type `Content(T)`: the request leaves it open,
+   so it is the candidate's content cast along the same equation.
 
-## How others answer it
+What step 2 needs first: a cast that waits read as a node, its proof the
+`ap` of the position's family at the equation the closure found for `T`
+(`congruence_of_tuple` writes that proof today for a cast that
+computes).
 
-VeriFast (read: `src/assertions.ml`, `match_chunk`, `definitely_equal`)
-matches each argument of a chunk by an SMT query `t1 = t2`. Its chunks
-hold untyped terms: `ints(p, n, vs)` asked as `ints(p, m, ?vs)` matches
-where the solver proves `n = m`, and `vs` is taken as it is. Nothing is
-cast, since no type depends on `n`. Here the type of the content does,
-so the equation must be carried into it.
+## The question
 
-In a type theory this is transport along an equation whose motive
-depends on the proof, the eliminator J (Lean's `Eq.rec`, Rocq's
-`eq_rect`), with the motive over the count and the proof that it is the
-token's.
+Then the closure compares `cast(Pointer(Array(T, r)),
+Pointer(Array(T, m)), e, at_offset(at, i, count = r))` with
+`at_offset(at, i, count = m)`, at `Pointer(Array(T, m))`. No rule of the
+text makes them one:
 
-## The rule
+- `count` is a position the result of `at_offset` reads, and congruence
+  is taken only at a position the result does not read (proofs.md,
+  Decided equality);
+- a cast between two applications of a declared former computes to
+  nothing (theory.md, Cast), and `Pointer` is one.
 
-Where the count asked is the token's only by arithmetic, the token is
-not cut. It is cast along `ap(F, (r, same), (m, e), (e, _))`, where:
+Two answers would close it, and the text must give one:
 
-- `e: Equal(r, m)` is the proof decided arithmetic gave;
-- `F` is a function of one binder, a pair `(k: Natural, h: Equal(r,
-  k))`, to `Access(at_offset(at, i, count = k), cast(Array(T, r),
-  Array(T, k), ap(function (j) { Array(T, j) }, r, k, h), c))`;
-- the equality of the two pairs is the tuple of the equalities of their
-  fields (theory.md, Equality, a `type` written with one constructor):
-  `e`, then the two proofs of one proposition, which convert.
+- **A cast across a fixed position.** `cast(R(a), R(b), e, f(a))` is
+  `f(b)` where the closure makes `a` and `b` one, `R` the result's type
+  of `f`. It holds of every function. Its proof is the cast along the
+  equality of the pairs `(a, .Reflexivity)` and `(b, e)` at
+  `(k: A, h: Equal(a, k))`, whose family is over the pair: what F.8 now
+  writes and checks (`tests/equality/the_equality_of_two_tuples_written_out.lus`).
+- **The cast of an address is a `retype`.** Between two `Pointer` types
+  a cast computes to `retype` at the second, owing `size(B) <= size(A)`,
+  which equal types give. The laws of `memory.lus` then give the rest:
+  `offset_zero_is_retype` and `offset_of_offset` make
+  `retype(U = Array(T, m), at_offset(at, i, count = r))` the address
+  `at_offset(at, i, count = m)`, under `m <= r`. It holds only of
+  addresses.
 
-At `(r, same)`, `F` converts with the token's own type, since a cast
-along two types that convert converts with its value
-(theory.md, Cast-Reflexivity). So the cast is of the token as it is
-held, and its result is at the address and count asked.
+The first is a rule of decided equality for every function, the second
+one of memory. Either would prove B6's three programs.
 
-`SameNumber::NotProved` keeps the cut: there the step may end before the
-token, and the piece after it holds cells.
+## Where, once the text answers
 
-## Where
-
-- `sliced.rs`, `cut_by`: `ByArithmetic` asks for the cast in place of
-  the cut, with the proof that `same_number` found. `same_number` must
-  then return that proof (`relation.rs`, `Numbers::same` keeps it).
-- A writer of the family over the pair, beside `family_of`
-  (`proof_casts.rs`), typed by the rules of a function type and of a
-  function, as `family_of` is.
-- The cast of the held token along it, as `proof_casts.rs` casts a
-  token along a family.
-
-## Size
-
-By the reading: `same_number` with its proof, about 30 lines; the
-family over a pair, about 100, as `family_of` is 50 for one leaf; the
-cast and `cut_by`, about 50. About 200 lines, under the 300 of the task,
-but the family over a pair is a form the checker writes nowhere yet, so
-the estimate may be low.
+- `reading.rs`, `arguments_cast`: a cast that waits is a node, with its
+  proof.
+- Under the first answer: `reading.rs`, the node of a cast whose value is
+  a call at a fixed position is the call at the position cast, where the
+  closure makes the two one; `proof.rs` writes its proof along the pair.
+- Under the second: `cast.rs`, the rule of a cast between two `Pointer`
+  types; nothing in the closure past the first point.
+- `request.rs` and `sliced.rs` change nothing: the candidate is proved
+  the same, so the search neither cuts it nor refuses it.

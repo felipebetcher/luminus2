@@ -22,7 +22,7 @@ would touch, a guess from the reading, not a fix tried.
 | B21 | A part of the equality of two types of one shape, past a binder whose two types differ as written | LUS9003 at `writes.rs:512` where the part is bound | read: the binder is cast with no proof (`equality.rs`, `give_cast`); the parts are a tuple whose later part does not see the earlier | `equality.rs`, `telescope.rs`, the rows of parts | needs a design | neither |
 | B22 | The cast of a field of a row of two sides, quoted as the solution of an unknown | LUS2002 of the unknown | read: the quote writes it in the scope now only (`quote.rs`, `cast_of_row`), since its premises are asked of the family evaluated there | `quote.rs`, `writes.rs` | needs a design | neither |
 | B3 | R: a record opened into names before a loop that reads it whole | LUS4018, the same | read: `loops/handed.rs`, `handed_locals` | 2 files, about 100 lines | needs a design | neither |
-| B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | read: `sliced.rs`, `cut_by`, and `request.rs`, `decided`: no equation of two addresses of two types | 4 or 5 files, past 400 lines by the reading | the design of `b6-design.md` gives another reason than the text's; needs a design | neither |
+| B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | read: `sliced.rs`, `cut_by`, and `request.rs`, `decided`: no equation of two addresses of two types | 4 or 5 files, past 400 lines by the reading | designed in decided equality (`b6-design.md`); stops on a question of the text: a cast compared with a call across a position the result reads | neither |
 | B9 | A turn that ticks a log of the program's own monoid, then `spend` | LUS2001, the same | read in part: `log_entries.rs`, `as_join` | 2 or 3 files, unknown | needs a design | a cache: one term, two values by when it was evaluated |
 | C5 | A value whose type waits, a token in scope at its meeting, and a later statement that asks the token | LUS4018 there, where the text says LUS2025 or LUS2002 of the value first | probed: the token waits at the meeting of the value until its type is known | unknown | needs reading | neither |
 | C6 | A `match` on a comparison of two numbers with no type, given to a `break` | LUS9003, "this reads what is not known yet", where the text says LUS2002 | not read | unknown | needs reading | neither |
@@ -86,7 +86,13 @@ mentions a position whose arguments differ, the later argument of one call
 is cast along the equation and compared with the other's" (proofs.md,
 Decided equality; Equal types says the same of a value cast). So the fix
 is in decided equality, at two addresses of two types and at the content
-whose type reads the count, and the design is to be written again there.
+whose type reads the count. `b6-design.md` designs it there and stops on
+a question the text does not settle: past the cast of the address along
+the equation of the two array types, the closure compares
+`cast(Pointer(Array(T, r)), Pointer(Array(T, m)), e, at_offset(at, i,
+count = r))` with `at_offset(at, i, count = m)`, and no rule makes them
+one, since congruence is not taken at `count`, a position the result
+reads, and the cast between two `Pointer` types computes to nothing.
 The second program needs no hypothesis beyond `i < n`.
 
 Read further in F.4 (`scratchpad/plan.md`), which stopped before any
