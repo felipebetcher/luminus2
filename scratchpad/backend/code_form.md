@@ -158,6 +158,12 @@ are instructions of the table (B.14).
 operation for each row, with its keys (sign, width, order) as immediate
 fields. A constant is an instruction, one value for each shape in a
 function, defined in the entry block; the LLVM emitter writes it in place.
+A row of `fixed_integers.lus` reads its sign and its width from the
+prototype of the declared function that plays it, and carries only the
+facts its text gives (`lower/rows.rs`). A byte and an 8-bit integer go
+between each other by `bits`, a `bitcast` of `i8` to `i8`; the number of
+an address is `ptrtoint`, which exposes more than `address` does, as
+LLVM 21 has no `ptrtoaddr`.
 
 **Data.** Read-only constants and string literals, each object once by
 its bytes and the addresses inside it; cells of static memory; declared
