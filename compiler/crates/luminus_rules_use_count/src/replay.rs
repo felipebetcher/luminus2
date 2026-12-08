@@ -221,8 +221,11 @@ struct Frame {
 #[derive(Clone, Copy, Debug)]
 struct Match {
     number: u32,
-    /// The refinement in force where the branch in work began.
+    /// The refinement in force where the branch in work began, and how
+    /// many refinements the search's driver had read there
+    /// (`Paths::refined_read`).
     refined: Option<Refinement>,
+    read: usize,
 }
 
 /// The outermost constant standing in work: the event that entered it,
@@ -268,6 +271,12 @@ struct Paths {
     /// with the number of that `match`: in its branch `.C`, a use of the
     /// local whole is `.C` of the fields the branch binds.
     taken_apart: Vec<(Local, u32)>,
+    /// Where the search's driver reads: each refinement it read, of the
+    /// branches open where it stands. The refinements in force are the
+    /// walk's, of where the walk stands, so a local refined by a `match`
+    /// read later is read as refined only past its `Refine`, as the final
+    /// run reads it (`refined_value`).
+    refined_read: Vec<(Local, Value)>,
     /// Where control gets (`paths/skeleton.rs`).
     reach: Skeleton,
     /// The binders that ended the path they were bound on (`Binder::ends`),
@@ -360,7 +369,9 @@ enum PathsUndo {
     FunctionBegan { closure: bool },
     FunctionEnded(Frame, Option<u32>),
     MatchBegan,
-    MatchRefined(Option<Refinement>),
+    MatchRefined(Option<Refinement>, usize),
+    RefinedRead,
+    RefinedEnded(Vec<(Local, Value)>),
     MatchEnded(Match),
     TakenApart,
     TakenApartEnded((Local, u32)),
@@ -388,6 +399,7 @@ impl Paths {
             matches: Vec::new(),
             match_number: 0,
             taken_apart: Vec::new(),
+            refined_read: Vec::new(),
             reach: Skeleton::default(),
             ending: Vec::new(),
             never_ending: Set::default(),
@@ -482,11 +494,15 @@ impl Paths {
                 self.matches.pop();
                 self.match_number -= 1;
             }
-            PathsUndo::MatchRefined(refined) => {
+            PathsUndo::MatchRefined(refined, read) => {
                 if let Some(innermost) = self.matches.last_mut() {
-                    innermost.refined = refined;
+                    (innermost.refined, innermost.read) = (refined, read);
                 }
             }
+            PathsUndo::RefinedRead => {
+                self.refined_read.pop();
+            }
+            PathsUndo::RefinedEnded(ended) => self.refined_read.extend(ended),
             PathsUndo::MatchEnded(ended) => self.matches.push(ended),
             PathsUndo::TakenApart => {
                 self.taken_apart.pop();
@@ -604,16 +620,47 @@ impl Paths {
         self.matches.push(Match {
             number: self.match_number,
             refined: None,
+            read: self.refined_read.len(),
         });
         self.trail.record(|| PathsUndo::MatchBegan);
     }
 
     /// A branch of the innermost `match` begins, under `refined`.
     fn branch_begins(&mut self, refined: Option<Refinement>) -> Rule<()> {
+        let read = self.refined_read.len();
         let innermost = self.matches.last_mut().ok_or(Wrong::malformed())?;
         let before = std::mem::replace(&mut innermost.refined, refined);
-        self.trail.record(|| PathsUndo::MatchRefined(before));
+        let read_before = std::mem::replace(&mut innermost.read, read);
+        self.trail
+            .record(|| PathsUndo::MatchRefined(before, read_before));
         Ok(())
+    }
+
+    /// The search's driver read that a branch refines `local` to `value`.
+    fn refine_read(&mut self, local: Local, value: Value) {
+        self.refined_read.push((local, value));
+        self.trail.record(|| PathsUndo::RefinedRead);
+    }
+
+    /// The branch in work ends, and the refinements the search's driver
+    /// read in it with it.
+    fn refined_read_end(&mut self) -> Rule<()> {
+        let read = self.matches.last().ok_or(Wrong::malformed())?.read;
+        let ended = self
+            .refined_read
+            .split_off(read.min(self.refined_read.len()));
+        self.trail.record(|| PathsUndo::RefinedEnded(ended));
+        Ok(())
+    }
+
+    /// The value the search's driver read a `match` refined a local to,
+    /// in a branch open where it stands. O(the refinements read there).
+    fn refined_read_of(&self, local: Local) -> Option<Value> {
+        self.refined_read
+            .iter()
+            .rev()
+            .find(|&&(refined, _)| refined == local)
+            .map(|&(_, value)| value)
     }
 
     /// The innermost `match` ends, and what it took apart with it.
@@ -1616,7 +1663,9 @@ impl<'s> Counting<'_, 's> {
             // The search's driver reads under the refinements in force
             // where the walk stands, and ends none of them (`search.rs`).
             Event::Refine { local, value } => {
-                if !replay.paths.search {
+                if replay.paths.search {
+                    replay.paths.refine_read(local, value);
+                } else {
                     self.converting().refine_local(local, value);
                 }
             }
@@ -1626,7 +1675,9 @@ impl<'s> Counting<'_, 's> {
                 let refined = branches.refined;
                 paths.reach_step(Step::BranchEnd);
                 let ended = each_checked!(replay, self, branch_ends(place));
-                if !replay.paths.search {
+                if replay.paths.search {
+                    replay.paths.refined_read_end()?;
+                } else {
                     self.converting().refine_to(refined);
                 }
                 ended?;
@@ -1913,7 +1964,7 @@ impl<'s> Counting<'_, 's> {
         if let Some(At::Unheld) = base {
             return Ok(Vec::new());
         }
-        let (local, parts) = self.through_refined(local, parts)?;
+        let (local, parts) = self.through_refined(paths, local, parts)?;
         if parts.is_empty()
             && let Some(fields) = self.refined_fields(paths, local)?
         {
@@ -1955,11 +2006,10 @@ impl<'s> Counting<'_, 's> {
         let mut work = vec![local];
         let mut opened = false;
         while let Some(at) = work.pop() {
-            let node = self.machine.region()[at];
             let taken = paths.taken_apart.iter().any(|&(taken, _)| taken == at);
-            let constructed = match (taken && node.refined(), node.value()) {
-                (true, Some(value)) => self.machine.constructor_of(self.writer, value)?,
-                _ => None,
+            let constructed = match self.refined_value(paths, at).filter(|_| taken) {
+                Some(value) => self.machine.constructor_of(self.writer, value)?,
+                None => None,
             };
             let Some(constructed) = constructed else {
                 if at == local {
@@ -2005,7 +2055,7 @@ impl<'s> Counting<'_, 's> {
         let Some((local, parts)) = self.looked_place(value)? else {
             return Ok(None);
         };
-        let (local, parts) = self.through_refined(local, parts)?;
+        let (local, parts) = self.through_refined(paths, local, parts)?;
         Ok(paths.of_local.get(&local).map(|&binder| Using {
             local,
             binder,
@@ -2013,6 +2063,18 @@ impl<'s> Counting<'_, 's> {
             base: Some(At::Looked),
             place,
         }))
+    }
+
+    /// The value the refinements in force made a local, none where they
+    /// do not refine it. The search's driver reads those it read itself
+    /// (`Paths::refined_read`). O(1), O(the refinements read) for the
+    /// driver.
+    fn refined_value(&self, paths: &Paths, local: Local) -> Option<Value> {
+        if paths.search {
+            return paths.refined_read_of(local);
+        }
+        let node = self.machine.region()[local];
+        node.value().filter(|_| node.refined())
     }
 
     /// A path of fields from a local, read through what the refinements
@@ -2025,13 +2087,13 @@ impl<'s> Counting<'_, 's> {
     // tidy(as_it_stands): the field a branch bound, the variable it made for it
     fn through_refined(
         &mut self,
+        paths: &Paths,
         mut local: Local,
         parts: Vec<(u32, Value, Option<Class>)>,
     ) -> Rule<(Local, Vec<(u32, Value, Option<Class>)>)> {
         let mut taken = 0;
         while let Some(&(field, _, _)) = parts.get(taken) {
-            let node = self.machine.region()[local];
-            let (true, Some(value)) = (node.refined(), node.value()) else {
+            let Some(value) = self.refined_value(paths, local) else {
                 break;
             };
             let Some(node) = self.machine.constructor_of(self.writer, value)? else {

@@ -19,18 +19,29 @@
 //! - where a part walked later is marked: a question asked there stands
 //!   before that `Part`.
 //!
+//! **Where it reads a record not placed yet.** Where the final run will
+//! place it: one walked where its rule asked it after the event of the
+//! record it was opened inside that was last when it opened, as the
+//! engine places it early (`CountKept::place_early`); a part a later rule
+//! places at the end of that record.
+//!
 //! It runs the uses alone of the analyses, keeps no fault and takes back
 //! what its class questions noted (`binding_ends_logged` does the same).
 //! It reads under the refinements in force where the walk stands, and
 //! puts none of a branch it reads in force: ending the walk's and putting
 //! them in force again changes what the walk is told after
 //! (`failing.md`, A refinement ended and put in force again). A class
-//! read inside a branch is then read without that branch's facts.
+//! read inside a branch is then read without that branch's facts. A
+//! local a `match` refines it reads as the final run does, refined past
+//! the `Refine` it read and to the end of its branch
+//! (`Paths::refined_read`): where the walk stands inside a `match` read
+//! later, the walk's refinement of it is not yet in force.
 //!
 //! Time: O(1) for each event read and each event undone, beside the
-//! replay's own; a question, O(the events cut) to find where to go back,
-//! and the reading of the slot asked (`Uses::spent_by`). Space: a step
-//! for each event read, with the records it is inside.
+//! replay's own, and the records not placed yet in the record read; a
+//! question, O(the events cut) to find where to go back, and the reading
+//! of the slot asked (`Uses::spent_by`). Space: a step for each event
+//! read, with the records it is inside.
 
 use super::{Engine, EngineMark, Waited};
 use crate::layer::Counting;
@@ -67,8 +78,10 @@ pub(crate) struct SearchDriver {
     stopped: Option<u32>,
     /// The records it reads placed nowhere yet, in their order, each
     /// with the record it was opened inside and whether nothing is
-    /// counted there (`CountKept::unplaced`), and the records seen.
-    unplaced: Vec<(u32, u32, bool)>,
+    /// counted there (`CountKept::unplaced`), and the event of that
+    /// record it stands after where its rule asked it
+    /// (`CountKept::stands_after`); and the records seen.
+    unplaced: Vec<(u32, u32, bool, Option<u32>)>,
     seen: u32,
     /// The stamp of the last record seen (`CountKept::record_made`).
     seen_made: u32,
@@ -152,7 +165,7 @@ impl SearchDriver {
             open: Vec::new(),
             branches_ended: Vec::new(),
             unplaced: Vec::new(),
-            seen: 0,
+            seen: 1,
             seen_made: 0,
         }
     }
@@ -236,11 +249,35 @@ impl SearchDriver {
             })
     }
 
-    fn unplaced_in(&self, within: u32) -> impl Iterator<Item = (u32, bool)> + '_ {
+    fn unplaced_in(&self, within: u32) -> impl Iterator<Item = (u32, bool, Option<u32>)> + '_ {
         self.unplaced
             .iter()
             .filter(move |unplaced| unplaced.1 == within)
-            .map(|&(record, _, erased)| (record, erased))
+            .map(|&(record, _, erased, after)| (record, erased, after))
+    }
+
+    /// The first record placed nowhere yet, not read yet, that stands
+    /// after the event `last` of `record`: walked where its rule asked
+    /// it, or, at the end of `record`, a part a later rule places.
+    fn unplaced_at(&self, record: u32, last: u32, end: bool) -> Option<(u32, bool)> {
+        self.unplaced_in(record)
+            .find(|&(early, _, after)| {
+                !self.early.contains(&early) && after.map_or(end, |after| after == last)
+            })
+            .map(|(early, erased, _)| (early, erased))
+    }
+
+    /// Reads a record placed nowhere yet where it stands, in `record`
+    /// after its event `last`, as the final run reads one placed early.
+    fn enter_early(&mut self, (record, last): (u32, u32), early: u32, erased: bool, made: u32) {
+        let step = self.step(NONE);
+        self.entered_early.push((step, early, made));
+        self.early.push(early);
+        let engine = &mut self.engine;
+        engine.returns.push((record, last, engine.owed_only));
+        engine.record = early;
+        engine.last = NONE;
+        engine.owed_only |= erased;
     }
 }
 
@@ -262,7 +299,7 @@ impl<'s> Counting<'_, 's> {
             let within = count.records()[record as usize].within;
             (!count.stands_nowhere(record)
                 && (count.record_first(record).is_some() || count.being_written(record)))
-            .then_some((record, within, erased))
+            .then(|| (record, within, erased, count.stands_after(record)))
         };
         // A record taken back since takes the last one seen with it, and
         // one made again in its place has another stamp.
@@ -274,7 +311,7 @@ impl<'s> Counting<'_, 's> {
         } else {
             driver
                 .unplaced
-                .retain(|&(record, _, _)| read(record).is_some());
+                .retain(|&(record, ..)| read(record).is_some());
             driver.seen
         };
         // A record seen before comes on where it got its first event or
@@ -288,7 +325,7 @@ impl<'s> Counting<'_, 's> {
                 && let Some(unplaced) = read(record)
                 && let Err(at) = driver
                     .unplaced
-                    .binary_search_by_key(&record, |&(record, _, _)| record)
+                    .binary_search_by_key(&record, |&(record, ..)| record)
             {
                 driver.unplaced.insert(at, unplaced);
             }
@@ -539,19 +576,26 @@ impl<'s> Counting<'_, 's> {
     fn read_events(&mut self, driver: &mut SearchDriver, events: &[Event], target: Target) {
         loop {
             let engine = &mut driver.engine;
-            let at = match engine.last {
-                NONE => self.count.records()[engine.record as usize].first,
+            let (record, last) = (engine.record, engine.last);
+            // A record placed nowhere yet, walked where its rule asked it,
+            // is read after the event of the record it was opened inside
+            // that was last when it opened, where the final run places it
+            // early (`CountKept::place_early`).
+            if let Some((early, erased)) = driver.unplaced_at(record, last, false) {
+                let made = self.count.record_made(early).unwrap_or(0);
+                driver.enter_early((record, last), early, erased, made);
+                continue;
+            }
+            let at = match last {
+                NONE => self.count.records()[record as usize].first,
                 last => self.count.next()[last as usize],
             };
             if at == NONE {
-                let (record, last) = (engine.record, engine.last);
-                // A record placed nowhere yet is read at the end of the
-                // one it was opened inside, where the final run places one
-                // early, and before a question asked at that end.
+                // A part a later rule places, placed nowhere yet, is read
+                // at the end of the record it was opened inside, and
+                // before a question asked at that end.
                 let unplaced = driver.unplaced_in(record).count() as u32;
-                let early = driver
-                    .unplaced_in(record)
-                    .find(|(early, _)| !driver.early.contains(early));
+                let early = driver.unplaced_at(record, last, true);
                 let mut pushed = None;
                 let here = (record, last, unplaced);
                 let stood = driver
@@ -569,18 +613,8 @@ impl<'s> Counting<'_, 's> {
                     return;
                 }
                 if let Some((early, erased)) = early {
-                    let step = driver.step(NONE);
-                    driver.entered_early.push((
-                        step,
-                        early,
-                        self.count.record_made(early).unwrap_or(0),
-                    ));
-                    driver.early.push(early);
-                    let engine = &mut driver.engine;
-                    engine.returns.push((record, last, engine.owed_only));
-                    engine.record = early;
-                    engine.last = NONE;
-                    engine.owed_only |= erased;
+                    let made = self.count.record_made(early).unwrap_or(0);
+                    driver.enter_early((record, last), early, erased, made);
                     continue;
                 }
                 let engine = &mut driver.engine;

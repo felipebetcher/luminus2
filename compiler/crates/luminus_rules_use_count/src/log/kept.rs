@@ -245,10 +245,16 @@ impl CountKept {
     /// record being written. O(1).
     pub(super) fn new_record(&mut self, where_asked: bool) -> u32 {
         let within = self.writing.last().copied().unwrap_or(0);
+        let after = self.records[within as usize].last;
         let erased = !self.walk.positions().counted();
         self.stamped += 1;
-        self.records
-            .push(Record::opened(within, where_asked, erased, self.stamped));
+        self.records.push(Record::opened(
+            within,
+            after,
+            where_asked,
+            erased,
+            self.stamped,
+        ));
         self.records.len() as u32 - 1
     }
 
@@ -312,6 +318,15 @@ impl CountKept {
             }
             record = at.within;
         }
+    }
+
+    /// Where a record placed nowhere yet stands in the record it was
+    /// opened inside, where its rule asked it: after the event of it that
+    /// was last when it opened, `NONE` before its first. None for a part a
+    /// later rule places. O(1).
+    pub(crate) fn stands_after(&self, record: u32) -> Option<u32> {
+        let record = self.records.get(record as usize)?;
+        record.where_asked.then_some(record.after)
     }
 
     /// The stamp of a record, none where there is no such record: one

@@ -963,6 +963,9 @@ pub(crate) struct Record {
     /// The record its part was walked inside: one walked inside a part
     /// given up stands nowhere with it.
     pub(crate) within: u32,
+    /// The last event of `within` when it opened: one walked where its
+    /// rule asked it stands after it (`where_asked`).
+    after: u32,
     stands: Stands,
     /// Whether its walk is in work, or waits to be taken up: events may
     /// still come to it, so the engine stops at its end.
@@ -995,11 +998,12 @@ enum Stands {
 
 impl Record {
     /// A record of no event, opened inside `within`.
-    fn opened(within: u32, where_asked: bool, erased: bool, made: u32) -> Self {
+    fn opened(within: u32, after: u32, where_asked: bool, erased: bool, made: u32) -> Self {
         Self {
             first: NONE,
             last: NONE,
             within,
+            after,
             stands: Stands::Open,
             open: true,
             where_asked,
@@ -1014,6 +1018,7 @@ impl Record {
         first: NONE,
         last: NONE,
         within: 0,
+        after: NONE,
         stands: Stands::Open,
         open: true,
         where_asked: true,
