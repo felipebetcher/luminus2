@@ -28,7 +28,6 @@ is right at run time and that the text has no proof for.
 | B4 | A token at the name a slice gave, at the end of its cell | LUS2001, the same | probed: the content asked empty is not forgotten; kin to K2 | 1 or 2 files, 30 to 80 lines | needs reading | neither |
 | B5 | A range from an offset that is no 0, filled, then asked whole | LUS2001, the same | probed: the cut writes `truncated_difference(from, 0)` | 1 file, 10 to 30 lines | needs reading | neither |
 | B6 | A range that ends where the token ends only by arithmetic | LUS4001, another error (was LUS4008) | read: `sliced.rs`, `cut_by` leaves a piece of no cell | 2 or 3 files, 100 to 200 lines | needs a design | neither |
-| B8 | `decide(_)` whose `_` the type expected fixes | LUS2002, the same | read: `walk/entries.rs`, `sort_waits` | 1 or 2 files, 20 to 40 lines | the fix is known | neither |
 | B9 | A turn that ticks a log of the program's own monoid, then `spend` | LUS2001, the same | read in part: `log_entries.rs`, `as_join` | 2 or 3 files, unknown | needs a design | a cache: one term, two values by when it was evaluated |
 | B10 | Y with `h` a parameter of the scope | LUS3001, the same | read: `proof.rs`, `over_variable`, only for a binder the goal opens | 2 or 3 files, about 100 lines | needs a design | neither |
 | B12 | `#[log]` before a forward declaration | LUS9004, then LUS1007 resting on it | not read | unknown | needs reading | neither |
@@ -281,24 +280,6 @@ rest_named = function (n: Natural, at: Pointer(Array(u64, n)), i: Natural, m: Na
 whole_token = function (n: Natural, at: Pointer(Array(u64, n)), c: ghost Array(u64, n), tail: Access(at, c), i: Natural, inside: i < n) -> Unit {
     consume(at = at_offset(at, .Successor(i), count = truncated_difference(truncated_difference(n, i), 1)));   // LUS4001
     consume(at = at_offset(at, 0, count = .Successor(i)));
-    .()
-};
-```
-
-### B8. `decide(_)` whose `_` the type expected fixes
-
-LUS2002 at the `_`, where syntax.md, Unification, accepts it. Read: `P`
-is read where a type is written, and the type of a bare `_` is an
-unknown, so the walk keeps a `Step::Type` on that sort (`walk/entries.rs`,
-`sort_waits`) and `decide` waits on its placeholder. The comparison that
-fixes `P` solves the placeholder, but the step waits on the sort, which
-nothing solves, and is not taken up. The fix is known: the step waits on
-what the placeholder's solution fixes. `operators/decide_fixed_later.lus`
-leaves `P` out of a call instead, whose sort is known.
-
-```
-f = function () -> Unit {
-    c: Decision(Natural.Zero == .Zero) = decide(_);         // LUS2002
     .()
 };
 ```

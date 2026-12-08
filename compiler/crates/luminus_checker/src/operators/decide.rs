@@ -2,7 +2,8 @@
 //! decision the table gives for the head of `P`, written where no
 //! `decide` is in scope.
 //!
-//! `P` is read where a sort is expected, and its head is read before each
+//! `P` is read where a type is written (`entries.rs`, `written_type`), a
+//! `_` a type left to be found, and its head is read before each
 //! step of computing it: `Not(Q)` is `decide_not` of the decision of `Q`,
 //! but `Not(Equal(a, b))` at an integer type, the decision of its `!=`;
 //! the order of a number and `Equal` at a number are the decision the
@@ -37,7 +38,7 @@ use luminus_rules::{Expected, Nesting, Typed, Value};
 /// `decide(P)` at `node`, `P` written at `proposition`.
 pub(crate) fn decided(check: &mut Walking<'_>, node: Node, proposition: Node) -> Stopping<Typed> {
     let reading = check.typing().read_type();
-    let proposition = crate::walk::entries::type_form(check, proposition)?;
+    let proposition = crate::walk::entries::written_type(check, proposition)?;
     let proposition = reading.answer(&mut check.typing(), proposition)?;
     decided_of(check, node, proposition)
 }

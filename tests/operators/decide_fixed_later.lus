@@ -13,3 +13,18 @@ decided_nothing_fixes = ghost function () -> Unit {
     c = decide(chosen()); //~ ERROR LUS2002
     .()
 };
+// `decide(_)`: the `_` is a type left to be found, as anywhere a type is
+// written, fixed by the type expected of the call or by a later statement.
+hole_fixed_by_its_type = ghost function () -> Unit {
+    c: Decision(Natural.Zero == .Zero) = decide(_);
+    .()
+};
+hole_fixed_later = ghost function () -> Unit {
+    c = decide(_);
+    k: Decision(Natural.Zero == .Zero) = c;
+    .()
+};
+hole_nothing_fixes = ghost function () -> Unit {
+    c = decide(_); //~ ERROR LUS2002
+    .()
+};
