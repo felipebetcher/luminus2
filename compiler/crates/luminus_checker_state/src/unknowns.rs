@@ -84,6 +84,7 @@
 //! attempt.
 
 use luminus_rules::HoldsTyping;
+use luminus_rules::Reads as _;
 use luminus_rules::terms::{Class, Read as _, Unknown};
 use luminus_rules::{Comparison, KindQuestion, Owed, Refinement, Value, Woken};
 
@@ -630,17 +631,17 @@ impl Unknowns {
     }
 
     /// Each step not answered on the list of an unknown made since
-    /// `first` that stands for a value, with that unknown. O(those
+    /// `first`, with that unknown and whether it stands for a kind. O(those
     /// unknowns and their steps).
-    fn waiting_since(&self, first: usize) -> Vec<(Unknown, Place)> {
+    fn waiting_since(&self, first: usize) -> Vec<(Unknown, Place, bool)> {
         let mut out = Vec::new();
-        let values = self.entries.iter().skip(first);
-        for entry in values.filter(|entry| !matches!(entry.entry.role, Purpose::Kind)) {
+        for entry in self.entries.iter().skip(first) {
+            let of_a_kind = matches!(entry.entry.role, Purpose::Kind);
             let mut next = entry.waiting;
             while let Some(step) = next {
                 let waiting = &self.steps[step as usize];
                 if !matches!(waiting.what, Waits::Done) {
-                    out.push((entry.entry.unknown, waiting.place));
+                    out.push((entry.entry.unknown, waiting.place, of_a_kind));
                 }
                 next = waiting.next;
             }
@@ -879,24 +880,24 @@ pub fn failed_before<'s, C: crate::path_index::OnThePath<'s>>(
 /// each is lost, so each is a fault of the compiler, found where it
 /// stands and not later as another error: the elaboration zoo's
 /// `checkEverything` walks its postponed checks where a definition ends,
-/// and so does this, as a check. An entry of a kind is not read: its
-/// kind may be the least so far, which is no answer, and what reads it
-/// is owed to the end of the block (`luminus_rules_conversion`,
-/// `kinds.rs`, `kind_owed`), which a driver of the rules cannot tell
-/// from a final one. O(the woken, and the unknowns made since `first`
-/// with the steps on them).
+/// and so does this, as a check. An entry of a kind is given its value
+/// where its kind stands final (`Reads::kind_is_final`); at its least so
+/// far it is no answer, and what reads it is owed to the end of the
+/// block (`luminus_rules_conversion`, `kinds.rs`, `kind_owed`). O(the
+/// woken, and the unknowns made since `first` with the steps on them).
 pub fn woken_left(check: &mut Checker<'_>, first: usize) -> Vec<Place> {
     told(check);
     let unknowns = crate::checker::unknowns(check);
     let mut left = unknowns.woken_not_taken_up();
-    let waiting = unknowns.waiting_since(first);
-    let writer = check.rules.writer();
-    left.extend(
-        waiting
-            .into_iter()
-            .filter(|&(unknown, _)| writer.solution(unknown).is_some())
-            .map(|(_, place)| place),
-    );
+    for (unknown, place, of_a_kind) in unknowns.waiting_since(first) {
+        let given = match of_a_kind {
+            true => check.rules.kind_is_final(unknown),
+            false => check.rules.writer().solution(unknown).is_some(),
+        };
+        if given {
+            left.push(place);
+        }
+    }
     left
 }
 

@@ -1982,17 +1982,6 @@ answer read off a written form, a reader of the rules that says "no" of
 an unknown (106 marks of `as_it_stands`), or a walk that reads in
 another sequence than the text.
 
-## A step on a kind, not read where a definition ends
-
-Where a definition ends, a step woken that nothing took up is a fault
-(`luminus_checker_state`, `unknowns.rs`, `woken_left`): one left in a
-queue of what is woken, or one on the list of an unknown given its
-value. A step on the list of an entry of a kind is not read. Its kind
-may be the least so far, which is no answer, and what reads it is owed
-to the end of the block (`luminus_rules_conversion`, `kinds.rs`,
-`kind_owed`). The rules do not show a driver whether the kind is final,
-so a wake lost on a final kind is not found there.
-
 ## Readers of a wait on the claim that the way taken waits
 
 These read past a wait, and answer as if the step had not waited, on

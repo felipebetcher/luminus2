@@ -1058,6 +1058,10 @@ pub trait Reads<'s>: luminus_rules_typing::reads::TypingReads<'s> {
     ///
     /// As `Check::field_of`.
     fn field_of(&mut self, value: Value, field: u32) -> Result<Value, Wrong>;
+    /// Whether the entry of a kind stands at its final kind, which no
+    /// later member changes; not at its least so far, which is owed to
+    /// the end of the block, and not an entry of a kind not found. O(1).
+    fn kind_is_final(&mut self, unknown: Unknown) -> bool;
 }
 
 /// Each read of `Reads`, of the check a path reaches.
@@ -1116,6 +1120,18 @@ macro_rules! reads_of {
         fn field_of(&mut self, value: Value, field: u32) -> Result<Value, Wrong> {
             let $check = self;
             luminus_rules_typing::layer::HoldsTyping::typing($unique).field_of(value, field)
+        }
+        fn kind_is_final(&mut self, unknown: Unknown) -> bool {
+            let $check = self;
+            let mut converting =
+                luminus_rules_conversion::layer::HoldsConverting::converting($unique);
+            matches!(
+                luminus_rules_conversion::rules_only::KindsForRules::kind_standing(
+                    &mut converting,
+                    unknown,
+                ),
+                Some(luminus_values::value::Standing::Final(_))
+            )
         }
     };
 }
