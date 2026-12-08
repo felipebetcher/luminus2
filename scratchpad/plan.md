@@ -60,6 +60,14 @@ Decided by the owner:
 | C.2: module records | Not started. About 1,700 lines, each part in `scratchpad/cache/design.md`, 8, move 1: a record gives back the whole module a check makes. Waits for B.4: a record hits only while the crates the check links stand still, and B.3 and B.4 change `luminus_rules`. It serves first the backend's tests, which check the examples before they lower them (the examples alone: 24 s of the quick run, 9 s without `tagged.lus`). Sized again then, from the tables a module holds then | a quick run with nothing edited checks 0 modules |
 | C.3: interfaces, and the cut at a lemma's statement | Not started. About 250 lines, after C.2 | an edit of a library lemma's proof checks again about 2% of the run (64%) |
 
+## What a check costs
+
+Opened by the owner on 8 December, with the costliest program first.
+
+| Task | Size | Ends when |
+|---|---|---|
+| K.1: `examples/tagged.lus` read to where its cost goes (332.6 G instructions alone, 15 s of the 24 s the examples take in the quick run) | Not started. A reading with counts, in `scratchpad/costs/tagged.md`; a fix under about 150 lines that changes no answer lands with it | the document says what repeats, with its count, and the rows that follow with their sizes |
+
 ## What the compiler still gets wrong
 
 | Task | Size | Ends when |
