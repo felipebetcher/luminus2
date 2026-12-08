@@ -361,13 +361,16 @@ fn drain_since(check: &mut Walking<'_>, mark: usize) -> Ending<bool> {
     )
 }
 
-/// A part walked ends: what its walk woke since `mark` is taken up, held
-/// or not, as at the end of a statement, so whoever reads its value next
-/// reads no part of it still open that could go on. A `match` that read
-/// an operand still open would wait, and one taken up after the loop
-/// around it went on no longer stands in that loop.
-pub(crate) fn part_ends(check: &mut Walking<'_>, mark: usize) -> Ending<()> {
-    luminus_checker_asking::unify::at_an_end(check, |check| drain_since(check, mark).map(|_| ()))
+/// A part walked ends: every step woken is taken up, held or not, as at
+/// the end of a statement, so whoever reads its value next reads no part
+/// of it still open that could go on. A `match` that read an operand
+/// still open would wait, and one taken up after the loop around it went
+/// on no longer stands in that loop. What woke before the part is taken
+/// too, each step in its turn by its key in the order written
+/// (`unknowns::drain_since`), and none below the floor of the innermost
+/// attempt, which keeps what woke before it for the end outside it.
+pub(crate) fn part_ends(check: &mut Walking<'_>) -> Ending<()> {
+    luminus_checker_asking::unify::at_an_end(check, drain)
 }
 
 /// Takes up a walk: its step goes on where it stood, or what it chose at

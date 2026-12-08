@@ -153,7 +153,6 @@ pub(super) fn decide(check: &mut Walking<'_>, head: usize) -> Stopping<()> {
     }
     // What the solutions wake, the calls first, is taken up here, held or
     // not, before the join point's function ends.
-    let woken = luminus_checker_state::unknowns::woken_so_far(&mut check.checker);
     let unsolved = applied(&mut check.asking(), head, &choices)?;
     if !unsolved.is_empty() {
         return Err(luminus_rules::Wrong::malformed().into());
@@ -165,7 +164,7 @@ pub(super) fn decide(check: &mut Walking<'_>, head: usize) -> Stopping<()> {
             luminus_checker_asking::heads::Change::Decided(at.decided.replace(choices)),
         )
     });
-    crate::walk::steps::part_ends(check, woken)?;
+    crate::walk::steps::part_ends(check)?;
     Ok(())
 }
 

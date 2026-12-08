@@ -64,7 +64,10 @@
 //! made. A step's place in that order is its key (`before`): the steps being
 //! taken up where it was made, outermost first, then its number, the
 //! order it was made in its statement. A drain takes, among the steps it
-//! may take, the one of least key, whichever queue holds it. It cannot
+//! may take, the one of least key, whichever queue holds it. Inside a step
+//! being taken up it takes none written after that step unless made
+//! inside it (`stands_here`): that one waits until the step is done, so
+//! a part's end inside a step reads nothing written after it. It cannot
 //! take a step of a crate above, so a step it takes while one of lesser
 //! key waits in another queue is taken out of its turn: the stack of the
 //! steps being taken up counts those (`out_of_turn`), and a reader that
@@ -512,7 +515,8 @@ impl Unknowns {
     }
 
     /// The next step woken since `mark` that `by` takes up, of its own
-    /// queue or of one below, above the floor of the innermost attempt:
+    /// queue or of one below, above the floor of the innermost attempt,
+    /// that may be taken where the walk stands (`stands_here`):
     /// the one of least key (`before`), and whether no step waiting in any
     /// queue has a lesser one, so that it is taken in its turn.
     /// O(the steps woken and not taken up × the depth of the steps taken
@@ -527,7 +531,7 @@ impl Unknowns {
                 if least.is_none_or(|other| self.before(step, other)) {
                     least = Some(step);
                 }
-                let may = queue <= by as usize && at >= from;
+                let may = queue <= by as usize && at >= from && self.stands_here(step);
                 if may && best.is_none_or(|(_, _, other)| self.before(step, other)) {
                     best = Some((queue, at, step));
                 }
@@ -536,6 +540,28 @@ impl Unknowns {
         let (queue, at, step) = best?;
         self.ready[queue].remove(at);
         Some((step, least == Some(step)))
+    }
+
+    /// Whether step `step` may be taken where the walk stands: no step is
+    /// being taken up, or it stands before the innermost one, or it was
+    /// made inside it. One written after waits until that step is done,
+    /// so a part's end inside a step reads nothing written after the step.
+    /// O(the depth of the chains).
+    fn stands_here(&self, step: u32) -> bool {
+        let Some(&current) = self.taking_up.last() else {
+            return true;
+        };
+        if !self.before(current, step) {
+            return true;
+        }
+        let mut chain = self.steps[step as usize].under;
+        while let Some(under) = chain {
+            if under == current {
+                return true;
+            }
+            chain = self.steps[under as usize].under;
+        }
+        false
     }
 
     /// Whether step `a` stands before step `b` in the order written: their

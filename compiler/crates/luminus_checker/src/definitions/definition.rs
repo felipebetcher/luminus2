@@ -415,12 +415,11 @@ fn definition_of<'s>(
             check,
             (&subject, Some(found.type_())),
             |check| {
-                let mark = luminus_checker_state::unknowns::woken_so_far(&mut check.checker);
                 let typed = infer(check, value)?;
                 // The type found solves the unknown, and what waited on it
                 // is taken up.
                 let typed = checked(&mut check.tokens(), value, typed, found)?;
-                crate::walk::steps::part_ends(check, mark)?;
+                crate::walk::steps::part_ends(check)?;
                 Ok::<_, Stop>(typed)
             },
             |typed| typed,

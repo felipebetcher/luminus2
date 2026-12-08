@@ -93,9 +93,8 @@ pub(crate) fn infer_meeting<'s>(
     stand_at(check.tokens().checker, at_node(node));
     luminus_rules::Typing::part(check, |check| {
         check.nested(|check| {
-            let mark = luminus_checker_state::unknowns::woken_so_far(&mut check.checker);
             let typed = infer_form(check, node, result)?;
-            crate::walk::steps::part_ends(check, mark)?;
+            crate::walk::steps::part_ends(check)?;
             Ok(typed)
         })
     })
@@ -111,9 +110,8 @@ pub(crate) fn check_against<'s>(
     stand_at(check.tokens().checker, at_node(node));
     luminus_rules::Typing::part(check, |check| {
         check.nested(|check| {
-            let mark = luminus_checker_state::unknowns::woken_so_far(&mut check.checker);
             let typed = check_form(check, node, expected)?;
-            crate::walk::steps::part_ends(check, mark)?;
+            crate::walk::steps::part_ends(check)?;
             Ok(typed)
         })
     })
