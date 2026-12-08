@@ -62,9 +62,8 @@
 //! file
 
 use luminus_checker::check_block;
-use luminus_copies::{Copies, Copy, Implementation};
+use luminus_copies::Copies;
 use luminus_diagnostics::{Code, Diagnostic, File, Location, Message, Severity, Value};
-use luminus_names::outside::implementation;
 use luminus_names::{
     Below, Failure, Gives, Header, Module, Names, Program, Stands, blocks, written,
 };
@@ -76,7 +75,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 use crate::Sources;
 use crate::order::{Order, order};
 use crate::parallel::in_order;
-use luminus_structures::{Id, Map, Set};
+use crate::walk_of_build;
+pub(crate) use crate::walk_of_build::Build;
+use luminus_structures::{Map, Set};
 
 /// What could not be checked: a definition, behind the name of its
 /// module, and the first name it mentions that has no type; or a module
@@ -108,17 +109,6 @@ pub struct Report {
     /// What the backend lowers a build from, where its root module's
     /// `main` stood.
     build: Option<Build>,
-}
-
-/// What the backend lowers a build from: its erased copies, the copy of
-/// `main`, and how each declared function the copies call runs, by its
-/// id (`luminus_names`, `outside.rs`, `implementation`), with the file
-/// of `main`.
-pub(crate) struct Build {
-    pub(crate) copies: Arc<Copies>,
-    pub(crate) main: Option<Id<Copy>>,
-    pub(crate) implementations: Vec<Option<Implementation>>,
-    pub(crate) file: File,
 }
 
 /// The blocks the check of a file froze, in the order of the file: each
@@ -688,34 +678,9 @@ impl Run {
         report.build = self.order.files.iter().find_map(|&file| {
             let copies = self.found[file.index()].copies.take()?;
             let module = self.modules[file.index()].as_ref()?;
-            Some(built(copies, module, &self.program, file))
+            Some(walk_of_build::built(copies, module, &self.program, file))
         });
         report
-    }
-}
-
-/// What the backend lowers a build from: the copy of `main`, the one
-/// whose member the root module names `main`, and how each declared
-/// function the copies call runs. O(the copies and the declared
-/// functions).
-fn built(copies: Arc<Copies>, root: &Module, program: &Program, file: File) -> Build {
-    let names = root.names();
-    let main = copies.each_copy().find_map(|(id, copy)| {
-        let owner = copy.owner()?;
-        let (_, name) = names.written(owner.block.as_ref()?, owner.member)?;
-        (name == luminus_checker::MAIN).then_some(id)
-    });
-    let implementations = (0..copies.declared_count())
-        .map(|index| {
-            let owner = &copies.declared(Id::from_index(index)).owner;
-            implementation(names, program, owner.block.as_ref()?, owner.member)
-        })
-        .collect();
-    Build {
-        copies,
-        main,
-        implementations,
-        file,
     }
 }
 
@@ -948,7 +913,7 @@ fn run(sources: &Sources, admissions: &Admissions, base: &Base) -> Run {
             checking.of_roots.push(file);
         }
     };
-    let checking = in_order(
+    let mut checking = in_order(
         &waits_on,
         &rank,
         sources.threads(),
@@ -957,6 +922,49 @@ fn run(sources: &Sources, admissions: &Admissions, base: &Base) -> Run {
         work,
         done,
     );
+    // A build walks its copies once every file is checked, from the
+    // roots of its root module.
+    if let Some(&file) = files.iter().find(|file| sources.root_module(**file))
+        && let Some(module) = checking.modules[file.index()].clone()
+    {
+        let found = &mut checking.found[file.index()];
+        let failed: Vec<usize> = found
+            .failed
+            .iter()
+            .filter_map(|failed| failed.block)
+            .collect();
+        let statements: Vec<_> = sources.reduced(file).statements().collect();
+        let built = walk_of_build::walked(
+            &statements,
+            (&module, &checking.program),
+            admissions,
+            &failed,
+        );
+        let place = |place: luminus_names::Place| {
+            let written = place.written_in(&statements);
+            let bytes = bytes_of(written.statement, written.at);
+            Location {
+                file,
+                start: bytes.start,
+                end: bytes.end,
+            }
+        };
+        for diagnostic in built.diagnostics {
+            found.diagnostics.push(diagnostic.map_places(place));
+        }
+        // A C function a copy calls has a C type at the copy.
+        for symbol in built.symbols {
+            let Some(prototype) = symbol.prototype else {
+                continue;
+            };
+            found.symbols.push(Symbol {
+                symbol: symbol.symbol,
+                prototype,
+                place: place(symbol.place),
+            });
+        }
+        found.copies = built.copies;
+    }
     Run {
         diagnostics,
         not_checked,
@@ -1218,9 +1226,6 @@ fn check_file(
         );
         region = used;
         found.frozen.push(checked_block.block().cloned());
-        if let Some(copies) = &checked_block.copies {
-            found.copies = Some(Arc::clone(copies));
-        }
         let place = |place: luminus_names::Place| {
             let written = place.written_in(&statements);
             at(bytes_of(written.statement, written.at))

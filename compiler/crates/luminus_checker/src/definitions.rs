@@ -11,6 +11,7 @@
 //! Cost: none here; each module states the cost of its part.
 
 pub(crate) mod block;
+pub(crate) mod build;
 pub(crate) mod definition;
 pub(crate) mod expected_types;
 pub(crate) mod lifted;

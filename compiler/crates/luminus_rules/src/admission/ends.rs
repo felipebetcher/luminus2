@@ -699,11 +699,9 @@ impl<'s> Check<'s> {
         let copies = match grows {
             true => {
                 self.count_kept_mut().take_demanded();
-                self.count_kept_mut().take_main();
                 Ok(CopiesWalked {
                     stopped: Vec::new(),
                     crossed: Vec::new(),
-                    written: None,
                 })
             }
             false => self.copies_demanded(),
@@ -738,14 +736,6 @@ impl<'s> Judged<'s> {
     #[must_use]
     pub fn end(&self) -> &BlockEnd {
         &self.end
-    }
-
-    /// The copies a build wrote, from `main`, taken whole by whoever
-    /// hands them on: none where the block holds no `main` of a build, or
-    /// they were taken.
-    pub fn take_written(&mut self) -> Option<luminus_copies::Copies> {
-        let written = self.end.copies.as_mut().ok()?.written.take()?;
-        std::sync::Arc::into_inner(written)
     }
 
     /// Admits the block, frozen with the groups of `apart` set apart

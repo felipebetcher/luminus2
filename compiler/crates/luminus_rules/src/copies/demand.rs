@@ -1,11 +1,10 @@
 //! The copies a block demanded, walked each once in a check: a copy
-//! walked before answers as it did (`copies.rs`). Where the block holds
-//! `main` of a build, the walk of the build starts at its copy, and
-//! demands every definition that runs it reaches, each once: a callee
-//! with no instance binder as the copy whose every value is none, and a
-//! definition named as a value as a call of it would. That walk writes
-//! the copies it walks (`writing.rs`). A check that is no build walks
-//! only the copies the block demanded, and writes nothing.
+//! walked before answers as it did (`copies.rs`). A check walks only the
+//! copies the block demanded, and writes nothing; the walk of a build,
+//! which writes each copy it walks, is a step of its own once every block
+//! it reads stands (`build.rs`). What both walks ask of a copy is here:
+//! whether two are one, the id of one a build demands, and the frame of
+//! one written.
 //!
 //! Once a copy's body is written, so is its frame: the layout of each
 //! slot and of its result, laid out as `has_layout` lays it at the copy.
@@ -33,7 +32,6 @@ use luminus_copies::Node;
 use luminus_rules_block_in_work::run::{Refusal, Wrong};
 use luminus_rules_conversion::mentions::{Met, Walk};
 use luminus_rules_conversion::rules_only::MentionsForRules;
-use luminus_rules_conversion::undecided::Conversion;
 use luminus_rules_layout::Laying;
 use luminus_rules_layout::rules_only::LayoutForRules;
 use luminus_rules_typing::layer::HoldsTyping;
@@ -58,52 +56,45 @@ impl<'s> Check<'s> {
     /// At the bound of the check.
     pub(crate) fn copies_demanded(&mut self) -> Result<CopiesWalked, Wrong> {
         let demanded = self.count_kept_mut().take_demanded();
-        let main = self.count_kept_mut().take_main();
-        if demanded.is_empty() && main.is_none() {
-            return Ok(CopiesWalked {
-                stopped: Vec::new(),
-                crossed: Vec::new(),
-                written: None,
-            });
-        }
-        let layout = self.converting().layout_member()?;
-        let layout = layout
-            .map(|node| self.machine.member_at(&self.writer, node))
-            .transpose()?;
-        let mut copies = Copies::default();
         let mut stopped = Vec::new();
         let mut crossed = Vec::new();
+        if demanded.is_empty() {
+            return Ok(CopiesWalked { stopped, crossed });
+        }
+        let layout = self.layout_node()?;
+        let mut copies = Copies::default();
         for (copy, member, place) in demanded {
-            let copied = self.copied((layout, None), copy, &mut copies)?;
+            let copied = self.copied(layout, copy, &mut copies)?;
             crossed.extend(copied.crossed.into_iter().map(|each| (each, place)));
             if let Some((fails, _)) = copied.stopped {
                 stopped.push((fails, member, place));
             }
         }
-        // The build's walk demands more of a copy than a check's, so a
-        // copy walked by the one does not answer for the other.
-        let mut written = None;
-        if let Some((copy, member, place)) = main {
-            let mut writing = Writing::default();
-            let copied = self.copied((layout, Some(&mut writing)), copy, &mut Copies::default())?;
-            crossed.extend(copied.crossed.into_iter().map(|each| (each, place)));
-            if let Some((fails, _)) = copied.stopped {
-                stopped.push((fails, member, place));
-            }
-            written = Some(std::sync::Arc::new(writing.copies));
-        }
-        Ok(CopiesWalked {
-            stopped,
-            crossed,
-            written,
-        })
+        Ok(CopiesWalked { stopped, crossed })
+    }
+
+    /// The member `layout` of the run as the walk reads it, none where
+    /// the run has none, and no layout is asked.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub(super) fn layout_node(&mut self) -> Result<Option<RigidNode>, Wrong> {
+        let Some(node) = self.converting().layout_member()? else {
+            return Ok(None);
+        };
+        let layout = self.machine.member_at(&self.writer, node)?;
+        Ok(self
+            .converting()
+            .settled_head(layout)
+            .map_err(Refusal::where_nothing_waits)?
+            .member_applied(self.machine.region())
+            .map(|rigid| RigidNode::new(rigid.mention(), None)))
     }
 
     /// Walks a copy and every copy it demands, each once in a check; a
     /// copy walked before answers as it did. `layout` is the member
-    /// `layout`, none where the run has none, and no layout is asked;
-    /// `writing` is the build's, which walks from `main` and writes each
-    /// copy it walks, each found once where it is demanded.
+    /// `layout`, none where no layout is asked.
     ///
     /// # Errors
     ///
@@ -111,42 +102,21 @@ impl<'s> Check<'s> {
     // tidy(ends): each copy once in a check, by `walked_before`
     fn copied(
         &mut self,
-        (layout, mut writing): (Option<Value>, Option<&mut Writing>),
+        layout: Option<RigidNode>,
         copy: Copy,
         copies: &mut Copies,
     ) -> Result<Copied, Wrong> {
-        let layout = match layout {
-            Some(layout) => self
-                .converting()
-                .settled_head(layout)
-                .map_err(Refusal::where_nothing_waits)?
-                .member_applied(self.machine.region())
-                .map(|rigid| RigidNode::new(rigid.mention(), None)),
-            None => None,
-        };
         let mut crossed = Vec::new();
-        let written = match writing.as_deref_mut() {
-            Some(writing) => {
-                let owner = self.owner(copy.mention.global());
-                let key = self.copy_key(&copy)?;
-                Some(writing.declare((copy.clone(), key), owner))
-            }
-            None => None,
-        };
         // What stops a function written in a body is said of the member
         // whose walk demanded it.
         let mut member = copy.mention.global().member();
-        let mut work = vec![Waiting::Member(copy, written)];
+        let mut work = vec![Waiting::Member(copy, None)];
         while let Some(waiting) = work.pop() {
             let copy = match waiting {
-                Waiting::Member(copy, written) => (copy, written),
+                Waiting::Member(copy, _) => copy,
                 Waiting::Function(closure, id) => {
-                    let walked = self.walk_function(
-                        (layout, writing.as_deref_mut()),
-                        (closure, id),
-                        &mut work,
-                        &mut crossed,
-                    );
+                    let walked =
+                        self.walk_function((layout, None), (closure, id), &mut work, &mut crossed);
                     if let Some(fails) = Self::fails_of(walked)? {
                         return Ok(Copied {
                             stopped: Some((fails, member)),
@@ -156,15 +126,8 @@ impl<'s> Check<'s> {
                     continue;
                 }
             };
-            let (copy, written) = copy;
-            // A build finds each copy once where it demands it.
-            let key = match writing {
-                Some(_) => None,
-                None => self.copy_key(&copy)?,
-            };
-            if writing.is_none()
-                && let Some(stopped) = self.walked_before((&copy, key), copies)?
-            {
+            let key = self.copy_key(&copy)?;
+            if let Some(stopped) = self.walked_before((&copy, key), copies)? {
                 match stopped {
                     Some(fails) => {
                         return Ok(Copied {
@@ -176,12 +139,7 @@ impl<'s> Check<'s> {
                 }
             }
             member = copy.mention.global().member();
-            let walked = self.walk_copy(
-                (layout, writing.as_deref_mut()),
-                (&copy, written),
-                &mut work,
-                &mut crossed,
-            );
+            let walked = self.walk_copy((layout, None), (&copy, None), &mut work, &mut crossed);
             let fails = Self::fails_of(walked)?;
             copies.walked.push((copy, key, fails));
             if let Some(fails) = fails {
@@ -198,7 +156,9 @@ impl<'s> Check<'s> {
     }
 
     /// What stops a copy, from what its walk gave.
-    fn fails_of(walked: Result<Option<CopyFails>, Refusal>) -> Result<Option<CopyFails>, Wrong> {
+    pub(super) fn fails_of(
+        walked: Result<Option<CopyFails>, Refusal>,
+    ) -> Result<Option<CopyFails>, Wrong> {
         match walked {
             Ok(fails) => Ok(fails),
             Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong),
@@ -234,21 +194,21 @@ impl<'s> Check<'s> {
         (left, left_key): (&Copy, Option<Term>),
         (right, right_key): (&Copy, Option<Term>),
     ) -> Result<bool, Wrong> {
+        // One member, whichever reading of its block reached it.
         let (one, other) = (left.mention.global(), right.mention.global());
-        if one.source() != other.source()
-            || one.member() != other.member()
-            || left.values.len() != right.values.len()
-        {
+        if !self.machine.same_global(one, other) || left.values.len() != right.values.len() {
             return Ok(false);
         }
         if let (Some(left), Some(right)) = (left_key, right_key) {
             return Ok(left == right);
         }
+        // A copy is code, which holds no level: two values one but for
+        // the levels of their readings are one.
         for (left, right) in left.values.iter().zip(&right.values) {
             match (left, right) {
                 (None, None) => {}
                 (Some(left), Some(right)) => {
-                    if self.converting().conversion(*left, *right)? != Conversion::Equal {
+                    if !self.converting().converts_levels_aside(*left, *right)? {
                         return Ok(false);
                     }
                 }
@@ -330,7 +290,8 @@ impl<'s> Check<'s> {
     ) -> Result<Id<luminus_copies::Copy>, Wrong> {
         for index in 0..writing.functions_written().len() {
             let (declared, id) = writing.functions_written()[index];
-            if self.converting().conversion(declared, closure)? == Conversion::Equal {
+            // Code holds no level (`same_copy`).
+            if self.converting().converts_levels_aside(declared, closure)? {
                 return Ok(id);
             }
         }

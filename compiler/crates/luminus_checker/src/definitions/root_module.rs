@@ -90,9 +90,10 @@ fn typed(check: &mut Asking<'_, '_>, member: Member, at: At) -> Stopping<()> {
     };
     let environment = check.checker.rules.writer().environment_now();
     let type_ = check.checker.rules.evaluate(type_, environment)?;
-    // The rule of `main` is the rules' (`Check::main_of_build`), and
-    // the walk of the build's copies starts there.
-    match check.typing().main_of_build(member, type_) {
+    // The rule of `main` is the rules' (`Check::main_fits`); the walk of
+    // the build's copies starts there once its block stands
+    // (`build.rs`).
+    match check.typing().main_fits(type_) {
         Ok(()) => {}
         Err(luminus_rules::Refusal::Wrong(luminus_rules::Wrong::WrongMain)) => {
             let place = check.checker.here.place(at);

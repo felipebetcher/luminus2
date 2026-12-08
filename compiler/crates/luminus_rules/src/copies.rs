@@ -54,8 +54,10 @@
 //! stopped: rustc notes "the above error was encountered while
 //! instantiating" at the use that chose the arguments.
 //!
-//! The walk of a build writes each copy it walks, in the same loop: each
-//! part carries the node it fills (`writing.rs`). Each slot keeps its
+//! The walk of a build starts at its roots once every block they read
+//! stood, in a check of its own (`build.rs`), and writes each copy it
+//! walks, in the same loop: each part carries the node it fills
+//! (`writing.rs`). Each slot keeps its
 //! type, and once the body is written the layout of each, and of the
 //! result, is written once by its shape in the layouts of the build,
 //! laid out as `has_layout` lays it out at the copy.
@@ -70,12 +72,14 @@
 //! copies of its member so far. Space: the copies and their values, and
 //! one entry of the work list for each part waiting to be walked.
 
+mod build;
 mod cases;
 mod cycles;
 mod demand;
 mod walk;
 mod writing;
 
+pub use build::{BuildStopped, BuildWalked, Root};
 pub use cycles::Cycles;
 
 use crate::admission::check::Check;
@@ -150,9 +154,6 @@ pub struct CopiesWalked {
     /// Each declared function a copy calls, with the place of the call
     /// that demanded the first copy of its chain.
     pub crossed: Vec<(Crossed, Spot)>,
-    /// The copies a build wrote, from `main`; none in a check that is no
-    /// build.
-    pub(crate) written: Option<std::sync::Arc<luminus_copies::Copies>>,
 }
 
 /// The copies a check walked, each once, with what stopped it.

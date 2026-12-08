@@ -14,6 +14,7 @@ mod order;
 mod parallel;
 mod sources;
 mod target;
+mod walk_of_build;
 
 pub use build::{NotBuilt, executable};
 pub use check::{Base, Frozen, NotChecked, Report, check, check_syntax, check_with};

@@ -1,0 +1,15 @@
+//~ BUILD
+//~ RULE compilation.md#symbols
+// `main` and the symbol `twice` both call `kept`: the build walks its copy
+// once, from `main`, the first root, and `twice` reads the copy walked
+// then.
+(Effects, puts) = std.effects;
+
+kept = function (n: u64) -> u64 { n };
+
+public twice = function (n: u64) -> u64 { kept(n = kept(n = n)) };
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
+    two = kept(n = 2);
+    puts(text = "two");
+};

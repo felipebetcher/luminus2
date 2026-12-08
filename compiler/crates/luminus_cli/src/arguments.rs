@@ -57,8 +57,9 @@ dump core
         name, every argument, every constructor with its type
 dump copies
         checks FILE as `build` does, and writes the copies the build
-        runs from `main`, with only what runs left in them, and the
-        declared functions they call with their C prototypes
+        runs from `main` and the symbols of FILE, with only what runs
+        left in them, and the declared functions they call with their
+        C prototypes
 dump code
         checks FILE as `build` does, and writes the program the copies
         lower to, in the code form between the copies and LLVM

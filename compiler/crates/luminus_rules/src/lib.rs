@@ -41,11 +41,11 @@ pub use admission::ends::{
     BlockEnd, ErrorsSaid, ErrorsSaidMark, Frozen, Judged, MemberEnd, MemberEnded, MemberOwed,
     Reads, StatementEnded,
 };
-pub use copies::{CopiesWalked, CopyFails, Crossed, Cycles};
+pub use copies::{BuildStopped, BuildWalked, CopiesWalked, CopyFails, Crossed, Cycles, Root};
 pub use crossing::{Crossing, CrossingRefused, Place, refusals};
 pub use declaring::{ExternalStated, ExternalWritten, WrittenRefused};
 pub use evaluate::Arm;
-pub use luminus_copies::Prototype;
+pub use luminus_copies::{Copies, Prototype};
 pub use luminus_rules_block_in_work::builder::Fresh;
 pub use luminus_rules_block_in_work::builder::{FailedMember, NotFrozen, Writer};
 pub use luminus_rules_block_in_work::certificate::{Reach, Unrefuted, reach, refutes};

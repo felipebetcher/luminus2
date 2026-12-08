@@ -482,6 +482,44 @@ fn dump_copies_walks_one_copy_for_each_instance() {
 }
 
 #[test]
+fn a_build_walks_each_copy_once_from_every_root() {
+    // `main` and the symbol `twice` both reach `kept`: one walk, one set
+    // of copies, so `kept` is one copy, walked by `main`, the first root.
+    let (status, written) = run(
+        &["dump", "copies"],
+        &[],
+        "constants/roots_share_one_copy.lus",
+    );
+    assert_eq!(status, 0, "{written}");
+    let copies: Vec<&str> = written
+        .lines()
+        .filter(|line| line.starts_with("copy #"))
+        .collect();
+    assert_eq!(copies.len(), 3, "{written}");
+    for name in [" main:", " kept:", " twice:"] {
+        let walked = copies.iter().filter(|line| line.contains(name)).count();
+        assert_eq!(walked, 1, "{name} in {written}");
+    }
+}
+
+#[test]
+fn a_build_says_a_copy_that_stops_at_the_root_that_reached_it() {
+    // Only the build walks the copy of `helper`, from the symbol `named`:
+    // it is said at `named`, naming the root and the copy. A check that is
+    // no build walks no copy of it.
+    let program = "constants/root_reaches_a_copy_with_no_layout.lus";
+    let (status, written) = run(&["dump", "copies"], &[], program);
+    assert_eq!(status, 1, "{written}");
+    assert!(
+        written.contains("the copy of `helper` that the build reaches from `named`"),
+        "{written}"
+    );
+    assert_eq!(written.matches("error[LUS6002]").count(), 1, "{written}");
+    let (status, written) = check(&[], program);
+    assert_eq!(status, 0, "{written}");
+}
+
+#[test]
 fn dump_copies_writes_data_symbols_and_constants() {
     // A cell of static memory is a data symbol, its address `&counter`,
     // with the value it starts with; an array the checker computed is its

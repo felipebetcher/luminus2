@@ -357,23 +357,6 @@ impl Copies {
         Magnitude { first, count }
     }
 
-    /// Names anew the owner of each copy, declared function and data
-    /// symbol: the
-    /// block whose end walked them is none in them until it is frozen.
-    pub fn rename_owners(&mut self, mut rename: impl FnMut(&mut Owner)) {
-        for index in 0..self.copies.len() {
-            if let Some(owner) = &mut self.copies[Id::<Copy>::from_index(index)].owner {
-                rename(owner);
-            }
-        }
-        for index in 0..self.declared.len() {
-            rename(&mut self.declared[Id::<Declared>::from_index(index)].owner);
-        }
-        for index in 0..self.data.len() {
-            rename(&mut self.data[Id::<Data>::from_index(index)].owner);
-        }
-    }
-
     #[must_use]
     pub fn copy(&self, copy: Id<Copy>) -> &Copy {
         &self.copies[copy]

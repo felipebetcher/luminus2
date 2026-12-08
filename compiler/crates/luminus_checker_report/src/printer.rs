@@ -1251,31 +1251,43 @@ impl<'r, 's> Spelling<'r, 's> {
     }
 
     /// How a member that is no constructor is written where the walk
-    /// stands: a name of the file or of a module it binds, or the name
-    /// in its module behind the module's whole path.
+    /// stands (`written_member`).
     fn member(&self, block: Option<&Arc<Block>>, member: Member) -> String {
-        let Some(block) = block else {
-            return self
-                .members
-                .own()
-                .iter()
-                .filter(|(_, own)| own.member == Some(member))
-                .map(|(name, _)| *name)
-                .min_by_key(|name| (name.len(), *name))
-                .unwrap_or("_")
-                .to_owned();
-        };
-        if let Some((_, written)) = self.members.names().written(block, member) {
-            return written.to_owned();
-        }
-        if let Some(module) = self.members.home(Some(block))
-            && let Some((luminus_names::names::Reach::Own, name)) =
-                module.names().written(block, member)
-        {
-            return format!("{}.{name}", module.name());
-        }
-        "_".to_owned()
+        written_member(self.members, block, member)
     }
+}
+
+/// How a member that is no constructor is written in the file of the
+/// check: a name of the file or of a module it binds, or the name in its
+/// module behind the module's whole path; `_` where none names it. A
+/// member of the block in work, which `block` is none for, by its
+/// shortest own name. O(the own names) for the block in work, O(1)
+/// expected for another.
+pub(crate) fn written_member(
+    members: &luminus_checker_state::members::Members<'_>,
+    block: Option<&Arc<Block>>,
+    member: Member,
+) -> String {
+    let Some(block) = block else {
+        return members
+            .own()
+            .iter()
+            .filter(|(_, own)| own.member == Some(member))
+            .map(|(name, _)| *name)
+            .min_by_key(|name| (name.len(), *name))
+            .unwrap_or("_")
+            .to_owned();
+    };
+    if let Some((_, written)) = members.names().written(block, member) {
+        return written.to_owned();
+    }
+    if let Some(module) = members.home(Some(block))
+        && let Some((luminus_names::names::Reach::Own, name)) =
+            module.names().written(block, member)
+    {
+        return format!("{}.{name}", module.name());
+    }
+    "_".to_owned()
 }
 
 impl Naming for Spelling<'_, '_> {

@@ -1379,7 +1379,16 @@ layout for each binder that runs, what crosses to C, and no binder
 erased that runs. What stops one is said at the call that chose the
 values. No walk meets a cycle that grows: an instance argument that
 grows around a cycle of calls is refused first (LUS6004), by the graph
-of ECMA-335 II.9.2 over instance binders.
+of ECMA-335 II.9.2 over instance binders. A build walks its copies
+again, and writes them, in a step of its own once every file of the
+run is checked (`luminus_checker`, `build.rs`): a check over an empty
+block, from the roots of the root module, `main` and its symbols, with
+one work list and one set of copies, so each copy is walked once by
+the first root that reaches it, as rustc collects its mono items from
+its roots against one set of those visited. What stops a copy there
+is said at the root that reached it, naming the copy. Two copies are
+one by their member and their values, which no level of a reading
+tells apart: code holds no level.
 
 A declared function computes where its result names its value: an
 integer of a fixed type and an equation of its number at a closed

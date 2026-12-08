@@ -322,8 +322,6 @@ pub struct CheckedBlock {
     /// The operations of numbers the block read first in its file and the
     /// modules below it (`NumberOperation`).
     pub operations: Vec<NumberOperation>,
-    /// The erased copies of a build, where the block holds its `main`.
-    pub copies: Option<Arc<luminus_copies::Copies>>,
 }
 
 /// Whether a block stood, with its block.
@@ -374,6 +372,14 @@ pub struct Named {
     pub statement: u32,
     public: bool,
     pub stands: Stands,
+}
+
+impl Named {
+    /// Whether another module may read the name.
+    #[must_use]
+    pub fn public(&self) -> bool {
+        self.public
+    }
 }
 
 /// What a file is in its run, said by whoever orders the run.

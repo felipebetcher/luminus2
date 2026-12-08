@@ -34,10 +34,14 @@
 //! only there is a token of one of these types taken with nothing
 //! written.
 //!
-//! **Where a build starts.** `main` of a build is a copy with no value,
-//! demanded where its type is decided (`main_of_build`): the walk of the
-//! build's copies starts there when its block ends (`luminus_rules`,
-//! `copies/`).
+//! **Where a build starts** (`language/compilation.md`, Symbols): at its
+//! roots, `main` and each symbol of the root module, a `public`
+//! definition that runs with no `Type` binder or key, or the definition
+//! such a function its value names, as an alias. Each is a copy whose
+//! every binder has no value (`root_of_build`), from which the build
+//! walks its copies once every block they read stands (`luminus_rules`,
+//! `copies/build.rs`). Which definitions are `main` and `public` the
+//! checker says, which reads the module; the rule says which is a root.
 //!
 //! Each type is read by the known name the library states of it
 //! (`Known::Effects`, `Event`, `Exited`, `Result`, `List`), whose shape
@@ -49,13 +53,16 @@
 //! each declared address with those before it. Space: the telescopes and
 //! the addresses.
 
+use luminus_rules_conversion::checked::ComputedArgument;
 use luminus_rules_conversion::layer::HoldsConverting;
+use luminus_rules_conversion::rules_only::CheckedForRules;
 use luminus_rules_conversion::rules_only::KnownForRules;
 use luminus_rules_conversion::rules_only::QuestionsForRules;
+use luminus_rules_conversion::rules_only::TelescopeForRules;
 use luminus_rules_use_count::layer::{HoldsCountKept, ReadsCountKept};
 use luminus_rules_use_count::replay::compiled::Copy;
 use luminus_rules_use_count::rules_only::LogReadsForRules;
-use luminus_terms::{Kind, Known, Member, Target};
+use luminus_terms::{Kind, Known};
 use luminus_values::enumerations::BoundForm;
 
 use crate::kernel::layer::Typing;
@@ -99,29 +106,67 @@ impl Typing<'_, '_> {
         }
     }
 
-    /// `main` of a build, a member of the block in work, of this type:
-    /// its type is one of the three, and its copy, whose binders have no
-    /// value, is demanded at the place the count stands, for the walk of
-    /// the build's copies where the block ends.
+    /// The copy a root of a build starts at, a member of a block that
+    /// stood: for `main`, its copy whose every binder has no value; for a
+    /// `public` definition, the same where it is a symbol, a function that
+    /// runs and whose every binder is held, which no `Type` binder or key
+    /// is, read through each alias its value names. None for any other,
+    /// which is no root. O(the aliases followed, and the binders of the
+    /// root).
     ///
     /// # Errors
     ///
-    /// `WrongMain` where its type is none of the three, and the bound of
-    /// the check.
-    pub fn main_of_build(&mut self, member: Member, type_: Value) -> Rule<()> {
-        self.main_fits(type_)?;
-        let root = self.machine.root();
-        let global = self.machine.resolve(self.writer, root, Target::Own(member));
-        let mention = self.machine.by_rule(global)?;
-        let binders = self.converting().telescope(type_)?.count();
-        let copy = Copy {
-            mention,
-            values: vec![None; binders as usize],
+    /// The bound of the check.
+    pub fn root_of_build(&mut self, global: Global, main: bool) -> Rule<Option<Copy>> {
+        let mut mention = self.machine.by_rule(global)?;
+        // An alias names its symbol: each step reads a definition that
+        // stood, and no definition names itself.
+        if !main {
+            loop {
+                let Some((_, body)) = self
+                    .machine
+                    .declaration(self.writer, mention.global())
+                    .and_then(luminus_terms::Declaration::definition)
+                else {
+                    return Ok(None);
+                };
+                let form = self.machine.form(self.writer, mention.reading(), body);
+                if form.function().is_some() {
+                    break;
+                }
+                let Some((target, site)) = form.mention() else {
+                    return Ok(None);
+                };
+                mention = self
+                    .machine
+                    .mention_of(self.writer, mention.reading(), target, site)?;
+            }
+        }
+        let type_ = self.machine.declared_type(self.writer, mention)?;
+        let Some(closure) = self.converting().settled_head(type_)?.function_type() else {
+            return Ok(None);
         };
-        let place = self.count_kept().count_place();
-        self.count_kept_mut()
-            .demand_main((copy, Some(member), place));
-        Ok(())
+        let mut telescope = self.converting().telescope_of(closure)?;
+        if !main {
+            if telescope.kind() != Some(Kind::Runs) {
+                return Ok(None);
+            }
+            while telescope.given() < telescope.count() {
+                let binder = self.converting().next_binder(&telescope)?;
+                let type_ = self.converting().parameter(&telescope)?;
+                let computed =
+                    self.converting()
+                        .computed_argument(telescope.kind(), &binder, type_)?;
+                if computed != ComputedArgument::Held {
+                    return Ok(None);
+                }
+                self.converting().bind(&mut telescope)?;
+            }
+        }
+        Ok(Some(Copy {
+            mention,
+            values: vec![None; telescope.count() as usize],
+        }))
     }
 
     /// Where a type is one of the three of `main`, the first thread its
