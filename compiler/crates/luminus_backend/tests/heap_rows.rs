@@ -123,6 +123,7 @@ fn program() -> luminus_backend::code::Program {
             &[TypeArgument {
                 binder: 0,
                 layout: Some(cell),
+                held: Vec::new(),
             }],
         )
     };

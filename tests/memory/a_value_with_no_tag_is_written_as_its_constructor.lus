@@ -1,0 +1,19 @@
+// A value of a type with no tag is written to its cell as the record of
+// the one constructor its indices leave, and read back from it.
+//~ RULE compilation.md#layout
+(Effects, puts) = std.effects;
+
+Pair = type (on: Bool) { Both(x: u8, y: u32): Self(.Yes), Neither: Self(.No) };
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
+    held: Pair(.Yes) = .Both(x = 7, y = 9);
+    seen = held.pointer.dereference;
+    match seen {
+        .Both(x, y) {
+            match y == 9 {
+                .Yes { puts(text = "both"); } //~ PRINTS both
+                .No { puts(text = "wrong"); }
+            }
+        }
+    }
+};

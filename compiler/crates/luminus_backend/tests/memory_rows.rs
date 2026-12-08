@@ -13,7 +13,7 @@
 //! of its constructors; one of the niche shape, its held constructor and
 //! each other, and `Option` of an address, whose `.None` is the null
 //! address. A variant with no tag is read and taken apart by its one
-//! constructor; its write waits on which constructor a copy holds. The
+//! constructor, and written as the constructor its copy says it holds. The
 //! accesses of `Unaligned` fields are at alignment 1. A write through a
 //! layout planted wrong is seen to fail. The lanes of a vector loaded
 //! and stored by `simd.lus` move the cells C's `memcpy` does.
@@ -362,6 +362,7 @@ fn program(
             [TypeArgument {
                 binder: 0,
                 layout: Some(layout),
+                held: Vec::new(),
             }]
         };
         let (read, write) = if check.at_index {
@@ -546,10 +547,9 @@ fn an_unaligned_field_is_accessed_at_alignment_one() {
     }
 }
 
-/// A value with no tag is not written: which constructor it holds, the
-/// copies do not say.
-#[test]
-fn a_write_of_a_value_with_no_tag_waits() {
+/// A write of a value with no tag at a type whose copy says which
+/// constructor it holds, and at one whose copy does not.
+fn untagged_write(held: Vec<u32>) -> Result<luminus_backend::code::Program, NotLowered> {
     let mut written = Written::new();
     let layouts = layouts(&mut written);
     let write = written.typed(
@@ -563,6 +563,7 @@ fn a_write_of_a_value_with_no_tag_waits() {
         &[TypeArgument {
             binder: 0,
             layout: Some(layouts.untagged),
+            held,
         }],
     );
     let symbol = Some(luminus_copies::Implementation::Symbol(
@@ -581,10 +582,27 @@ fn a_write_of_a_value_with_no_tag_waits() {
     });
     let erased = [written.erased(), written.erased()];
     let call = written.call(write, &[erased[0], address, erased[1], value]);
-    let refused = written
-        .framed(&[(None, call)], 0, None)
-        .err()
-        .expect("refused");
+    written.framed(&[(None, call)], 0, None)
+}
+
+/// A value with no tag is written as the record of the constructor its
+/// copy says it holds, as C's `u.x = 3` of the union stores its four
+/// bytes and no other; where the copy does not say, the write waits.
+#[test]
+fn a_value_with_no_tag_is_written_as_the_constructor_it_holds() {
+    let program = untagged_write(vec![0]).expect("lowered");
+    let host = luminus_target::Target::host().unwrap_or(luminus_target::Target::ALL[0]);
+    let text = luminus_backend::llvm::llvm_text(&program, host).expect("emitted");
+    let stores: Vec<&str> = text
+        .lines()
+        .filter(|line| line.trim_start().starts_with("store "))
+        .collect();
+    assert_eq!(stores.len(), 1, "{text}");
+    assert!(
+        stores[0].trim_start().starts_with("store i32 3, ptr"),
+        "{text}"
+    );
+    let refused = untagged_write(Vec::new()).err().expect("refused");
     assert!(
         matches!(
             refused,

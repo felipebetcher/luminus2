@@ -8,7 +8,7 @@ use crate::code::MachineType;
 use crate::code::declarations::{Function, Symbol};
 use crate::code::function::{Block, Value};
 use crate::lower::laid::Laid;
-use crate::lower::memory::Access;
+use crate::lower::memory::{Access, Cell};
 use crate::lower::rows::Key;
 use luminus_copies::{List, Node, Slot};
 use luminus_structures::Id;
@@ -94,13 +94,11 @@ pub(super) enum Work {
         keys: Vec<Key>,
         laid: Option<Id<Laid>>,
     },
-    /// Access memory as a row of `memory.lus` does, at the layout of its
-    /// `Type` argument, whose leaves are of the shape `element`.
+    /// Access memory as a row of `memory.lus` does, at the cell of its
+    /// `Type` argument.
     Memory {
         access: Access,
-        /// The size and the alignment of a cell.
-        measure: (u64, u64),
-        element: Id<Laid>,
+        cell: Cell,
         arguments: usize,
         laid: Option<Id<Laid>>,
         symbol: Option<Id<Symbol>>,

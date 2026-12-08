@@ -15,6 +15,7 @@
 //! declared, so far; in a build, the layout of each slot,
 //! once. Space: the copies walked and a work list of those waiting.
 
+use super::held::held_constructors;
 use super::writing::{Waiting, Work, Writing};
 use super::{Copied, Copies, CopiesWalked, CopyFails};
 use crate::value::{Global, Mention};
@@ -320,9 +321,11 @@ impl<'s> Check<'s> {
     /// prototype; its keys, each binder whose argument the walk of a call
     /// computes closed (`computed_argument`); and its `Type` arguments,
     /// each binder whose type is a sort, its argument laid out in the
-    /// build's layouts as a frame's types are (`laid_in_build`). Read at
-    /// the values given where they are, as the call reads them. O(the
-    /// binders, and the layout of each `Type` argument).
+    /// build's layouts as a frame's types are (`laid_in_build`), with the
+    /// constructor each part with no tag of the value of it the call is
+    /// given holds (`held.rs`). Read at the values given where they are,
+    /// as the call reads them. O(the binders, and the layout of each
+    /// `Type` argument and the walk of the value given of it).
     pub(super) fn declared_callee(
         &mut self,
         (layout, writing): (Option<RigidNode>, &mut Writing),
@@ -333,6 +336,9 @@ impl<'s> Check<'s> {
         let mut keys = Vec::new();
         let mut binders = Vec::new();
         let mut types = Vec::new();
+        // The value of each `Type` argument the call is given, the first
+        // at a binder of that type.
+        let mut given_of_type: Vec<Option<Value>> = Vec::new();
         if let Some(closure) = self.converting().settled_head(type_)?.function_type() {
             let mut telescope = self.converting().telescope_of(closure)?;
             let kind = telescope.kind();
@@ -346,6 +352,12 @@ impl<'s> Check<'s> {
                     keys.push(position);
                 }
                 let given = values.get(position as usize).copied().flatten();
+                if let Some(value) = given
+                    && let Some(slot) = types.iter().position(|&argument| argument == Some(type_))
+                    && given_of_type[slot].is_none()
+                {
+                    given_of_type[slot] = Some(value);
+                }
                 if let Some(argument) = given
                     && self
                         .converting()
@@ -355,6 +367,7 @@ impl<'s> Check<'s> {
                 {
                     binders.push(position);
                     types.push(Some(argument));
+                    given_of_type.push(None);
                 }
                 match given {
                     Some(value) => self.converting().give(&mut telescope, value)?,
@@ -366,13 +379,26 @@ impl<'s> Check<'s> {
             }
         }
         let laid = self.laid_in_build(layout, writing, &types)?;
-        let types = binders
-            .into_iter()
-            .zip(laid)
-            .map(|(binder, layout)| TypeArgument { binder, layout })
-            .collect();
+        let mut arguments = Vec::with_capacity(binders.len());
+        for (((binder, layout), type_), given) in
+            binders.into_iter().zip(laid).zip(types).zip(given_of_type)
+        {
+            let held = match (layout, type_, given) {
+                (Some(layout), Some(type_), Some(value)) => held_constructors(
+                    &mut self.typing(),
+                    writing.copies.layouts(),
+                    (layout, type_, value),
+                )?,
+                _ => Vec::new(),
+            };
+            arguments.push(TypeArgument {
+                binder,
+                layout,
+                held,
+            });
+        }
         let owner = self.owner(mention.global());
-        Ok(writing.function(owner, prototype, (keys, types)))
+        Ok(writing.function(owner, prototype, (keys, arguments)))
     }
 
     /// The C prototype of a function used as a value, of its type at the

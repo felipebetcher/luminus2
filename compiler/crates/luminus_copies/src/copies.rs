@@ -242,12 +242,15 @@ pub struct Declared {
 }
 
 /// A `Type` argument of a declared function: the place of its binder
-/// among the binders, and the layout of the type, none where it has
-/// none.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// among the binders; the layout of the type, none where it has none;
+/// and the constructor each part with no tag of the value of the type
+/// the call is given holds, in the order a write stores the parts, up to
+/// the first one nothing at the copy tells (`theory.md`, Rules, rule 5).
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct TypeArgument {
     pub binder: u32,
     pub layout: Option<Id<Layout>>,
+    pub held: Vec<u32>,
 }
 
 /// A data symbol a copy reads the address of: the layout of what it

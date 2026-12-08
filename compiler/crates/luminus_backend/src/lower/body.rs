@@ -50,7 +50,7 @@ use crate::code::{BlockWriter, FunctionBuilder, MachineType, NoWrap, Width};
 use crate::lower::built::{Built, Given, bits, given_leaves, number_bits, number_of};
 use crate::lower::image::constant;
 use crate::lower::laid::{Kind, Laid, Laids, Shaped};
-use crate::lower::memory::{self, Access};
+use crate::lower::memory::{self, Access, Cell};
 use crate::lower::not_lowered::{Form, NotLowered, waits};
 use crate::lower::rows::{self, placed};
 use crate::lower::runs::{Runs, text_bytes};
@@ -289,12 +289,11 @@ impl<'a, 'program> Walk<'a, 'program> {
             }
             Work::Memory {
                 access,
-                measure,
-                element,
+                cell,
                 arguments,
                 laid,
                 symbol,
-            } => self.memory((access, symbol), measure, element, arguments, laid),
+            } => self.memory((access, symbol), cell, arguments, laid),
             Work::End { symbol } => {
                 let status = leaves(vec![self.take_one()?]);
                 let [status] = status[..] else {
@@ -369,8 +368,7 @@ impl<'a, 'program> Walk<'a, 'program> {
     fn memory(
         &mut self,
         (access, symbol): (Access, Option<Id<Symbol>>),
-        measure: (u64, u64),
-        element: Id<Laid>,
+        cell: Cell,
         arguments: usize,
         laid: Option<Id<Laid>>,
     ) -> Result<(), NotLowered> {
@@ -383,7 +381,7 @@ impl<'a, 'program> Walk<'a, 'program> {
             &mut self.builder,
             paused,
             self.laids,
-            (access, element, measure),
+            (access, cell),
             &given,
             symbol,
         )?;
@@ -605,10 +603,15 @@ impl<'a, 'program> Walk<'a, 'program> {
             } => {
                 let cell = cell.ok_or(waits(Form::FieldAddress))?;
                 let (access, at) = memory::field(copies, self.laids, cell, (constructor, field))?;
+                let cell = Cell {
+                    element: at,
+                    size: 0,
+                    align: 1,
+                    held: Vec::new(),
+                };
                 self.work.push(Work::Memory {
                     access,
-                    measure: (0, 1),
-                    element: at,
+                    cell,
                     arguments: 1,
                     laid: Some(at),
                     symbol: None,
@@ -946,20 +949,19 @@ impl<'a, 'program> Walk<'a, 'program> {
                 symbol,
                 ..
             }) if let Some(access) = Access::of(*row) => {
-                let (element, measure) = memory::element(copies, self.laids, types)?;
+                let cell = memory::cell(copies, self.laids, types)?;
                 let laid = match expect {
                     Expect::Laid(laid) => Some(laid),
                     Expect::Own | Expect::Nothing => self.result_laid(prototype.result())?,
                 };
+                written = access.writes().then_some(cell.element);
                 self.work.push(Work::Memory {
                     access,
-                    measure,
-                    element,
+                    cell,
                     arguments: given.len(),
                     laid,
                     symbol: *symbol,
                 });
-                written = access.writes().then_some(element);
                 (prototype, given)
             }
             Some(Runs::Instruction {
@@ -998,13 +1000,15 @@ impl<'a, 'program> Walk<'a, 'program> {
         if operands.len() != prototype.parameters().len() {
             return Err(refused(Form::ArgumentsUnpaired));
         }
-        let mut expected = Vec::with_capacity(prototype.parameters().len());
-        for c_type in prototype.parameters() {
-            expected.push(Expect::Laid(self.laids.of_c(c_type)?));
-        }
-        // The value a row of memory writes is of the cell's type.
-        if let (Some(element), Some(last)) = (written, expected.last_mut()) {
-            *last = Expect::Laid(element);
+        // The value a row of memory writes is of the cell's type, whose
+        // shape its C type does not say.
+        let count = prototype.parameters().len();
+        let mut expected = Vec::with_capacity(count);
+        for (place, c_type) in prototype.parameters().iter().enumerate() {
+            expected.push(Expect::Laid(match written {
+                Some(element) if place + 1 == count => element,
+                _ => self.laids.of_c(c_type)?,
+            }));
         }
         for (&argument, expect) in operands.iter().zip(expected).rev() {
             self.work.push(Work::Lower(argument, expect, Exit::Push));

@@ -25,7 +25,7 @@ use crate::code::Program;
 use crate::code::declarations::Symbol;
 use crate::lower::memory::Access;
 use crate::lower::not_lowered::{Form, NotLowered, waits};
-use luminus_copies::{CType, Copies, Implementation, Layout, Node, Prototype, Row};
+use luminus_copies::{CType, Copies, Implementation, Layout, Node, Prototype, Row, TypeArgument};
 use luminus_structures::Id;
 
 /// C's `int`, which `puts` gives.
@@ -43,13 +43,13 @@ pub(super) enum Runs {
     Exit(Id<Symbol>),
     /// A row that is an instruction, at the sign and the width of the
     /// operands of its prototype, its keys by their place among its
-    /// binders, the layout of each of its `Type` arguments in order,
-    /// none where it has none, and the C function it calls, if any.
+    /// binders, each of its `Type` arguments in order, and the C function
+    /// it calls, if any.
     Instruction {
         row: Row,
         prototype: Prototype,
         keys: Vec<u32>,
-        types: Vec<Option<Id<Layout>>>,
+        types: Vec<TypeArgument>,
         symbol: Option<Id<Symbol>>,
     },
     /// A call of a C symbol of a prototype, its results the call's leaves
@@ -104,11 +104,7 @@ pub(super) fn declare_symbols(
                     row,
                     prototype: prototype.clone(),
                     keys: declared.keys.clone(),
-                    types: declared
-                        .types
-                        .iter()
-                        .map(|argument| argument.layout)
-                        .collect(),
+                    types: declared.types.clone(),
                     symbol: Access::of(row)
                         .and_then(Access::c_function)
                         .map(|(name, prototype)| program.symbol(name, prototype)),

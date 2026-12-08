@@ -109,7 +109,19 @@ pub(crate) fn written(
             let types: Vec<String> = declared
                 .types
                 .iter()
-                .map(|argument| format!("{}: {}", argument.binder, named(argument.layout)))
+                .map(|argument| {
+                    let held: String = argument
+                        .held
+                        .iter()
+                        .map(|constructor| format!(" .#{constructor}"))
+                        .collect();
+                    let held = if held.is_empty() {
+                        held
+                    } else {
+                        format!(" holding{held}")
+                    };
+                    format!("{}: {}{held}", argument.binder, named(argument.layout))
+                })
                 .collect();
             out.push_str(&format!(", types {}", types.join(", ")));
         }

@@ -260,6 +260,7 @@ fn each_static_cell_holds_the_bytes_c_gives_its_value() {
             &[TypeArgument {
                 binder: 0,
                 layout: Some(check.layout),
+                held: Vec::new(),
             }],
         );
         let erased = written.erased();
@@ -293,6 +294,7 @@ fn each_static_cell_holds_the_bytes_c_gives_its_value() {
         &[TypeArgument {
             binder: 0,
             layout: Some(word),
+            held: Vec::new(),
         }],
     );
     let address = written.copies.node(Node::Data(cell));

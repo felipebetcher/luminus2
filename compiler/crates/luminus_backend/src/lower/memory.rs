@@ -13,8 +13,8 @@
 //!   stores of the constructor's record. Of the niche shape it stores the
 //!   leaf of the niche, then, where the held constructor has other
 //!   leaves, switches on the niche to their stores. A variant with no tag
-//!   is not written: the indices leave one constructor at each copy, and
-//!   the copies do not say which.
+//!   stores the record of the constructor its indices leave, which the
+//!   copy says (`TypeArgument::held`); it waits where the copy does not.
 //!
 //! - `index` and `slice` are the address of a cell, `retype` the address
 //!   it is given, and `with_address` the address stepped by the
@@ -44,7 +44,7 @@ use crate::code::{
 use crate::lower::built::number_bits;
 use crate::lower::laid::{Kind, Laid, Laids, Shaped};
 use crate::lower::not_lowered::{Form, NotLowered, waits};
-use luminus_copies::{CType, Copies, Layout, Prototype, Row};
+use luminus_copies::{CType, Copies, Layout, Prototype, Row, TypeArgument};
 use luminus_structures::Id;
 
 /// What a row of `memory.lus` does to memory.
@@ -169,18 +169,34 @@ impl Access {
     }
 }
 
-/// An access of memory at a type of `size` bytes and alignment `align`,
-/// its leaves of the shape `element`, given its operands: the address,
+/// The cell an access of memory reaches: the shape of its leaves, its
+/// size and its alignment, and the constructor each part with no tag of
+/// the value written holds, as far as the copy says (`TypeArgument`).
+pub(super) struct Cell {
+    pub(super) element: Id<Laid>,
+    pub(super) size: u64,
+    pub(super) align: u64,
+    pub(super) held: Vec<u32>,
+}
+
+/// An access of memory at a cell, given its operands: the address,
 /// the index, the value written, in the order of its binders. Its
 /// result's leaves, none where it writes.
 pub(super) fn access(
     builder: &mut FunctionBuilder<'_>,
     paused: Paused,
     laids: &Laids,
-    (access, element, (size, align)): (Access, Id<Laid>, (u64, u64)),
+    (access, cell): (Access, Cell),
     given: &[Id<Value>],
     symbol: Option<Id<Symbol>>,
 ) -> Result<(Paused, Vec<Id<Value>>), NotLowered> {
+    let Cell {
+        element,
+        size,
+        align,
+        held,
+    } = cell;
+    let mut held = held.iter();
     let short = NotLowered::Fault("an access of memory short of an operand");
     let operand = |place: usize| given.get(place).copied().ok_or(short.clone());
     let called = |writer: &mut BlockWriter<'_, '_>, arguments: &[Id<Value>]| {
@@ -299,7 +315,7 @@ pub(super) fn access(
     match access {
         Access::Read | Access::ReadAt => load(builder, paused, laids.get(element), place),
         Access::Write | Access::WriteAt => {
-            let paused = store(builder, paused, laids, element, place, rest)?;
+            let paused = store(builder, paused, laids, (element, &mut held), place, rest)?;
             Ok((paused, Vec::new()))
         }
         Access::Index => Ok((paused, vec![place.address])),
@@ -372,25 +388,32 @@ pub(super) fn field(
     Ok((Access::Field { bytes }, laids.of_c(&CType::Address)?))
 }
 
-/// The shape of the cell a row of memory reaches, its size and its
-/// alignment: of its `Type` argument, or a byte for the rows of
-/// `bytes.lus`, which take none.
-pub(super) fn element(
+/// The cell a row of memory reaches: of its `Type` argument, or a byte
+/// for the rows of `bytes.lus`, which take none.
+pub(super) fn cell(
     copies: &Copies,
     laids: &mut Laids,
-    types: &[Option<Id<Layout>>],
-) -> Result<(Id<Laid>, (u64, u64)), NotLowered> {
+    types: &[TypeArgument],
+) -> Result<Cell, NotLowered> {
     match types.first() {
         Some(argument) => {
-            let layout = argument.ok_or(NotLowered::Fault(
+            let layout = argument.layout.ok_or(NotLowered::Fault(
                 "an access of memory at a type of no layout",
             ))?;
-            Ok((
-                laids.of_layout(copies.layouts(), layout)?,
-                copies.layouts().size_and_align(layout),
-            ))
+            let (size, align) = copies.layouts().size_and_align(layout);
+            Ok(Cell {
+                element: laids.of_layout(copies.layouts(), layout)?,
+                size,
+                align,
+                held: argument.held.clone(),
+            })
         }
-        None => Ok((laids.of_c(&CType::Byte)?, (1, 1))),
+        None => Ok(Cell {
+            element: laids.of_c(&CType::Byte)?,
+            size: 1,
+            align: 1,
+            held: Vec::new(),
+        }),
     }
 }
 
@@ -448,14 +471,16 @@ pub(super) fn load(
     Ok((writer.pause(), leaves))
 }
 
-/// Stores a value of the shape `laid`, its leaves `leaves`, at `place`.
+/// Stores a value of the shape `laid`, its leaves `leaves`, at `place`:
+/// a part with no tag as the record of the next constructor of `held`,
+/// which the parts of a record go on reading in order.
 // tidy(bounded): one level for each type a layout holds inside another, which the program's
 // types bound
 pub(super) fn store(
     builder: &mut FunctionBuilder<'_>,
     paused: Paused,
     laids: &Laids,
-    laid: Id<Laid>,
+    (laid, held): (Id<Laid>, &mut std::slice::Iter<'_, u32>),
     place: Place,
     leaves: &[Id<Value>],
 ) -> Result<Paused, NotLowered> {
@@ -480,7 +505,7 @@ pub(super) fn store(
                     builder,
                     field.0,
                     laids,
-                    part.laid,
+                    (part.laid, &mut *held),
                     field.1,
                     &leaves[part.start..part.start + count],
                 )?;
@@ -504,7 +529,7 @@ pub(super) fn store(
                     builder,
                     cell.0,
                     laids,
-                    element,
+                    (element, &mut [].iter()),
                     cell.1,
                     &leaves[start..start + each],
                 )?;
@@ -553,7 +578,17 @@ pub(super) fn store(
                         numbers,
                     )
                 }
-                Kind::Untagged => return Err(waits(Form::UntaggedWrite)),
+                // The record of the constructor the copy says it holds.
+                Kind::Untagged => {
+                    let found = held
+                        .next()
+                        .and_then(|&held| constructors.get(held as usize))
+                        .ok_or(waits(Form::UntaggedWrite))?;
+                    let record: Vec<Id<Value>> =
+                        found.slots.iter().map(|&slot| leaves[slot]).collect();
+                    let (paused, start) = at(builder, paused, place, found.start);
+                    return store(builder, paused, laids, (found.record, held), start, &record);
+                }
             };
             // The constructors whose record has a leaf the tag or the
             // niche is not.
@@ -597,7 +632,14 @@ pub(super) fn store(
                 let record: Vec<Id<Value>> = found.slots.iter().map(|&slot| leaves[slot]).collect();
                 let opened = builder.open(reserved).pause();
                 let (opened, start) = at(builder, opened, place, found.start);
-                let paused = store(builder, opened, laids, found.record, start, &record)?;
+                let paused = store(
+                    builder,
+                    opened,
+                    laids,
+                    (found.record, &mut [].iter()),
+                    start,
+                    &record,
+                )?;
                 builder.resume(paused).jump(join.block(), &[]);
             }
             Ok(builder.open(join).pause())
