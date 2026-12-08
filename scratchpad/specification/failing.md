@@ -21,7 +21,7 @@ right at run time: the text has no proof for it.
 | # | What | Today | Cause | Size | Difficulty | Matters for |
 |---|---|---|---|---|---|---|
 | A1 | A mend beside a token neither proved the same nor apart | accepted; the text says LUS4008 | read: `address.rs`, `by_address` reports a doubt only where nothing answers | 2 files, 100 to 200 lines | the text must decide first | neither: right at run time |
-| B1 | The 20 meetings of `mend_named_by_a_field` under `through-loop` | LUS4018 in 14, LUS2002 in 6 | built on the branch `f6/parts-over-carried-values` (`8e980ec0c`), where the 20 are 0; not landed: `library/stream.lus` says LUS2001 there | 7 files, 251 lines in, 76 out, built; then a step that reads the index at a log keeps nothing for it | needs a design: the step that reads a log's index where its part is open | neither; the closing run |
+| B1 | The 20 meetings of `mend_named_by_a_field` under `through-loop` | LUS4018 in 14, LUS2002 in 6 | read and fixed on the branch `f6/parts-over-carried-values-on-main` (`a6f9d28f5`): F.6, and what a keeping meets taken back from the step; the quick run passes there, and the 20 are 0 | 7 files, 261 lines in, 78 out, built | designed (`b1-design.md`, F.9); lands once the design is read | neither; the closing run |
 | B16 | A block written as a statement, a range cut inside it | LUS4018 at the use of the rest after it | not read: with the block bound, `u: Unit = { ... };`, it passes | unknown | needs reading | neither |
 | B17 | A loop given as the value of another loop's `break`, with a token around both | LUS4018 after them; LUS9003 where the two loops have one name | probed: the inner loop's result keeps the token in its field `_`, which nothing opens | 2 files, 50 to 150 lines by the reading | needs reading | neither |
 | B18 | A token bound from a call's result, its part asked `<= 1` | LUS3001 at the hole | not read: the same token as a parameter passes; `token_facts.rs`, which tokens the index enters, is where to start | unknown | needs reading | neither |
@@ -113,17 +113,17 @@ where a turn gives the binder of `key` back. There the 20 are 0, the
 folders `matching`, `tokens` and `memory` pass, and a real loop that
 carries such a record passes, mended at its exit.
 
-It is not landed: `library/stream.lus` says LUS2001 at the turn of its
-loop `writes`, "expected `Effects(done)`". A part typed over the values
-carried before it is read with their types, so the relation of two
-addresses (`relation.rs`), a step that cannot wait, meets the part at the
-log of the `Effects` carried first, and keeps it (`heads.rs`, `keeps`);
-the turn adds to the log, and the call does not fit. The text says a step
-"reads `t0` under what the turns add, and keeps nothing for it"
-(values.md, `loop`, The carried type). Holding `keeps` to that alone
-refuses `examples/halves.lus` (LUS2002 at `loop cells`): a step there
-must read the index with its part open, which no step does yet. That is
-the design B1 waits on.
+`library/stream.lus` then said LUS2001 at the turn of its loop `writes`.
+Probed: no step read the index of its log. Keeping an address part wrote
+its value at the entry over the body's binders, whose types hold the
+log's part, and the door took what that writing met for what the step
+read, and kept the log's part too. `keeps` now takes back what the
+keeping met (`b1-design.md`, F.9). With that, on the branch
+`f6/parts-over-carried-values-on-main` (`a6f9d28f5`), `stream.lus` and
+`examples/halves.lus` pass, the quick run passes (912 programs, 0
+failed), and the 20 meetings are 0. The rest of the text's rule, that a
+step "keeps nothing for" an index at a log, is designed there and changes
+only where an error is said.
 
 ```
 (Pointer, Access, Shell) = std.memory;

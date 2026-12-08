@@ -141,9 +141,102 @@ point is checked against its telescope by the rules.
 with a sixth reader: `holds` (`loop_heads.rs`), where a call answers each
 value carried before a part that the part's value at the entry names, and
 a part kept is compared with that value read over the tokens the call
-gives, since a turn gives the binder of `key` back. Not landed: a part
-typed over the values carried before it lets a step that cannot wait meet
-the part at a log through their types and keep it (`failing.md`, B1).
+gives, since a turn gives the binder of `key` back. It is on `main`'s
+base on the branch `f6/parts-over-carried-values-on-main`, with the fix
+of F.9 below (`a6f9d28f5`).
+
+## F.9: a step that reads the index at a log
+
+An index the token's former declares a log is `join(t0, E)` at the
+head, `t0` the index at the entry and `E` the part, the unit at the
+entry. values.md, `loop`, The carried type: "A step that reads the index
+reads `t0` under what the turns add, and keeps nothing for it."
+
+**Why `stream.lus` failed.** Probed, with a trace where the part was
+met: no step of `writes` read its index. The relation of two addresses
+(`relation.rs`) kept an address part. Keeping it (`heads::keeps`, then
+`solve`) writes the part's value at the entry over the body's binders
+(`quote_over_spine`). With F.6, those binders hold the `Effects` carried
+first, of type `Effects(join(t0, E))`, so the writing met `E`. The rules
+note each unknown a reading meets, and the door (`where_it_stands`) took
+what the keeping met for what the relation read, and kept `E` too. The
+turn adds to the log, so its call said LUS2001. The rule: what a keeping
+meets is the keeping's, never the step's. `keeps` takes back what
+`solve` met (`met_so_far`, `unmet_since`), four lines. On the branch
+`f6/parts-over-carried-values-on-main` (`a6f9d28f5`), `stream.lus` and
+`halves.lus` pass, the quick run passes (912 programs, 0 failed), and the
+20 meetings are 0.
+
+**Which steps read a part at a log, and which can wait.**
+
+1. A search for a token whose index is a hole, as a call's `effects:
+   Effects(done) = _` or a result's `Effects(append(_, done))`: the hole
+   takes `join(t0, E)`. It reads nothing of `E`: nothing waits and
+   nothing is kept.
+2. A comparison of the index with an index written, as an exit that
+   gives the token at `Effects(t0)`: it rests on the value of `E`. It
+   takes nothing apart: it ends its path, and nothing after it reads its
+   answer, so it can wait. The decision closes `E`, and the comparison
+   is taken up then. Today the search cannot wait, and the door keeps `E`
+   there. The answer is the same: where every call gives the unit, `E` is
+   kept, as the decision keeps it; where a call adds, the program is
+   refused either way. Only the place of the error differs: LUS2001 at
+   the call, where the text puts it at the exit, "where more is asked
+   ... with a note at the call that opened it" (values.md, What is
+   written).
+3. A step that takes the index apart, as a proof that reads the events
+   done or the turn of a server loop (`log_entries::taken_off`): it cannot
+   wait, and it reads the index with `E` open.
+4. A step that meets `E` only through a type, the type of a binder or a
+   keeping's writing over the binders: it reads no index. This was the
+   cause above.
+
+**What "open" is for such a read.** The head holds `E`, an unknown not
+solved, until its decision. A step reads it as it stands: `join(t0, E)`
+is stuck on `E`, so the step sees `t0` and the log's laws, and nothing
+of what the turns add. An answer found so holds whatever `E` becomes
+(`found_where_it_stands`). A step that finds nothing so refuses where it
+stands and keeps nothing: `keeps` answers no for a part with a log. The
+decision closes `E`, kept at the unit or opened to a field of the opened
+binder, and wakes what waited on it.
+
+**Why `stream.lus` passes.** In `write_all`, the turn of `writes` calls
+`S.write`, which adds to the log. No step reads the index but the exits,
+which give `effects: Effects(append(_, done)) = _`, a hole (case 1). So
+`E` is opened: "What no call changes ... is kept of the type at the
+entry ... The rest is opened" (values.md, What is written).
+
+**Why `halves.lus` passes.** In `sum_of`, the loop `cells` adds nothing
+to the log. `checked_sum` takes no `Effects`, and the path that calls
+`exit` gives an `Exited` and has ended (syntax.md, `match`, A path that
+has ended). Its exit gives the `Effects` at `Effects(done)`, `t0` (case
+2). Every call gives the unit, so `E` is kept, "What no call changes ...
+is kept of the type at the entry", and `join(t0, unit)` is `t0` by the
+log's unit, so the exit fits.
+
+**What VeriFast does.** Read: `src/verifast.ml`, `WhileStmt` with
+`LoopInv`, and with `LoopSpec`. With an invariant, the heap chunks the
+invariant does not name stay outside the loop and come back unchanged
+after it: a part kept. What the invariant names is produced again at each
+turn with fresh symbols for its `?x`, and the body reads only what the
+invariant states of them: a part opened, read as it stands. No step of
+the body fixes such a symbol. A ghost trace the body appends to is
+written `trace(?t) &*& t == append(?added, t0)`, which is `join(t0, E)`.
+With `LoopSpec`, each variable the body assigns gets an `old_x`, its
+value where the turn began, and the postcondition relates the end to it:
+`t0` is that `old`. Adapted: the decision does what VeriFast leaves to the
+invariant written by hand, and a log's part is always the existential,
+never fixed by a step. Viper is set aside: its loop rule is the `LoopInv`
+form, and it adds nothing for a log.
+
+**What is left of the rule.** Cases 2 and 3 as the text says them. For
+case 3, `keeps` answers no for a part with a log. For case 2, the search,
+at the end of a path, posts the comparison of an index as one that waits
+on `E`, in place of keeping. This changes where an error is said, and by
+the reading no answer. Sized: `heads.rs` and the search's comparison of
+an index (`luminus_checker_tokens`, `search`), 2 or 3 files, 100 to 200
+lines, with a program in `tests/loops/` of an exit that gives `t0` after
+a turn that adds, refused at the exit.
 
 **A range carried through two loops** (`failing.md`, B17) is not this
 cause. No part there names a value carried before it. The cut inside the
