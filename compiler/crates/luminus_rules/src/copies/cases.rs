@@ -1,0 +1,323 @@
+//! A sequence and a case in a copy (`copies.rs`): each statement that
+//! runs, and of a case the arm a known value takes, or every arm.
+//!
+//! Time: each statement once, and each arm walked once. Space: a frame
+//! of the sequence's names, and the parts pushed.
+
+use super::{CaseWalked, CopyFails, Part, Sequence, Statement};
+use luminus_rules_block_in_work::layer::HoldsWork;
+use luminus_rules_conversion::layer::HoldsConverting;
+use luminus_rules_conversion::rules_only::ConstructorsForRules;
+use luminus_rules_use_count::layer::HoldsCounting;
+use luminus_rules_use_count::rules_only::ConstantForRules;
+use luminus_terms::Term;
+
+use crate::admission::check::Check;
+use crate::value::{Environment, Instance, RigidNode, Value};
+use luminus_rules_block_in_work::run::{Refusal, Rule, Wrong};
+use luminus_rules_conversion::class::Held;
+
+impl<'s> Check<'s> {
+    /// The environment of a branch whose fields are not known: a new
+    /// variable for each name, of its field's type where the type of
+    /// the scrutinee gives it.
+    fn under_new_fields(
+        &mut self,
+        instance: Instance,
+        environment: Environment,
+        branch: luminus_terms::Branch,
+        scrutinee_type: Option<Value>,
+        constructor: Option<luminus_terms::ConstructorNumber>,
+    ) -> Rule<Environment> {
+        let form = self.machine.branch_form(&self.writer, instance, branch);
+        let names = form.names.len();
+        let fields = names - form.hypotheses.len();
+        if names == 0 {
+            return Ok(environment);
+        }
+        let mut types = Vec::with_capacity(names);
+        if let (Some(type_), Some(number)) = (scrutinee_type, constructor)
+            && let Some(former) = self
+                .converting()
+                .settled_head(type_)?
+                .member_applied(self.machine.region())
+        {
+            let mentions = self
+                .machine
+                .constructor_mentions(&self.writer, former.mention());
+            if let Some(&mention) = number.item(&mentions)
+                && let (Some(mut telescope), _) = self.converting().fields_of(former, mention)?
+            {
+                while telescope.given() < telescope.count() && types.len() < fields {
+                    types.push(self.converting().parameter(&telescope)?);
+                    self.converting().bind(&mut telescope)?;
+                }
+            }
+        }
+        let frame = self.state_mut().values().frame(environment, names);
+        for slot in 0..names {
+            let type_ = types.get(slot).copied().unwrap_or(Value::sort(None));
+            let local = self.state_mut().values().local(type_);
+            self.state_mut()
+                .values()
+                .give_in_frame(frame, slot as u32, local);
+        }
+        Ok(Environment::of(environment, frame, names as u32))
+    }
+
+    /// A sequence that runs, statement by statement: each name it binds
+    /// in the program has a layout, a constant computes, and every value
+    /// bound is walked where it runs. A case is looked at by no binder the
+    /// copy erases where it has several arms, its rest among them; a
+    /// value the copy knows taken apart goes on with its constructor's
+    /// arm alone, the rest of the sequence or a branch; and any other
+    /// walks every arm.
+    pub(super) fn copy_sequence(
+        &mut self,
+        layout: Option<RigidNode>,
+        (instance, environment): (Instance, Environment),
+        sequence: &Sequence<'_>,
+        erased: &[crate::value::Local],
+        parts: &mut Vec<Part>,
+    ) -> Result<Option<CopyFails>, Refusal> {
+        let frame = self
+            .state_mut()
+            .values()
+            .frame(environment, sequence.slots as usize);
+        let mut given = 0;
+        let mut others = sequence.others.iter();
+        for statement in sequence.statements {
+            let inside = Environment::of(environment, frame, given);
+            let here = |term| Part {
+                term,
+                environment: inside,
+            };
+            match *statement {
+                Statement::Bind {
+                    type_,
+                    mark,
+                    constant,
+                    value,
+                } => {
+                    let type_ = { self.machine.evaluate(&self.writer, instance, type_, inside) }?;
+                    let bound = { self.machine.argument(&self.writer, instance, value, inside) }?;
+                    if constant {
+                        if let Some(stuck) = self.counting().stuck_at(bound, Some(type_))? {
+                            return Ok(Some(CopyFails::Stuck(stuck)));
+                        }
+                    } else if matches!(
+                        self.converting().held(mark, type_, Held::Linear)?,
+                        Held::Linear | Held::Free
+                    ) {
+                        if let Some(fails) = self.laid_out(layout, type_)? {
+                            return Ok(Some(fails));
+                        }
+                        parts.push(here(value));
+                    }
+                    self.state_mut().values().give_in_frame(frame, given, bound);
+                    given += 1;
+                }
+                Statement::Open { value, names } => {
+                    parts.push(here(value));
+                    let opened = { self.machine.argument(&self.writer, instance, value, inside) }?;
+                    for field in 0..names {
+                        let projected = self.machine.project(&self.writer, opened, field)?;
+                        self.state_mut()
+                            .values()
+                            .give_in_frame(frame, given + field, projected);
+                    }
+                    given += names;
+                }
+                Statement::Case { scrutinee, rest } => {
+                    let (arms, default) = others.next().ok_or(Wrong::malformed())?;
+                    let case = (scrutinee, &arms[..], *default);
+                    let into = Some((frame, given, rest));
+                    match self.copy_case((instance, inside), case, into, erased, parts)? {
+                        CaseWalked::Past(names) => given += names,
+                        CaseWalked::Ends(fails) => return Ok(fails),
+                    }
+                }
+                Statement::Join { type_, value, rest } => {
+                    let type_ = { self.machine.evaluate(&self.writer, instance, type_, inside) }?;
+                    let join = self.state_mut().values().local(type_);
+                    self.state_mut().values().give_in_frame(frame, given, join);
+                    given += 1;
+                    parts.push(Part {
+                        term: value,
+                        environment: Environment::of(environment, frame, given),
+                    });
+                    // A label: its parameters are names of the rest.
+                    if let Some(count) = rest {
+                        let mut telescope = match self.converting().telescope(type_) {
+                            Ok(telescope) => Some(telescope),
+                            Err(Refusal::Wrong(Wrong::Bound(budget))) => {
+                                return Err(Wrong::Bound(budget).into());
+                            }
+                            Err(_) => None,
+                        };
+                        for slot in 0..count {
+                            let type_ = match &mut telescope {
+                                Some(telescope) if telescope.given() < telescope.count() => {
+                                    let type_ = self.converting().parameter(telescope)?;
+                                    self.converting().bind(telescope)?;
+                                    type_
+                                }
+                                _ => Value::sort(None),
+                            };
+                            let parameter = self.state_mut().values().local(type_);
+                            self.state_mut()
+                                .values()
+                                .give_in_frame(frame, given + slot, parameter);
+                        }
+                        given += count;
+                    }
+                }
+            }
+        }
+        parts.push(Part {
+            term: sequence.result,
+            environment: Environment::of(environment, frame, sequence.slots),
+        });
+        Ok(None)
+    }
+
+    /// A case written in a body, in the environment it stands in: a
+    /// statement, whose rest gives the names of `into`, the frame of its
+    /// sequence, from the names given there on, or a `match`. The value it
+    /// takes apart is a part, and the arm it takes another; where that
+    /// value waits, every arm is, and the rest goes on over new
+    /// variables. An erased value taken apart by more than one arm stops
+    /// the copy.
+    pub(super) fn copy_case(
+        &mut self,
+        (instance, inside): (Instance, Environment),
+        (scrutinee, arms, default): (
+            Term,
+            &[(luminus_terms::ConstructorNumber, luminus_terms::Branch)],
+            Option<luminus_terms::Branch>,
+        ),
+        into: Option<(
+            crate::value::Frame,
+            u32,
+            (luminus_terms::ConstructorNumber, u32, u32),
+        )>,
+        erased: &[crate::value::Local],
+        parts: &mut Vec<Part>,
+    ) -> Result<CaseWalked, Refusal> {
+        let here = |term| Part {
+            term,
+            environment: inside,
+        };
+        parts.push(here(scrutinee));
+        let taken = self
+            .machine
+            .evaluate(&self.writer, instance, scrutinee, inside)?;
+        let taken = self.converting().settled_head(taken)?;
+        let count = arms.len() + usize::from(default.is_some()) + usize::from(into.is_some());
+        if let Some(local) = taken.local()
+            && erased.contains(&local)
+            && count > 1
+        {
+            return Ok(CaseWalked::Ends(Some(CopyFails::Erases)));
+        }
+        let taken = taken.value();
+        let constructor = into.map(|(_, _, (constructor, ..))| constructor);
+        match self.machine.taken(&self.writer, taken)? {
+            Some((number, arguments)) if Some(number) == constructor => {
+                let Some((frame, given, (_, names, hypotheses))) = into else {
+                    return Err(Wrong::malformed().into());
+                };
+                let fields = names - hypotheses;
+                let of_fields = arguments.first(fields).ok_or(Wrong::malformed())?;
+                for field in 0..fields {
+                    let value = self
+                        .machine
+                        .region()
+                        .argument(of_fields, field)
+                        .ok_or(Wrong::malformed())?;
+                    self.state_mut()
+                        .values()
+                        .give_in_frame(frame, given + field, value);
+                }
+                for hypothesis in fields..names {
+                    let proof = self.state_mut().values().local(Value::sort(None));
+                    self.state_mut()
+                        .values()
+                        .give_in_frame(frame, given + hypothesis, proof);
+                }
+                Ok(CaseWalked::Past(names))
+            }
+            // Of another constructor, the sequence is its arm; a case
+            // with none for it goes nowhere: the rule found that no value
+            // of it reaches the case.
+            Some((number, arguments)) => {
+                let Some(arm) = arms
+                    .iter()
+                    .find(|(arm, _)| *arm == number)
+                    .map(|(_, branch)| *branch)
+                    .or(default)
+                else {
+                    return Ok(CaseWalked::Ends(None));
+                };
+                let (environment, body) = {
+                    let form = self.machine.branch_form(&self.writer, instance, arm);
+                    let fields = (form.names.len() - form.hypotheses.len()) as u32;
+                    let of_fields = arguments.first(fields).ok_or(Wrong::malformed())?;
+                    let body = form.body;
+                    Ok::<_, Wrong>((
+                        self.machine.under_names(
+                            &self.writer,
+                            instance,
+                            inside,
+                            of_fields,
+                            form,
+                        )?,
+                        body,
+                    ))
+                }?;
+                parts.push(Part {
+                    term: body,
+                    environment,
+                });
+                Ok(CaseWalked::Ends(None))
+            }
+            None => {
+                let type_ = self.converting().matched_type(taken)?;
+                for &(number, branch) in arms {
+                    let environment =
+                        self.under_new_fields(instance, inside, branch, type_, Some(number))?;
+                    let body = self
+                        .machine
+                        .branch_form(&self.writer, instance, branch)
+                        .body;
+                    parts.push(Part {
+                        term: body,
+                        environment,
+                    });
+                }
+                if let Some(branch) = default {
+                    let environment =
+                        self.under_new_fields(instance, inside, branch, None, None)?;
+                    let body = self
+                        .machine
+                        .branch_form(&self.writer, instance, branch)
+                        .body;
+                    parts.push(Part {
+                        term: body,
+                        environment,
+                    });
+                }
+                let Some((frame, given, (_, names, _))) = into else {
+                    return Ok(CaseWalked::Ends(None));
+                };
+                for slot in 0..names {
+                    let local = self.state_mut().values().local(Value::sort(None));
+                    self.state_mut()
+                        .values()
+                        .give_in_frame(frame, given + slot, local);
+                }
+                Ok(CaseWalked::Past(names))
+            }
+        }
+    }
+}
