@@ -21,7 +21,9 @@
 //!   has, and that of each constructor the compiler reads, as source text
 //!   whose names are roles and binders of the text and whose `_` stands
 //!   where the compiler reads nothing (`Expected`), which the checker
-//!   checks (`luminus_checker_state`, `roles.rs`);
+//!   checks (`luminus_checker_state`, `roles.rs`): a hole the comparison
+//!   with the declared type fills, in a result that is no tuple too,
+//!   where a program's `_` would be a field with nowhere to go (LUS2002);
 //! - `known(name = Role, ... => Known)`: what the rules know the member
 //!   that plays it as (`luminus_rules`, `known.rs`), each other role it
 //!   names bound by a name, which the checker states where the role is
@@ -588,21 +590,21 @@ roles! {
         row(Row::SumWithCarry),
     DifferenceWithBorrow = "difference_with_borrow": "function (width: constant Width = _, a: FixedInteger(.Unsigned, width), b: FixedInteger(.Unsigned, width), borrow: FixedInteger(.Unsigned, width), bit: _ = _) -> (difference: FixedInteger(.Unsigned, width), borrow_out: FixedInteger(.Unsigned, width), same: _)"
         row(Row::DifferenceWithBorrow),
-    CheckedSum = "checked_sum": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> _"
+    CheckedSum = "checked_sum": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> Result((sum: FixedInteger(sign, width), same: _), _)"
         row(Row::CheckedSum),
-    CheckedDifference = "checked_difference": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> _"
+    CheckedDifference = "checked_difference": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> Result((difference: FixedInteger(sign, width), same: _), _)"
         row(Row::CheckedDifference),
-    CheckedProduct = "checked_product": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> _"
+    CheckedProduct = "checked_product": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> Result((product: FixedInteger(sign, width), same: _), _)"
         row(Row::CheckedProduct),
-    CheckedQuotient = "checked_quotient": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> _"
+    CheckedQuotient = "checked_quotient": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> Result((quotient: FixedInteger(sign, width), same: _), _)"
         row(Row::CheckedQuotient),
-    CheckedRemainder = "checked_remainder": "function (sign: constant Sign, width: constant Width, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> _"
+    CheckedRemainder = "checked_remainder": "function (sign: constant Sign, width: constant Width, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> Result((remainder: FixedInteger(sign, width), same: _), _)"
         row(Row::CheckedRemainder),
-    CheckedShiftLeft = "checked_shift_left": "function (sign: constant Sign, width: constant Width, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> _"
+    CheckedShiftLeft = "checked_shift_left": "function (sign: constant Sign, width: constant Width, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> Result((result: FixedInteger(sign, width), same: _), _)"
         row(Row::CheckedShiftLeft),
-    CheckedShiftRight = "checked_shift_right": "function (sign: constant Sign, width: constant Width, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> _"
+    CheckedShiftRight = "checked_shift_right": "function (sign: constant Sign, width: constant Width, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> Result((result: FixedInteger(sign, width), same: _), _)"
         row(Row::CheckedShiftRight),
-    CheckedConvert = "checked_convert": "function (from_sign: constant Sign = _, from_width: constant Width = _, sign: constant Sign, width: constant Width, x: FixedInteger(from_sign, from_width)) -> _"
+    CheckedConvert = "checked_convert": "function (from_sign: constant Sign = _, from_width: constant Width = _, sign: constant Sign, width: constant Width, x: FixedInteger(from_sign, from_width)) -> Result((to: FixedInteger(sign, width), same: _), _)"
         row(Row::CheckedConvert),
     WrappingConvert = "wrapping_convert": "function (from_sign: constant Sign = _, from_width: constant Width = _, sign: constant Sign, width: constant Width, x: FixedInteger(from_sign, from_width)) -> (to: FixedInteger(sign, width), same: _)"
         row(Row::WrappingConvert),
@@ -706,15 +708,15 @@ roles! {
         row(Row::FusedMultiplyAdd),
     ToPrecision = "to_precision": "function (from: constant _ = _, precision: constant _, x: Float(from)) -> (result: Float(precision), same: _)"
         row(Row::FloatOfFloat),
-    IsNegative = "is_negative": "function (precision: constant _ = _, x: Float(precision)) -> _"
+    IsNegative = "is_negative": "function (precision: constant _ = _, x: Float(precision)) -> Decision(_)"
         row(Row::IsNegative),
-    IsNan = "is_nan": "function (precision: constant _ = _, x: Float(precision)) -> _"
+    IsNan = "is_nan": "function (precision: constant _ = _, x: Float(precision)) -> Decision(_)"
         row(Row::IsNan),
-    IsInfinite = "is_infinite": "function (precision: constant _ = _, x: Float(precision)) -> _"
+    IsInfinite = "is_infinite": "function (precision: constant _ = _, x: Float(precision)) -> Decision(_)"
         row(Row::IsInfinite),
-    IsZero = "is_zero": "function (precision: constant _ = _, x: Float(precision)) -> _"
+    IsZero = "is_zero": "function (precision: constant _ = _, x: Float(precision)) -> Decision(_)"
         row(Row::IsZero),
-    IsSubnormal = "is_subnormal": "function (precision: constant _ = _, x: Float(precision)) -> _"
+    IsSubnormal = "is_subnormal": "function (precision: constant _ = _, x: Float(precision)) -> Decision(_)"
         row(Row::IsSubnormal),
     FloatLiteral = "float_literal": "function (precision: constant _, single: FixedInteger(.Unsigned, .Bits32), double: FixedInteger(.Unsigned, .Bits64)) -> Float(precision)",
     // The vectors of `simd.lus`: the former and the count of its lanes,

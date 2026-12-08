@@ -391,9 +391,14 @@ fn written_signature(
         binders,
         |check| match result {
             Some(result) => {
-                // A result that is no tuple has no field to add.
+                // A result that is no tuple has no field to add. In the
+                // text of a role's expected type, `_` is no field: it
+                // stands where the compiler reads nothing, a hole the
+                // comparison with the declared type fills
+                // (`luminus_names`, `role_table.rs`).
                 let mut holes = Vec::new();
-                if statement.expression(result).tuple_type().is_none() {
+                if statement.expression(result).tuple_type().is_none() && !check.role_read.is_read()
+                {
                     argument_holes(statement, result, &mut holes);
                 }
                 if let Some(&hole) = holes.first() {
