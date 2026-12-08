@@ -758,7 +758,12 @@ pub(crate) fn waiting_part(asking: &AskingKept<'_>, unknown: Unknown) -> bool {
 /// a part of a head that waits, inside its body, it is kept, and the
 /// answer is whether it was. A part is a function of the body's binders,
 /// so before the body begins, as where the entry's call is read, there is
-/// nothing to keep it over, and it waits for the decision.
+/// nothing to keep it over, and it waits for the decision. What the
+/// keeping itself meets, as it writes the value at the entry over the
+/// body's binders, whose types name other parts, is no reading of the
+/// step: it is taken back from what the step met, so a step keeps only
+/// a part it read (`language/values.md`, `loop`: "A part such a step
+/// reads is kept"), and never an index at a log for a type that names it.
 pub fn keeps(check: &mut Asking<'_, '_>, unknown: Unknown) -> Stopping<bool> {
     let found = check
         .asking
@@ -772,7 +777,10 @@ pub fn keeps(check: &mut Asking<'_, '_>, unknown: Unknown) -> Stopping<bool> {
         });
     match found {
         Some((head, part)) if check.checker.rules.writer().solution(unknown).is_none() => {
-            solve(check, head, part, Choice::Kept)
+            let mark = check.checker.rules.converting().met_so_far();
+            let kept = solve(check, head, part, Choice::Kept);
+            check.checker.rules.converting().unmet_since(mark);
+            kept
         }
         _ => Ok(false),
     }
