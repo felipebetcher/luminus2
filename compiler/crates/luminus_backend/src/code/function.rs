@@ -9,8 +9,8 @@
 //! but with no linked lists, which Cranelift keeps for passes that edit.
 //! Where a value is defined is not stored: the verifier derives it.
 //!
-//! Space: about 24 bytes an instruction, 4 a value, 4 an operand, 12 a
-//! case and 40 a block. Every question here is O(1), and a list is read
+//! Space: about 24 bytes an instruction, 4 a value, 4 an operand, 16 a
+//! case and 52 a block. Every question here is O(1), and a list is read
 //! as a slice.
 
 use crate::code::program::{Data, Function, Symbol};

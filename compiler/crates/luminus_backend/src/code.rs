@@ -13,6 +13,7 @@ mod builder;
 mod function;
 mod program;
 mod types;
+mod verify;
 
 pub use builder::{BlockWriter, FunctionBuilder, Reserved, Unwritten};
 pub use function::{
@@ -24,3 +25,4 @@ pub use program::{
     Signature, Symbol,
 };
 pub use types::{Lanes, MachineType, Precision, Width};
+pub use verify::{Check, Refusal};

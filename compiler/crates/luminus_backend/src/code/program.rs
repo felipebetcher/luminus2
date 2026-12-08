@@ -15,6 +15,7 @@
 
 use crate::code::function::Body;
 use crate::code::types::MachineType;
+use crate::code::verify::{Refusal, verified};
 use luminus_structures::{Id, InternTable, Table, hash_words};
 
 /// The types a function or a C symbol takes and gives.
@@ -269,6 +270,24 @@ impl Program {
             parameter_facts: facts,
             body: None,
         })
+    }
+
+    /// Gives a declared function its body, once the verifier says yes:
+    /// so every body the program holds is verified.
+    ///
+    /// # Errors
+    ///
+    /// What the verifier refuses, which is a fault of the lowering.
+    ///
+    /// # Panics
+    ///
+    /// Where the function has a body already.
+    pub fn define(&mut self, function: Id<Function>, body: Body) -> Result<(), Refusal> {
+        verified(self, function, &body)?;
+        let declared = &mut self.functions[function];
+        assert!(declared.body.is_none(), "a function is defined once");
+        declared.body = Some(body);
+        Ok(())
     }
 
     pub fn functions(&self) -> impl Iterator<Item = Id<Function>> {

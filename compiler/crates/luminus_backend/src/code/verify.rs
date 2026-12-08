@@ -1,0 +1,533 @@
+//! The verifier of a function of the code form
+//! (`scratchpad/backend/code_form.md`, 4). A program holds a body only
+//! once it says yes (`Program::define`); a refusal is a fault of the
+//! compiler, which names the check.
+//!
+//! 1. **Dominators.** Each block names a dominator, of smaller index, so
+//!    the claims are a tree rooted at the entry; and for each edge
+//!    `u -> v`, the claim of `v` is an ancestor of `u` or `u`. Then every
+//!    claimed ancestor of a block dominates it. Proof: let a path from the
+//!    entry reach `v` avoiding its claimed ancestor `a`, and `x_j` begin
+//!    the path's last run of descendants of `a`. `x_j` is not `a`, so its
+//!    claimed parent descends from `a` or is `a`, and the edge
+//!    `x_(j-1) -> x_j` makes `x_(j-1)` a descendant too, against the
+//!    choice of `j`. So the lowering hands in a certificate and no
+//!    dominator tree is computed; Georgiadis and Tarjan certify the whole
+//!    tree this way (recalled), and only this sound half is needed.
+//! 2. **Reached.** Every block is reached from the entry, and no edge goes
+//!    to the entry.
+//! 3. **Uses.** Each value used is defined in a claimed ancestor of the
+//!    block that uses it, or earlier in the same block.
+//! 4. **Types.** Operands and results of each operation, arguments against
+//!    parameters, the cases of a switch distinct and inside its width,
+//!    returns against the results, a branch's two blocks different; a
+//!    condition is never a parameter or a result.
+//! 5. **Tail calls.** A tail call is to a function of the same cycle, with
+//!    the same results.
+//! 6. **Facts.** A range inside the width of its scalar, and `defined`
+//!    never of a byte.
+//! 7. **Exists.** Each function, symbol, object of data, block and value
+//!    named is of the program and of the function.
+//!
+//! Time: O(blocks + edges + instructions + operands + c log c for the c
+//! cases of each switch). Space: a few numbers a block (its children in
+//! the claimed tree, the interval of its subtree, whether it is reached)
+//! and one place a value.
+
+use crate::code::function::{
+    Block, Body, Case, Comparison, End, Operands, Operation, Target, Value, Values,
+};
+use crate::code::program::{Convention, Function, Program, Signature};
+use crate::code::types::MachineType;
+use luminus_structures::Id;
+
+/// Which check of the verifier refused.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Check {
+    Dominators,
+    Reached,
+    Uses,
+    Types,
+    TailCalls,
+    Facts,
+    Exists,
+}
+
+/// What the verifier refused: the check, the function, the block where it
+/// was found, and why.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Refusal {
+    pub check: Check,
+    pub function: Id<Function>,
+    pub block: Option<Id<Block>>,
+    pub reason: &'static str,
+}
+
+/// Where a value is defined: its block, and its place there, 0 for a
+/// parameter and `k + 1` for the results of the `k`-th instruction.
+type Place = Option<(usize, usize)>;
+
+struct Verifier<'a> {
+    program: &'a Program,
+    function: Id<Function>,
+    body: &'a Body,
+    /// The preorder interval of each block's subtree in the claimed tree.
+    enter: Vec<usize>,
+    exit: Vec<usize>,
+    places: Vec<Place>,
+    block: Option<usize>,
+}
+
+/// Says yes to the body of `function`, or what it refuses first.
+pub(crate) fn verified(
+    program: &Program,
+    function: Id<Function>,
+    body: &Body,
+) -> Result<(), Refusal> {
+    let mut verifier = Verifier {
+        program,
+        function,
+        body,
+        enter: Vec::new(),
+        exit: Vec::new(),
+        places: vec![None; body.value_count()],
+        block: None,
+    };
+    let declared = program
+        .function(function)
+        .ok_or_else(|| verifier.refuse(Check::Exists, "a function not of the program"))?;
+    let signature = program
+        .signature_of(declared.signature())
+        .ok_or_else(|| verifier.refuse(Check::Exists, "a signature not of the program"))?;
+    verifier.signature(declared, signature)?;
+    verifier.tree()?;
+    verifier.edges()?;
+    verifier.places();
+    for block in 0..body.block_count() {
+        verifier.block = Some(block);
+        verifier.block_body(block, declared.convention(), signature)?;
+    }
+    Ok(())
+}
+
+impl Verifier<'_> {
+    fn refuse(&self, check: Check, reason: &'static str) -> Refusal {
+        Refusal {
+            check,
+            function: self.function,
+            block: self.block.map(Id::from_index),
+            reason,
+        }
+    }
+
+    fn check(&self, holds: bool, check: Check, reason: &'static str) -> Result<(), Refusal> {
+        if holds {
+            Ok(())
+        } else {
+            Err(self.refuse(check, reason))
+        }
+    }
+
+    /// The function's own types and the facts of its parameters.
+    fn signature(&self, declared: &Function, signature: &Signature) -> Result<(), Refusal> {
+        let condition = |types: &[MachineType]| types.contains(&MachineType::Condition);
+        self.check(
+            !condition(signature.parameters()) && !condition(signature.results()),
+            Check::Types,
+            "a condition is a parameter or a result",
+        )?;
+        let entry = self.body.block(self.body.entry()).parameters();
+        let entry_types = entry
+            .iter()
+            .map(|value| self.body.value(value).machine_type());
+        self.check(
+            entry_types.eq(signature.parameters().iter().copied()),
+            Check::Types,
+            "the entry's parameters are not the signature's",
+        )?;
+        for (facts, &machine_type) in declared
+            .parameter_facts()
+            .iter()
+            .zip(signature.parameters())
+        {
+            self.check(
+                !(facts.defined && machine_type == MachineType::Byte),
+                Check::Facts,
+                "a byte said defined",
+            )?;
+            if let Some(range) = facts.range {
+                let highest = match machine_type {
+                    MachineType::Integer(width) => width.highest(),
+                    MachineType::Address => u64::MAX,
+                    MachineType::Float(_)
+                    | MachineType::Vector { .. }
+                    | MachineType::Byte
+                    | MachineType::Code
+                    | MachineType::Condition => 0,
+                };
+                let inside = highest != 0 && range.low <= highest && range.high <= highest;
+                self.check(
+                    inside,
+                    Check::Facts,
+                    "a range outside the width of its scalar",
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Check 1, the claims as a tree, and the interval of each subtree.
+    fn tree(&mut self) -> Result<(), Refusal> {
+        let count = self.body.block_count();
+        let mut children = vec![Vec::new(); count];
+        for block in 1..count {
+            let claimed = self.body.block(Id::from_index(block)).dominator();
+            let parent = claimed.map(Id::index).filter(|&parent| parent < block);
+            let Some(parent) = parent else {
+                self.block = Some(block);
+                return Err(self.refuse(Check::Dominators, "a claim not of an earlier block"));
+            };
+            children[parent].push(block);
+        }
+        self.check(
+            self.body.block(self.body.entry()).dominator().is_none(),
+            Check::Dominators,
+            "the entry claims a dominator",
+        )?;
+        self.enter = vec![0; count];
+        self.exit = vec![0; count];
+        let mut next = 0;
+        let mut walk = vec![(0, 0)];
+        while let Some((block, followed)) = walk.pop() {
+            if followed == 0 {
+                self.enter[block] = next;
+                next += 1;
+            }
+            if let Some(&child) = children[block].get(followed) {
+                walk.push((block, followed + 1));
+                walk.push((child, 0));
+            } else {
+                self.exit[block] = next;
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether `ancestor` is `block` or above it in the claimed tree.
+    fn ancestor(&self, ancestor: usize, block: usize) -> bool {
+        self.enter[ancestor] <= self.enter[block] && self.exit[block] <= self.exit[ancestor]
+    }
+
+    /// Checks 1 and 2 over the edges, and 2: every block reached.
+    fn edges(&mut self) -> Result<(), Refusal> {
+        let count = self.body.block_count();
+        let mut reached = vec![false; count];
+        reached[0] = true;
+        let mut work = vec![0];
+        while let Some(from) = work.pop() {
+            self.block = Some(from);
+            let end = self.body.block(Id::from_index(from)).end();
+            for to in self.body.successors(end) {
+                let to = to.index();
+                self.check(to < count, Check::Exists, "a block not of the function")?;
+                self.check(to != 0, Check::Reached, "an edge to the entry")?;
+                let claimed = self.body.block(Id::from_index(to)).dominator();
+                let dominates = claimed.is_some_and(|claimed| self.ancestor(claimed.index(), from));
+                self.check(
+                    dominates,
+                    Check::Dominators,
+                    "an edge from outside the claimed subtree",
+                )?;
+                if !reached[to] {
+                    reached[to] = true;
+                    work.push(to);
+                }
+            }
+        }
+        self.block = reached.iter().position(|&reached| !reached);
+        self.check(
+            self.block.is_none(),
+            Check::Reached,
+            "a block no edge reaches",
+        )
+    }
+
+    fn places(&mut self) {
+        for block in 0..self.body.block_count() {
+            let written = self.body.block(Id::from_index(block));
+            for value in written.parameters().iter() {
+                self.places[value.index()] = Some((block, 0));
+            }
+            for (at, instruction) in written.instructions().enumerate() {
+                for value in self.body.instruction(instruction).results().iter() {
+                    self.places[value.index()] = Some((block, at + 1));
+                }
+            }
+        }
+    }
+
+    /// Check 3 for a value used at a place of the open block, and its type.
+    fn used(&self, value: Id<Value>, at: usize) -> Result<MachineType, Refusal> {
+        let block = self.block.unwrap_or(0);
+        let place = self.places.get(value.index()).copied();
+        let place =
+            place.ok_or_else(|| self.refuse(Check::Exists, "a value not of the function"))?;
+        let Some((defined_in, defined_at)) = place else {
+            return Err(self.refuse(Check::Uses, "a value no block or instruction defines"));
+        };
+        let before = if defined_in == block {
+            defined_at < at
+        } else {
+            self.ancestor(defined_in, block)
+        };
+        self.check(
+            before,
+            Check::Uses,
+            "a value used where its definition does not dominate",
+        )?;
+        Ok(self.body.value(value).machine_type())
+    }
+
+    /// Checks 3 and 4 of arguments given to parameters of these types.
+    fn given(
+        &self,
+        arguments: &[Id<Value>],
+        types: &[MachineType],
+        at: usize,
+    ) -> Result<(), Refusal> {
+        self.check(
+            arguments.len() == types.len(),
+            Check::Types,
+            "a count of arguments",
+        )?;
+        for (&argument, &machine_type) in arguments.iter().zip(types) {
+            let found = self.used(argument, at)?;
+            self.check(
+                found == machine_type,
+                Check::Types,
+                "an argument of another type",
+            )?;
+        }
+        Ok(())
+    }
+
+    fn results(&self, results: Values, types: &[MachineType]) -> Result<(), Refusal> {
+        let found = results
+            .iter()
+            .map(|value| self.body.value(value).machine_type());
+        self.check(
+            found.eq(types.iter().copied()),
+            Check::Types,
+            "results of another type",
+        )
+    }
+
+    fn signature_of_function(
+        &self,
+        function: Id<Function>,
+    ) -> Result<(&Function, &Signature), Refusal> {
+        let callee = self
+            .program
+            .function(function)
+            .ok_or_else(|| self.refuse(Check::Exists, "a function not of the program"))?;
+        let signature = self
+            .program
+            .signature_of(callee.signature())
+            .ok_or_else(|| self.refuse(Check::Exists, "a signature not of the program"))?;
+        Ok((callee, signature))
+    }
+
+    fn operands(&self, operands: Operands) -> &[Id<Value>] {
+        self.body.operands(operands)
+    }
+
+    fn block_body(
+        &self,
+        block: usize,
+        convention: Convention,
+        signature: &Signature,
+    ) -> Result<(), Refusal> {
+        let written = self.body.block(Id::from_index(block));
+        for value in written.parameters().iter() {
+            let machine_type = self.body.value(value).machine_type();
+            self.check(
+                machine_type != MachineType::Condition,
+                Check::Types,
+                "a condition is a parameter",
+            )?;
+        }
+        let mut at = 1;
+        for instruction in written.instructions() {
+            let instruction = self.body.instruction(instruction);
+            self.operation(instruction.operation(), instruction.results(), at)?;
+            at += 1;
+        }
+        self.end(written.end(), convention, signature, at)
+    }
+
+    fn operation(&self, operation: Operation, results: Values, at: usize) -> Result<(), Refusal> {
+        match operation {
+            Operation::Constant { machine_type, bits } => {
+                let highest = match machine_type {
+                    MachineType::Integer(width) => Some(width.highest()),
+                    MachineType::Byte => Some(u64::from(u8::MAX)),
+                    MachineType::Float(_)
+                    | MachineType::Vector { .. }
+                    | MachineType::Address
+                    | MachineType::Code
+                    | MachineType::Condition => None,
+                };
+                let fits = highest.is_some_and(|highest| bits <= highest);
+                self.check(
+                    fits,
+                    Check::Types,
+                    "a constant that is no integer or byte of its bits",
+                )?;
+                self.results(results, &[machine_type])
+            }
+            Operation::Undefined(machine_type) => {
+                self.check(
+                    machine_type != MachineType::Condition,
+                    Check::Types,
+                    "an undefined condition",
+                )?;
+                self.results(results, &[machine_type])
+            }
+            Operation::DataAddress(data) => {
+                self.check(
+                    self.program.data_of(data).is_some(),
+                    Check::Exists,
+                    "data not of the program",
+                )?;
+                self.results(results, &[MachineType::Address])
+            }
+            Operation::Compare {
+                comparison,
+                left,
+                right,
+            } => {
+                let left = self.used(left, at)?;
+                let right = self.used(right, at)?;
+                self.check(left == right, Check::Types, "a comparison of two types")?;
+                let compared = match comparison {
+                    Comparison::Equal | Comparison::NotEqual => matches!(
+                        left,
+                        MachineType::Integer(_)
+                            | MachineType::Byte
+                            | MachineType::Address
+                            | MachineType::Code
+                    ),
+                    Comparison::Less { .. } | Comparison::LessOrEqual { .. } => {
+                        matches!(left, MachineType::Integer(_))
+                    }
+                };
+                self.check(
+                    compared,
+                    Check::Types,
+                    "a comparison of a type it does not order",
+                )?;
+                self.results(results, &[MachineType::Condition])
+            }
+            Operation::Call {
+                function,
+                arguments,
+            } => {
+                let (_, signature) = self.signature_of_function(function)?;
+                self.given(self.operands(arguments), signature.parameters(), at)?;
+                self.results(results, signature.results())
+            }
+            Operation::CallSymbol { symbol, arguments } => {
+                let signature = self
+                    .program
+                    .symbol_of(symbol)
+                    .and_then(|symbol| self.program.signature_of(symbol.signature()))
+                    .ok_or_else(|| self.refuse(Check::Exists, "a symbol not of the program"))?;
+                self.given(self.operands(arguments), signature.parameters(), at)?;
+                self.results(results, signature.results())
+            }
+        }
+    }
+
+    fn jump_to(&self, target: Target, at: usize) -> Result<(), Refusal> {
+        let parameters = self.body.block(target.block()).parameters();
+        let types: Vec<MachineType> = parameters
+            .iter()
+            .map(|value| self.body.value(value).machine_type())
+            .collect();
+        self.given(self.operands(target.arguments), &types, at)
+    }
+
+    fn end(
+        &self,
+        end: End,
+        convention: Convention,
+        signature: &Signature,
+        at: usize,
+    ) -> Result<(), Refusal> {
+        match end {
+            End::Jump(target) => self.jump_to(target, at),
+            End::Branch {
+                condition,
+                then,
+                otherwise,
+            } => {
+                let found = self.used(condition, at)?;
+                self.check(
+                    found == MachineType::Condition,
+                    Check::Types,
+                    "a branch on no condition",
+                )?;
+                self.check(
+                    then.block() != otherwise.block(),
+                    Check::Types,
+                    "a branch to one block twice",
+                )?;
+                self.jump_to(then, at)?;
+                self.jump_to(otherwise, at)
+            }
+            End::Switch {
+                value,
+                cases,
+                default,
+            } => {
+                let MachineType::Integer(width) = self.used(value, at)? else {
+                    return Err(self.refuse(Check::Types, "a switch on no integer"));
+                };
+                let cases = self.body.cases(cases);
+                let targets = cases.iter().map(|case| case.block()).chain(default);
+                for block in targets {
+                    let parameters = self.body.block(block).parameters();
+                    self.check(
+                        parameters.is_empty(),
+                        Check::Types,
+                        "a switch to a block with parameters",
+                    )?;
+                }
+                let mut numbers: Vec<u64> = cases.iter().map(|case: &Case| case.number()).collect();
+                let inside = numbers.iter().all(|&number| number <= width.highest());
+                self.check(inside, Check::Types, "a case outside the width")?;
+                numbers.sort_unstable();
+                let distinct = numbers.windows(2).all(|pair| pair[0] != pair[1]);
+                self.check(distinct, Check::Types, "two cases of one number")
+            }
+            End::Return(values) => self.given(self.operands(values), signature.results(), at),
+            End::TailCall {
+                function,
+                arguments,
+            } => {
+                let (callee, callee_signature) = self.signature_of_function(function)?;
+                let same_cycle =
+                    matches!(convention, Convention::Cycle(_)) && callee.convention() == convention;
+                self.check(same_cycle, Check::TailCalls, "a tail call out of its cycle")?;
+                let same_results = callee_signature.results() == signature.results();
+                self.check(
+                    same_results,
+                    Check::TailCalls,
+                    "a tail call of other results",
+                )?;
+                self.given(self.operands(arguments), callee_signature.parameters(), at)
+            }
+            End::Unreachable => Ok(()),
+        }
+    }
+}
