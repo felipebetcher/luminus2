@@ -61,6 +61,7 @@ use luminus_rules_conversion::rules_only::MemosForRules;
 use luminus_rules_conversion::rules_only::ReadingsForRules;
 use luminus_rules_conversion::rules_only::RefiningForRules;
 use luminus_rules_use_count::layer::{HoldsCountKept, HoldsCounting, ReadsCountKept};
+use luminus_rules_use_count::log::WalkLeft;
 use luminus_rules_use_count::rules_only::LogForRules;
 use luminus_rules_use_count::rules_only::LogReadsForRules;
 use luminus_terms::ConstructorNumber;
@@ -218,9 +219,11 @@ impl<'s> Typing<'_, 's> {
         };
         // A part that holds what may not end says so where it is taken,
         // which a type found elsewhere would not; and a walk that logged
-        // something, a capture of a lambda inside it or the tokens of a
+        // what is read after it, a capture of a lambda inside it, a
+        // lambda a walk taken up later stands in or the tokens of a
         // tracked function's body, logs it again wherever it stands.
-        if typed.holding().is_none() && self.count_kept().logged_so_far() == logged {
+        if typed.holding().is_none() && self.count_kept().logged_since(logged) == WalkLeft::Nothing
+        {
             let reads = self.converting().reads_since(start);
             self.conversion.keep_type(key, typed.type_(), reads);
         }

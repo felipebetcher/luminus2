@@ -16,8 +16,9 @@ line at each event, not landed.
 
 Not the cause of `tagged.lus` (`tagged.md`): 5,830 and 3,373 decided
 terms were read again at quotes, now skipped (`94396fdea`), with no
-change in their cost; and keeping the type of a closed term whose walk
-began a lambda moves neither.
+change in their cost; and K.2, which keeps the type of a closed term
+whose walk began a lambda, takes `stream.lus` to 174.3 G and leaves
+`array_list`.
 
 ## Where the samples are
 

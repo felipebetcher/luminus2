@@ -488,27 +488,8 @@ impl<'s> LogForRules<'s> for Counting<'_, 's> {
         // one around it.
         let lambda = framed == Framed::Function;
         if lambda {
-            // A lambda that stands in a type is in that type position
-            // whole, so it captures nothing (`language/syntax.md`, What no
-            // lambda captures).
-            let types = self.count.walk.positions().lambda_opens();
-            let open = self
-                .count
-                .innermost_lambda()
-                .map_or(0, |lambda| lambda.open)
-                + 1;
-            let around = self
-                .count
-                .walk
-                .enter_lambda(self.count.lambdas.len() as u32);
-            self.count.lambdas.push(Lambda {
-                locals: self.machine.region().locals_made(),
-                kind,
-                result: None,
-                types,
-                around,
-                open,
-            });
+            self.count
+                .lambda_begins(self.machine.region().locals_made(), kind);
         }
         // A join point is code of the function around it, and leaves
         // what it leaves; any other function is the body of `main` or
@@ -780,10 +761,13 @@ pub trait LogReadsForRules {
     /// stands around. O(1).
     fn may_capture_here(&self) -> bool;
 
-    /// How much the log holds: what a reader of a walk compares before
-    /// and after it, to tell that the walk logged nothing (`LoggedSoFar`).
+    /// How much the log holds where a walk begins, for `logged_since`.
     /// O(1).
     fn logged_so_far(&self) -> LoggedSoFar;
+
+    /// What the walk begun at `before` left that a reader reads after it
+    /// (`WalkLeft`). O(the lambdas it began).
+    fn logged_since(&self, before: LoggedSoFar) -> WalkLeft;
 
     /// The position what is walked now stands in, for the stamp of a
     /// typed term. O(1).
@@ -900,6 +884,20 @@ impl LogReadsForRules for CountKept {
             events: self.events.len(),
             lambdas: self.lambdas.len(),
             captures: self.captures.len(),
+        }
+    }
+
+    fn logged_since(&self, before: LoggedSoFar) -> WalkLeft {
+        let waited = self
+            .lambdas
+            .get(before.lambdas..)
+            .unwrap_or_default()
+            .iter()
+            .any(|lambda| lambda.waited);
+        if self.events.len() != before.events || self.captures.len() != before.captures || waited {
+            WalkLeft::Read
+        } else {
+            WalkLeft::Nothing
         }
     }
 

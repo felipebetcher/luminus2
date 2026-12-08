@@ -211,6 +211,7 @@ impl CountKept {
     /// Where the count stands, for a part walked later: its record is
     /// opened here where it is not erased. O(1).
     pub fn count_stood(&mut self) -> CountStood {
+        self.lambda_waited();
         let splice = (self.walk.positions().counted()).then(|| {
             let record = self.new_record(true);
             (self.place(record, false), record)
@@ -218,6 +219,53 @@ impl CountKept {
         CountStood {
             splice,
             walk: self.walk.stood(),
+        }
+    }
+
+    /// A lambda begins where the walk stands, inside the innermost one
+    /// open: `locals` is where the locals made stand, so that one made
+    /// before is one it captures. A lambda that stands in a type is in
+    /// that type position whole, so it captures nothing
+    /// (`language/syntax.md`, What no lambda captures). O(1).
+    pub(crate) fn lambda_begins(
+        &mut self,
+        locals: crate::value::LocalsMade,
+        kind: Kinded<Unknown>,
+    ) {
+        let types = self.walk.positions().lambda_opens();
+        let open = self.innermost_lambda().map_or(0, |lambda| lambda.open) + 1;
+        let around = self.walk.enter_lambda(self.lambdas.len() as u32);
+        self.lambdas.push(Lambda {
+            locals,
+            kind,
+            result: None,
+            types,
+            around,
+            open,
+            waited: false,
+        });
+    }
+
+    /// The innermost lambda open ends: the one around it is innermost
+    /// again, and so is the type position it opened in. O(1).
+    pub(crate) fn lambda_ends(&mut self) {
+        if let Some(lambda) = self.innermost_lambda() {
+            self.walk.leave_lambda(lambda.around);
+            self.walk.positions_mut().lambda_ends(lambda.types);
+        }
+    }
+
+    /// Notes that a walk taken up later stands in the innermost lambda
+    /// open, if one is (`WalkLeft`). An attempt given up leaves the note
+    /// on a lambda begun before it, which then keeps a type from no
+    /// walk: a memo it costs, never an answer. O(1).
+    fn lambda_waited(&mut self) {
+        if let Some(lambda) = self
+            .walk
+            .lambda()
+            .and_then(|number| self.lambdas.get_mut(number as usize))
+        {
+            lambda.waited = true;
         }
     }
 
@@ -237,6 +285,7 @@ impl CountKept {
     /// (`entry_stood`). O(1).
     pub fn entry_made_here(&mut self, unknown: Unknown) {
         if self.may_capture_here() {
+            self.lambda_waited();
             let stood = self.count_standing();
             self.entries_stood.push((unknown, stood));
         }
@@ -743,11 +792,8 @@ impl CountKept {
         let place = self.walk.place();
         self.log(Event::EndFunction { place });
         self.walk.leave_main(begun.around_main);
-        if begun.lambda
-            && let Some(lambda) = self.innermost_lambda()
-        {
-            self.walk.leave_lambda(lambda.around);
-            self.walk.positions_mut().lambda_ends(lambda.types);
+        if begun.lambda {
+            self.lambda_ends();
         }
         self.walk.positions_mut().function_ends();
         self.bound_since(begun.raised);

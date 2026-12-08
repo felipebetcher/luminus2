@@ -69,20 +69,22 @@ begun, captures). In `tagged.lus`:
 
 The goal holds lambdas because locals with a function in their value
 are written there by value. A lambda begun inside a closed term and
-closed before the walk ends, having captured nothing, leaves only its
-record in `lambdas`, which the walk around it never names again.
-`fde874d3e` put `lambdas` in the comparison on purpose: a hole solved
-inside a lambda later logs its capture then. Tried, not landed: keep
-the type of a closed term whose walk grew only `lambdas`.
+closed before the walk ends is read after the walk only where a later
+walk or an entry was made in it. Landed: a lambda's record notes that
+(`Lambda::waited`), and the walk keeps the type where no lambda it
+began has the note (`WalkLeft`). The note and not the removal of
+`lambdas` from the comparison, because the note states the rule for
+whoever walks a closed term, while the removal holds only because no
+caller today makes a later walk inside the finished walk.
 
-| | `94396fdea` | Kept where only `lambdas` grew |
+| | `94396fdea` | K.2 |
 |---|---|---|
-| `tagged.lus` | 189.3 G | 56.6 G (probes printing) |
+| `tagged.lus` | 189.3 G | 53.2 G |
 | The rule of `decided` in `tagged.lus` | 1,834 runs | 577 runs |
-| The smallest program | 76.4 G | 36.0 G |
-| The quick run | 936.3 G | 780.8 G (probes printing); 897 programs, 0 failed |
-| `library/stream.lus` | 189.7 G | 189.7 G |
-| `constants/key_copy_of_a_library_call.lus` | 126.8 G | 126.7 G |
+| The smallest program | 76.4 G | 35.5 G |
+| The quick run | 936.3 G | 765.3 G; 898 programs, 0 failed |
+| `library/stream.lus` | 189.7 G | 174.3 G |
+| `constants/key_copy_of_a_library_call.lus` | 126.8 G | 126.5 G |
 
 **3. The arithmetic asked again.** After the fix, `tagged.lus` asks
 1,638 problems of arithmetic (`held.rs`, `ask`), 823 distinct by their
@@ -152,7 +154,7 @@ term equal by its shape is typed once.
 
 | Row | Size | Ends at |
 |---|---|---|
-| K.2: a closed term whose walk began lambdas and captured nothing keeps its type | Stopped: no program tells a lambda begun from one a later walk stands in, since the finished walk makes neither a later walk nor an entry; `plan.md`, K.2 | the owner's decision |
+| K.2: a closed term whose walk began lambdas and captured nothing keeps its type | Done, above | — |
 | K.3: a decided term of the block is one object | Judged under a tenth once K.2 is in: quoting is 5.2% of the samples, and 162 runs of the rule of `decided` over its 415 distinct goals | — |
 | K.4: `library/stream.lus` and `constants/key_copy_of_a_library_call.lus` read to what repeats | Done: `conditions.md` | — |
 
@@ -160,7 +162,8 @@ term equal by its shape is typed once.
 
 Not the same cause. `library/stream.lus` costs 189.7 G alone and
 `constants/key_copy_of_a_library_call.lus` 126.8 G, the same before and
-after `94396fdea` and with the lambda experiment. Their decided terms
+after `94396fdea`; K.2 takes the first to 174.3 G and leaves the
+second. Their decided terms
 are few: 5,830 and 3,373 re-reads at quotes, 1,151 and 1,152 runs of the
 rule of `decided`, 26 of each refused the memo for a lambda. In their
 profiles decided arithmetic is 66% and 62% of the samples, and inside it

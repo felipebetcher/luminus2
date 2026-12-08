@@ -130,7 +130,10 @@ mod position;
 mod rules;
 mod writes;
 
+mod walk_left;
+
 pub use rules::{LogForRules, LogReadsForRules};
+pub use walk_left::WalkLeft;
 
 /// What a value the checker finds stands for in the source: a `_` it
 /// wrote, or a binder a call leaves out.
@@ -1286,8 +1289,10 @@ pub struct CountKept {
 /// A lambda begun: how many locals the region held where it began, so
 /// that a local made before is one it captures, its kind, the type of its
 /// body once the rule has it, the type position around it, which its
-/// body stands outside of, the lambda around it, and how many are open
-/// inside it, itself among them.
+/// body stands outside of, the lambda around it, how many are open
+/// inside it, itself among them, and whether a walk taken up later
+/// stands in it, a part that waits or an entry made there, whose walk
+/// may capture through it once its walk is over.
 #[derive(Clone, Copy, Debug)]
 struct Lambda {
     locals: crate::value::LocalsMade,
@@ -1296,6 +1301,7 @@ struct Lambda {
     types: crate::here::LambdaTypes,
     around: Option<u32>,
     open: u32,
+    waited: bool,
 }
 
 /// A mention, inside a lambda, of a local bound outside it, in no type
@@ -1317,12 +1323,10 @@ pub struct Capture {
     pub(crate) result: Option<Value>,
 }
 
-/// How much the log holds: its events, the lambdas begun and the
-/// captures noted. A walk after which it is as it was logged nothing a
-/// reader of the log reads: in an erased position, where no use is
-/// counted, a capture and the tokens of a tracked function's body are
-/// still logged (`captured`, `function_begins`).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// How much the log holds where a walk begins: its events, the lambdas
+/// begun and the captures noted, which `CountKept::logged_since` reads
+/// after the walk.
+#[derive(Clone, Copy, Debug)]
 pub struct LoggedSoFar {
     events: usize,
     lambdas: usize,
