@@ -94,7 +94,9 @@ PINS = [
      "not split yet; a file is split along its sections when its concern is organised"),
     ("files_over_1500_lines", "luminus_rules_typing", 5,
      "not split yet; a file is split along its sections when its concern is organised"),
-    ("item_knot", "luminus_checker", 279, "a cycle of items not cut yet; the organising steps cut the knots"),
+    ("item_knot", "luminus_checker", 280,
+     "a cycle of items not cut yet; the organising steps cut the knots. A `match` checked against a "
+     "binder not fixed yet waits for it (`matches.rs`, `match_checked`), a door of the walk"),
     ("item_knot", "luminus_checker_asking", 22,
      "a cycle of items not cut yet; the organising steps cut the knots"),
     ("item_knot", "luminus_checker_goals", 3,

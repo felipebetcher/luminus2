@@ -80,23 +80,13 @@ pub(crate) fn match_against<'s>(
         |check| scrutinee_of_match(check, scrutinee, branches),
         |check, walked, asked| match_on(check, node, scrutinee, branches, walked, asked),
     )?;
-    match writes {
-        Some(typed) => Ok(typed),
-        None => match_(check, node, scrutinee, branches, motive),
+    if let Some(typed) = writes {
+        return Ok(typed);
     }
-}
-
-/// The rule of a `match` over the branches of the source. The motive is
-/// the type expected, whatever the scrutinee.
-fn match_<'s>(
-    check: &mut Walking<'s>,
-    node: Node,
-    scrutinee: Node,
-    branches: Children<'s>,
-    expected: Expected,
-) -> Stopping<Typed> {
+    // The rule of a `match` over the branches of the source: the motive is
+    // the type expected, whatever the scrutinee.
     let walked = scrutinee_of_match(check, scrutinee, branches)?;
-    match_on(check, node, scrutinee, branches, walked, expected)
+    match_on(check, node, scrutinee, branches, walked, motive)
 }
 
 /// The scrutinee of a `match` walked, with the pattern of its first
