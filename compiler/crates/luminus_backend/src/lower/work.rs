@@ -5,13 +5,14 @@
 //! tidy(costless): types, with no algorithm
 
 use crate::code::MachineType;
-use crate::code::declarations::{Function, Symbol};
+use crate::code::declarations::{CFunctionType, Data, Function, Symbol};
 use crate::code::function::{Block, Value};
 use crate::lower::laid::Laid;
 use crate::lower::memory::{Access, Cell};
 use crate::lower::rows::Key;
-use luminus_copies::{List, Node, Slot};
-use luminus_structures::Id;
+use crate::lower::runs::Runs;
+use luminus_copies::{Copies, Copy, List, Node, Slot};
+use luminus_structures::{Id, Map};
 
 /// What a node's value is expected to be.
 #[derive(Clone, Copy)]
@@ -84,6 +85,13 @@ pub(super) enum Work {
         symbol: Id<Symbol>,
         arguments: usize,
         kept: bool,
+        laid: Option<Id<Laid>>,
+    },
+    /// Call the code address of the value below the last `arguments`
+    /// values, at a C type, with their leaves.
+    CallCode {
+        c_type: Id<CFunctionType>,
+        arguments: usize,
         laid: Option<Id<Laid>>,
     },
     /// Apply the row of this declared function to the last values, at
@@ -178,4 +186,16 @@ pub(super) enum Work {
 /// The leaves of values, in order.
 pub(super) fn leaves(made: Vec<Made>) -> Vec<Id<Value>> {
     made.into_iter().flat_map(|made| made.leaves).collect()
+}
+
+/// What the program around a body gives it.
+pub(super) struct Around<'a> {
+    pub(super) copies: &'a Copies,
+    pub(super) runs: &'a [Runs],
+    /// The function of each copy but `main`'s.
+    pub(super) functions: &'a Map<Id<Copy>, Id<Function>>,
+    /// The entry C calls of each copy used as a value.
+    pub(super) entries: &'a Map<Id<Copy>, Id<Function>>,
+    /// The object of each static cell the copies reach.
+    pub(super) cells: &'a Map<Id<luminus_copies::Data>, Id<Data>>,
 }

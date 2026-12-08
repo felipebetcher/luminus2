@@ -90,6 +90,10 @@ pub struct Function {
     pub(super) facts: FunctionFacts,
     /// One for each parameter of the signature.
     pub(super) parameter_facts: Vec<ScalarFacts>,
+    /// The C type C calls an entry by, whose leaves are the signature:
+    /// none for `main`, which takes nothing and gives an `int`, and for
+    /// every function of the program's own convention.
+    pub(super) c_type: Option<Id<CFunctionType>>,
 }
 
 impl Function {
@@ -108,13 +112,15 @@ impl Function {
     pub(crate) fn parameter_facts(&self) -> &[ScalarFacts] {
         &self.parameter_facts
     }
+
+    pub(crate) fn c_type(&self) -> Option<Id<CFunctionType>> {
+        self.c_type
+    }
 }
 
-/// A C function the program calls, by the name the linker reads, at one
-/// prototype: a variadic one is called at the prototype of each
-/// declaration, which agree before `...`.
-pub struct Symbol {
-    pub(super) name: Vec<u8>,
+/// The C type of a function, one for each prototype: what a C symbol, a
+/// call through a code address and an entry C calls cross by.
+pub struct CFunctionType {
     pub(super) prototype: Prototype,
     /// The leaves of each parameter in order, and of the result: none
     /// where a variant or a value of more leaves than the code form holds
@@ -122,17 +128,31 @@ pub struct Symbol {
     pub(super) signature: Option<Id<Signature>>,
 }
 
-impl Symbol {
-    pub(crate) fn name(&self) -> &[u8] {
-        &self.name
-    }
-
+impl CFunctionType {
     pub(crate) fn prototype(&self) -> &Prototype {
         &self.prototype
     }
 
     pub(crate) fn signature(&self) -> Option<Id<Signature>> {
         self.signature
+    }
+}
+
+/// A C function the program calls, by the name the linker reads, at one
+/// C type: a variadic one is called at the prototype of each
+/// declaration, which agree before `...`.
+pub struct Symbol {
+    pub(super) name: Vec<u8>,
+    pub(super) c_type: Id<CFunctionType>,
+}
+
+impl Symbol {
+    pub(crate) fn name(&self) -> &[u8] {
+        &self.name
+    }
+
+    pub(crate) fn c_type(&self) -> Id<CFunctionType> {
+        self.c_type
     }
 }
 
@@ -166,4 +186,6 @@ pub struct Declared {
     pub results: Vec<MachineType>,
     pub convention: Convention,
     pub facts: FunctionFacts,
+    /// The C type of an entry C calls, of the convention C.
+    pub c_type: Option<Id<CFunctionType>>,
 }

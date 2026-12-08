@@ -15,11 +15,13 @@
 //! bytes a slot of each intern table.
 
 use crate::code::c_layout::c_layout;
-use crate::code::declarations::{Data, Declared, Function, ScalarFacts, Signature, Symbol};
+use crate::code::declarations::{
+    CFunctionType, Data, Declared, Function, ScalarFacts, Signature, Symbol,
+};
 use crate::code::function::Body;
 use crate::code::types::MachineType;
 use luminus_copies::{CType, Prototype};
-use luminus_structures::{Id, InternTable, Table, hash_words};
+use luminus_structures::{Id, InternTable, Map, Table, hash_words};
 
 /// A program of the code form.
 #[derive(Default)]
@@ -32,6 +34,8 @@ pub struct Program {
     bodies: Vec<Option<Body>>,
     signatures: Table<Signature>,
     signature_shapes: InternTable<Signature>,
+    c_types: Table<CFunctionType>,
+    c_type_of_prototype: Map<Prototype, Id<CFunctionType>>,
     symbols: Table<Symbol>,
     symbol_names: InternTable<Symbol>,
     data: Table<Data>,
@@ -74,16 +78,11 @@ impl Program {
         id
     }
 
-    /// The C symbol of that name at that prototype, one for each pair.
-    /// Its signature is the leaves of each parameter and of the result
-    /// (`c_layout.rs`). Two prototypes of a name that do not agree are
-    /// refused by the emitter, as the rules refuse them (LUS6006).
-    pub fn symbol(&mut self, name: &[u8], prototype: Prototype) -> Id<Symbol> {
-        let hash = hash_bytes(name);
-        let symbols = &self.symbols;
-        if let Some(found) = self.symbol_names.find(hash, |id| {
-            symbols[id].name == name && symbols[id].prototype == prototype
-        }) {
+    /// The C type of a function of that prototype, one for each. Its
+    /// signature is the leaves of each parameter and of the result
+    /// (`c_layout.rs`).
+    pub fn c_type(&mut self, prototype: Prototype) -> Id<CFunctionType> {
+        if let Some(&found) = self.c_type_of_prototype.get(&prototype) {
             return found;
         }
         let leaves = |c_type: &CType| c_layout(c_type).and_then(|layout| layout.leaves());
@@ -103,10 +102,29 @@ impl Program {
             Some(results) if crosses => Some(self.signature(&parameters, &results)),
             _ => None,
         };
+        let id = self.c_types.push(CFunctionType {
+            prototype: prototype.clone(),
+            signature,
+        });
+        self.c_type_of_prototype.insert(prototype, id);
+        id
+    }
+
+    /// The C symbol of that name at that prototype, one for each pair.
+    /// Two prototypes of a name that do not agree are refused by the
+    /// emitter, as the rules refuse them (LUS6006).
+    pub fn symbol(&mut self, name: &[u8], prototype: Prototype) -> Id<Symbol> {
+        let c_type = self.c_type(prototype);
+        let hash = hash_bytes(name);
+        let symbols = &self.symbols;
+        if let Some(found) = self.symbol_names.find(hash, |id| {
+            symbols[id].name == name && symbols[id].c_type == c_type
+        }) {
+            return found;
+        }
         let id = self.symbols.push(Symbol {
             name: name.to_vec(),
-            prototype,
-            signature,
+            c_type,
         });
         self.symbol_names.insert(hash, id);
         id
@@ -153,6 +171,7 @@ impl Program {
             convention: declared.convention,
             facts: declared.facts,
             parameter_facts: facts,
+            c_type: declared.c_type,
         })
     }
 
@@ -185,6 +204,23 @@ impl Program {
 
     pub(crate) fn signature_of(&self, signature: Id<Signature>) -> Option<&Signature> {
         self.signatures.get(signature)
+    }
+
+    pub(crate) fn c_type_of(&self, c_type: Id<CFunctionType>) -> Option<&CFunctionType> {
+        self.c_types.get(c_type)
+    }
+
+    /// The leaves a C type of a function takes and gives: none where
+    /// what crosses has no leaves of the code form yet.
+    pub(crate) fn c_signature(&self, c_type: Id<CFunctionType>) -> Option<&Signature> {
+        self.c_types
+            .get(c_type)
+            .and_then(CFunctionType::signature)
+            .and_then(|signature| self.signature_of(signature))
+    }
+
+    pub(crate) fn c_types(&self) -> impl Iterator<Item = Id<CFunctionType>> {
+        (0..self.c_types.len()).map(Id::from_index)
     }
 
     pub(crate) fn symbol_of(&self, symbol: Id<Symbol>) -> Option<&Symbol> {

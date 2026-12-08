@@ -30,7 +30,7 @@
 //! Time: O(1) for each value, instruction and end, beside copying its
 //! operands; `finish` is O(the blocks). Space: the body's tables.
 
-use crate::code::declarations::{Convention, Data, Function, Symbol};
+use crate::code::declarations::{CFunctionType, Convention, Data, Function, Symbol};
 use crate::code::function::{
     Binary, Block, Body, Cases, Comparison, End, Float, FloatClass, FloatComparison, Instruction,
     Mask, NoWrap, Operands, Operation, Order, Overflow, Reduction, Target, Unary, Update, Value,
@@ -805,16 +805,50 @@ impl BlockWriter<'_, '_> {
     /// A call of a C symbol, with the results of its signature: none
     /// where it has none, which the verifier refuses.
     pub fn call_symbol(&mut self, symbol: Id<Symbol>, arguments: &[Id<Value>]) -> Values {
-        let results = self
-            .builder
-            .program
+        let program = &self.builder.program;
+        let results = program
             .symbol_of(symbol)
-            .and_then(Symbol::signature)
-            .and_then(|signature| self.builder.program.signature_of(signature))
+            .and_then(|symbol| program.c_signature(symbol.c_type()))
             .map(|signature| signature.results().to_vec())
             .unwrap_or_default();
         let arguments = self.builder.operands(arguments);
         self.write(Operation::CallSymbol { symbol, arguments }, &results)
+    }
+
+    /// The C type of a function of that prototype, one for each.
+    pub(crate) fn c_type(&mut self, prototype: &luminus_copies::Prototype) -> Id<CFunctionType> {
+        self.builder.program.c_type(prototype.clone())
+    }
+
+    /// The code address of a function, an entry C calls.
+    pub fn function_address(&mut self, function: Id<Function>) -> Id<Value> {
+        self.one(Operation::FunctionAddress(function), MachineType::Code)
+    }
+
+    /// A call through a code address of a C function of that type, with
+    /// the results of its signature: none where it has none, which the
+    /// verifier refuses.
+    pub(crate) fn call_code(
+        &mut self,
+        callee: Id<Value>,
+        c_type: Id<CFunctionType>,
+        arguments: &[Id<Value>],
+    ) -> Values {
+        let results = self
+            .builder
+            .program
+            .c_signature(c_type)
+            .map(|signature| signature.results().to_vec())
+            .unwrap_or_default();
+        let arguments = self.builder.operands(arguments);
+        self.write(
+            Operation::CallCode {
+                callee,
+                c_type,
+                arguments,
+            },
+            &results,
+        )
     }
 
     fn target(&mut self, (block, arguments): (Id<Block>, &[Id<Value>])) -> Target {

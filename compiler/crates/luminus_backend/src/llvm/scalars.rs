@@ -519,6 +519,8 @@ impl Scalars<'_> {
             | Operation::Compare { .. }
             | Operation::Call { .. }
             | Operation::CallSymbol { .. }
+            | Operation::FunctionAddress(_)
+            | Operation::CallCode { .. }
             | Operation::AtomicLoad { .. }
             | Operation::AtomicStore { .. }
             | Operation::CompareExchange { .. }

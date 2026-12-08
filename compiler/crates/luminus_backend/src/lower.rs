@@ -19,6 +19,12 @@
 //! whose results are given back as they are as a tail call, in constant
 //! stack. Every other copy is internal.
 //!
+//! A copy used as a value has an entry C calls, at the C type of the
+//! prototype the copies keep for it, which calls its function: "Every
+//! function used as a value follows the C convention of the target"
+//! (`language/compilation.md`, Values). A function value is that entry's
+//! code address, and a call of one a C call through it (`calls.rs`).
+//!
 //! A call of a declared function is its row of the backend's table or a
 //! call of its C symbol (`runs.rs`), given the leaves of its arguments in the
 //! program in order, each of the shape of the C parameter it fills. A row
@@ -48,6 +54,7 @@ use luminus_structures::{Id, Map, Set, strongly_connected};
 
 mod body;
 mod built;
+mod calls;
 mod image;
 mod laid;
 mod memory;
@@ -83,6 +90,7 @@ pub fn lower(
         order: reached,
         calls,
         data: reached_data,
+        valued,
     } = reached(copies, main)?;
     let conventions = conventions(&calls);
     let int = MachineType::Integer(Width::Bits32);
@@ -92,6 +100,7 @@ pub fn lower(
         results: vec![int],
         convention: Convention::C,
         facts: FunctionFacts::default(),
+        c_type: None,
     });
     let mut functions: Map<Id<Copy>, Id<Function>> = Map::default();
     for (&copy, &convention) in reached.iter().zip(&conventions).skip(1) {
@@ -105,8 +114,17 @@ pub fn lower(
             results,
             convention,
             facts: FunctionFacts::default(),
+            c_type: None,
         });
         functions.insert(copy, function);
+    }
+    let mut entries: Map<Id<Copy>, Id<Function>> = Map::default();
+    for &copy in &valued {
+        let function = *functions
+            .get(&copy)
+            .ok_or(NotLowered::Fault("a copy used as a value with no function"))?;
+        let entry = declare_entry(&mut program, copies, &mut laids, (copy, function))?;
+        entries.insert(copy, entry);
     }
     let mut cells = Map::default();
     for &data in &reached_data {
@@ -118,10 +136,11 @@ pub fn lower(
         let (_, align) = copies.layouts().size_and_align(layout);
         cells.insert(data, program.cell(&bytes, align));
     }
-    let around = body::Around {
+    let around = work::Around {
         copies,
         runs: &runs,
         functions: &functions,
+        entries: &entries,
         cells: &cells,
     };
     {
@@ -169,16 +188,69 @@ pub fn lower(
             .map_err(|_| NotLowered::Fault("a block left unwritten"))?;
         define(&mut program, function, body).map_err(NotLowered::Refused)?;
     }
+    for (&copy, &entry) in entries.iter() {
+        let function = *functions
+            .get(&copy)
+            .ok_or(NotLowered::Fault("a copy used as a value with no function"))?;
+        let (mut builder, start) =
+            FunctionBuilder::new(&mut program, entry).ok_or(NotLowered::Fault("no entry"))?;
+        let mut writer = builder.open(start);
+        let parameters: Vec<_> = writer.parameters().iter().collect();
+        let results: Vec<_> = writer.call(function, &parameters).iter().collect();
+        writer.give(&results);
+        let body = builder
+            .finish()
+            .map_err(|_| NotLowered::Fault("a block left unwritten"))?;
+        define(&mut program, entry, body).map_err(NotLowered::Refused)?;
+    }
     Ok(program)
 }
 
+/// The entry C calls of a copy used as a value, at the C type of its
+/// prototype, whose leaves are the copy's: "An entry calls its internal
+/// function and LLVM inlines it" (`code_form.md`, 1).
+fn declare_entry(
+    program: &mut Program,
+    copies: &Copies,
+    laids: &mut laid::Laids,
+    (copy, function): (Id<Copy>, Id<Function>),
+) -> Result<Id<Function>, NotLowered> {
+    let prototype = copies
+        .copy(copy)
+        .prototype()
+        .ok_or(waits(Form::NoPrototype))?;
+    let c_type = program.c_type(copies.prototype(prototype).clone());
+    let (parameters, results) = signature(copies, laids, copy)?;
+    let leaves = program
+        .c_signature(c_type)
+        .ok_or(waits(Form::VariantOfNoTag))?;
+    if leaves.parameters() != parameters || leaves.results() != results {
+        return Err(NotLowered::Fault(
+            "a copy used as a value whose prototype has other leaves than its binders",
+        ));
+    }
+    let facts = program
+        .function(function)
+        .map(|declared| declared.parameter_facts().to_vec())
+        .unwrap_or_default();
+    Ok(program.declare(Declared {
+        name: format!("entry.{}", copy.index()),
+        parameters: parameters.into_iter().zip(facts).collect(),
+        results,
+        convention: Convention::C,
+        facts: FunctionFacts::default(),
+        c_type: Some(c_type),
+    }))
+}
+
 /// The copies `main` reaches, `main` first, each once in the order met,
-/// the calls of each, by their places in that order, and the static cells
-/// they read, each once.
+/// the calls of each, by their places in that order, the static cells
+/// they read, each once, and the copies used as values, each once.
 struct Reached {
     order: Vec<Id<Copy>>,
     calls: Vec<Vec<usize>>,
     data: Vec<Id<luminus_copies::Data>>,
+    valued: Vec<Id<Copy>>,
 }
 
 fn reached(copies: &Copies, main: Id<Copy>) -> Result<Reached, NotLowered> {
@@ -188,6 +260,8 @@ fn reached(copies: &Copies, main: Id<Copy>) -> Result<Reached, NotLowered> {
     let mut calls: Vec<Vec<usize>> = Vec::new();
     let mut data = Vec::new();
     let mut data_met: Set<Id<luminus_copies::Data>> = Set::default();
+    let mut valued = Vec::new();
+    let mut valued_met: Set<Id<Copy>> = Set::default();
     let mut next = 0;
     while let Some(&copy) = order.get(next) {
         let body = copies
@@ -209,6 +283,15 @@ fn reached(copies: &Copies, main: Id<Copy>) -> Result<Reached, NotLowered> {
                 });
                 called.push(found);
             }
+            if let Node::Code(Callee::Copy(callee)) = read {
+                place.entry(callee).or_insert_with(|| {
+                    order.push(callee);
+                    order.len() - 1
+                });
+                if valued_met.insert(callee) {
+                    valued.push(callee);
+                }
+            }
             if let Node::Data(cell) = read
                 && data_met.insert(cell)
             {
@@ -219,7 +302,12 @@ fn reached(copies: &Copies, main: Id<Copy>) -> Result<Reached, NotLowered> {
         calls.push(called);
         next += 1;
     }
-    Ok(Reached { order, calls, data })
+    Ok(Reached {
+        order,
+        calls,
+        data,
+        valued,
+    })
 }
 
 /// Pushes the nodes a node holds.

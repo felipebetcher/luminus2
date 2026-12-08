@@ -1,0 +1,36 @@
+// A function value is the code address of an entry that follows the C
+// convention, and a call through it is a C call: "Every function used as
+// a value follows the C convention of the target". A number, a record
+// C passes in registers and one it passes in memory each go through a
+// call of a value and come back.
+//~ RULE compilation.md#values
+(Effects, puts) = std.effects;
+
+Pair = type { Both(x: u32, y: u64) };
+Wide = type { Four(a: u64, b: u64, c: u64, d: u64) };
+
+next = function (x: u32) -> u32 { wrapping_sum(a = x, b = 1).sum };
+swap = function (p: Pair) -> Pair { match p { .Both(x, y) { .Both(x = 3, y = 1) } } };
+mix = function (w: Wide) -> Wide {
+    match w {
+        .Four(a, b, c, d) { .Four(a = wrapping_sum(a, b).sum, b = wrapping_sum(a = c, b = d).sum, c = 0, d = 1) }
+    }
+};
+
+number = function (f: function (x: u32) -> u32, x: u32) -> u32 { f(x) };
+pair = function (f: function (p: Pair) -> Pair, p: Pair) -> Pair { f(p) };
+wide = function (f: function (w: Wide) -> Wide, w: Wide) -> Wide { f(w) };
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
+    .Both(x, y) = pair(f = swap, p = .Both(x = 1, y = 2));
+    .Four(a, b, c, d) = wide(f = mix, w = .Four(a = 1, b = 2, c = 3, d = 4));
+    match wrapping_sum(a = number(f = next, x = 20), b = x).sum == 24 {
+        .Yes {
+            match b == 7 {
+                .Yes { puts(text = "called"); } //~ PRINTS called
+                .No { puts(text = "wrong"); }
+            }
+        }
+        .No { puts(text = "wrong"); }
+    }
+};

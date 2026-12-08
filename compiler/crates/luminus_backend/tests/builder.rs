@@ -21,6 +21,7 @@ fn declare(
         results: vec![WORD],
         convention,
         facts: FunctionFacts::default(),
+        c_type: None,
     })
 }
 

@@ -41,10 +41,7 @@ fn write_program(program: &Program, out: &mut String) -> fmt::Result {
             continue;
         };
         write!(out, "symbol {}", String::from_utf8_lossy(symbol.name()))?;
-        match symbol
-            .signature()
-            .and_then(|signature| program.signature_of(signature))
-        {
+        match program.c_signature(symbol.c_type()) {
             Some(signature) => write_signature(signature, &[], out)?,
             None => write!(out, " (not called until the lowering writes what crosses)")?,
         }
@@ -206,6 +203,9 @@ fn write_operation(
             write!(out, " {bits}")
         }
         Operation::DataAddress(data) => write!(out, "address of d{}", data.index()),
+        Operation::FunctionAddress(function) => {
+            write!(out, "address of {}", program.name(function))
+        }
         Operation::Undefined(machine_type) => {
             write!(out, "undefined ")?;
             write_type(machine_type, out)
@@ -257,6 +257,14 @@ fn write_operation(
                 .symbol_of(symbol)
                 .map_or_else(Vec::new, |symbol| symbol.name().to_vec());
             write!(out, "call symbol {}", String::from_utf8_lossy(&name))?;
+            write_arguments(body, arguments, out)
+        }
+        Operation::CallCode {
+            callee,
+            c_type,
+            arguments,
+        } => {
+            write!(out, "call code v{} as c{}", callee.index(), c_type.index())?;
             write_arguments(body, arguments, out)
         }
         Operation::Binary {

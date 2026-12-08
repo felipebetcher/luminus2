@@ -34,6 +34,7 @@ fn declare(
         results: results.to_vec(),
         convention,
         facts: FunctionFacts::default(),
+        c_type: None,
     })
 }
 

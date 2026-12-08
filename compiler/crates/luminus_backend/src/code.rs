@@ -24,7 +24,9 @@ mod verify;
 
 pub(crate) use builder::Paused;
 pub use builder::{BlockWriter, FunctionBuilder, Reserved, Unwritten};
-pub use declarations::{Convention, Cycle, Declared, Function, FunctionFacts, Range, ScalarFacts};
+pub use declarations::{
+    CFunctionType, Convention, Cycle, Declared, Function, FunctionFacts, Range, ScalarFacts, Symbol,
+};
 pub(crate) use function::{Binary, NoWrap, Unary, Wide};
 pub use function::{Comparison, Order, Update};
 pub use print::{text_of_function, text_of_program};

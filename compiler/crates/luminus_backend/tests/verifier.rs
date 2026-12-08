@@ -19,6 +19,7 @@ fn declare(program: &mut Program, convention: Convention, facts: ScalarFacts) ->
         results: vec![WORD],
         convention,
         facts: FunctionFacts::default(),
+        c_type: None,
     })
 }
 
@@ -150,6 +151,7 @@ fn a_range_past_the_width_is_refused_by_facts() {
         results: vec![],
         convention: Convention::Internal,
         facts: FunctionFacts::default(),
+        c_type: None,
     });
     let (mut builder, entry) = FunctionBuilder::new(&mut program, function).expect("declared");
     builder.open(entry).give(&[]);
@@ -209,6 +211,7 @@ fn a_program_is_printed_with_its_symbols_data_and_functions() {
         results: vec![int],
         convention: Convention::C,
         facts: FunctionFacts::default(),
+        c_type: None,
     });
     let (mut builder, entry) = FunctionBuilder::new(&mut program, main).expect("declared");
     let mut writer = builder.open(entry);
@@ -259,6 +262,7 @@ fn a_call_of_a_symbol_a_variant_crosses_to_is_refused() {
         results: vec![],
         convention: Convention::C,
         facts: FunctionFacts::default(),
+        c_type: None,
     });
     let (mut builder, entry) = FunctionBuilder::new(&mut program, main).expect("declared");
     let mut writer = builder.open(entry);
@@ -286,6 +290,7 @@ fn a_float_crosses_to_c_as_itself() {
         results: vec![single],
         convention: Convention::C,
         facts: FunctionFacts::default(),
+        c_type: None,
     });
     let (mut builder, entry) = FunctionBuilder::new(&mut program, root).expect("declared");
     let mut writer = builder.open(entry);

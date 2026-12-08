@@ -44,29 +44,19 @@
 //! the values waiting, and the work waiting.
 
 use crate::code::Paused;
-use crate::code::declarations::{Data, Function, Symbol};
+use crate::code::declarations::Symbol;
 use crate::code::function::{Block, Value};
 use crate::code::{BlockWriter, FunctionBuilder, MachineType, NoWrap, Width};
 use crate::lower::built::{Built, Given, bits, given_leaves, number_bits, number_of};
-use crate::lower::image::constant;
+use crate::lower::calls;
 use crate::lower::laid::{Kind, Laid, Laids, Shaped};
 use crate::lower::memory::{self, Access, Cell};
 use crate::lower::not_lowered::{Form, NotLowered, waits};
-use crate::lower::rows::{self, key_values};
-use crate::lower::runs::{Runs, text_bytes};
-use crate::lower::work::{Exit, Expect, Made, Point, Scrutinee, Target, Work, leaves};
-use luminus_copies::{Callee, Copies, Copy, List, Node, Row, Slot};
+use crate::lower::rows;
+use crate::lower::runs::Runs;
+use crate::lower::work::{Around, Exit, Expect, Made, Point, Scrutinee, Target, Work, leaves};
+use luminus_copies::{Callee, Copy, List, Node, Slot};
 use luminus_structures::{Id, Map};
-
-/// What the program around a body gives it.
-pub(super) struct Around<'a> {
-    pub(super) copies: &'a Copies,
-    pub(super) runs: &'a [Runs],
-    /// The function of each copy but `main`'s.
-    pub(super) functions: &'a Map<Id<Copy>, Id<Function>>,
-    /// The object of each static cell the copies reach.
-    pub(super) cells: &'a Map<Id<luminus_copies::Data>, Id<Data>>,
-}
 
 /// What a walk leaves: the builder, the block open at the end of the
 /// body where a path goes on to it, and the body's value there.
@@ -267,6 +257,19 @@ impl<'a, 'program> Walk<'a, 'program> {
                     Vec::new()
                 };
                 self.push(results, laid.filter(|_| kept));
+                Ok(())
+            }
+            Work::CallCode {
+                c_type,
+                arguments,
+                laid,
+            } => {
+                let given = leaves(self.take(arguments)?);
+                let [callee] = leaves(vec![self.take_one()?])[..] else {
+                    return Err(NotLowered::Fault("a function value of other than one word"));
+                };
+                let results = self.write(|writer| writer.call_code(callee, c_type, &given))?;
+                self.push(results.iter().collect(), laid);
                 Ok(())
             }
             Work::Instruction {
@@ -570,7 +573,12 @@ impl<'a, 'program> Walk<'a, 'program> {
                 arguments,
             } => {
                 let arguments = copies.items(arguments);
-                if let Some((bytes, align)) = self.call(declared, arguments, expect)? {
+                if let Some((bytes, align)) = calls::call(
+                    (self.around, &mut *self.laids, &mut self.work),
+                    declared,
+                    arguments,
+                    expect,
+                )? {
                     let address = self.write(|writer| writer.address_of_bytes(&bytes, align))?;
                     self.push(vec![address], None);
                 }
@@ -578,7 +586,11 @@ impl<'a, 'program> Walk<'a, 'program> {
             Node::Call {
                 callee: Callee::Copy(callee),
                 arguments,
-            } => self.call_copy(callee, copies.items(arguments))?,
+            } => calls::call_copy(
+                (self.around, &mut *self.laids, &mut self.work),
+                callee,
+                copies.items(arguments),
+            )?,
             Node::Items(items) => self.items(copies.items(items), expect)?,
             Node::Repeated { item, count } => {
                 let count = number_of(copies.words(count))?;
@@ -628,7 +640,25 @@ impl<'a, 'program> Walk<'a, 'program> {
                 let address = self.write(|writer| writer.data_address(cell))?;
                 self.push(vec![address], None);
             }
-            Node::Code(_) | Node::CallValue { .. } | Node::Function { .. } => {
+            Node::Code(Callee::Copy(callee)) => {
+                let entry = calls::entry(self.around, callee)?;
+                let address = self.write(|writer| writer.function_address(entry))?;
+                self.push(vec![address], None);
+            }
+            Node::CallValue {
+                function,
+                arguments,
+                prototype,
+            } => {
+                let prototype = prototype.ok_or(waits(Form::NoPrototype))?;
+                let c_type = self.write(|writer| writer.c_type(copies.prototype(prototype)))?;
+                calls::call_value(
+                    (self.around, &mut *self.laids, &mut self.work),
+                    (function, copies.items(arguments)),
+                    (prototype, c_type),
+                )?;
+            }
+            Node::Code(Callee::Declared(_)) | Node::Function { .. } => {
                 return Err(waits(Form::FunctionValue));
             }
             Node::Unwritten => return Err(waits(Form::Unwritten)),
@@ -890,188 +920,6 @@ impl<'a, 'program> Walk<'a, 'program> {
                 self.push(leaves, Some(part.laid));
             }
             None => self.push(Vec::new(), None),
-        }
-        Ok(())
-    }
-
-    /// A call of a declared function: its row, or its C symbol, given
-    /// its arguments in the program; or the bytes of a text or a
-    /// constant and their alignment, whose address it is.
-    fn call(
-        &mut self,
-        declared: Id<luminus_copies::Declared>,
-        arguments: &[Id<Node>],
-        expect: Expect,
-    ) -> Result<Option<(Vec<u8>, u64)>, NotLowered> {
-        let copies = self.around.copies;
-        let refused = |form| NotLowered::Waits {
-            form,
-            declared: Some(declared),
-        };
-        let given: Vec<Id<Node>> = arguments
-            .iter()
-            .copied()
-            .filter(|&argument| copies.read(argument) != Node::Erased)
-            .collect();
-        // The argument each parameter of the prototype is, by its binder.
-        let operands = copies
-            .declared(declared)
-            .crossing
-            .iter()
-            .flat_map(|crossing| &crossing.binders)
-            .map(|&binder| arguments.get(binder as usize).copied())
-            .collect::<Option<Vec<Id<Node>>>>()
-            .ok_or(refused(Form::ArgumentsUnpaired));
-        let mut written = None;
-        let (prototype, operands) = match self.around.runs.get(declared.index()) {
-            Some(Runs::Row(Row::TextAddress)) => {
-                let [text] = given[..] else {
-                    return Err(NotLowered::Fault("a text address of other than one text"));
-                };
-                return text_bytes(copies, text).map(|bytes| Some((bytes, 1)));
-            }
-            Some(&Runs::Constant(layout)) => {
-                let [value] = given[..] else {
-                    return Err(NotLowered::Fault(
-                        "a constant address of other than one value",
-                    ));
-                };
-                return constant(copies, self.laids, layout, value).map(Some);
-            }
-            Some(Runs::Exit(symbol)) => {
-                let [status] = given[..] else {
-                    return Err(NotLowered::Fault("an exit of other than one status"));
-                };
-                self.work.push(Work::End { symbol: *symbol });
-                let word = self.laids.of_c(&luminus_copies::CType::Number {
-                    bytes: 8,
-                    signed: false,
-                })?;
-                self.work
-                    .push(Work::Lower(status, Expect::Laid(word), Exit::Push));
-                return Ok(None);
-            }
-            Some(Runs::Instruction {
-                row,
-                prototype,
-                types,
-                symbol,
-                ..
-            }) if let Some(access) = Access::of(*row) => {
-                let cell = memory::cell(copies, self.laids, types)?;
-                let laid = match expect {
-                    Expect::Laid(laid) => Some(laid),
-                    Expect::Own | Expect::Nothing => self.result_laid(prototype.result())?,
-                };
-                written = access.writes().then_some(cell.element);
-                let operands = operands?;
-                self.work.push(Work::Memory {
-                    access,
-                    cell,
-                    arguments: operands.len(),
-                    laid,
-                    symbol: *symbol,
-                });
-                (prototype, operands)
-            }
-            Some(Runs::Instruction {
-                prototype, keys, ..
-            }) => {
-                let operands = operands?;
-                let keys = key_values(copies, arguments, keys).map_err(refused)?;
-                let laid = self.result_laid(prototype.result())?;
-                self.work.push(Work::Instruction {
-                    declared: declared.index(),
-                    arguments: operands.len(),
-                    keys,
-                    laid,
-                });
-                (prototype, operands)
-            }
-            Some(Runs::Row(_)) => return Err(NotLowered::Fault("a row as no call")),
-            Some(Runs::Call {
-                symbol,
-                prototype,
-                kept,
-            }) => {
-                let operands = operands?;
-                let laid = self.result_laid(prototype.result())?;
-                self.work.push(Work::Call {
-                    symbol: *symbol,
-                    arguments: operands.len(),
-                    kept: *kept,
-                    laid,
-                });
-                (prototype, operands)
-            }
-            Some(Runs::NoPrototype) => return Err(refused(Form::NoPrototype)),
-            Some(Runs::NoRow) | None => return Err(refused(Form::NoRow)),
-        };
-        if operands.len() != prototype.parameters().len() {
-            return Err(refused(Form::ArgumentsUnpaired));
-        }
-        // The value a row of memory writes is of the cell's type, whose
-        // shape its C type does not say.
-        let count = prototype.parameters().len();
-        let mut expected = Vec::with_capacity(count);
-        for (place, c_type) in prototype.parameters().iter().enumerate() {
-            expected.push(Expect::Laid(match written {
-                Some(element) if place + 1 == count => element,
-                _ => self.laids.of_c(c_type)?,
-            }));
-        }
-        for (&argument, expect) in operands.iter().zip(expected).rev() {
-            self.work.push(Work::Lower(argument, expect, Exit::Push));
-        }
-        Ok(None)
-    }
-
-    fn result_laid(
-        &mut self,
-        result: Option<&luminus_copies::CType>,
-    ) -> Result<Option<Id<Laid>>, NotLowered> {
-        result.map(|c_type| self.laids.of_c(c_type)).transpose()
-    }
-
-    /// A call of a copy: its arguments in the program, each the shape of
-    /// the callee's binder it fills.
-    fn call_copy(&mut self, callee: Id<Copy>, arguments: &[Id<Node>]) -> Result<(), NotLowered> {
-        let copies = self.around.copies;
-        let function = *self
-            .around
-            .functions
-            .get(&callee)
-            .ok_or(NotLowered::Fault("a call of a copy with no function"))?;
-        let called = copies.copy(callee);
-        let given: Vec<Id<Node>> = arguments
-            .iter()
-            .copied()
-            .filter(|&argument| copies.read(argument) != Node::Erased)
-            .collect();
-        if given.len() != called.parameters() as usize {
-            return Err(NotLowered::Fault(
-                "a call of other arguments than the callee's binders",
-            ));
-        }
-        let frame = copies.frame(callee);
-        let mut expected = Vec::with_capacity(given.len());
-        for place in 0..given.len() {
-            expected.push(match frame.get(place).copied().flatten() {
-                Some(layout) => Expect::Laid(self.laids.of_layout(copies.layouts(), layout)?),
-                None => Expect::Nothing,
-            });
-        }
-        let laid = called
-            .result()
-            .map(|layout| self.laids.of_layout(copies.layouts(), layout))
-            .transpose()?;
-        self.work.push(Work::CallCopy {
-            function,
-            arguments: given.len(),
-            laid,
-        });
-        for (&argument, expect) in given.iter().zip(expected).rev() {
-            self.work.push(Work::Lower(argument, expect, Exit::Push));
         }
         Ok(())
     }

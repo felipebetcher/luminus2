@@ -11,11 +11,15 @@
 //! writes is compared with `clang`'s as the ABI reads it
 //! (`c_prototypes`).
 //!
-//! Then each call runs, on this machine: C makers give every argument,
+//! Then each call runs, on this machine, both ways: C makers give every argument,
 //! the emitter's code passes it whole to the C function, which checks
 //! each field, and passes its leaves one by one to a C checker of
 //! scalars, so a leaf the code put at a wrong offset cannot cancel out
-//! between the store and the load. On the other target the same text is
+//! between the store and the load. And C calls an entry of the same
+//! prototype through its code address, as it calls a function value
+//! (`language/compilation.md`, Values): the entry checks each argument
+//! whole and by its leaves, and gives back the maker's result, which C
+//! checks. On the other target the same text is
 //! compiled. A prototype a variant crosses in is declared and not
 //! called: its call waits on the lowering's slots.
 //!
@@ -25,11 +29,13 @@ mod c_prototypes;
 
 use c_prototypes::{CWriter, c_prelude, parted, size_align};
 use luminus_backend::code::{
-    Convention, Declared, FunctionBuilder, FunctionFacts, Program, define,
+    Convention, Declared, FunctionBuilder, FunctionFacts, MachineType, Precision, Program,
+    ScalarFacts, Symbol, Width, define,
 };
 use luminus_backend::llvm::llvm_text;
 use luminus_backend::target::triple;
 use luminus_copies::{CType, Prototype};
+use luminus_structures::Id;
 use luminus_target::Target;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -303,6 +309,33 @@ fn leaves(c_type: &CType, path: &str, out: &mut Vec<(CType, String)>) {
     }
 }
 
+/// The machine type of a scalar C type.
+fn machine(scalar: &CType) -> MachineType {
+    let width = |bytes| match bytes {
+        1 => Width::Bits8,
+        2 => Width::Bits16,
+        4 => Width::Bits32,
+        _ => Width::Bits64,
+    };
+    match scalar {
+        CType::Number { bytes, .. } => MachineType::Integer(width(*bytes)),
+        CType::Byte => MachineType::Byte,
+        CType::Float { bytes: 4 } => MachineType::Float(Precision::Single),
+        CType::Float { .. } => MachineType::Float(Precision::Double),
+        CType::Vector {
+            lane_bytes, count, ..
+        } => MachineType::Vector {
+            lane: width(*lane_bytes),
+            lanes: u32::try_from(*count).unwrap_or(u32::MAX),
+        },
+        CType::Address
+        | CType::Array(..)
+        | CType::Unaligned(_)
+        | CType::Record(_)
+        | CType::Variant { .. } => MachineType::Address,
+    }
+}
+
 fn holds_variant(c_type: &CType) -> bool {
     match c_type {
         CType::Unaligned(inner) | CType::Array(inner, _) => holds_variant(inner),
@@ -403,10 +436,39 @@ fn c_calls(called: &[(usize, &Prototype)], target: Target) -> String {
             "{result} f{k}({}) {{ {body}}}",
             parameters.join(", ")
         );
+        if prototype.variadic().is_none() {
+            let types: Vec<String> = prototype
+                .parameters()
+                .iter()
+                .map(|c_type| writer.type_name(c_type))
+                .collect();
+            let made: Vec<String> = (0..types.len()).map(|j| format!("m{k}_{j}()")).collect();
+            let call = format!(
+                "(({result} (*)({}))p{k}())({})",
+                types.join(", "),
+                made.join(", ")
+            );
+            let checked = if prototype.result().is_some() {
+                format!("c{k}_r({call});")
+            } else {
+                format!("{call};")
+            };
+            let _ = writeln!(
+                functions,
+                "void *p{k}(void);\nvoid u{k}(void) {{ {checked} }}"
+            );
+        }
     }
     let tests: String = called
         .iter()
-        .map(|&(k, _)| format!("t{k}(); if (bad[{k}]) {{ printf(\"f{k}\\n\"); failed++; }}\n"))
+        .map(|&(k, prototype)| {
+            let entry = if prototype.variadic().is_none() {
+                format!("u{k}(); if (bad[{k}]) {{ printf(\"g{k}\\n\"); failed++; }}\n")
+            } else {
+                String::new()
+            };
+            format!("t{k}(); if (bad[{k}]) {{ printf(\"f{k}\\n\"); failed++; }}\n{entry}")
+        })
         .collect();
     let declared: String = called
         .iter()
@@ -460,6 +522,7 @@ fn calls(called: &[(usize, &Prototype)]) -> Program {
             results: Vec::new(),
             convention: Convention::C,
             facts: FunctionFacts::default(),
+            c_type: None,
         });
         let (mut builder, entry) = FunctionBuilder::new(&mut program, test).expect("declared");
         let mut writer = builder.open(entry);
@@ -481,8 +544,81 @@ fn calls(called: &[(usize, &Prototype)]) -> Program {
         writer.give(&[]);
         let body = builder.finish().expect("every block written");
         define(&mut program, test, body).expect("verified");
+        if prototype.variadic().is_none() {
+            called_entry(&mut program, (k, prototype), &symbols);
+        }
     }
     program
+}
+
+/// The C functions of one value: its maker, and its checkers whole and
+/// by its leaves.
+type Checkers = (Id<Symbol>, Id<Symbol>, Id<Symbol>);
+
+/// `g{k}`, an entry C calls by its code address at the prototype, which
+/// checks each argument whole and by its leaves and gives back the
+/// maker's result; and `p{k}`, which gives that address to C.
+fn called_entry(
+    program: &mut Program,
+    (k, prototype): (usize, &Prototype),
+    symbols: &BTreeMap<String, Checkers>,
+) {
+    let c_type = program.c_type(prototype.clone());
+    let leaves = |c_type: &CType| {
+        let mut scalars = Vec::new();
+        leaves(c_type, "", &mut scalars);
+        scalars.into_iter().map(|(leaf, _)| machine(&leaf))
+    };
+    let parameters = prototype
+        .parameters()
+        .iter()
+        .flat_map(leaves)
+        .map(|machine_type| (machine_type, ScalarFacts::default()))
+        .collect();
+    let results = prototype
+        .result()
+        .map(|result| leaves(result).collect())
+        .unwrap_or_default();
+    let called = program.declare(Declared {
+        name: format!("g{k}"),
+        parameters,
+        results,
+        convention: Convention::C,
+        facts: FunctionFacts::default(),
+        c_type: Some(c_type),
+    });
+    let (mut builder, start) = FunctionBuilder::new(program, called).expect("declared");
+    let mut writer = builder.open(start);
+    let given: Vec<_> = writer.parameters().iter().collect();
+    let mut taken = 0;
+    for (j, c_type) in prototype.parameters().iter().enumerate() {
+        let count = leaves(c_type).count();
+        let (_, whole, by_leaves) = symbols[&j.to_string()];
+        let _ = writer.call_symbol(whole, &given[taken..taken + count]);
+        let _ = writer.call_symbol(by_leaves, &given[taken..taken + count]);
+        taken += count;
+    }
+    let result: Vec<_> = match symbols.get("r") {
+        Some(&(maker, _, _)) => writer.call_symbol(maker, &[]).iter().collect(),
+        None => Vec::new(),
+    };
+    writer.give(&result);
+    let body = builder.finish().expect("every block written");
+    define(program, called, body).expect("verified");
+    let address = program.declare(Declared {
+        name: format!("p{k}"),
+        parameters: Vec::new(),
+        results: vec![MachineType::Code],
+        convention: Convention::C,
+        facts: FunctionFacts::default(),
+        c_type: None,
+    });
+    let (mut builder, start) = FunctionBuilder::new(program, address).expect("declared");
+    let mut writer = builder.open(start);
+    let code = writer.function_address(called);
+    writer.give(&[code]);
+    let body = builder.finish().expect("every block written");
+    define(program, address, body).expect("verified");
 }
 
 #[test]

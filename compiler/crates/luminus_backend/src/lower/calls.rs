@@ -1,0 +1,256 @@
+//! The calls a body makes (`body.rs`): of a declared function, its row
+//! or its C symbol; of a copy; and of a function value, through its code
+//! address at the C type of its prototype. Each pushes the work of its
+//! arguments, each expected at the shape of the parameter it fills, and
+//! the work that makes the call once they are made.
+//!
+//! A copy used as a value is called by C through its entry
+//! (`language/compilation.md`, Values: "Every function used as a value
+//! follows the C convention of the target"), so a function value is the
+//! entry's code address and its call is a C call at the prototype the
+//! copies keep for it.
+//!
+//! Time: O(the arguments of the call). Space: the work pushed.
+
+use crate::code::CFunctionType;
+use crate::code::declarations::Function;
+use crate::lower::image::constant;
+use crate::lower::laid::{Laid, Laids};
+use crate::lower::memory::{self, Access};
+use crate::lower::not_lowered::{Form, NotLowered};
+use crate::lower::rows::key_values;
+use crate::lower::runs::{Runs, text_bytes};
+use crate::lower::work::{Around, Exit, Expect, Work};
+use luminus_copies::{Copy, Node, Prototype, Row};
+use luminus_structures::Id;
+
+/// A call of a declared function: its row, or its C symbol, given
+/// its arguments in the program; or the bytes of a text or a
+/// constant and their alignment, whose address it is.
+pub(super) fn call(
+    (around, laids, work): (&Around<'_>, &mut Laids, &mut Vec<Work>),
+    declared: Id<luminus_copies::Declared>,
+    arguments: &[Id<Node>],
+    expect: Expect,
+) -> Result<Option<(Vec<u8>, u64)>, NotLowered> {
+    let copies = around.copies;
+    let refused = |form| NotLowered::Waits {
+        form,
+        declared: Some(declared),
+    };
+    let given: Vec<Id<Node>> = arguments
+        .iter()
+        .copied()
+        .filter(|&argument| copies.read(argument) != Node::Erased)
+        .collect();
+    // The argument each parameter of the prototype is, by its binder.
+    let operands = copies
+        .declared(declared)
+        .crossing
+        .iter()
+        .flat_map(|crossing| &crossing.binders)
+        .map(|&binder| arguments.get(binder as usize).copied())
+        .collect::<Option<Vec<Id<Node>>>>()
+        .ok_or(refused(Form::ArgumentsUnpaired));
+    let mut written = None;
+    let (prototype, operands) = match around.runs.get(declared.index()) {
+        Some(Runs::Row(Row::TextAddress)) => {
+            let [text] = given[..] else {
+                return Err(NotLowered::Fault("a text address of other than one text"));
+            };
+            return text_bytes(copies, text).map(|bytes| Some((bytes, 1)));
+        }
+        Some(&Runs::Constant(layout)) => {
+            let [value] = given[..] else {
+                return Err(NotLowered::Fault(
+                    "a constant address of other than one value",
+                ));
+            };
+            return constant(copies, laids, layout, value).map(Some);
+        }
+        Some(Runs::Exit(symbol)) => {
+            let [status] = given[..] else {
+                return Err(NotLowered::Fault("an exit of other than one status"));
+            };
+            work.push(Work::End { symbol: *symbol });
+            let word = laids.of_c(&luminus_copies::CType::Number {
+                bytes: 8,
+                signed: false,
+            })?;
+            work.push(Work::Lower(status, Expect::Laid(word), Exit::Push));
+            return Ok(None);
+        }
+        Some(Runs::Instruction {
+            row,
+            prototype,
+            types,
+            symbol,
+            ..
+        }) if let Some(access) = Access::of(*row) => {
+            let cell = memory::cell(copies, laids, types)?;
+            let laid = match expect {
+                Expect::Laid(laid) => Some(laid),
+                Expect::Own | Expect::Nothing => result_laid(laids, prototype.result())?,
+            };
+            written = access.writes().then_some(cell.element);
+            let operands = operands?;
+            work.push(Work::Memory {
+                access,
+                cell,
+                arguments: operands.len(),
+                laid,
+                symbol: *symbol,
+            });
+            (prototype, operands)
+        }
+        Some(Runs::Instruction {
+            prototype, keys, ..
+        }) => {
+            let operands = operands?;
+            let keys = key_values(copies, arguments, keys).map_err(refused)?;
+            let laid = result_laid(laids, prototype.result())?;
+            work.push(Work::Instruction {
+                declared: declared.index(),
+                arguments: operands.len(),
+                keys,
+                laid,
+            });
+            (prototype, operands)
+        }
+        Some(Runs::Row(_)) => return Err(NotLowered::Fault("a row as no call")),
+        Some(Runs::Call {
+            symbol,
+            prototype,
+            kept,
+        }) => {
+            let operands = operands?;
+            let laid = result_laid(laids, prototype.result())?;
+            work.push(Work::Call {
+                symbol: *symbol,
+                arguments: operands.len(),
+                kept: *kept,
+                laid,
+            });
+            (prototype, operands)
+        }
+        Some(Runs::NoPrototype) => return Err(refused(Form::NoPrototype)),
+        Some(Runs::NoRow) | None => return Err(refused(Form::NoRow)),
+    };
+    if operands.len() != prototype.parameters().len() {
+        return Err(refused(Form::ArgumentsUnpaired));
+    }
+    // The value a row of memory writes is of the cell's type, whose
+    // shape its C type does not say.
+    let count = prototype.parameters().len();
+    let mut expected = Vec::with_capacity(count);
+    for (place, c_type) in prototype.parameters().iter().enumerate() {
+        expected.push(Expect::Laid(match written {
+            Some(element) if place + 1 == count => element,
+            _ => laids.of_c(c_type)?,
+        }));
+    }
+    for (&argument, expect) in operands.iter().zip(expected).rev() {
+        work.push(Work::Lower(argument, expect, Exit::Push));
+    }
+    Ok(None)
+}
+
+fn result_laid(
+    laids: &mut Laids,
+    result: Option<&luminus_copies::CType>,
+) -> Result<Option<Id<Laid>>, NotLowered> {
+    result.map(|c_type| laids.of_c(c_type)).transpose()
+}
+
+/// A call of a copy: its arguments in the program, each the shape of
+/// the callee's binder it fills.
+pub(super) fn call_copy(
+    (around, laids, work): (&Around<'_>, &mut Laids, &mut Vec<Work>),
+    callee: Id<Copy>,
+    arguments: &[Id<Node>],
+) -> Result<(), NotLowered> {
+    let copies = around.copies;
+    let function = *around
+        .functions
+        .get(&callee)
+        .ok_or(NotLowered::Fault("a call of a copy with no function"))?;
+    let called = copies.copy(callee);
+    let given: Vec<Id<Node>> = arguments
+        .iter()
+        .copied()
+        .filter(|&argument| copies.read(argument) != Node::Erased)
+        .collect();
+    if given.len() != called.parameters() as usize {
+        return Err(NotLowered::Fault(
+            "a call of other arguments than the callee's binders",
+        ));
+    }
+    let frame = copies.frame(callee);
+    let mut expected = Vec::with_capacity(given.len());
+    for place in 0..given.len() {
+        expected.push(match frame.get(place).copied().flatten() {
+            Some(layout) => Expect::Laid(laids.of_layout(copies.layouts(), layout)?),
+            None => Expect::Nothing,
+        });
+    }
+    let laid = called
+        .result()
+        .map(|layout| laids.of_layout(copies.layouts(), layout))
+        .transpose()?;
+    work.push(Work::CallCopy {
+        function,
+        arguments: given.len(),
+        laid,
+    });
+    for (&argument, expect) in given.iter().zip(expected).rev() {
+        work.push(Work::Lower(argument, expect, Exit::Push));
+    }
+    Ok(())
+}
+
+/// The entry C calls of a copy used as a value.
+pub(super) fn entry(around: &Around<'_>, copy: Id<Copy>) -> Result<Id<Function>, NotLowered> {
+    around
+        .entries
+        .get(&copy)
+        .copied()
+        .ok_or(NotLowered::Fault("a copy used as a value with no entry"))
+}
+
+/// A call of a function value: the value, then its arguments in the
+/// program, one for each parameter of the C prototype the copies keep
+/// for the call, each of that parameter's shape.
+pub(super) fn call_value(
+    (around, laids, work): (&Around<'_>, &mut Laids, &mut Vec<Work>),
+    (function, arguments): (Id<Node>, &[Id<Node>]),
+    (prototype, c_type): (Id<Prototype>, Id<CFunctionType>),
+) -> Result<(), NotLowered> {
+    let copies = around.copies;
+    let prototype = copies.prototype(prototype);
+    let given: Vec<Id<Node>> = arguments
+        .iter()
+        .copied()
+        .filter(|&argument| copies.read(argument) != Node::Erased)
+        .collect();
+    if given.len() != prototype.parameters().len() {
+        return Err(NotLowered::Waits {
+            form: Form::ArgumentsUnpaired,
+            declared: None,
+        });
+    }
+    let laid = result_laid(laids, prototype.result())?;
+    work.push(Work::CallCode {
+        c_type,
+        arguments: given.len(),
+        laid,
+    });
+    let mut expected = Vec::with_capacity(given.len());
+    for c_type in prototype.parameters() {
+        expected.push(Expect::Laid(laids.of_c(c_type)?));
+    }
+    for (&argument, expect) in given.iter().zip(expected).rev() {
+        work.push(Work::Lower(argument, expect, Exit::Push));
+    }
+    work.push(Work::Lower(function, Expect::Own, Exit::Push));
+    Ok(())
+}

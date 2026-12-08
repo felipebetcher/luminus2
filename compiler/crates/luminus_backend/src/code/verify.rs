@@ -508,16 +508,43 @@ impl Verifier<'_> {
                     .program
                     .symbol_of(symbol)
                     .ok_or_else(|| self.refuse(Check::Exists, "a symbol not of the program"))?;
-                let signature = symbol
-                    .signature()
-                    .and_then(|signature| self.program.signature_of(signature))
-                    .ok_or_else(|| {
-                        self.refuse(
-                            Check::Types,
-                            "a call of a C symbol a variant or a value held in memory crosses to, \
+                let signature = self.program.c_signature(symbol.c_type()).ok_or_else(|| {
+                    self.refuse(
+                        Check::Types,
+                        "a call of a C symbol a variant or a value held in memory crosses to, \
                              which the code form passes once the lowering writes them",
-                        )
-                    })?;
+                    )
+                })?;
+                self.given(self.operands(arguments), signature.parameters(), at)?;
+                self.results(results, signature.results())
+            }
+            Operation::FunctionAddress(function) => {
+                let (callee, _) = self.signature_of_function(function)?;
+                self.check(
+                    callee.c_type().is_some(),
+                    Check::Types,
+                    "the address of a function that is no entry of a C type",
+                )?;
+                self.results(results, &[MachineType::Code])
+            }
+            Operation::CallCode {
+                callee,
+                c_type,
+                arguments,
+            } => {
+                let code = self.used(callee, at)?;
+                self.check(
+                    code == MachineType::Code,
+                    Check::Types,
+                    "a call through a value that is no code address",
+                )?;
+                let signature = self.program.c_signature(c_type).ok_or_else(|| {
+                    self.refuse(
+                        Check::Types,
+                        "a call through a code address of a C type a variant or a value held in \
+                         memory crosses to, which the code form passes once the lowering writes them",
+                    )
+                })?;
                 self.given(self.operands(arguments), signature.parameters(), at)?;
                 self.results(results, signature.results())
             }

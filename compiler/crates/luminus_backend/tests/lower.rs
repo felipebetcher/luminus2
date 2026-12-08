@@ -6,7 +6,7 @@ mod written;
 
 use luminus_backend::code::text_of_program;
 use luminus_backend::lower::{Form, NotLowered};
-use luminus_copies::{CType, Callee, Declared, Implementation, Node, Prototype, Row, Slot};
+use luminus_copies::{CType, Declared, Implementation, Node, Prototype, Row, Slot};
 use luminus_structures::Id;
 use written::{Written, int, row};
 
@@ -152,8 +152,9 @@ fn each_form_not_lowered_yet_is_refused_by_its_form() {
     );
     assert_eq!(
         refused(|written| {
-            let main = written.copies.declare_copy(None);
-            written.copies.node(Node::Code(Callee::Copy(main)))
+            let parameters = written.copies.list(&[]);
+            let body = written.copies.node(Node::Erased);
+            written.copies.node(Node::Function { parameters, body })
         }),
         Form::FunctionValue
     );

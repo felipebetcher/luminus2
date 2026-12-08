@@ -210,6 +210,7 @@ fn program(accesses: &[Access]) -> Program {
             results: if gives { vec![WORD] } else { Vec::new() },
             convention: Convention::C,
             facts: FunctionFacts::default(),
+            c_type: None,
         });
         let (mut builder, entry) = FunctionBuilder::new(&mut program, function).expect("declared");
         let mut writer = builder.open(entry);

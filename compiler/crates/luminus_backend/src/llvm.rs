@@ -13,18 +13,21 @@
 //! whose tail calls are `musttail`. The facts are written through one
 //! function, `scalar_attributes`.
 //!
-//! A C symbol is declared once by its name, at the prototype's crossing
-//! on the target (`c_abi.rs`). A call of one stores what crosses as a
-//! struct into a slot of the entry block, scalar by scalar at its
-//! offset, and loads from it the parts the ABI passes, or passes its
-//! address; a result comes back through a slot the same way. This is
-//! what `clang` writes for C, and LLVM keeps the scalars in registers
-//! (SROA).
+//! A C symbol is declared once by its name, at the crossing of its C
+//! type on the target (`c_abi.rs`). A call of one, or through a code
+//! address, stores what crosses as a struct into a slot of the entry
+//! block, scalar by scalar at its offset, and loads from it the parts the
+//! ABI passes, or passes its address; a result comes back through a slot
+//! the same way. This is what `clang` writes for C, and LLVM keeps the
+//! scalars in registers (SROA). An entry of a C type, which C calls
+//! through its address, is the same crossing turned around: it takes
+//! what the ABI passes, makes its leaves through a slot or loads them
+//! from the address it is given, and gives its result back as the ABI
+//! reads it.
 //!
-//! What is not written yet is refused, never guessed: a C entry with an
+//! What is not written yet is refused, never guessed: `main` with an
 //! integer narrower than 32 bits, whose sign the C convention reads
-//! (`signext`, `zeroext`) and an entry does not hold until the lowering
-//! gives it its prototype.
+//! (`signext`, `zeroext`) and `main`, of no C type, does not hold.
 //!
 //! Time: O(the values, instructions, operands and blocks of the program,
 //! and the scalars of each C call). Space: the text, one literal or none
@@ -40,7 +43,7 @@ mod text;
 mod x86_64;
 
 use crate::code::c_layout::{CLayout, c_layout};
-use crate::code::declarations::{Convention, Function, ScalarFacts, Symbol};
+use crate::code::declarations::{CFunctionType, Convention, Function, ScalarFacts, Symbol};
 use crate::code::function::{Body, End, Operands, Operation, Value, Values};
 use crate::code::program::Program;
 use crate::code::types::{MachineType, Width};
@@ -97,7 +100,21 @@ pub fn llvm_text(program: &Program, target: Target) -> Result<String, NotEmitted
             object.align()
         );
     }
-    let mut shapes = Vec::new();
+    // How each C type of a function crosses, by its id: none where a
+    // part has no type of the machine, which a symbol of it refuses.
+    let shapes: Vec<Option<Shape>> = program
+        .c_types()
+        .map(|c_type| {
+            program
+                .c_type_of(c_type)
+                .and_then(|c_type| shape(c_type.prototype(), target))
+        })
+        .collect();
+    let prototype_of = |symbol: &Symbol| {
+        program
+            .c_type_of(symbol.c_type())
+            .map(CFunctionType::prototype)
+    };
     let mut declared: Map<&[u8], &Symbol> = Map::new();
     for symbol in program.symbols() {
         let Some(symbol) = program.symbol_of(symbol) else {
@@ -107,11 +124,20 @@ pub fn llvm_text(program: &Program, target: Target) -> Result<String, NotEmitted
             name: String::from_utf8_lossy(symbol.name()).into_owned(),
             reason,
         };
-        let shape = shape(symbol.prototype(), target).ok_or_else(|| {
-            refused("a number, a float or a vector of a size no type of the machine has crosses")
-        })?;
+        let shape = shapes
+            .get(symbol.c_type().index())
+            .and_then(Option::as_ref)
+            .ok_or_else(|| {
+                refused(
+                    "a number, a float or a vector of a size no type of the machine has crosses",
+                )
+            })?;
         match declared.get(symbol.name()) {
-            Some(kept) if !kept.prototype().agrees(symbol.prototype()) => {
+            Some(kept)
+                if !prototype_of(kept)
+                    .zip(prototype_of(symbol))
+                    .is_some_and(|(kept, given)| kept.agrees(given)) =>
+            {
                 return Err(refused(
                     "two prototypes of the symbol do not agree, which the rules refuse (LUS6006)",
                 ));
@@ -119,7 +145,7 @@ pub fn llvm_text(program: &Program, target: Target) -> Result<String, NotEmitted
             Some(_) => {}
             None => {
                 declared.insert(symbol.name(), symbol);
-                let declaration = Declaration::of(&shape);
+                let declaration = Declaration::of(shape);
                 let _ = writeln!(
                     out,
                     "\ndeclare {}{} @\"{}\"({}) nounwind",
@@ -130,7 +156,6 @@ pub fn llvm_text(program: &Program, target: Target) -> Result<String, NotEmitted
                 );
             }
         }
-        shapes.push(shape);
     }
     let mut intrinsics = Set::new();
     for function in program.functions() {
@@ -259,6 +284,29 @@ impl Declaration {
         }
         written
     }
+}
+
+/// The name of each parameter of an entry of a shape, in the order of
+/// its declaration: the address of the result where it is given through
+/// one, then `%cP` of the parameter `P`, or `%cP.K` of its part `K`.
+fn entry_names(shape: &Shape) -> Vec<String> {
+    let mut names = Vec::new();
+    if let Some(Crossed {
+        crossing: Crossing::Memory { .. },
+        ..
+    }) = &shape.result
+    {
+        names.push("%ret".to_owned());
+    }
+    for (place, crossed) in shape.parameters.iter().enumerate() {
+        match &crossed.crossing {
+            Crossing::Parts(parts) => {
+                names.extend((0..parts.len()).map(|part| format!("%c{place}.{part}")));
+            }
+            Crossing::Scalar { .. } | Crossing::Memory { .. } => names.push(format!("%c{place}")),
+        }
+    }
+    names
 }
 
 /// The type of parts given back together: the one, or the literal
@@ -400,8 +448,10 @@ fn convention_text(convention: Convention) -> &'static str {
 
 struct Writer<'a> {
     program: &'a Program,
-    /// How a call of each C symbol crosses, by its id.
-    shapes: &'a [Shape],
+    /// How a call of each C type of a function crosses, by its id.
+    shapes: &'a [Option<Shape>],
+    /// How C calls the function, where it is an entry of a C type.
+    entry: Option<&'a Shape>,
     body: &'a Body,
     /// The slots of the C calls, written at the head of the entry block.
     slots: String,
@@ -415,7 +465,7 @@ struct Writer<'a> {
 
 fn function_text(
     program: &Program,
-    shapes: &[Shape],
+    shapes: &[Option<Shape>],
     function: Id<Function>,
     intrinsics: &mut Set<String>,
     out: &mut String,
@@ -435,29 +485,62 @@ fn function_text(
         .signature_of(declared.signature())
         .ok_or_else(|| refused("a signature not of the program"))?;
     let convention = declared.convention();
-    if convention == Convention::C {
+    // An entry of a C type takes and gives what its ABI passes; `main`
+    // takes nothing and gives an `int`.
+    let c_shape = match declared.c_type() {
+        Some(c_type) => Some(
+            shapes
+                .get(c_type.index())
+                .and_then(Option::as_ref)
+                .ok_or_else(|| {
+                    refused("an entry of a C type with a part of no type of the machine")
+                })?,
+        ),
+        None => None,
+    };
+    if convention == Convention::C && c_shape.is_none() {
         crosses_to_c(name, signature.parameters(), signature.results())?;
     }
-    let linkage = if convention == Convention::C {
+    // `main` is the one symbol; an entry of a function value is reached
+    // only through its address.
+    let linkage = if convention == Convention::C && c_shape.is_none() {
         ""
     } else {
         "internal "
     };
     let entry = body.block(body.entry());
-    let parameters: Vec<String> = entry
-        .parameters()
-        .iter()
-        .zip(declared.parameter_facts())
-        .map(|(value, &facts)| {
-            let machine_type = body.machine_type(value);
-            format!(
-                "{}{} %v{}",
-                type_text(machine_type),
-                scalar_attributes(machine_type, facts),
-                value.index()
+    let (returned, parameters) = match c_shape {
+        Some(shape) => {
+            let declaration = Declaration::of(shape);
+            let parameters = declaration
+                .parameters
+                .iter()
+                .zip(entry_names(shape))
+                .map(|((text, attribute), name)| format!("{text}{attribute} {name}"))
+                .collect();
+            (
+                format!("{}{}", declaration.attributes, declaration.result),
+                parameters,
             )
-        })
-        .collect();
+        }
+        None => (
+            results_type(signature.results()),
+            entry
+                .parameters()
+                .iter()
+                .zip(declared.parameter_facts())
+                .map(|(value, &facts)| {
+                    let machine_type = body.machine_type(value);
+                    format!(
+                        "{}{} %v{}",
+                        type_text(machine_type),
+                        scalar_attributes(machine_type, facts),
+                        value.index()
+                    )
+                })
+                .collect::<Vec<String>>(),
+        ),
+    };
     let facts = declared.facts();
     let mut attributes = String::from(" nounwind");
     if facts.progress {
@@ -468,15 +551,15 @@ fn function_text(
     }
     let _ = writeln!(
         out,
-        "\ndefine {linkage}{}{} @\"{}\"({}){attributes} {{",
+        "\ndefine {linkage}{}{returned} @\"{}\"({}){attributes} {{",
         convention_text(convention),
-        results_type(signature.results()),
         Escaped(name.as_bytes()),
         parameters.join(", ")
     );
     let mut writer = Writer {
         program,
         shapes,
+        entry: c_shape,
         body,
         slots: String::new(),
         literals: vec![None; body.value_count()],
@@ -512,12 +595,17 @@ impl Writer<'_> {
                         | MachineType::Condition => None,
                     },
                     Operation::DataAddress(data) => Some(format!("@d{}", data.index())),
+                    Operation::FunctionAddress(function) => Some(format!(
+                        "@\"{}\"",
+                        Escaped(self.program.name(function).as_bytes())
+                    )),
                     Operation::Undefined(_) => Some("poison".to_owned()),
                     Operation::Compare { .. }
                     | Operation::CompareFloats { .. }
                     | Operation::Choose { .. }
                     | Operation::Call { .. }
                     | Operation::CallSymbol { .. }
+                    | Operation::CallCode { .. }
                     | Operation::Binary { .. }
                     | Operation::Unary { .. }
                     | Operation::Convert { .. }
@@ -601,10 +689,14 @@ impl Writer<'_> {
         let mut entry_at = self.out.len();
         for block in self.body.blocks() {
             let _ = writeln!(self.out, "b{}:", block.index());
+            let written = self.body.block(block);
             if block == self.body.entry() {
                 entry_at = self.out.len();
+                if let Some(shape) = self.entry {
+                    let leaves: Vec<Id<Value>> = written.parameters().iter().collect();
+                    self.prologue(shape, &leaves);
+                }
             }
-            let written = self.body.block(block);
             if block != self.body.entry() {
                 for (place, parameter) in written.parameters().iter().enumerate() {
                     let entries: Vec<String> = incoming[block.index()]
@@ -636,7 +728,10 @@ impl Writer<'_> {
         let instruction = self.body.instruction(Id::from_index(index));
         let results = instruction.results();
         match instruction.operation() {
-            Operation::Constant { .. } | Operation::DataAddress(_) | Operation::Undefined(_) => {}
+            Operation::Constant { .. }
+            | Operation::DataAddress(_)
+            | Operation::FunctionAddress(_)
+            | Operation::Undefined(_) => {}
             Operation::Compare {
                 comparison,
                 left,
@@ -669,7 +764,19 @@ impl Writer<'_> {
                 );
             }
             Operation::CallSymbol { symbol, arguments } => {
-                self.c_call(index, symbol, arguments, results);
+                let Some(symbol) = self.program.symbol_of(symbol) else {
+                    return;
+                };
+                let callee = format!("@\"{}\"", Escaped(symbol.name()));
+                self.c_call(index, symbol.c_type(), &callee, arguments, results);
+            }
+            Operation::CallCode {
+                callee,
+                c_type,
+                arguments,
+            } => {
+                let callee = self.operand(callee);
+                self.c_call(index, c_type, &callee, arguments, results);
             }
             operation @ (Operation::Binary { .. }
             | Operation::Unary { .. }
@@ -724,14 +831,19 @@ impl Writer<'_> {
         }
     }
 
-    /// A call of a C symbol: what crosses as a struct stored into a slot
-    /// and read back as the parts its ABI passes, or passed by the slot's
-    /// address; the result read from a slot the same way.
-    fn c_call(&mut self, index: usize, symbol: Id<Symbol>, arguments: Operands, results: Values) {
-        let (Some(shape), Some(name)) = (
-            self.shapes.get(symbol.index()),
-            self.program.symbol_of(symbol).map(Symbol::name),
-        ) else {
+    /// A call of a C function, a symbol or a code address: what crosses
+    /// as a struct stored into a slot and read back as the parts its ABI
+    /// passes, or passed by the slot's address; the result read from a
+    /// slot the same way.
+    fn c_call(
+        &mut self,
+        index: usize,
+        c_type: Id<CFunctionType>,
+        callee: &str,
+        arguments: Operands,
+        results: Values,
+    ) {
+        let Some(shape) = self.shapes.get(c_type.index()).and_then(Option::as_ref) else {
             return;
         };
         let declaration = Declaration::of(shape);
@@ -761,7 +873,7 @@ impl Writer<'_> {
                 }
                 Crossing::Parts(parts) => {
                     let slot = self.slot(index, &label, extent(&crossed.layout, parts));
-                    self.store(&slot, &crossed.layout, values);
+                    self.store((&slot, 16), &crossed.layout, values);
                     for (part_place, part) in parts.iter().enumerate() {
                         let at = self.address(&slot, part.offset, &format!("p{part_place}"));
                         let _ = writeln!(
@@ -776,7 +888,7 @@ impl Writer<'_> {
                 Crossing::Memory { byval, align } => {
                     let size = crossed.layout.size;
                     let slot = self.slot(index, &label, size);
-                    self.store(&slot, &crossed.layout, values);
+                    self.store((&slot, 16), &crossed.layout, values);
                     given.push(if *byval {
                         format!("ptr byval([{size} x i8]) align {align} {slot}")
                     } else {
@@ -785,7 +897,7 @@ impl Writer<'_> {
                 }
             }
         }
-        let callee = if shape.variadic {
+        let called = if shape.variadic {
             format!(
                 "{} ({})",
                 declaration.result,
@@ -795,9 +907,8 @@ impl Writer<'_> {
             declaration.result.clone()
         };
         let call = format!(
-            "call {}{callee} @\"{}\"({})",
+            "call {}{called} {callee}({})",
             declaration.attributes,
-            Escaped(name),
             given.join(", ")
         );
         let Some(result) = &shape.result else {
@@ -842,12 +953,125 @@ impl Writer<'_> {
                         alignment_at(part.offset)
                     );
                 }
-                self.load(&slot, &result.layout, results);
+                self.load(
+                    (&slot, 16),
+                    &result.layout,
+                    &results.iter().collect::<Vec<_>>(),
+                );
             }
             Crossing::Memory { .. } => {
                 let _ = writeln!(self.out, "  {call}");
                 let slot = format!("%s{index}.r");
-                self.load(&slot, &result.layout, results);
+                self.load(
+                    (&slot, 16),
+                    &result.layout,
+                    &results.iter().collect::<Vec<_>>(),
+                );
+            }
+        }
+    }
+
+    /// The leaves of an entry's parameters made of what C passes: a
+    /// scalar as itself, parts through a slot, memory loaded.
+    fn prologue(&mut self, shape: &Shape, leaves: &[Id<Value>]) {
+        let mut taken = 0;
+        for (place, crossed) in shape.parameters.iter().enumerate() {
+            let count = crossed.layout.scalars.len();
+            let Some(values) = leaves.get(taken..taken + count) else {
+                return;
+            };
+            taken += count;
+            match &crossed.crossing {
+                Crossing::Scalar { text, .. } => {
+                    for &value in values {
+                        let _ = writeln!(
+                            self.out,
+                            "  %v{} = bitcast {text} %c{place} to {}",
+                            value.index(),
+                            type_text(self.body.machine_type(value))
+                        );
+                    }
+                }
+                Crossing::Parts(parts) => {
+                    let slot = format!("%e{place}");
+                    let _ = writeln!(
+                        self.slots,
+                        "  {slot} = alloca [{} x i8], align 16",
+                        extent(&crossed.layout, parts).div_ceil(16).max(1) * 16
+                    );
+                    for (part_place, part) in parts.iter().enumerate() {
+                        let at = self.address(&slot, part.offset, &format!("p{part_place}"));
+                        let _ = writeln!(
+                            self.out,
+                            "  store {} %c{place}.{part_place}, ptr {at}, align {}",
+                            part.text,
+                            alignment_at(part.offset)
+                        );
+                    }
+                    self.load((&slot, 16), &crossed.layout, values);
+                }
+                Crossing::Memory { align, .. } => {
+                    self.load((&format!("%c{place}"), *align), &crossed.layout, values);
+                }
+            }
+        }
+    }
+
+    /// `ret` of an entry's results as C takes them back: a scalar as
+    /// itself, parts read from a slot, or stored through the address C
+    /// gave.
+    fn give_c(&mut self, block: usize, shape: &Shape, values: &[Id<Value>]) {
+        let Some(result) = &shape.result else {
+            let _ = writeln!(self.out, "  ret void");
+            return;
+        };
+        match &result.crossing {
+            Crossing::Scalar { text, .. } => {
+                let [value] = values else {
+                    return;
+                };
+                let _ = writeln!(
+                    self.out,
+                    "  %r{block} = bitcast {} to {text}\n  ret {text} %r{block}",
+                    self.typed(*value)
+                );
+            }
+            Crossing::Parts(parts) => {
+                let slot = format!("%e.r{block}");
+                let _ = writeln!(
+                    self.slots,
+                    "  {slot} = alloca [{} x i8], align 16",
+                    extent(&result.layout, parts).div_ceil(16).max(1) * 16
+                );
+                self.store((&slot, 16), &result.layout, values);
+                let returned = parts_type(parts);
+                let mut built = "poison".to_owned();
+                for (place, part) in parts.iter().enumerate() {
+                    let at = self.address(&slot, part.offset, &format!("p{place}"));
+                    let _ = writeln!(
+                        self.out,
+                        "  {slot}.l{place} = load {}, ptr {at}, align {}",
+                        part.text,
+                        alignment_at(part.offset)
+                    );
+                    built = if parts.len() == 1 {
+                        format!("{slot}.l{place}")
+                    } else {
+                        let _ = writeln!(
+                            self.out,
+                            "  {slot}.i{place} = insertvalue {returned} {built}, {} {slot}.l{place}, {place}",
+                            part.text
+                        );
+                        format!("{slot}.i{place}")
+                    };
+                }
+                let _ = writeln!(self.out, "  ret {returned} {built}");
+            }
+            Crossing::Memory { align, .. } => {
+                let at = format!("%ret.b{block}");
+                let _ = writeln!(self.out, "  {at} = getelementptr i8, ptr %ret, i64 0");
+                self.store((&at, *align), &result.layout, values);
+                let _ = writeln!(self.out, "  ret void");
             }
         }
     }
@@ -875,29 +1099,31 @@ impl Writer<'_> {
         format!("{slot}.{label}")
     }
 
-    /// Each scalar of a layout stored at its offset of a slot.
-    fn store(&mut self, slot: &str, layout: &CLayout, values: &[Id<Value>]) {
+    /// Each scalar of a layout stored at its offset of memory whose
+    /// first byte is at that alignment, 16 for a slot.
+    fn store(&mut self, (slot, align): (&str, u64), layout: &CLayout, values: &[Id<Value>]) {
         for (place, (scalar, &value)) in layout.scalars.iter().zip(values).enumerate() {
             let at = self.address(slot, scalar.offset, &format!("s{place}"));
             let _ = writeln!(
                 self.out,
                 "  store {}, ptr {at}, align {}",
                 self.typed(value),
-                alignment_at(scalar.offset)
+                alignment_at(scalar.offset).min(align)
             );
         }
     }
 
-    /// Each result of a call loaded from its scalar's offset of a slot.
-    fn load(&mut self, slot: &str, layout: &CLayout, results: Values) {
-        for (place, (scalar, value)) in layout.scalars.iter().zip(results.iter()).enumerate() {
+    /// Each value loaded from its scalar's offset of memory whose first
+    /// byte is at that alignment, 16 for a slot.
+    fn load(&mut self, (slot, align): (&str, u64), layout: &CLayout, values: &[Id<Value>]) {
+        for (place, (scalar, value)) in layout.scalars.iter().zip(values).enumerate() {
             let at = self.address(slot, scalar.offset, &format!("v{place}"));
             let _ = writeln!(
                 self.out,
                 "  %v{} = load {}, ptr {at}, align {}",
                 value.index(),
                 TypeText(scalar.machine_type),
-                alignment_at(scalar.offset)
+                alignment_at(scalar.offset).min(align)
             );
         }
     }
@@ -1012,7 +1238,10 @@ impl Writer<'_> {
             }
             End::Return(values) => {
                 let values = self.body.operands(values).to_vec();
-                self.give(block, &returned, &values);
+                match self.entry {
+                    Some(shape) => self.give_c(block, shape, &values),
+                    None => self.give(block, &returned, &values),
+                }
             }
             End::TailCall {
                 function,

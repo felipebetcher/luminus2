@@ -26,7 +26,7 @@
 //! and 32 its end. Every question here is O(1), and a list is read as a
 //! slice.
 
-use crate::code::declarations::{Data, Function, Symbol};
+use crate::code::declarations::{CFunctionType, Data, Function, Symbol};
 use crate::code::types::{MachineType, Precision, Width};
 use luminus_structures::{Id, Table};
 
@@ -369,6 +369,14 @@ pub(crate) enum Operation {
     /// A call of a C function.
     CallSymbol {
         symbol: Id<Symbol>,
+        arguments: Operands,
+    },
+    /// The code address of a function of the program, an entry C calls.
+    FunctionAddress(Id<Function>),
+    /// A call through a code address, of a C function of that type.
+    CallCode {
+        callee: Id<Value>,
+        c_type: Id<CFunctionType>,
         arguments: Operands,
     },
     Binary {

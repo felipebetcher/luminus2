@@ -170,6 +170,8 @@ pub(super) fn write(
         | Operation::CompareFloats { .. }
         | Operation::Call { .. }
         | Operation::CallSymbol { .. }
+        | Operation::FunctionAddress(_)
+        | Operation::CallCode { .. }
         | Operation::Binary { .. }
         | Operation::Unary { .. }
         | Operation::Convert { .. }
