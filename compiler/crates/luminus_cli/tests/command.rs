@@ -509,6 +509,24 @@ fn dump_copies_lays_out_the_result_of_a_function_written_in_a_body() {
 }
 
 #[test]
+fn dump_copies_says_which_arguments_of_a_declared_call_are_keys() {
+    // `scaled` takes its key after its operand: the declared function
+    // says its binder 1 is a key, and the call gives its value there.
+    let (status, written) = run(
+        &["dump", "copies"],
+        &[],
+        "constants/a_call_marks_its_keys.lus",
+    );
+    assert_eq!(status, 0, "{written}");
+    assert!(written.contains("  $0 = scaled(3, 2);\n"), "{written}");
+    let declared = written
+        .lines()
+        .find(|line| line.starts_with("declared #") && line.contains(" scaled: "))
+        .unwrap_or_default();
+    assert!(declared.contains(", keys 1, "), "{written}");
+}
+
+#[test]
 fn a_build_walks_each_copy_once_from_every_root() {
     // `main` and the symbol `twice` both reach `kept`: one walk, one set
     // of copies, so `kept` is one copy, walked by `main`, the first root.

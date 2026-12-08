@@ -1,0 +1,13 @@
+//~ BUILD
+//~ RULE values.md#constants-and-keys
+// A key of a declared function is in the call, and the declared function
+// says which of its binders are keys: `scaled` takes `x`, then its key
+// `factor`, so the argument after the operand is the key.
+(Effects, puts) = std.effects;
+
+external scaled: function (x: u64, factor: constant u64) -> u64;
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
+    six = scaled(x = 3, factor = 2);
+    puts(text = "scaled");
+};

@@ -4,8 +4,8 @@
 //! with its id, its member and its frame, the layout of each slot and of
 //! its result, `_` for none, then a line for each statement of its body
 //! and one for its value; each declared function a copy calls is a line with its
-//! prototype and how it runs, its row of the backend's table or its C
-//! symbol; and each data symbol a copy reads is a line with the layout
+//! prototype, its keys by their place among its binders, and how it runs,
+//! its row of the backend's table or its C symbol; and each data symbol a copy reads is a line with the layout
 //! of what it holds and, for a cell of static memory, its first value.
 //!
 //! A node is written as the source would write the value: a call is its
@@ -98,6 +98,10 @@ pub(crate) fn written(
                 out.push_str(&format!(": ({}) -> {result}", parameters.join(", ")));
             }
             None => out.push_str(": no prototype"),
+        }
+        if !declared.keys.is_empty() {
+            let keys: Vec<String> = declared.keys.iter().map(u32::to_string).collect();
+            out.push_str(&format!(", keys {}", keys.join(", ")));
         }
         match implementations.get(index).cloned().flatten() {
             Some(Implementation::Row(row)) => out.push_str(&format!(", the row {row:?}\n")),
