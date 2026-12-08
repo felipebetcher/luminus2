@@ -174,9 +174,12 @@ pub struct Binders<E> {
     /// Whether they are the binders of a function stated erased: one that
     /// writes no mark is told where its type is known to be used once.
     ghost: bool,
-    /// Whether one may be a key whose type names no binder before it that
-    /// runs: those of a function type.
-    keys: bool,
+    /// How many first binders may be keys whose type names no binder
+    /// before it that runs: every one of a function type, and those of the
+    /// former in the type of a constructor, which stand for the keys a
+    /// `type` closes over (`language/syntax.md`, A `type` inside another
+    /// value).
+    keys: usize,
     /// The binders before that run, which the type of a key may not name.
     running: Vec<Local>,
     /// The mark and the type of each.
@@ -296,7 +299,8 @@ impl<'s, E: Closing> InAttempt<AskingBinder<E>> {
         let type_ = check.value(&part.type_)?;
         let mark = part.mark;
         if part.constant
-            && (!binders.keys || check.converting().names_any(type_, &binders.running)?)
+            && (binders.typed.len() >= binders.keys
+                || check.converting().names_any(type_, &binders.running)?)
         {
             return Err(Wrong::KeyOutOfPlace.into());
         }
@@ -606,7 +610,7 @@ impl<'s> Typing<'_, 's> {
         &mut self,
         node: Fresh,
         count: usize,
-        (ghost, keys): (bool, bool),
+        (ghost, keys): (bool, usize),
         of: E,
     ) -> Rule<BindersStep<E>> {
         let environment = self.writer.environment(node);
@@ -671,7 +675,7 @@ impl<'s> Typing<'_, 's> {
             builds,
             of_signature,
         };
-        self.binders(node, count, (ghost, builds.is_none()), of)
+        self.binders(node, count, (ghost, builds.unwrap_or(count)), of)
     }
 
     /// The rule of a tuple type: each field's type is a type, under
@@ -682,7 +686,7 @@ impl<'s> Typing<'_, 's> {
     /// What the class of the first field refuses.
     pub fn tuple_type(&mut self, node: Fresh, count: usize) -> Rule<TupleTypeStep<'s>> {
         self.count_kept_mut().enter_type();
-        self.binders(node, count, (false, false), OfTupleType)
+        self.binders(node, count, (false, 0), OfTupleType)
     }
 }
 

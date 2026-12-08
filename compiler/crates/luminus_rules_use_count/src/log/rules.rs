@@ -92,7 +92,10 @@ pub trait LogForRules<'s> {
     /// A local whose value the checker computes: a key, a binder whose
     /// type is a sort or a family of types of a function that runs, or a
     /// constant of a sequence (`language/values.md`, Constants and
-    /// keys). It is closed, and has the class of its type.
+    /// keys). It is closed, and has the class of its type, wherever it is
+    /// bound: a key of a function that is erased is a key still, which a
+    /// `type` that closes over it keeps (`language/compilation.md`,
+    /// Layout).
     fn bound_constant(&mut self, local: Local);
 
     /// Enters the position of a part the checker computes, of a type.
@@ -402,12 +405,7 @@ impl<'s> LogForRules<'s> for Counting<'_, 's> {
     // which the replay reads of it and not of where it stands
     fn bound_constant(&mut self, local: Local) {
         let place = self.count.walk.place();
-        let origin = if !self.count.walk.positions().counted() {
-            Origin::Bound(Holding::Erased)
-        } else {
-            Origin::Constant
-        };
-        self.machine.values().set_origin(local, origin);
+        self.machine.values().set_origin(local, Origin::Constant);
         let refined = self.machine.region().refined();
         let computed = self.count.walk.positions().here().computed();
         self.count.log(Event::Bind {

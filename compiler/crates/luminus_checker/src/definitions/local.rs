@@ -98,11 +98,13 @@ pub(crate) struct Closed<'s> {
 
 impl Closed<'_> {
     /// How the binder that stands for the local holds it: a key a key and
-    /// any other erased, but in a `type`, whose parameters are only that.
+    /// any other erased, but in a `type`, whose parameters are only that,
+    /// a key staying a key, at which its facts are read
+    /// (`language/compilation.md`, Layout).
     /// The mark, and whether it is a key.
     pub(crate) fn binder(&self) -> (Option<luminus_rules::terms::Class>, bool) {
         match self.of_former {
-            true => (None, false),
+            true => (None, self.constant),
             false => (
                 (!self.constant).then_some(luminus_rules::terms::Class::Ghost),
                 self.constant,
