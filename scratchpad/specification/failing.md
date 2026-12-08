@@ -23,7 +23,6 @@ would touch, a guess from the reading, not a fix tried.
 | B3 | R: a record opened into names before a loop that reads it whole | LUS4018, the same | read: `loops/handed.rs`, `handed_locals` | 2 files, about 100 lines | needs a design | neither |
 | B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | read: `sliced.rs`, `cut_by`, and `request.rs`, `decided`: no equation of two addresses of two types | 4 or 5 files, past 400 lines by the reading | designed (`b6-design.md`); waits on B15 | neither |
 | B9 | A turn that ticks a log of the program's own monoid, then `spend` | LUS2001, the same | read in part: `log_entries.rs`, `as_join` | 2 or 3 files, unknown | needs a design | a cache: one term, two values by when it was evaluated |
-| B10 | Y with `h` a parameter of the scope | LUS3001, the same | read: `cases.rs`, `generalized`, reads a fact of the scope as written; probed: read at its weak heads, `filled_by_field.lus` passes the budget `splits` by a product of splits | 3 files, about 100 lines | designed: a split found only where a hypothesis unfolds is tried alone, a sum | neither |
 | B15 | `(e, .Reflexivity)` given where the equality of two such tuples is asked | LUS9003 at `writes.rs:512` | read: `fields_row` casts a field with no proof, which `construct` writes back through `written_back` | 5 files, 300 to 500 lines | the design of F.8 proved wrong: the proof is an `ap` whose family no rule can make; designed again below | neither |
 | C1 | What reads the value of a definition that failed | LUS2001 said beside the failure | read: a failed definition is written as an `external` | 21 files, more than a day | needs a design | neither |
 | C5 | A value whose type waits, a token in scope at its meeting, and a later statement that asks the token | LUS4018 there, where the text says LUS2025 or LUS2002 of the value first | probed: the token waits at the meeting of the value until its type is known | unknown | needs reading | neither |
@@ -230,64 +229,6 @@ declaration beside `tick`, and `spend();` in place of the second `tick();`:
 ```
 external spend: function (count: Count = _, tally: Tally(count) = _)
     -> (spent: Count, tally: Tally(add(count, spent)));
-```
-
-### B10. Y with `h` a parameter of the scope
-
-LUS3001 at the `_`, "the hypotheses read are none". The text decided
-(`c53950ac5`, proofs.md, Cases): a hypothesis that waits on a `match`
-gives the cases as the goal does, a parameter the goal opens or one of the
-scope. Read: `generalized` (`cases.rs`) reads a binder the goal opened at
-the weak heads the walk found the scrutinee through, and a fact of the
-scope as written, so `h` is not taken over and the split reduces nothing.
-Probed: read at its weak heads too, `memory/filled_by_field.lus`,
-`nested_not_shown`, passes the budget `splits`: in each question the
-Filled decider asks, the facts `Filled(q)` and `Filled(x)` are split at
-their cells one inside the other, though the goal, `FilledCells(p.cells)`,
-reads neither.
-
-The design. Which hypotheses give cases: those the walk finds a scrutinee
-in, as now. A scrutinee written in the problem, found with no unfolding,
-is split as now and its splits nest: that product is the goal's. A
-scrutinee found only where a hypothesis unfolds (`Waited::Value` whose way
-through weak heads is not empty, its root a hypothesis) is no term of the
-problem. Its split is a trial of that hypothesis alone. The hypothesis is
-read over the variable at the weak heads, a binder the goal opened and a
-fact of the scope alike, and the path is marked (`Within::alone`). Under
-the mark the goal and that hypothesis are split, and no other hypothesis
-unfolds. A trial that does not prove is no answer, and the next scrutinee
-is tried. So the trials are a sum: one tree for each hypothesis. Where
-none proves, the head's failure stands, and it names the hypotheses tried
-among those read. In what order: the walk's, what the decider names, then
-the goal or what its decider read, then the hypotheses as they stand, and
-in a trial its hypothesis last.
-
-What is taken from Lean's `grind` (`Meta/Tactic/Grind/Split.lean`,
-`selectNextSplit?`, `splitNext`; `Types.lean`, `checkMaxCaseSplit`):
-generations. A term an instantiation made is a generation later than the
-terms of the goal, a split's new hypotheses one more, and the candidate of
-the least generation is split first. Here the generation is whether the
-walk unfolded a hypothesis to reach the scrutinee, and a later generation
-is tried alone rather than later. Taken too: the budget counts splits and
-only refuses. Not taken: non-chronological backtracking, which closes a
-split by a branch proved without its case. Here a branch that fails ends
-its split already, and the cost was the nesting, not the siblings. Also
-not taken: lookahead, which `grind` no longer uses. With the trials,
-`nested_not_shown` stays LUS4005, and costs a short trial for each of the
-two facts.
-
-```
-(Phase) = std.atomic;
-phase_of = function (value: u64 = _, zero: Decision(value == 0)) -> Phase {
-    match zero {
-        .Yes { .Final }
-        .No { .Open }
-    }
-};
-count_rule = function (value: u64) -> Phase {
-    phase_of(value == 0)
-};
-f = function (x: u64, h: count_rule(x) == .Held) -> Empty { _ };   // LUS3001
 ```
 
 ### B19. A loop given as an argument of a call

@@ -54,6 +54,15 @@ impl Counterexample {
         &self.hypotheses
     }
 
+    /// More hypotheses read, each that is not among them yet.
+    pub(crate) fn read_also(&mut self, hypotheses: impl IntoIterator<Item = Value>) {
+        for type_ in hypotheses {
+            if !self.hypotheses.contains(&type_) {
+                self.hypotheses.push(type_);
+            }
+        }
+    }
+
     /// What a failed goal of arithmetic names (`language/proofs.md`,
     /// Outcomes; `language/errors.md`): the goal, what asked for it, a
     /// value of every atom, the hypotheses the problem read, and the

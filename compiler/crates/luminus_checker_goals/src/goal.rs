@@ -197,6 +197,10 @@ pub struct Within {
     /// The propositions split on by their decision, on this path
     /// (`Split::Equality`, `Split::Condition`).
     pub decided: Vec<Value>,
+    /// The hypothesis whose cases this path stands in, by its place
+    /// among `hypotheses` (`cases.rs`, Each hypothesis alone): under it
+    /// the goal and that hypothesis are split, and no other hypothesis.
+    pub alone: Option<usize>,
 }
 
 impl<'g> Goal<'g> {
@@ -381,13 +385,14 @@ impl Goal<'_> {
     ) -> Stopping<Answer> {
         let mut hypotheses = self.hypotheses(check)?;
         hypotheses.extend_from_slice(more);
-        let (made, taken, decided) = match self.within() {
+        let (made, taken, decided, alone) = match self.within() {
             Some(within) => (
                 within.made.clone(),
                 within.taken.clone(),
                 within.decided.clone(),
+                within.alone,
             ),
-            None => (Vec::new(), Vec::new(), Vec::new()),
+            None => (Vec::new(), Vec::new(), Vec::new(), None),
         };
         let within = Within {
             hypotheses,
@@ -395,6 +400,7 @@ impl Goal<'_> {
             taken,
             bounded,
             decided,
+            alone,
         };
         check.nested(|check| {
             // A part of function type is decided under its binders, each

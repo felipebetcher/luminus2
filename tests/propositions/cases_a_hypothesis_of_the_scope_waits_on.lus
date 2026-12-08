@@ -1,0 +1,23 @@
+//~ RULE proofs.md#decided-holes/cases
+// proofs.md, Cases: a hypothesis that waits on a `match` gives the cases
+// as the goal does, whether it is a parameter of the scope or one the goal
+// opens. `count_rule(x)` waits on the decision of `x == 0` once it
+// unfolds, and no case of it gives `.Held`, so each case refutes `h`.
+(Phase) = std.atomic;
+phase_of = function (value: u64 = _, zero: Decision(value == 0)) -> Phase {
+    match zero {
+        .Yes { .Final }
+        .No { .Open }
+    }
+};
+count_rule = function (value: u64) -> Phase {
+    phase_of(value == 0)
+};
+of_the_scope = function (x: u64, h: count_rule(x) == .Held) -> Empty { _ };
+external needs: function (x: u64, never: function (h: count_rule(x) == .Held) -> Empty = _) -> Unit;
+opened = function (x: u64) -> Unit { needs(x = x) };
+// The case `x != 0` gives `.Open`: `h` is not refuted, and the failure
+// names it among the hypotheses read.
+not_refuted = function (x: u64, h: count_rule(x) == .Open) -> Empty { _ }; //~ ERROR LUS3001 hypotheses="`Equal(count_rule(x), .Open)`"
+external needs_open: function (x: u64, never: function (h: count_rule(x) == .Open) -> Empty = _) -> Unit;
+not_refuted_opened = function (x: u64) -> Unit { needs_open(x = x) }; //~ ERROR LUS3001 hypotheses="`Equal(count_rule(x), .Open)`"

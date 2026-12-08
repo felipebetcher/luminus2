@@ -248,6 +248,15 @@ impl Refutation {
         self.splits.extend(splits);
     }
 
+    /// Names more hypotheses among those read, where its message names
+    /// the hypotheses read: the types of hypotheses whose cases were
+    /// read and did not prove the goal (`cases.rs`). Each once.
+    pub fn read_also(&mut self, hypotheses: impl IntoIterator<Item = Value>) {
+        if let Said::Counterexample(counterexample) = &mut self.said {
+            counterexample.read_also(hypotheses);
+        }
+    }
+
     /// What the error of the hole says: its code, the section of its rule
     /// and its message, made here (`Said`).
     pub fn reported(self, check: &mut Checker<'_>) -> (Code, &'static str, Message) {

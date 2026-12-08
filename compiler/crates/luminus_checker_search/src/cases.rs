@@ -25,13 +25,8 @@
 //! neutral eliminates. The first variable is split. Where there is none,
 //! the first other value is taken over by a new variable `s`, with
 //! `Equal(e, s)` and each hypothesis that reads `e` read over `s` where
-//! it types so (`over_variable`), the goal too, and `s` is split. A
-//! binder the goal opened in which the walk found `e` is read at the weak
-//! heads the walk read on its way there, so one that reads `e` only once
-//! a call in it unfolds is read over `s` too; a fact of the scope is read
-//! as written, since at what a definition unfolds to it would be split
-//! without end (`generalized`), as Lean's `split` generalizes the
-//! discriminant of a `match`. A variable the search made, as a binder
+//! it types so (`over_variable`), the goal too, and `s` is split, as
+//! Lean's `split` generalizes the discriminant of a `match`. A variable the search made, as a binder
 //! the goal opened, is no name of the scope, and is written as itself
 //! where a hypothesis read over `s` reads it beside `e`. The walk reads
 //! what the decider read first, where it says, then the binders the goal
@@ -46,6 +41,27 @@
 //! type than its own, an array by the list of its cells, is no scrutinee
 //! of the rule of a `match`, and its proof stays that function, called on
 //! `e`, `.Reflexivity` and the proofs of the hypotheses.
+//!
+//! **Each hypothesis alone.** A hypothesis that waits on a `match` gives
+//! the cases as the goal does, a binder the goal opened and a fact of the
+//! scope alike (`language/proofs.md`, Cases). A scrutinee written in the
+//! problem, found with no unfolding, is split as above, and its splits
+//! nest: the product the goal needs. One found only where a hypothesis
+//! unfolds (`Waited::Value` with a way through weak heads, its root a
+//! hypothesis) is no term of the problem, as `grind` gives a term an
+//! instantiation made a later generation than those of the goal (Lean,
+//! `Meta/Tactic/Grind/Split.lean`, `selectNextSplit?` and `splitNext`):
+//! its split is a trial of that hypothesis alone. The hypothesis is read
+//! over `s` at the weak heads the walk read on its way to `e`, and the
+//! path stands in its cases (`Within::alone`): there the goal and that
+//! hypothesis are split, and no other hypothesis unfolds, so trials do
+//! not nest. A trial whose branch is not proved is no answer, and the
+//! next scrutinee is tried; where none proves the goal, it fails as its
+//! head said, with the hypotheses tried among those read. So the facts
+//! `Filled(q)` and `Filled(x)` of a goal no proof meets cost a short
+//! trial each and not the product of their cells, and `h: phase(x) ==
+//! .Held` under `Empty` is refuted in each case of what `phase(x)`
+//! waits on.
 //!
 //! **The split.** Every constructor of the former of the type is asked of
 //! the rules' probe, the unification of `match` (`Check::probe`): one
@@ -163,6 +179,7 @@ pub(crate) fn split(
         None => (Vec::new(), Vec::new(), Vec::new()),
     };
     let bounded = goal.within().is_some_and(|within| within.bounded);
+    let alone = goal.within().and_then(|within| within.alone);
     // The splits the decider names, first. A condition with no decision
     // is split on what it waits on, its values the first the walk reads.
     let mut conditions = Vec::new();
@@ -195,6 +212,7 @@ pub(crate) fn split(
                     taken,
                     bounded,
                     decided,
+                    alone,
                 };
                 let split = Split {
                     variable,
@@ -212,6 +230,7 @@ pub(crate) fn split(
                     taken: taken.clone(),
                     bounded,
                     decided: decided.clone(),
+                    alone,
                 };
                 if luminus_checker_goals::decisions::decision_value(check, goal.at(), condition)?
                     .is_none()
@@ -231,7 +250,8 @@ pub(crate) fn split(
     // opened that it did not read, where it says which it read: they are
     // of the goal, and one no procedure reads, as an equation of two
     // heads, may wait on a `match` too. Else the goal and the hypotheses
-    // whole.
+    // whole. On a path that stands in the cases of a hypothesis, that
+    // hypothesis last, as its cases made it.
     let first: Vec<Value> = match read {
         [] => std::iter::once(goal.type_())
             .chain(hypotheses.iter().map(|&(_, type_)| type_))
@@ -246,6 +266,11 @@ pub(crate) fn split(
             .collect(),
         _ => Vec::new(),
     };
+    let cased: Vec<Value> = alone
+        .and_then(|at| hypotheses.get(at))
+        .map(|&(_, type_)| type_)
+        .into_iter()
+        .collect();
     if !bounded && let Some(answer) = by_bounds(check, goal, read)? {
         return Ok(Some(answer));
     }
@@ -255,15 +280,22 @@ pub(crate) fn split(
         taken,
         bounded,
         decided,
+        alone,
     };
-    for roots in [&conditions, &first, &unread] {
+    let mut tried = Vec::new();
+    for roots in [&conditions, &first, &unread, &cased] {
         if roots.is_empty() {
             continue;
         }
         let found = waited(check, roots)?;
-        if let Some(answer) = split_found(check, goal, when, &found, &base)? {
+        if let Some(answer) = split_found(check, goal, when, &found, &base, &mut tried)? {
             return Ok(Some(answer));
         }
+    }
+    // The goal fails as its head said, which names among the hypotheses
+    // it read those whose cases were tried and did not prove it.
+    if let Some(head) = head.as_mut() {
+        head.read_also(tried);
     }
     let Within {
         hypotheses,
@@ -271,6 +303,7 @@ pub(crate) fn split(
         taken,
         bounded,
         decided,
+        alone,
     } = base;
     // Two numbers the procedures did not decide, last: theory combination
     // for the integers, which are not convex.
@@ -292,6 +325,7 @@ pub(crate) fn split(
             taken: taken.clone(),
             bounded,
             decided: decided.clone(),
+            alone,
         };
         if let Some(answer) = split_decision(check, goal, when, base, equation, head)? {
             return Ok(Some(answer));
@@ -309,6 +343,7 @@ fn split_found(
     when: When,
     found: &[Waited],
     base: &Within,
+    tried: &mut Vec<Value>,
 ) -> Stopping<Option<Answer>> {
     for waits in found {
         let &Waited::Variable(variable) = waits else {
@@ -376,14 +411,33 @@ fn split_found(
         let Some(count) = check.typing().constructors_split(type_)? else {
             continue;
         };
-        if let Some(answer) = generalized(
+        // A scrutinee found only where a hypothesis unfolds is no term of
+        // the problem: its split is tried alone, and where it does not
+        // prove the goal the next is tried, a sum and not a product. On a
+        // path in the cases of a hypothesis, only that one unfolds.
+        let unfolded = through
+            .filter(|(_, path)| !path.is_empty())
+            .and_then(|(root, _)| base.hypotheses.iter().position(|&(_, type_)| type_ == root))
+            .filter(|&at| base.alone.is_none_or(|alone| alone == at));
+        let trial = unfolded.is_some() && base.alone.is_none();
+        // A hypothesis is tried once: its trial splits the rest of what it
+        // waits on.
+        if trial && through.is_some_and(|(root, _)| tried.contains(&root)) {
+            continue;
+        }
+        match generalized(
             check,
             goal,
             when,
             base.clone(),
             (scrutinee, through, type_, count, former),
+            unfolded,
         )? {
-            return Ok(Some(answer));
+            None => {}
+            Some(Answer::Fails(Failure::Refuted(_)) | Answer::NotMine) if trial => {
+                tried.extend(through.map(|(root, _)| root));
+            }
+            Some(answer) => return Ok(Some(answer)),
         }
     }
     Ok(None)
@@ -752,6 +806,7 @@ fn split_variable(
                 taken: base.taken.clone(),
                 bounded: base.bounded,
                 decided: base.decided.clone(),
+                alone: base.alone,
             };
             let answer = check.nested(|check| {
                 let (at_head, decider) = driver::at_head(check, motive)?;
@@ -911,6 +966,7 @@ fn split_decision(
                 taken: base.taken.clone(),
                 bounded: base.bounded,
                 decided,
+                alone: base.alone,
             };
             let answer = check.nested(|check| {
                 let (at_head, decider) = driver::at_head(check, goal.type_())?;
@@ -1028,6 +1084,7 @@ fn generalized(
     when: When,
     base: Within,
     (scrutinee, through, type_, count, former): (Value, Through<'_>, Value, usize, Former),
+    unfolded: Option<usize>,
 ) -> Stopping<Option<Answer>> {
     let Some(equal) = check.checker.members.offered(Role::Equal) else {
         return Ok(None);
@@ -1044,14 +1101,13 @@ fn generalized(
     let mut binders = Vec::new();
     let mut arguments = Vec::new();
     let mut inside = Vec::with_capacity(base.hypotheses.len() + 1);
-    // A binder the goal opened that the scrutinee was found in is read at
-    // the weak heads it was found through; any other value as it is
-    // written. A fact of the scope read so, as `Filled(q)`, would be split
-    // at what its definition unfolds to, without end.
-    let opened: Vec<Value> = goal.parameters().map(|&(_, type_, _)| type_).collect();
-    let through_of = |type_: Value| match through {
-        Some((root, through)) if root == type_ && opened.contains(&type_) => through,
-        Some(_) | None => &[],
+    // The hypothesis the scrutinee was found in where it unfolds
+    // (`unfolded`) is read at the weak heads it was found through, a
+    // binder the goal opened and a fact of the scope alike; any other
+    // value as it is written.
+    let through_of = |type_: Value| match (through, unfolded) {
+        (Some((root, through)), Some(_)) if root == type_ => through,
+        _ => &[],
     };
     // The variables the search made are no names of the scope: a type
     // read over the variable may read them where the scrutinee is not,
@@ -1092,6 +1148,7 @@ fn generalized(
         return Ok(None);
     }
     inside.push((Value::local(equation), equation_type));
+    let alone = unfolded.or(base.alone);
     let mut taken = base.taken;
     taken.push(scrutinee);
     let within = Within {
@@ -1100,6 +1157,7 @@ fn generalized(
         taken,
         bounded: base.bounded,
         decided: base.decided,
+        alone,
     };
     let split = Split {
         variable,
