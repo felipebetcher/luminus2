@@ -468,8 +468,13 @@ pub fn left_out(
         Some(Err(refused)) => return Err(refused.wrong().into()),
     };
     let found = (role, luminus_rules::FoundFor::LeftOut);
-    let (unknown, typed) = luminus_checker_asking::unify::found_at(
+    // The unknown made ahead of the binder's turn, where the place of the
+    // call met its result, is the one it is given (`checked.rs`,
+    // `result_met`).
+    let ahead = crate::call::ahead_of(check.tokens, parameter.position);
+    let (unknown, typed) = luminus_checker_asking::unify::found_ahead_at(
         check.checker(),
+        ahead,
         parameter.expected,
         at_node(call),
         found,

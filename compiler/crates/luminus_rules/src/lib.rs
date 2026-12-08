@@ -140,6 +140,7 @@ pub use luminus_rules_typing::waiting::Fitted;
 pub use luminus_rules_typing::waiting::GoesOn;
 pub use luminus_rules_typing::waiting::Next;
 pub use luminus_rules_typing::waiting::Waiting;
+pub use luminus_rules_typing::writes::MadeAhead;
 pub use luminus_rules_use_count::CountReads;
 pub use luminus_rules_use_count::action::Reason;
 pub use luminus_rules_use_count::faults::{Fault, StuckAt};

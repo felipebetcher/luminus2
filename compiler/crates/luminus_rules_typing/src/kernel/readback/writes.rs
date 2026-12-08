@@ -40,6 +40,25 @@ use luminus_terms::Term;
 use luminus_terms::Unknown;
 use luminus_values::value::ValueForm;
 
+/// An unknown made for a binder left out ahead of its turn
+/// (`Typing::hole_ahead`): only the rules make one, and its part is
+/// written in the binder's turn (`Typing::found_value`).
+#[derive(Clone, Copy, Debug)]
+pub struct MadeAhead {
+    unknown: Unknown,
+    term: Term,
+    type_: Value,
+    value: Value,
+}
+
+impl MadeAhead {
+    /// Its value, the unknown in the scope it was made in.
+    #[must_use]
+    pub fn value(&self) -> Value {
+        self.value
+    }
+}
+
 impl<'s> Typing<'_, 's> {
     /// A new unknown of a type where the writer stands, whose scope is
     /// `environment`: a value at each level the writer has a binder
@@ -236,23 +255,53 @@ impl<'s> Typing<'_, 's> {
         Ok((unknown, self.written_here(term, type_)))
     }
 
+    /// An unknown of the scope now, made for a binder left out ahead of
+    /// its turn, where the place of a call meets its result
+    /// (`InAttempt::<Asking>::result_before`): its part is written in the
+    /// binder's turn (`found_value`), so it stands where that binder's
+    /// argument does. O(1).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub(crate) fn hole_ahead(&mut self, type_: Value) -> Result<MadeAhead, Wrong> {
+        let (unknown, term) = self.unknown_here(type_)?;
+        self.count_kept_mut().entry_made_here(unknown);
+        let part = self.written_here(term, type_);
+        let value = self.value(&part)?;
+        Ok(MadeAhead {
+            unknown,
+            term,
+            type_,
+            value,
+        })
+    }
+
     /// The rule of a value the source leaves to the checker, a `_` it
-    /// wrote or a binder a call leaves out: a new unknown, as `hole`,
-    /// which stands only where the program asks no value
-    /// (`language/syntax.md`, Application, What is left out, Holes).
-    /// Where a value given here is in the program it is refused, whatever
-    /// unification or a stage gives it: at once where the class is known,
-    /// and at the replay where it waits. O(1) beside `hole`.
+    /// wrote or a binder a call leaves out: a new unknown, as `hole`, or
+    /// the one made ahead of the binder's turn (`hole_ahead`), which
+    /// stands only where the program asks no value (`language/syntax.md`,
+    /// Application, What is left out, Holes). Where a value given here is
+    /// in the program it is refused, whatever unification or a stage
+    /// gives it: at once where the class is known, and at the replay
+    /// where it waits. O(1) beside `hole`.
     ///
     /// # Errors
     ///
     /// What reading the class of the position's type refuses.
     pub fn found_value(
         &mut self,
+        ahead: Option<MadeAhead>,
         expected: Expected,
         found: luminus_rules_use_count::log::FoundFor,
     ) -> Result<(Unknown, Typed), Refusal> {
-        let (unknown, typed) = self.hole(expected)?;
+        let (unknown, typed) = match ahead {
+            None => self.hole(expected)?,
+            Some(made) => {
+                self.asked_at(expected)?;
+                (made.unknown, self.written_here(made.term, made.type_))
+            }
+        };
         self.counting()
             .found_here(unknown, expected.type_(), found)?;
         Ok((unknown, typed))

@@ -75,6 +75,10 @@ pub(crate) struct CallInWork {
     /// request of it may mention (`language/tokens.md`, Where the search
     /// runs).
     pub(crate) left_out: Vec<Value>,
+    /// The unknown made for each binder left out that the result names,
+    /// by position, where the place of the call met its result ahead of
+    /// the binder's turn (`checked.rs`, `result_met`).
+    pub(crate) ahead: Vec<(usize, luminus_rules::MadeAhead)>,
     /// The values the search found for binders given last that it does
     /// not fix by the token it writes: the entries of a log
     /// (`luminus_checker_asking`, `log_entries.rs`), by the variable that stands for the binder.
@@ -92,6 +96,7 @@ impl CallInWork {
         Self {
             last,
             left_out: Vec::new(),
+            ahead: Vec::new(),
             entries: Vec::new(),
             asked: Vec::new(),
             emptied: Vec::new(),
@@ -245,6 +250,28 @@ pub(crate) fn asked_last(
             }),
         )
     });
+}
+
+/// Notes the unknowns made for binders left out ahead of their turn
+/// (`checked.rs`, `result_met`).
+pub(crate) fn made_ahead(check: &mut TokensKept<'_>, made: Vec<(usize, luminus_rules::MadeAhead)>) {
+    check.frames.change_last::<CallInWork, ()>(|call| {
+        let before = std::mem::replace(&mut call.ahead, made);
+        ((), Box::new(|call| call.ahead = before))
+    });
+}
+
+/// The unknown made for the binder at `position` ahead of its turn, if
+/// one was.
+pub(crate) fn ahead_of(
+    check: &TokensKept<'_>,
+    position: usize,
+) -> Option<luminus_rules::MadeAhead> {
+    let call = check.frames.last::<CallInWork>()?;
+    call.ahead
+        .iter()
+        .find(|(at, _)| *at == position)
+        .map(|&(_, made)| made)
 }
 
 /// Notes the value made for a binder the call in work leaves out and

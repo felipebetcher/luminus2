@@ -2497,7 +2497,19 @@ pub fn found_at(
     at: impl Where,
     (role, found): (Purpose, luminus_rules::FoundFor),
 ) -> Stopping<(Unknown, Typed)> {
-    let (unknown, typed) = check.typing().found_value(expected, found)?;
+    found_ahead_at(check, None, expected, at, (role, found))
+}
+
+/// `found_at`, given the unknown made ahead of the turn of its binder
+/// where there is one (`Typing::found_value`).
+pub fn found_ahead_at(
+    check: &mut luminus_checker_state::checker::Checker<'_>,
+    ahead: Option<luminus_rules::MadeAhead>,
+    expected: Expected,
+    at: impl Where,
+    (role, found): (Purpose, luminus_rules::FoundFor),
+) -> Stopping<(Unknown, Typed)> {
+    let (unknown, typed) = check.typing().found_value(ahead, expected, found)?;
     noted(check, unknown, at, role);
     Ok((unknown, typed))
 }

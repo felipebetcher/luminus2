@@ -7,7 +7,9 @@
 //! `unknown_type`), a field written (`field_written`), and the one
 //! driver of the rule of a call and of a tuple (`driven`, `called`,
 //! `tupled`), which answers each step, and where the place of a call
-//! meets its result before its entries (`meeting`). The walk of the forms is//! `luminus_checker`, `forms.rs` and the entries of a call are `luminus_checker`, `entries.rs`.
+//! meets its result before its entries (`meeting`). The walk of the
+//! forms is `luminus_checker`, `forms.rs`, and the entries of a call are
+//! `luminus_checker`, `entries.rs`.
 //!
 //! **Equal types where unknowns stand** (`language/proofs.md`, Equal
 //! types). A cast is planned once both types are known, and the
@@ -235,22 +237,24 @@ pub fn driven<'s, L: crate::view::HoldsTokens<'s>, A: Into<Answer>>(
 /// `driven`, where the place of the call meets its result before its
 /// entries are checked (`language/proofs.md`, Equal types): `meets`
 /// says which binders have an entry written and gives the type expected
-/// of the call. Where the binder of such an entry is asked and the
-/// result under the binders before it names none from it on, the two
-/// are compared, and the unknowns the pairs blocked beside where they
-/// differ fix are solved (`proof_casts.rs`, `solved_beside`), once: so
-/// an implicit binder the result names is fixed by the type expected,
-/// and an entry whose type then differs from its binder's is cast as a
-/// part is where its type is asked. A binder left out that the result
-/// names after an entry is waited for: the result is met before the
-/// first entry after it. Where the result names a binder that has an
-/// entry, it is met once the call is typed, where its caller compares
-/// the two, as Lean's elaborator propagates the type expected only to a
-/// result that reads no explicit argument (`Elab/App.lean`,
-/// `propagateExpectedType`). A pair apart solves nothing and refuses
-/// nothing here: the call's type is compared with the type expected
-/// once it is typed, and cast there. O(the binders) beside `driven`:
-/// the result is read at most twice.
+/// of the call. Where the binder of the first such
+/// entry is asked and the result reaches no binder with an entry written
+/// from it on, the two are compared, and the unknowns the pairs blocked
+/// beside where they differ fix are solved (`proof_casts.rs`,
+/// `solved_beside`), once. The result reaches the binders it names and
+/// those their types read in turn: each left out after the entry is an
+/// unknown made then, which its turn gives (`result_met`). So a binder
+/// left out that the result names is fixed by the type expected, before
+/// or after the entry, and an entry whose type then differs from its
+/// binder's is cast as a part is where its type is asked. Where the
+/// result reaches a binder that has an entry, it is met once the call is
+/// typed, where its caller compares the two. Lean's elaborator
+/// propagates the type expected only to a result that reads no argument
+/// left (`Elab/App.lean`, `propagateExpectedType`); the text meets it
+/// through the binders left out too. A pair apart solves nothing and
+/// refuses nothing here: the call's type is compared with the type
+/// expected once it is typed, and cast there. O(the binders squared)
+/// beside `driven`, from reading which binders the types read.
 pub fn meeting<'s, L: crate::view::HoldsTokens<'s>, A: Into<Answer>>(
     check: &mut L,
     last: Vec<bool>,
@@ -313,11 +317,14 @@ fn steps<'s, L: crate::view::HoldsTokens<'s>, A: Into<Answer>>(
         step = match step {
             CallStep::Asks(asking) => {
                 result_met(&mut check.tokens(), &asking, &mut meets)?;
+                let position = asking.parameter().position;
                 match argument(check, asking.parameter())?.into() {
-                    Answer::Given(part) => asking.answer(&mut check.tokens().typing(), part)?,
+                    Answer::Given(part) => {
+                        given_beside(&mut check.tokens(), position, &part)?;
+                        asking.answer(&mut check.tokens().typing(), part)?
+                    }
                     Answer::Last(node) => {
                         searched_at.get_or_insert(node);
-                        let position = asking.parameter().position;
                         let (next, variable) = asking.answer_last(&mut check.tokens().typing())?;
                         crate::call::stands_for(check.tokens().asking, position, variable);
                         next
@@ -332,7 +339,10 @@ fn steps<'s, L: crate::view::HoldsTokens<'s>, A: Into<Answer>>(
                 walked.go_on(&mut check.tokens().typing())?
             }
             CallStep::AsksAgain(asking) => match argument(check, asking.parameter())?.into() {
-                Answer::Given(part) => asking.answer(&mut check.tokens().typing(), part)?,
+                Answer::Given(part) => {
+                    given_beside(&mut check.tokens(), asking.parameter().position, &part)?;
+                    asking.answer(&mut check.tokens().typing(), part)?
+                }
                 Answer::Last(_) => return Err(luminus_rules::Wrong::malformed().into()),
             },
             CallStep::Waits(waiting) => {
@@ -344,11 +354,11 @@ fn steps<'s, L: crate::view::HoldsTokens<'s>, A: Into<Answer>>(
 }
 
 /// Where the binder asked has an entry written, the result met with the
-/// type expected where it names no binder from it on (`meeting`). Where
-/// it names one with an entry written, it is met only once the call is
-/// typed; where it names only binders left out, the entries before the
-/// last of them are no longer where it is met. None is left to meet once
-/// it is.
+/// type expected (`meeting`): where it reaches no binder with an entry
+/// written, with an unknown made for each binder left out that it
+/// reaches, which the call in work keeps for the binder's turn
+/// (`called.rs`, `left_out`); where it reaches one, only once the call is
+/// typed. None is left to meet once it is.
 fn result_met(
     check: &mut Tokens<'_, '_>,
     asking: &luminus_rules::InAttempt<luminus_rules::Asking>,
@@ -361,24 +371,29 @@ fn result_met(
     if !written.get(position).copied().unwrap_or(false) {
         return Ok(());
     }
-    match asking.result_before(&mut check.typing())? {
-        Some(luminus_rules::Ahead::Result(result)) => {
-            let expected = *expected;
-            *meets = None;
-            // All or none, and neither is an answer here.
-            crate::call::proof_casts::solved_beside(check, result, expected)?;
-        }
-        Some(luminus_rules::Ahead::Names(named))
-            if named
-                .iter()
-                .all(|&at| !written.get(at).copied().unwrap_or(false)) =>
-        {
-            let last = named.last().copied().unwrap_or(position);
-            for entry in written.iter_mut().take(last + 1) {
-                *entry = false;
-            }
-        }
-        Some(luminus_rules::Ahead::Names(_)) | None => *meets = None,
+    let ahead = asking.result_before(&mut check.typing(), written)?;
+    let expected = *expected;
+    *meets = None;
+    if let Some(luminus_rules::Ahead::Result { result, made }) = ahead {
+        crate::call::made_ahead(check.tokens, made);
+        // All or none, and neither is an answer here.
+        crate::call::proof_casts::solved_beside(check, result, expected)?;
+    }
+    Ok(())
+}
+
+/// A binder whose unknown was made ahead of its turn, given another part
+/// in its turn (a `_` written, the type its entries meet in, a fuel): the
+/// unknown is that part, solved where the two convert. Where they do not,
+/// the call's type differs from the type it met, which its caller says
+/// once it is typed. O(1) where the part is the unknown.
+fn given_beside(check: &mut Tokens<'_, '_>, position: usize, part: &Typed) -> Stopping<()> {
+    let Some(made) = crate::call::ahead_of(check.tokens, position) else {
+        return Ok(());
+    };
+    let part = check.typing().value(part)?;
+    if part != made.value() {
+        luminus_checker_asking::unify::converted(&mut check.asking(), made.value(), part)?;
     }
     Ok(())
 }

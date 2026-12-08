@@ -19,8 +19,9 @@
 //!   answers, so the driver walks the part there, then gives it
 //!   (`Asking::answer`) or gives it last (`Asking::answer_last`). Before
 //!   it does, it may read the result under the arguments given so far,
-//!   where it names no binder from this one on (`result_before`): what
-//!   the place of a call meets before its entries are checked.
+//!   with an unknown made ahead for each binder left out that it names
+//!   (`result_before`): what the place of a call meets before its
+//!   entries are checked.
 //! - `OthersWalked`: each argument given in its turn is walked, and
 //!   those given last are asked next. What must stand before them the
 //!   driver does now, in no position of a binder (the checker's search
@@ -402,10 +403,14 @@ pub struct Asking {
 /// (`InAttempt::<Asking>::result_before`).
 #[derive(Clone, Debug)]
 pub enum Ahead {
-    /// The result, which names no binder from the one asked on.
-    Result(Value),
-    /// The positions of the binders from the one asked on that the
-    /// result names, in order.
+    /// The result, which names no binder from the one asked on but
+    /// through the unknowns made ahead of their turn, by position.
+    Result {
+        result: Value,
+        made: Vec<(usize, crate::kernel::readback::writes::MadeAhead)>,
+    },
+    /// The positions of the binders with an entry written that the
+    /// result reaches, in order.
     Names(Vec<usize>),
 }
 
@@ -444,56 +449,117 @@ impl Asking {
 
 impl<'s> InAttempt<Asking> {
     /// The result of the call under the arguments given before this
-    /// binder, where it names no binder from this one on: what the place
-    /// of a call meets before the entries from this binder on are
-    /// checked (`language/proofs.md`, Equal types). Where it names some,
-    /// the position of each it names; none for a tuple. Nothing is
-    /// given: the binders left are read over a telescope of their own,
-    /// each a new variable. O(the binders left times the walk of the
-    /// result).
+    /// binder: what the place of a call meets before the entries from
+    /// this binder on are checked (`language/proofs.md`, Equal types).
+    /// `written` says, by position, which binders have an entry written.
+    /// The binders left are read over a telescope of their own, each a
+    /// new variable; the result met is the result where the binders it
+    /// names, and those their types read in turn, are each a new unknown
+    /// of its type, made ahead of its turn (`Ahead::Result`), which the
+    /// driver gives in its turn. Where these reach a binder with an entry
+    /// written, the positions of those it reaches (`Ahead::Names`); none
+    /// for a tuple. O(the binders left squared times the walk of a
+    /// type).
     ///
     /// # Errors
     ///
     /// `Misplaced` where the attempt the step was made in was given up,
     /// and the bound of the check.
-    pub fn result_before(&self, check: &mut Typing<'_, 's>) -> Result<Option<Ahead>, Wrong> {
+    pub fn result_before(
+        &self,
+        check: &mut Typing<'_, 's>,
+        written: &[bool],
+    ) -> Result<Option<Ahead>, Wrong> {
         let asking = self.read(&*check.work)?;
         let call = &asking.call;
         let (Ends::Call { function, .. }, At::InTurn(_)) = (&call.ends, &call.at) else {
             return Ok(None);
         };
         let function = check.value(function)?;
+        let position = asking.parameter.position;
         let mut ahead = check.telescope_anew(&call.telescope)?;
         let mut binders = Vec::new();
+        let mut types = Vec::new();
         while ahead.given() < ahead.count() {
+            types.push(check.converting().parameter(&ahead)?);
             binders.push(check.converting().bind(&mut ahead)?);
         }
-        // The type of the call, read where the rule reads it: `outer`
-        // is of the record its `field` is a field of, which no variable
-        // is, so where that binder is still ahead there is no result to
-        // meet; nor where the result waits on an unknown. Any other
-        // refusal is the rule's to say where it types the call.
-        let result = match check.converting().call_result(function, &ahead) {
-            Ok(result) => result,
-            Err(Refusal::Wrong(Wrong::NotAFieldAddress) | Refusal::Stuck(_)) => return Ok(None),
-            Err(refusal) => return Err(refusal.where_nothing_waits()),
+        let Some(result) = Self::result_read(check, function, &ahead)? else {
+            return Ok(None);
         };
-        let position = asking.parameter.position;
         // An unknown in the result was made before the binders left, so
         // no solution of it names one: what is named is what is written.
-        let mut named = Vec::new();
+        let mut named = vec![false; binders.len()];
         for (at, binder) in binders.iter().enumerate() {
-            if check
+            named[at] = check
                 .converting()
-                .names_any_through(result, &[*binder], &[])?
-            {
-                named.push(position + at);
+                .names_any_through(result, &[*binder], &[])?;
+        }
+        // The binders the types of those named read, from the last on.
+        for at in (0..binders.len()).rev() {
+            if !named[at] {
+                continue;
+            }
+            for before in 0..at {
+                if !named[before]
+                    && check
+                        .converting()
+                        .names_any_through(types[at], &[binders[before]], &[])?
+                {
+                    named[before] = true;
+                }
             }
         }
-        Ok(Some(match named.is_empty() {
-            true => Ahead::Result(result),
-            false => Ahead::Names(named),
-        }))
+        let written_at = |at: usize| written.get(position + at).copied().unwrap_or(false);
+        let reached: Vec<usize> = (0..binders.len())
+            .filter(|&at| named[at] && written_at(at))
+            .map(|at| position + at)
+            .collect();
+        if !reached.is_empty() {
+            return Ok(Some(Ahead::Names(reached)));
+        }
+        if !named.contains(&true) {
+            return Ok(Some(Ahead::Result {
+                result,
+                made: Vec::new(),
+            }));
+        }
+        // Again, each binder reached an unknown of its type, which reads
+        // only the arguments given and the unknowns before it.
+        let mut ahead = check.telescope_anew(&call.telescope)?;
+        let mut made = Vec::new();
+        for reached in named {
+            let at = ahead.given() - call.telescope.given();
+            if !reached {
+                check.converting().bind(&mut ahead)?;
+                continue;
+            }
+            let type_ = check.converting().parameter(&ahead)?;
+            let unknown = check.hole_ahead(type_)?;
+            check.converting().give(&mut ahead, unknown.value())?;
+            made.push((position + at as usize, unknown));
+        }
+        let Some(result) = Self::result_read(check, function, &ahead)? else {
+            return Ok(None);
+        };
+        Ok(Some(Ahead::Result { result, made }))
+    }
+
+    /// The type of the call, read where the rule reads it: `outer` is of
+    /// the record its `field` is a field of, which no variable is, so
+    /// where that binder is still ahead there is no result to meet; nor
+    /// where the result waits on an unknown. Any other refusal is the
+    /// rule's to say where it types the call.
+    fn result_read(
+        check: &mut Typing<'_, 's>,
+        function: Value,
+        ahead: &Telescope,
+    ) -> Result<Option<Value>, Wrong> {
+        match check.converting().call_result(function, ahead) {
+            Ok(result) => Ok(Some(result)),
+            Err(Refusal::Wrong(Wrong::NotAFieldAddress) | Refusal::Stuck(_)) => Ok(None),
+            Err(refusal) => Err(refusal.where_nothing_waits()),
+        }
     }
 
     /// The argument, walked in the position the rule entered for it. Its

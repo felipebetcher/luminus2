@@ -1,0 +1,33 @@
+//~ RULE proofs.md#equal-types
+// The place of a call meets its result before its entries, where the
+// result names a binder left out after an entry (`language/proofs.md`,
+// Equal types): its unknown is made then, and the type expected fixes the
+// binders before the entry, so the entry is read at the type it fixes.
+Both = type (A: Type, B: Type) { Make(first: A) };
+Choice = type { One, Two };
+Tagged = type (A: Type, B: Type, tag: B) { Tagged(first: A) };
+
+make = ghost function (T: Type = _, value: T, U: Type = _) -> Both(T, U) { .Make(first = value) };
+
+// `T` is `List(Content(Natural))`, and the list given is
+// `contents(items)` (`language/memory.md`, Arrays).
+after = ghost function (items: List(Natural)) -> Both(List(Content(Natural)), Choice) {
+    make(value = items)
+};
+
+before_it = ghost function (T: Type = _, U: Type = _, value: T) -> Both(T, U) { .Make(first = value) };
+
+// With `U` before `value`, the result names no binder after the entry.
+before = ghost function (items: List(Natural)) -> Both(List(Content(Natural)), Choice) {
+    before_it(value = items)
+};
+
+// The result names `N` and `tag`, whose type names `N`: both are made
+// before `value`.
+tagged = ghost function (T: Type = _, value: T, N: Type = _, tag: N = _) -> Tagged(T, N, tag) {
+    .Tagged(first = value)
+};
+
+through = ghost function (items: List(Natural)) -> Tagged(List(Content(Natural)), Choice, .Two) {
+    tagged(value = items)
+};
