@@ -388,13 +388,17 @@ fn cell_access(
         }
     }
     let access = check.computed_value(|check: &mut Walking<'_>| {
-        let former = check.checker.rules.writing().written_typed(former)?;
         let mut operands = Vec::with_capacity(given.len());
         for (name, value) in &given {
             let part = check.checker.rules.writing().written_typed(*value)?;
             operands.push((*name, Operand::Walked { node, part }));
         }
-        call_written(check, node, former, operands)
+        call_written(
+            check,
+            node,
+            |check| Ok(check.checker.rules.writing().written_typed(former)?),
+            operands,
+        )
     })?;
     Ok(Some(access))
 }
@@ -532,13 +536,12 @@ fn whole_device(
         return Ok(None);
     };
     let device = check.computed_value(|check: &mut Walking<'_>| {
-        let former = check.checker.rules.writing().written_typed(former)?;
         let held = check.checker.rules.writing().written_typed(held)?;
         let at = check.checker.rules.writing().written_typed(address)?;
         call_written(
             check,
             node,
-            former,
+            |check| Ok(check.checker.rules.writing().written_typed(former)?),
             vec![
                 (Some("T"), Operand::Walked { node, part: held }),
                 (Some("at"), Operand::Walked { node, part: at }),

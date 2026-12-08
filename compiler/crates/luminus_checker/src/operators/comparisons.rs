@@ -182,8 +182,12 @@ pub(crate) fn met(
                 ));
             }
             let part = luminus_rules::Typing::part_apart(check, |check| {
-                let function = library(check.asking().checker, node, reading, form)?;
-                call_written(check, node, function, vec![(Some("x"), operand)])
+                call_written(
+                    check,
+                    node,
+                    |check| library(check.asking().checker, node, reading, form),
+                    vec![(Some("x"), operand)],
+                )
             })?;
             Operand::Walked { node, part }
         }
@@ -516,17 +520,20 @@ pub(super) fn compared<'s>(
     let form = spelling.form();
     let written = move |check: &mut Walking<'s>| {
         let called = |check: &mut Walking<'s>| {
-            let function = name.typed(check, node, form)?;
-            call_written(check, node, function, given)
+            call_written(check, node, |check| name.typed(check, node, form), given)
         };
         if negated {
             // `a != b` deciding two numbers is `decide_not` of the
             // decision of `a == b`, its `Objective` a hole the checker
             // decides.
             let part = luminus_rules::Typing::part_apart(check, called)?;
-            let function = library(check.asking().checker, node, Role::DecideNot, form)?;
             let decided = Operand::Walked { node, part };
-            return call_written(check, node, function, vec![(Some("decided"), decided)]);
+            return call_written(
+                check,
+                node,
+                |check| library(check.asking().checker, node, Role::DecideNot, form),
+                vec![(Some("decided"), decided)],
+            );
         }
         if relation != Relation::NotEqual || !matches!(name, Callee::Role(Role::Equal | Role::Same))
         {
@@ -536,9 +543,13 @@ pub(super) fn compared<'s>(
         let part = luminus_rules::Typing::part_apart(check, called)?;
         // `a != b` is `Not(Equal(a, b))`, and of two floats `Not(Same(a,
         // b))`.
-        let function = library(check.asking().checker, node, Role::Not, form)?;
         let equal = Operand::Walked { node, part };
-        call_written(check, node, function, vec![(Some("P"), equal)])
+        call_written(
+            check,
+            node,
+            |check| library(check.asking().checker, node, Role::Not, form),
+            vec![(Some("P"), equal)],
+        )
     };
     // A proposition is never bound: nothing of it runs.
     if proposition {
@@ -595,11 +606,10 @@ fn addresses(
         } else {
             Role::DecideAddressNotEqual
         };
-        let function = named(check, name)?;
         return call_written(
             check,
             node,
-            function,
+            |check| named(check, name),
             vec![(Some("a"), left), (Some("b"), right)],
         );
     }
@@ -607,8 +617,12 @@ fn addresses(
     for operand in [left, right] {
         let at = operand.node();
         let part = luminus_rules::Typing::part_apart(check, |check| {
-            let function = named(check, Role::AddressOf)?;
-            call_written(check, at, function, vec![(Some("at"), operand)])
+            call_written(
+                check,
+                at,
+                |check| named(check, Role::AddressOf),
+                vec![(Some("at"), operand)],
+            )
         })?;
         numbers.push(Operand::Walked { node: at, part });
     }
@@ -616,11 +630,10 @@ fn addresses(
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let equal = move |check: &mut Walking<'_>| {
-        let function = library(check.asking().checker, node, Role::Equal, form)?;
         call_written(
             check,
             node,
-            function,
+            |check| library(check.asking().checker, node, Role::Equal, form),
             vec![(Some("left"), left), (Some("right"), right)],
         )
     };
@@ -628,11 +641,10 @@ fn addresses(
         return equal(check);
     }
     let part = luminus_rules::Typing::part_apart(check, equal)?;
-    let function = library(check.asking().checker, node, Role::Not, form)?;
     call_written(
         check,
         node,
-        function,
+        |check| library(check.asking().checker, node, Role::Not, form),
         vec![(Some("P"), Operand::Walked { node, part })],
     )
 }

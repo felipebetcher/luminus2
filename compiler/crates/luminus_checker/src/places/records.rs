@@ -28,7 +28,6 @@ use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::checker::{Stopping, name as at_name, node as at_node};
 use luminus_checker_state::holder::HoldsChecker;
-use luminus_checker_tokens::view::HoldsTokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
@@ -225,6 +224,21 @@ pub(super) fn path_written(
     Ok(())
 }
 
+/// The value `base` holds along `steps`, each field announced before
+/// what it is read of is written, as the walk reads `base.a.b`: a use
+/// of `base` is read through its fields. One level of the thread's
+/// stack for each field of the path.
+fn read_along(check: &mut Walking<'_>, base: Local, steps: &[u32]) -> Stopping<Typed> {
+    let Some((&last, before)) = steps.split_last() else {
+        return Ok(check.typing().variable(Fresh::NEW, base)?);
+    };
+    luminus_checker_tokens::call::checked::field_written(
+        check,
+        |check| check.nested(|check| read_along(check, base, before)),
+        last,
+    )
+}
+
 /// The record of type `type_` that `base` holds along `path`, with the
 /// field `fields` names written: the value, or, where more fields
 /// follow, the record it holds rebuilt the same way.
@@ -259,15 +273,9 @@ fn rebuilt(
     };
     // The record as it is, read along the path where a field is asked.
     let along = |check: &mut Walking<'_>, field: u32| -> Stopping<Typed> {
-        let mut at = check.typing().variable(Fresh::NEW, base)?;
-        for &step in path.iter().chain(std::iter::once(&field)) {
-            at = luminus_checker_tokens::call::checked::field_written(
-                &mut check.tokens(),
-                at,
-                step,
-            )?;
-        }
-        Ok(at)
+        let mut steps = path.to_vec();
+        steps.push(field);
+        read_along(check, base, &steps)
     };
     let whole = path.iter().try_fold(Value::local(base), |at, &step| {
         check.typing().field_of(at, step)
@@ -371,10 +379,9 @@ pub(crate) fn whole<'s>(
                 )? {
                     luminus_checker_tokens::moves::mend::pieces::Unwritten::AsItWas => (
                         luminus_rules::Typing::part_apart(check, |check| {
-                            let whole = check.typing().variable(Fresh::NEW, local)?;
                             luminus_checker_tokens::call::checked::field_written(
-                                &mut check.tokens(),
-                                whole,
+                                check,
+                                |check| Ok(check.typing().variable(Fresh::NEW, local)?),
                                 field,
                             )
                         })?,

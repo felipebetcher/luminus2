@@ -942,11 +942,10 @@ pub(crate) fn moved_through<'s>(
                 given,
                 |check, given| {
                     let began = check.checker.rules.counting().began();
-                    let at = instance_mentioned(check, instance)?;
                     let applied = crate::call::called::call_written(
                         check,
                         node,
-                        at,
+                        |check| instance_mentioned(check, instance),
                         given,
                         &mut crate::call::called::no_entry,
                     )?;
@@ -969,31 +968,32 @@ pub(crate) fn moved_through<'s>(
         // written, as the walk announces a call and a field before it
         // walks the callee: the instance is used as a callee, which a
         // tracked function holds `ghost` and calls all the same.
-        crate::call::checked::stand_at(check.checker, at_node(node));
-        let called = check.checker.rules.counting().subject();
-        let projected = check.checker.rules.counting().subject();
-        let applied = match bound {
-            Some(bound) => check.typing().variable(Fresh::NEW, bound)?,
-            None => instance_mentioned(check, instance)?,
-        };
-        let Some(index) = luminus_checker_goals::decisions::field_index(
-            check.searching().checker,
-            applied.type_(),
-            field,
-        )?
-        else {
-            return Err(luminus_rules::Wrong::malformed().into());
-        };
-        let function = crate::call::checked::field_written_under(
-            &mut check.checker.rules,
-            &projected,
-            applied,
-            index as u32,
-        )?;
-        let call = crate::call::called::call_written_under(
+        let call = crate::call::called::call_written(
             check,
             node,
-            (called, function),
+            |check| {
+                let found = crate::call::checked::field_found_written(
+                    check,
+                    |check| match bound {
+                        Some(bound) => Ok(check.typing().variable(Fresh::NEW, bound)?),
+                        None => instance_mentioned(check, instance),
+                    },
+                    |check, applied| {
+                        let index = luminus_checker_goals::decisions::field_index(
+                            check.searching().checker,
+                            applied.type_(),
+                            field,
+                        )?;
+                        Ok(index.map(|index| index as u32))
+                    },
+                )?;
+                match found {
+                    crate::call::checked::FieldFound::Read(read) => Ok(read),
+                    crate::call::checked::FieldFound::NoField(_) => {
+                        Err(luminus_rules::Wrong::malformed().into())
+                    }
+                }
+            },
             operands,
             &mut crate::call::called::no_entry,
         )?;
@@ -1021,27 +1021,39 @@ pub(crate) fn move_binder<'s>(
     let function = luminus_checker_state::holder::HoldsChecker::computed_value(
         check,
         |check: &mut Tokens<'_, 's>| {
-            let mut applied = instance_mentioned(check, instance)?;
-            if !instance.arguments.is_empty() {
-                let callee = check.typing().value(&applied)?;
-                check.typing().given_up(applied);
-                let (value, _) = luminus_checker_asking::unify::applied(
-                    &mut check.asking(),
-                    luminus_rules::Callee::Value(callee),
-                    &instance.arguments,
-                )?;
-                applied = check.checker.rules.writing().written_typed(value)?;
-            }
-            let Some(index) = luminus_checker_goals::decisions::field_index(
-                check.searching().checker,
-                applied.type_(),
-                field,
-            )?
-            else {
-                found = false;
-                return Ok(applied);
-            };
-            crate::call::checked::field_written(check, applied, index as u32)
+            // The field is announced before the instance is written.
+            let written = crate::call::checked::field_found_written(
+                check,
+                |check| {
+                    let applied = instance_mentioned(check, instance)?;
+                    if instance.arguments.is_empty() {
+                        return Ok(applied);
+                    }
+                    let callee = check.typing().value(&applied)?;
+                    check.typing().given_up(applied);
+                    let (value, _) = luminus_checker_asking::unify::applied(
+                        &mut check.asking(),
+                        luminus_rules::Callee::Value(callee),
+                        &instance.arguments,
+                    )?;
+                    Ok(check.checker.rules.writing().written_typed(value)?)
+                },
+                |check, applied| {
+                    let index = luminus_checker_goals::decisions::field_index(
+                        check.searching().checker,
+                        applied.type_(),
+                        field,
+                    )?;
+                    Ok(index.map(|index| index as u32))
+                },
+            )?;
+            Ok::<_, Stop>(match written {
+                crate::call::checked::FieldFound::Read(read) => read,
+                crate::call::checked::FieldFound::NoField(applied) => {
+                    found = false;
+                    applied
+                }
+            })
         },
     )?;
     if !found {
@@ -1067,10 +1079,11 @@ pub fn instance_mentioned<'s>(
         InstanceOf::Member(block, member) => {
             luminus_checker_state::resolve::member(check.checker, block, member)
         }
-        InstanceOf::Field(record, field) => {
-            let record = check.checker.rules.writing().written_typed(record)?;
-            crate::call::checked::field_written(check, record, field)
-        }
+        InstanceOf::Field(record, field) => crate::call::checked::field_written(
+            check,
+            |check| Ok(check.checker.rules.writing().written_typed(record)?),
+            field,
+        ),
     }
 }
 

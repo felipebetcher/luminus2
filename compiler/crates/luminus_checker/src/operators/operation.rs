@@ -191,13 +191,17 @@ impl<'s> Callee<'s> {
             }
             Self::Field(field) => {
                 let (block, member) = field.instance;
-                let instance =
-                    luminus_checker_state::resolve::member(&mut check.checker, block, member)?;
-                let instance = match field.binders {
-                    0 => instance,
-                    _ => call_written(check, node, instance, Vec::new())?,
+                let instance = move |check: &mut Walking<'s>| {
+                    luminus_checker_state::resolve::member(&mut check.checker, block, member)
                 };
-                field_written(&mut check.tokens(), instance, field.index)
+                field_written(
+                    check,
+                    |check| match field.binders {
+                        0 => instance(check),
+                        _ => call_written(check, node, instance, Vec::new()),
+                    },
+                    field.index,
+                )
             }
         }
     }
@@ -664,11 +668,10 @@ fn arithmetic_begun<'s>(
         }
     };
     let (typed, bound) = erased_in_tracked_code(check, node, |check| {
-        let function = name.typed(check, node, spelling.form())?;
         call_written(
             check,
             node,
-            function,
+            |check| name.typed(check, node, spelling.form()),
             vec![(Some("a"), left), (Some("b"), right)],
         )
     })?;
@@ -678,7 +681,7 @@ fn arithmetic_begun<'s>(
     if bound {
         // Bound in front already: the operator is the first field of its
         // name.
-        return field_written(&mut check.tokens(), typed, 0);
+        return field_written(check, |_| Ok(typed), 0);
     }
     let began = began.take().ok_or(luminus_rules::Wrong::malformed())?;
     machine_result(&mut check.tokens(), node, began, typed)
@@ -764,7 +767,7 @@ fn machine_result(
             }
         }
     };
-    field_written(&mut check.tokens(), typed, 0)
+    field_written(check, |_| Ok(typed), 0)
 }
 
 /// An operand taken out of its place, which holds its node until it is
@@ -830,8 +833,12 @@ pub(crate) fn read_as_number(
         | Numeric::Other => return Ok(Err(typed)),
     };
     let form = "an integer where a number is expected";
-    let function = library(check.asking().checker, node, reading, form)?;
     let word = Operand::Walked { node, part: typed };
-    let read = call_written(check, node, function, vec![(Some("x"), word)])?;
+    let read = call_written(
+        check,
+        node,
+        |check| library(check.asking().checker, node, reading, form),
+        vec![(Some("x"), word)],
+    )?;
     checked(&mut check.tokens(), node, read, expected).map(Ok)
 }

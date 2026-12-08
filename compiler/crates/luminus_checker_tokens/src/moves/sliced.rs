@@ -762,11 +762,10 @@ fn cast_to_cells(
     // The equation of the arrays, a proof bound in front as a `ghost`
     // name, which the cast reads.
     let named = crate::in_front::named_ghost(check, node, move |check: &mut Tokens<'_, '_>| {
-        let lemma = luminus_checker_asking::library::mentioned(check.asking().checker, lemma)?;
         crate::call::called::call_written(
             check,
             node,
-            lemma,
+            |check| luminus_checker_asking::library::mentioned(check.asking().checker, lemma),
             operands,
             &mut crate::call::called::no_entry,
         )

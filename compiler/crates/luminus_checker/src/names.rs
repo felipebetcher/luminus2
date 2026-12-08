@@ -237,7 +237,7 @@ pub(crate) fn unapplied<'s>(
                     })?;
                     operands.push((name, Operand::Walked { node, part }));
                 }
-                let called = call_written(check, node, function, operands)?;
+                let called = call_written(check, node, |_| Ok(function), operands)?;
                 given_back(check, node, (began, called), result)
             })
         },

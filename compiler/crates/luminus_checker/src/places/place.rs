@@ -252,10 +252,14 @@ fn read_at(check: &mut Walking<'_>, node: Node, at: At) -> Stopping<Typed> {
 
 /// `pack` or `unpack` of a value, by the role.
 fn packing(check: &mut Walking<'_>, node: Node, role: Role, value: Typed) -> Stopping<Typed> {
-    let function = crate::places::cells::walked(check, node, role)?;
     let value = check.typing().value(&value)?;
     let item = luminus_checker_tokens::moves::value_operand(&mut check.tokens(), node, value)?;
-    crate::calls::written::call_written(check, node, function, vec![(Some("item"), item)])
+    crate::calls::written::call_written(
+        check,
+        node,
+        |check| crate::places::cells::walked(check, node, role),
+        vec![(Some("item"), item)],
+    )
 }
 
 /// The address where a walk stands, `.pointer` (LUS2038 where it is no
@@ -889,15 +893,18 @@ fn closed(check: &mut Asking<'_, '_>, index: &Operand) -> Stopping<bool> {
 fn at_cell(check: &mut Walking<'_>, node: Node, array: Operand, index: Operand) -> Stopping<Typed> {
     let at_cell = crate::places::cells::role(check.checker(), node, Role::AtCell)?;
     let natural = crate::places::cells::role(check.checker(), node, Role::NaturalOf)?;
-    let at_cell = luminus_checker_asking::library::mentioned(check.asking().checker, at_cell)?;
     let number = luminus_rules::Typing::part_apart(check, |check| {
-        let natural = luminus_checker_asking::library::mentioned(check.asking().checker, natural)?;
-        crate::calls::written::call_written(check, node, natural, vec![(Some("x"), index)])
+        crate::calls::written::call_written(
+            check,
+            node,
+            |check| luminus_checker_asking::library::mentioned(check.asking().checker, natural),
+            vec![(Some("x"), index)],
+        )
     })?;
     crate::calls::written::call_written(
         check,
         node,
-        at_cell,
+        |check| luminus_checker_asking::library::mentioned(check.asking().checker, at_cell),
         vec![
             (Some("at"), array),
             (Some("i"), Operand::Walked { node, part: number }),
@@ -945,13 +952,12 @@ fn element_written(
     let held = element_type(check.checker(), item, &array)?;
     let array = check.typing().value(&array)?;
     crate::places::cells::written_statement(check, item, move |check| {
-        let write = luminus_checker_asking::library::mentioned(check.asking().checker, write)?;
         let at = luminus_checker_tokens::moves::value_operand(&mut check.tokens(), item, array)?;
         let value = held_at(check, value, held)?;
         crate::calls::written::call_written(
             check,
             item,
-            write,
+            |check| luminus_checker_asking::library::mentioned(check.asking().checker, write),
             vec![
                 (Some("at"), at),
                 (Some("i"), Operand::Node(index)),
@@ -983,17 +989,15 @@ pub(super) fn write_cell(
     };
     let at = check.typing().value(&at)?;
     crate::places::cells::written_statement(check, item, move |check| {
-        let write = luminus_checker_asking::library::mentioned(check.asking().checker, write)?;
         let at = luminus_checker_tokens::moves::value_operand(&mut check.tokens(), item, at)?;
         let value = match packed {
             false => held_at(check, value, held)?,
             true => {
                 let part = luminus_rules::Typing::part_apart(check, |check| {
-                    let pack = crate::places::cells::walked(check, value, Role::Pack)?;
                     let typed = crate::calls::written::call_written(
                         check,
                         value,
-                        pack,
+                        |check| crate::places::cells::walked(check, value, Role::Pack),
                         vec![(Some("item"), Operand::Node(value))],
                     )?;
                     let type_ = check.checker.rules.writing().written_typed(held)?;
@@ -1011,7 +1015,7 @@ pub(super) fn write_cell(
         crate::calls::written::call_written(
             check,
             item,
-            write,
+            |check| luminus_checker_asking::library::mentioned(check.asking().checker, write),
             vec![(Some("at"), at), (Some("value"), value)],
         )
     })
@@ -1037,12 +1041,11 @@ fn element_call(
     index: Operand,
 ) -> Stopping<Typed> {
     pointer(&mut check.asking(), node, &array)?;
-    let function = crate::places::cells::walked(check, node, name)?;
     let array = operand(&mut check.tokens(), node, &array)?;
     crate::calls::written::call_written(
         check,
         node,
-        function,
+        |check| crate::places::cells::walked(check, node, name),
         vec![(Some("at"), array), (Some("i"), index)],
     )
 }

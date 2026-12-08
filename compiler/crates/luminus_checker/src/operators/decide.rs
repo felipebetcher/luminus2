@@ -129,17 +129,18 @@ fn decision(check: &mut Walking<'_>, node: Node, proposition: Value) -> Stopping
         Err(luminus_checker_state::checker::Stop::Reported) if !found => return Ok(None),
         Err(stop) => return Err(stop),
     };
-    let function = luminus_checker_asking::library::library(
-        check.asking().checker,
-        node,
-        Role::DecideNot,
-        "`decide`",
-    )?;
     let decided = Operand::Walked { node, part };
     Ok(Some(crate::calls::written::call_written(
         check,
         node,
-        function,
+        |check| {
+            luminus_checker_asking::library::library(
+                check.asking().checker,
+                node,
+                Role::DecideNot,
+                "`decide`",
+            )
+        },
         vec![(Some("decided"), decided)],
     )?))
 }

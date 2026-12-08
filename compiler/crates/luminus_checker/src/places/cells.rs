@@ -335,16 +335,14 @@ fn made<'s>(
         let typed = luminus_rules::Typing::part_apart(check, |check| {
             Ok::<_, Stop>(check.checker.rules.writing().written_typed(held)?)
         })?;
-        let cell = luminus_checker_asking::library::mentioned(check.asking().checker, cell)?;
         call_written(
             check,
             node,
-            cell,
+            |check| luminus_checker_asking::library::mentioned(check.asking().checker, cell),
             vec![(Some("T"), Operand::Walked { node, part: typed })],
         )
     };
     let write_call = move |check: &mut Walking<'s>, at: Local, initial: Value| {
-        let write = luminus_checker_asking::library::mentioned(check.asking().checker, write)?;
         let address = luminus_rules::Typing::part_apart(check, |check| {
             Ok::<_, Stop>(check.typing().variable(Fresh::NEW, at)?)
         })?;
@@ -370,7 +368,7 @@ fn made<'s>(
         call_written(
             check,
             node,
-            write,
+            |check| luminus_checker_asking::library::mentioned(check.asking().checker, write),
             vec![
                 (
                     Some("at"),
@@ -502,7 +500,6 @@ pub(crate) fn written<'s>(
 pub(crate) fn end<'s>(check: &mut Walking<'s>, node: Node, at: Local, cell: Cell) -> Stopping<()> {
     let end = role(check.checker(), node, Role::EndCell)?;
     let mut walk = move |check: &mut Walking<'s>| {
-        let end = luminus_checker_asking::library::mentioned(check.asking().checker, end)?;
         let address = luminus_rules::Typing::part_apart(check, |check| {
             Ok::<_, Stop>(check.typing().variable(Fresh::NEW, at)?)
         })?;
@@ -512,7 +509,7 @@ pub(crate) fn end<'s>(check: &mut Walking<'s>, node: Node, at: Local, cell: Cell
         call_written(
             check,
             node,
-            end,
+            |check| luminus_checker_asking::library::mentioned(check.asking().checker, end),
             vec![
                 (
                     Some("at"),
@@ -827,10 +824,14 @@ pub(super) fn read_at(
     let read = check
         .checker
         .needed(name, at_node(node), "a read of a cell")?;
-    let function = luminus_checker_asking::library::mentioned(check.asking().checker, read)?;
     let depth = check.checker.scope.entries().len();
     let made = luminus_checker_state::checker::unknowns(&mut check.checker).made();
-    let read = call_written(check, node, function, vec![(Some("at"), at)])?;
+    let read = call_written(
+        check,
+        node,
+        |check| luminus_checker_asking::library::mentioned(check.asking().checker, read),
+        vec![(Some("at"), at)],
+    )?;
     crate::places::place::known_read(check, node, (began, depth, made), read)
 }
 

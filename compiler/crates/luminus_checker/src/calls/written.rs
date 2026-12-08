@@ -21,10 +21,10 @@ use luminus_rules::{Expected, Fresh, Subject, Typed, Value};
 /// binder of its name or the next written one (`luminus_checker_tokens`, `called.rs`,
 /// `call_written`): an operand that is a part of the source is walked
 /// against its binder (`entry`).
-pub(crate) fn call_written(
-    check: &mut Walking<'_>,
+pub(crate) fn call_written<'s>(
+    check: &mut Walking<'s>,
     node: Node,
-    function: Typed,
+    function: impl FnOnce(&mut Walking<'s>) -> Stopping<Typed>,
     operands: Vec<(Option<&str>, Operand)>,
 ) -> Stopping<Typed> {
     luminus_checker_tokens::call::called::call_written(check, node, function, operands, &mut entry)

@@ -36,7 +36,7 @@ would touch, a guess from the reading, not a fix tried.
 | E3 | A part asked of several pieces, compared by `q <= p` | `arc.lus` 42.5G | not read | unknown | needs reading | neither |
 | E5 | The region grows outside a run of the machine, and no budget sees it | LUS9002 at `steps`, 738 MB held | read: `space` is asked only inside a run | 2 files | needs a design | a cache: what is held |
 | F1 | U11: moves taken up that wait again inside their place | no program | read | unknown | needs a design | neither |
-| F2 | X: about fifty writers announce the subject after the part | no program | read | unknown | the fix is known | neither |
+| F2 | X: writers that announced the subject after the part | no program, before the fix or after | read | done | fixed at each writer | neither |
 | F3 | D: a call judged at its site that names a binder the goal opens | no program | read | unknown | needs a design | neither |
 | F4 | A `match` on a `type` declared ahead with no constructor built yet | no program | read | unknown | needs a design | neither |
 | F5 | `merged` reads `natural_sum` as offered | no program | read | small | a run without the role grows unbounded first | neither |
@@ -669,12 +669,19 @@ Each was tried once and no program reaches it.
   on the entry alone (`unify.rs`, `owed_compared`). The defaults alone
   are handled (`tokens/a_request_waits_for_each_default_it_reads.lus`).
 - F2. The writers of a field and of a call (`checked.rs`,
-  `field_written`; `called.rs`, `call_written`, about fifty callers)
-  announce the subject after the part they are given was written; where
-  that part is a use of a local held `ghost`, the count reads it as a
-  value. `moved_through` was fixed so (`tokens/moves_in_a_tracked_function.lus`).
-  Tried: a call of a field of a record in a tracked function; it does not
-  reach the shape. The fix is the one `moved_through` took, at each.
+  `field_written`; `called.rs`, `call_written`) take the part as a
+  function, which they run after they announce the subject, as the
+  walk does and as `moved_through` did
+  (`tokens/moves_in_a_tracked_function.lus`). A writer of a field
+  that reads its field in the part's type is `field_found_written`.
+  The callers that still give a part written before are a member
+  (`names.rs`), a role mentioned before holes are fitted, the bytes of
+  a string (`literals.rs`) and a result bound in front
+  (`operation.rs`): none is a local held `ghost`. Tried, before the fix
+  and after, with the same answers: a call of a field of a record in a
+  tracked function, and `mutable p.a = 5` and `mutable n.inner.b = 7`
+  there, which read the other fields along the path (`records.rs`,
+  `read_along`). No program reaches the shape.
 - F3. A call judged at its site that names a binder the goal opens, as a
   look whose content is the parameter of a function inside a value, is
   written in the goal and judged there (`luminus_rules_writer`,

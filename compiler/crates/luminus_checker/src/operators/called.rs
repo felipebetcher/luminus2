@@ -38,11 +38,10 @@ pub(super) fn function_called<'s>(
     left: Operand,
     right: Operand,
 ) -> Stopping<Typed> {
-    let function = luminus_checker_state::resolve::member(&mut check.checker, block, member)?;
     call_written(
         check,
         node,
-        function,
+        |check| luminus_checker_state::resolve::member(&mut check.checker, block, member),
         vec![(Some("a"), left), (Some("b"), right)],
     )
 }

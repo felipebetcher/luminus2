@@ -44,22 +44,32 @@ pub(crate) fn frozen_again(
     else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    let freezes = instance_mentioned(&mut check.tokens(), &instance)?;
-    let Some(index) = luminus_checker_goals::decisions::field_index(
-        check.searching().checker,
-        freezes.type_(),
-        "freeze",
-    )?
-    else {
-        return Err(luminus_rules::Wrong::malformed().into());
-    };
-    let freeze = luminus_checker_tokens::call::checked::field_written(
-        &mut check.tokens(),
-        freezes,
-        index as u32,
-    )?;
     let at = value_operand(&mut check.tokens(), node, address)?;
-    crate::calls::written::call_written(check, node, freeze, vec![(Some("at"), at)])
+    crate::calls::written::call_written(
+        check,
+        node,
+        |check| {
+            let freeze = luminus_checker_tokens::call::checked::field_found_written(
+                check,
+                |check| instance_mentioned(&mut check.tokens(), &instance),
+                |check, freezes| {
+                    let index = luminus_checker_goals::decisions::field_index(
+                        check.searching().checker,
+                        freezes.type_(),
+                        "freeze",
+                    )?;
+                    Ok(index.map(|index| index as u32))
+                },
+            )?;
+            match freeze {
+                luminus_checker_tokens::call::checked::FieldFound::Read(read) => Ok(read),
+                luminus_checker_tokens::call::checked::FieldFound::NoField(_) => {
+                    Err(luminus_rules::Wrong::malformed().into())
+                }
+            }
+        },
+        vec![(Some("at"), at)],
+    )
 }
 
 /// Freezes again, in front of the statement in work, each access a

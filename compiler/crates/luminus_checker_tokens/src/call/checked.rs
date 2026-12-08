@@ -193,26 +193,49 @@ pub fn path_mentioned(
     inferred_here(&mut check.rules, value)
 }
 
-/// The field of that number of a value the checker wrote, with its
-/// type.
-pub fn field_written(check: &mut Tokens<'_, '_>, typed: Typed, field: u32) -> Stopping<Typed> {
-    let subject = check.checker.rules.counting().subject();
-    field_written_under(&mut check.checker.rules, &subject, typed, field)
-}
-
-/// `field_written`, of a value written after its subject was announced:
-/// a use of a local in it is then read through the field, as the walk
-/// reads one it announced the subject of before it walked the value.
-pub(crate) fn field_written_under(
-    rules: &mut luminus_rules::Check<'_>,
-    subject: &luminus_rules::Subject,
-    typed: Typed,
+/// The field of that number of the value `record` writes, with its
+/// type. The subject is announced before the value is written, as the
+/// walk announces it before it walks the value: a use of a local in it
+/// is read through the field, and not as a value.
+pub fn field_written<'s, L: crate::view::HoldsTokens<'s>>(
+    check: &mut L,
+    record: impl FnOnce(&mut L) -> Stopping<Typed>,
     field: u32,
 ) -> Stopping<Typed> {
+    match field_found_written(check, record, |_, _| Ok(Some(field)))? {
+        FieldFound::Read(read) => Ok(read),
+        FieldFound::NoField(_) => Err(luminus_rules::Wrong::malformed().into()),
+    }
+}
+
+/// What `field_found_written` wrote: the field read, or the value
+/// whole where its type has no such field.
+pub enum FieldFound {
+    Read(Typed),
+    NoField(Typed),
+}
+
+/// `field_written`, of the field `field` finds in the type of the value
+/// written; where it finds none, the value, whose subject is then
+/// nothing.
+pub fn field_found_written<'s, L: crate::view::HoldsTokens<'s>>(
+    check: &mut L,
+    record: impl FnOnce(&mut L) -> Stopping<Typed>,
+    field: impl FnOnce(&mut L, &Typed) -> Stopping<Option<u32>>,
+) -> Stopping<FieldFound> {
+    let subject = check.checker().rules.counting().subject();
+    let typed = record(check)?;
+    let Some(field) = field(check, &typed)? else {
+        return Ok(FieldFound::NoField(typed));
+    };
+    let rules = &mut check.checker().rules;
     let typed = inferred_here(rules, typed)?;
-    Ok(rules
-        .typing()
-        .projection(Fresh::NEW, typed, subject, field)?)
+    Ok(FieldFound::Read(rules.typing().projection(
+        Fresh::NEW,
+        typed,
+        &subject,
+        field,
+    )?))
 }
 
 /// The checker's driver of the rule of a call or of a tuple

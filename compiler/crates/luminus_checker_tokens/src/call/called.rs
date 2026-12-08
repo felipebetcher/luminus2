@@ -86,24 +86,22 @@ pub(crate) fn no_entry<L>(_: &mut L, _: Node, _: Node, _: Parameter, _: &Sign) -
 /// binder that writes no default otherwise. A binder none fills is left out, as in a call
 /// of the source. An operand that is a part of the source is walked by
 /// `entry`.
+///
+/// The subject of the call is announced before `function` writes the
+/// callee, as the walk announces a call before it walks the callee: a
+/// use of a local in it is read as the callee's, so a tracked function
+/// held `ghost` is called, and is not read as a value.
 pub fn call_written<'s, L: crate::view::HoldsTokens<'s>>(
     check: &mut L,
     node: Node,
-    function: Typed,
+    function: impl FnOnce(&mut L) -> Stopping<Typed>,
     operands: Vec<(Option<&str>, Operand)>,
     entry: WalkEntry<'_, L>,
 ) -> Stopping<Typed> {
-    let telescope = check
-        .tokens()
-        .checker
-        .rules
-        .converting()
-        .telescope(function.type_())?;
-    let signs = check.checker().rules.converting().signature(&telescope)?;
-    let filled = filled_by_name(check, &function, &signs, operands)?;
     stand_at(check.tokens().checker, at_node(node));
     let subject = check.checker().rules.counting().subject();
-    fill_and_call(check, node, function, subject, signs, filled, entry)
+    let function = function(check)?;
+    call_written_under(check, node, (subject, function), operands, entry)
 }
 
 /// Each binder of a function of signature `signs` filled by the operand

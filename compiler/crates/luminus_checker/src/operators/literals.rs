@@ -129,9 +129,13 @@ fn converted(
     // `Empty`, and where a contradiction gives it the number is no value,
     // as any code no value reaches (`absurd` of the prelude).
     if !fits_a_word(negative, words) {
-        let function = library(check.asking().checker, node, Role::Absurd, form)?;
         let first = luminus_checker_state::checker::unknowns(&mut check.checker).made();
-        let built = call_written(check, node, function, Vec::new())?;
+        let built = call_written(
+            check,
+            node,
+            |check| library(check.asking().checker, node, Role::Absurd, form),
+            Vec::new(),
+        )?;
         fit_holes(&mut check.searching(), first, &["e"], expected);
         return luminus_checker_tokens::call::checked::checked(
             &mut check.tokens(),
@@ -155,14 +159,20 @@ fn converted(
     })?;
     let function = library(check.asking().checker, node, Role::Convert, form)?;
     let first = luminus_checker_state::checker::unknowns(&mut check.checker).made();
-    let built = call_written(
+    let to = luminus_checker_tokens::call::checked::field_written(
         check,
-        node,
-        function,
-        vec![(Some("x"), Operand::Walked { node, part: number })],
+        |check| {
+            let built = call_written(
+                check,
+                node,
+                |_| Ok(function),
+                vec![(Some("x"), Operand::Walked { node, part: number })],
+            )?;
+            fit_holes(&mut check.searching(), first, &["fits", "under"], expected);
+            Ok(built)
+        },
+        0,
     )?;
-    fit_holes(&mut check.searching(), first, &["fits", "under"], expected);
-    let to = luminus_checker_tokens::call::checked::field_written(&mut check.tokens(), built, 0)?;
     luminus_checker_tokens::call::checked::checked(&mut check.tokens(), node, to, expected)
 }
 
@@ -441,9 +451,9 @@ fn float_at(
         }
         _ => return Err(Stop::from(luminus_rules::Wrong::malformed())),
     };
-    let subject = check.checker.rules.counting().subject();
     // At a precision that is a key, one literal for each of its values.
     let Some(double) = double else {
+        let subject = check.checker.rules.counting().subject();
         let (single, double) = (bits(false)?, bits(true)?);
         let form = "a float at a precision that is a key";
         let function = luminus_checker_asking::library::library(
@@ -480,30 +490,37 @@ fn float_at(
     };
     let words = bits(double)?;
     let form = "a float";
-    let function = luminus_checker_asking::library::library(
-        check.asking().checker,
-        node,
-        Role::FromBits,
-        form,
-    )?;
-    let built = luminus_checker_tokens::call::checked::called(
+    let float = luminus_checker_tokens::call::checked::field_written(
         check,
-        function,
-        &subject,
-        2,
-        |check, parameter| match parameter.position {
-            0 => Ok::<_, Stop>(luminus_checker_asking::unify::written_back(
-                &mut check.asking(),
-                precision,
-                parameter.expected,
-            )?),
-            _ => Ok(check
-                .typing()
-                .number(Fresh::NEW, parameter.expected, false, &words)?),
+        |check| {
+            let subject = check.checker.rules.counting().subject();
+            let function = luminus_checker_asking::library::library(
+                check.asking().checker,
+                node,
+                Role::FromBits,
+                form,
+            )?;
+            luminus_checker_tokens::call::checked::called(
+                check,
+                function,
+                &subject,
+                2,
+                |check, parameter| match parameter.position {
+                    0 => Ok::<_, Stop>(luminus_checker_asking::unify::written_back(
+                        &mut check.asking(),
+                        precision,
+                        parameter.expected,
+                    )?),
+                    _ => {
+                        Ok(check
+                            .typing()
+                            .number(Fresh::NEW, parameter.expected, false, &words)?)
+                    }
+                },
+            )
         },
+        0,
     )?;
-    let float =
-        luminus_checker_tokens::call::checked::field_written(&mut check.tokens(), built, 0)?;
     luminus_checker_tokens::call::checked::checked(&mut check.tokens(), node, float, expected)
 }
 
@@ -512,8 +529,6 @@ fn float_at(
 /// the number and `1`, which computes its one spelling.
 fn fraction_of(check: &mut Walking<'_>, node: Node, fraction: Role) -> Stopping<Typed> {
     let form = "a number where a part or a rational is expected";
-    let function =
-        luminus_checker_asking::library::library(check.asking().checker, node, fraction, form)?;
     let natural = library(check.asking().checker, node, Role::Natural, form)?;
     let natural = check.typing().as_expected(&natural)?;
     let one = luminus_rules::Typing::part_apart(check, |check| {
@@ -522,7 +537,9 @@ fn fraction_of(check: &mut Walking<'_>, node: Node, fraction: Role) -> Stopping<
     call_written(
         check,
         node,
-        function,
+        |check| {
+            luminus_checker_asking::library::library(check.asking().checker, node, fraction, form)
+        },
         vec![
             (Some("top"), Operand::Node(node)),
             (Some("bottom"), Operand::Walked { node, part: one }),
@@ -555,16 +572,17 @@ pub(crate) fn repeated(
     item: Node,
     count: Node,
 ) -> Stopping<Typed> {
-    let function = library(
-        check.asking().checker,
-        node,
-        Role::Replicate,
-        "a value repeated, `[e; n]`,",
-    )?;
     call_written(
         check,
         node,
-        function,
+        |check| {
+            library(
+                check.asking().checker,
+                node,
+                Role::Replicate,
+                "a value repeated, `[e; n]`,",
+            )
+        },
         vec![
             (Some("count"), Operand::Node(count)),
             (Some("item"), Operand::Node(item)),
@@ -687,18 +705,22 @@ pub(crate) fn vector(
             lanes_type,
         )?)
     })?;
-    let splat = library(check.asking().checker, node, Role::Splat, form)?;
     let mut vector = luminus_rules::Typing::part_apart(check, |check| {
-        let built = call_written(
+        luminus_checker_tokens::call::checked::field_written(
             check,
-            node,
-            splat,
-            vec![
-                (Some("lanes"), Operand::Walked { node, part: lanes }),
-                (Some("x"), Operand::Node(first)),
-            ],
-        )?;
-        luminus_checker_tokens::call::checked::field_written(&mut check.tokens(), built, 0)
+            |check| {
+                call_written(
+                    check,
+                    node,
+                    |check| library(check.asking().checker, node, Role::Splat, form),
+                    vec![
+                        (Some("lanes"), Operand::Walked { node, part: lanes }),
+                        (Some("x"), Operand::Node(first)),
+                    ],
+                )
+            },
+            0,
+        )
     })?;
     if !rest.is_empty() {
         // Each lane is a `u64`, read where nothing runs and written back.
@@ -712,26 +734,30 @@ pub(crate) fn vector(
             let index = luminus_rules::Typing::part_apart(check, |check| {
                 Ok::<_, Stop>(check.typing().number(Fresh::NEW, at_word, false, &index)?)
             })?;
-            let insert = library(check.asking().checker, item, Role::Insert, form)?;
             let before = vector;
             vector = luminus_rules::Typing::part_apart(check, |check| {
-                let built = call_written(
+                luminus_checker_tokens::call::checked::field_written(
                     check,
-                    item,
-                    insert,
-                    vec![
-                        (Some("v"), Operand::Walked { node, part: before }),
-                        (
-                            Some("i"),
-                            Operand::Walked {
-                                node: item,
-                                part: index,
-                            },
-                        ),
-                        (Some("x"), Operand::Node(item)),
-                    ],
-                )?;
-                luminus_checker_tokens::call::checked::field_written(&mut check.tokens(), built, 0)
+                    |check| {
+                        call_written(
+                            check,
+                            item,
+                            |check| library(check.asking().checker, item, Role::Insert, form),
+                            vec![
+                                (Some("v"), Operand::Walked { node, part: before }),
+                                (
+                                    Some("i"),
+                                    Operand::Walked {
+                                        node: item,
+                                        part: index,
+                                    },
+                                ),
+                                (Some("x"), Operand::Node(item)),
+                            ],
+                        )
+                    },
+                    0,
+                )
             })?;
         }
     }
@@ -784,7 +810,7 @@ fn string<'s>(check: &mut Walking<'s>, node: Node, literal: Literal) -> Stopping
     call_written(
         check,
         node,
-        function,
+        |_| Ok(function),
         vec![(Some("bytes"), Operand::Walked { node, part })],
     )
 }
@@ -797,11 +823,10 @@ pub(crate) fn constant_address(
     node: Node,
     value: Node,
 ) -> Stopping<Typed> {
-    let function = crate::places::cells::walked(check, node, Role::ConstantAddress)?;
     call_written(
         check,
         node,
-        function,
+        |check| crate::places::cells::walked(check, node, Role::ConstantAddress),
         vec![(Some("value"), Operand::Node(value))],
     )
 }
