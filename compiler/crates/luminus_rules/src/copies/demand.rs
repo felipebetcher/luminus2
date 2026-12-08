@@ -17,11 +17,14 @@
 
 use super::writing::{Waiting, Work, Writing};
 use super::{Copied, Copies, CopiesWalked, CopyFails};
-use crate::value::Global;
-use luminus_copies::{Data, Layout, Owner};
+use crate::value::{Global, Mention};
+use luminus_copies::{Callee, Data, Layout, Owner, Prototype};
+use luminus_rules_conversion::checked::ComputedArgument;
 use luminus_rules_conversion::layer::HoldsConverting;
+use luminus_rules_conversion::rules_only::CheckedForRules;
 use luminus_rules_conversion::rules_only::KnownForRules;
 use luminus_rules_conversion::rules_only::QuestionsForRules;
+use luminus_rules_conversion::rules_only::TelescopeForRules;
 use luminus_rules_use_count::layer::HoldsCountKept;
 use luminus_structures::Id;
 use luminus_terms::Declaration;
@@ -311,6 +314,43 @@ impl<'s> Check<'s> {
             block: self.machine.block_of(global).cloned(),
             member: global.member(),
         }
+    }
+
+    /// The declared function a copy calls, at its prototype, with its
+    /// keys: each binder whose argument the walk of a call computes
+    /// closed (`computed_argument`), read at the values given where they
+    /// are, as the call reads it. O(the binders).
+    pub(super) fn declared_callee(
+        &mut self,
+        writing: &mut Writing,
+        (mention, values): (Mention, &[Option<Value>]),
+        prototype: Option<Prototype>,
+    ) -> Result<Callee, Refusal> {
+        let type_ = self.machine.declared_type(&self.writer, mention)?;
+        let mut keys = Vec::new();
+        if let Some(closure) = self.converting().settled_head(type_)?.function_type() {
+            let mut telescope = self.converting().telescope_of(closure)?;
+            let kind = telescope.kind();
+            let mut position = 0;
+            while telescope.given() < telescope.count() {
+                let binder = self.converting().next_binder(&telescope)?;
+                let type_ = self.converting().parameter(&telescope)?;
+                if self.converting().computed_argument(kind, &binder, type_)?
+                    == ComputedArgument::Closed
+                {
+                    keys.push(position);
+                }
+                match values.get(position as usize).copied().flatten() {
+                    Some(value) => self.converting().give(&mut telescope, value)?,
+                    None => {
+                        self.converting().bind(&mut telescope)?;
+                    }
+                }
+                position += 1;
+            }
+        }
+        let owner = self.owner(mention.global());
+        Ok(writing.function(owner, prototype, keys))
     }
 
     /// Writes the body of a copy, with the layout of each slot of its

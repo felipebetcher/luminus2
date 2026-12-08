@@ -1042,9 +1042,7 @@ impl<'s> Check<'s> {
                 if fails.is_none()
                     && let (Some(writing), Some(node), true) = (writing, fills, whole)
                 {
-                    let global = mention.global();
-                    let owner = self.owner(global);
-                    let callee = writing.function(owner, prototype);
+                    let callee = self.declared_callee(writing, (mention, &given), prototype)?;
                     let arguments = writing.copies.list(&nodes);
                     writing.copies.write(node, Node::Call { callee, arguments });
                 }
@@ -1393,8 +1391,8 @@ impl<'s> Check<'s> {
             Some(Declaration::External { variadic, .. }) => {
                 let (_, prototype) =
                     self.crossed_at(layout, copy.mention, &copy.values, variadic, crossed)?;
-                let owner = self.owner(global);
-                Ok(Some(writing.function(owner, prototype)))
+                let values = (copy.mention, &copy.values[..]);
+                Ok(Some(self.declared_callee(writing, values, prototype)?))
             }
             _ => Ok(None),
         }
@@ -1447,7 +1445,7 @@ impl<'s> Check<'s> {
         }
         let given: Vec<_> = arguments.iter().copied().map(Some).collect();
         let (_, prototype) = self.crossed_at(layout, mention, &given, variadic, crossed)?;
-        let owner = self.owner(global);
-        Ok(Some((writing.function(owner, prototype), runs)))
+        let callee = self.declared_callee(writing, (mention, &given), prototype)?;
+        Ok(Some((callee, runs)))
     }
 }

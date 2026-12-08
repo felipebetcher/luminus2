@@ -37,7 +37,11 @@ impl Written {
             member: self.builder.reserve(),
         };
         self.implementations.push(implementation);
-        self.copies.declared_function(Declared { owner, prototype })
+        self.copies.declared_function(Declared {
+            owner,
+            prototype,
+            keys: Vec::new(),
+        })
     }
 
     /// A number, its magnitude in words of 32 bits from the lowest.

@@ -153,9 +153,17 @@ impl Writing {
 
     /// The declared function of that member at that prototype, one for
     /// each. O(the declared functions).
-    pub(super) fn function(&mut self, owner: Owner, prototype: Option<Prototype>) -> Callee {
+    pub(super) fn function(
+        &mut self,
+        owner: Owner,
+        prototype: Option<Prototype>,
+        keys: Vec<u32>,
+    ) -> Callee {
         let found = self.functions.iter().find(|(other_prototype, id)| {
-            *other_prototype == prototype && same_member(&self.copies.declared(*id).owner, &owner)
+            let declared = self.copies.declared(*id);
+            *other_prototype == prototype
+                && declared.keys == keys
+                && same_member(&declared.owner, &owner)
         });
         if let Some(&(_, id)) = found {
             return Callee::Declared(id);
@@ -163,6 +171,7 @@ impl Writing {
         let id = self.copies.declared_function(Declared {
             owner,
             prototype: prototype.clone(),
+            keys,
         });
         self.functions.push((prototype, id));
         Callee::Declared(id)
