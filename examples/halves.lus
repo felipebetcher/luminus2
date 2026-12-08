@@ -84,7 +84,7 @@ sum_half = function (state: Half, thread: ThreadId, end: Signal, done: List(Even
     (result = .Ok(value = (total)))
 };
 
-main = function (effects: Effects(.Nil)) -> Exited {
+main = function (effects: Effects(.Nil)) -> Exited { //~ RUN status=36
     data: Array(u64, 8) = [1, 2, 3, 4, 5, 6, 7, 8];
     (piece = left) = memory.slice(at = data.pointer, from = 0, count = 4);
     (piece = right) = memory.slice(at = data.pointer, from = 4, count = 4);

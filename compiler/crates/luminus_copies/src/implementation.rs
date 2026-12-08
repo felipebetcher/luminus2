@@ -189,6 +189,10 @@ pub enum Row {
     /// a `freeze` and a store of each byte.
     CopyBytes,
     FreezeBytes,
+    /// `spawn` and `join` of `threads.lus`: a thread of `pthread_create`
+    /// on a block from `malloc`, and `pthread_join` of it.
+    Spawn,
+    Join,
 }
 
 /// How a declared function runs.

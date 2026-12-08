@@ -149,7 +149,7 @@ wait = function (
     }
 };
 
-main = function (effects: Effects(.Nil)) -> Exited {
+main = function (effects: Effects(.Nil)) -> Exited { //~ RUN status=1
     done: u64 = 0;
     // The access to `done` goes into the atomic cell.
     (shared = fact) = start(at = done.pointer);

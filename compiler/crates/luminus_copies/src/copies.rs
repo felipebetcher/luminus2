@@ -122,12 +122,14 @@ pub enum Node {
     /// A call, given one node for each binder of the callee, in order.
     Call { callee: Callee, arguments: List },
     /// A call of a function value, given one node for each binder, by the
-    /// C prototype of the value's type at the call: none where the layout
-    /// of a part stays stuck.
+    /// C prototype of the value's type at the call, and the layout of its
+    /// result there, every field in it: each none where the layout of a
+    /// part stays stuck.
     CallValue {
         function: Id<Node>,
         arguments: List,
         prototype: Option<Id<Prototype>>,
+        result: Option<Id<Layout>>,
     },
     /// A function that runs written in a body, a value: a node for each
     /// binder, its slot or erased, and its body. It reads the slots of the
@@ -249,6 +251,10 @@ pub struct Declared {
     /// The prototype a function value it is given is called by, at each
     /// binder of a function type its prototype holds.
     pub values: Vec<ValueParameter>,
+    /// The layout of its result at the instance, every field in it, by
+    /// which a field of the result is chosen: none where it has none or
+    /// stays stuck.
+    pub result: Option<Id<Layout>>,
 }
 
 /// A binder of a function type a declared function is given a value at,

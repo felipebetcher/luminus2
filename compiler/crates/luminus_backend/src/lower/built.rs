@@ -121,12 +121,26 @@ pub(super) fn given_leaves(
     let Shaped::Record(parts) = &shaped.shape else {
         return Err(fault);
     };
-    if parts.len() != fields.len() {
+    // A row gives the fields in the program, which the fields of no
+    // byte of the layout leave in order.
+    let present: Vec<_> = parts.iter().flatten().collect();
+    let pairs: Vec<_> = if parts.len() == fields.len() {
+        parts
+            .iter()
+            .map(|part| part.as_ref().map(|part| laids.get(part.laid)))
+            .zip(fields)
+            .collect()
+    } else if present.len() == fields.len() {
+        present
+            .into_iter()
+            .map(|part| Some(laids.get(part.laid)))
+            .zip(fields)
+            .collect()
+    } else {
         return Err(fault);
-    }
+    };
     let mut leaves = Vec::with_capacity(shaped.leaves.len());
-    for (part, field) in parts.iter().zip(fields) {
-        let part = part.map(|part| laids.get(part.laid));
+    for (part, field) in pairs {
         leaves.extend(field_leaves(writer, part, field)?);
     }
     let given_back = leaves.iter().map(|&leaf| writer.machine_type(leaf));

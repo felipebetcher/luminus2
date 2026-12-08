@@ -344,6 +344,31 @@ impl Verifier<'_> {
         Ok(())
     }
 
+    /// The arguments of a C call: a C pointer is to data or to a
+    /// function, so a code address fills an address.
+    fn given_to_c(
+        &self,
+        arguments: &[Id<Value>],
+        types: &[MachineType],
+        at: usize,
+    ) -> Result<(), Refusal> {
+        self.check(
+            arguments.len() == types.len(),
+            Check::Types,
+            "a count of arguments",
+        )?;
+        for (&argument, &machine_type) in arguments.iter().zip(types) {
+            let found = self.used(argument, at)?;
+            self.check(
+                found == machine_type
+                    || (found == MachineType::Code && machine_type == MachineType::Address),
+                Check::Types,
+                "an argument of another type",
+            )?;
+        }
+        Ok(())
+    }
+
     fn results(&self, results: Values, types: &[MachineType]) -> Result<(), Refusal> {
         let found = results.iter().map(|value| self.body.machine_type(value));
         self.check(
@@ -515,7 +540,7 @@ impl Verifier<'_> {
                              which the code form passes once the lowering writes them",
                     )
                 })?;
-                self.given(self.operands(arguments), signature.parameters(), at)?;
+                self.given_to_c(self.operands(arguments), signature.parameters(), at)?;
                 self.results(results, signature.results())
             }
             Operation::FunctionAddress(function) => {
@@ -545,7 +570,7 @@ impl Verifier<'_> {
                          memory crosses to, which the code form passes once the lowering writes them",
                     )
                 })?;
-                self.given(self.operands(arguments), signature.parameters(), at)?;
+                self.given_to_c(self.operands(arguments), signature.parameters(), at)?;
                 self.results(results, signature.results())
             }
             Operation::Binary {

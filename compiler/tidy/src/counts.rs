@@ -69,7 +69,7 @@ pub(crate) const COUNTS: &[(&str, Group, u32)] = &[
     ("ends", Group::Rules, 26),
     ("ends", Group::Solvers, 1),
     ("ends", Group::Checker, 33),
-    ("constant", Group::Base, 49),
+    ("constant", Group::Base, 53),
     ("constant", Group::Syntax, 19),
     ("constant", Group::Source, 14),
     ("constant", Group::Rules, 20),

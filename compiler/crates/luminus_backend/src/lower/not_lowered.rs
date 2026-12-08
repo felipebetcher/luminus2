@@ -53,6 +53,9 @@ pub enum Form {
     /// A value of a type with no tag written to memory: which constructor
     /// it holds, the copies do not say.
     UntaggedWrite,
+    /// A state or a result of a thread aligned past the 16 bytes of a
+    /// block from `malloc`.
+    ThreadAlignment,
 }
 
 impl Form {
@@ -135,6 +138,11 @@ impl Form {
                 "a `main` with a binder or a result in the program",
                 "library.md#main",
                 "B.9",
+            ),
+            Self::ThreadAlignment => (
+                "a state or a result of a thread aligned past 16 bytes",
+                "compilation.md#declared-functions",
+                "B.14",
             ),
             Self::UntaggedWrite => (
                 "a value of a type with no tag written to memory",

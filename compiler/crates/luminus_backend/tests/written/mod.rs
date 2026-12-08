@@ -77,6 +77,7 @@ impl Written {
             keys: keys.to_vec(),
             types: types.to_vec(),
             values: Vec::new(),
+            result: None,
         })
     }
 

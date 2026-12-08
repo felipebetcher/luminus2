@@ -61,6 +61,7 @@ mod memory;
 mod not_lowered;
 mod rows;
 mod runs;
+mod threads;
 mod work;
 
 use not_lowered::waits;
@@ -84,8 +85,8 @@ pub fn lower(
         return Err(waits(Form::MainWithValues));
     }
     let mut program = Program::new();
-    let runs = declare_symbols(copies, implementations, &mut program);
     let mut laids = laid::Laids::default();
+    let runs = declare_symbols(copies, implementations, (&mut program, &mut laids))?;
     let Reached {
         order: reached,
         calls,

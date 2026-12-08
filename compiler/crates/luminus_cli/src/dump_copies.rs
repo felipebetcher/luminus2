@@ -351,6 +351,7 @@ fn node(copies: &Copies, name: &dyn Fn(&Owner) -> String, at: Id<Node>, out: &mu
                 function,
                 arguments,
                 prototype,
+                ..
             } => {
                 // The C prototype it calls by, `as _` where it has none.
                 work.push(Work::Owned(prototype.map_or_else(

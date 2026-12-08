@@ -343,6 +343,7 @@ impl<'s> Check<'s> {
         // at a binder of that type.
         let mut given_of_type: Vec<Option<Value>> = Vec::new();
         let mut function_values = Vec::new();
+        let mut result = None;
         if let Some(closure) = self.converting().settled_head(type_)?.function_type() {
             let mut telescope = self.converting().telescope_of(closure)?;
             let kind = telescope.kind();
@@ -397,7 +398,10 @@ impl<'s> Check<'s> {
                 }
                 position += 1;
             }
+            result = Some(self.converting().result(&telescope)?);
         }
+        let mut laid = self.laid_in_build(layout, writing, &[result])?;
+        let result = laid.pop().flatten();
         let laid = self.laid_in_build(layout, writing, &types)?;
         let mut arguments = Vec::with_capacity(binders.len());
         for (((binder, layout), type_), given) in
@@ -418,7 +422,7 @@ impl<'s> Check<'s> {
             });
         }
         let owner = self.owner(mention.global());
-        Ok(writing.function(owner, crossing, (keys, arguments, function_values)))
+        Ok(writing.function(owner, crossing, (keys, arguments, function_values, result)))
     }
 
     /// A declared function called at a copy: no binder in the program as
@@ -494,6 +498,35 @@ impl<'s> Check<'s> {
         let layout = self.machine.member_at(&self.writer, call)?;
         let crossing = self.crossing(layout, type_, None, Some(values))?;
         Ok(crossing.map(|crossing| writing.prototype(crossing.prototype)))
+    }
+
+    /// The layout of the result of a function type at the values given,
+    /// laid in the build: none where it has none or stays stuck.
+    pub(super) fn result_in_build(
+        &mut self,
+        (layout, writing): (Option<RigidNode>, &mut Writing),
+        type_: Value,
+        values: &[Option<Value>],
+    ) -> Result<Option<Id<Layout>>, Refusal> {
+        let Some(closure) = self.converting().settled_head(type_)?.function_type() else {
+            return Ok(None);
+        };
+        let mut telescope = self.converting().telescope_of(closure)?;
+        let mut position = 0;
+        while telescope.given() < telescope.count() {
+            match values.get(position).copied().flatten() {
+                Some(value) => self.converting().give(&mut telescope, value)?,
+                None => {
+                    self.converting().bind(&mut telescope)?;
+                }
+            }
+            position += 1;
+        }
+        let result = self.converting().result(&telescope)?;
+        Ok(self
+            .laid_in_build(layout, writing, &[Some(result)])?
+            .pop()
+            .flatten())
     }
 
     /// A copy used as a value, of the type given at its values: its C

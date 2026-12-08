@@ -186,6 +186,7 @@ public external level_of: function (R: Type = _, thread: ghost Thread(R)) -> Lev
 // and gives back only that end, which its end sets. The thread that spawns
 // keeps the rest. `run` is told the level of its end, `leveled`, so that the
 // child can show its waits below it.
+#[role(spawn)]
 public external spawn: function (
     S: Type = _,
     R: function (state: ghost S) -> Type = _,
@@ -214,6 +215,7 @@ public external spawn: function (
 // is what the thread did, which its handle does not say (lang.md 4.2). It is
 // the `join_effects` (effects.lus) of the `Effects` that `spawn` forked for
 // the thread.
+#[role(join)]
 public external join: function (
     R: Type = _,
     thread: Thread(R),

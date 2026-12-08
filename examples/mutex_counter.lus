@@ -85,7 +85,7 @@ add_one = function (
     mutex.unlock(word, shared = fact);
 };
 
-main = function (effects: Effects(.Nil)) -> Exited {
+main = function (effects: Effects(.Nil)) -> Exited { //~ RUN status=2
     word: u64 = 0;
     counter: u64 = 0;
     // The accesses to the two locals go into the mutex, which has a seat for

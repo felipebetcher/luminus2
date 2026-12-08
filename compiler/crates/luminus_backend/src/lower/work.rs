@@ -87,6 +87,13 @@ pub(super) enum Work {
         kept: bool,
         laid: Option<Id<Laid>>,
     },
+    /// `spawn` or `join` of this declared function, given the last
+    /// `arguments` values.
+    Thread {
+        declared: usize,
+        arguments: usize,
+        laid: Option<Id<Laid>>,
+    },
     /// Call the code address of the value below the last `arguments`
     /// values, at a C type, with their leaves.
     CallCode {

@@ -621,7 +621,9 @@ pub(super) fn instruction(
             | Row::DeallocateLibc
             | Row::MoveArray
             | Row::CopyBytes
-            | Row::FreezeBytes,
+            | Row::FreezeBytes
+            | Row::Spawn
+            | Row::Join,
             _,
         ) => {
             return Err("a row that is no instruction of scalars as one");

@@ -334,6 +334,12 @@ roles! {
     Frozen = "Frozen": "function (T: Type = _, at: Pointer(T), content: Content(T)) -> ghost Type",
     Thread = "Thread"
         known(Known::Former { table: Some(Table::Address), memory: None, cells: None }),
+    // `spawn` and `join` of `threads.lus`, which the backend lowers over
+    // `pthread_create` and `pthread_join` (`lower/threads.rs`).
+    Spawn = "spawn": "function (S: Type = _, R: _ = _, state: S, plain: _ = _, done: _ = _, effects: _ = _, level: _, parent: _ = _, given: _ = .Nil, kept: _ = _, obligations: _ = _, run: _) -> _"
+        row(Row::Spawn),
+    Join = "join": "function (R: Type = _, thread: _, done: _ = _, effects: _ = _, me: _ = _, owed: _ = _, obligations: _ = _, below: _ = _) -> _"
+        row(Row::Join),
     Array = "Array"
         known(list = List, content = Content => Known::Former { table: Some(Table::Array), memory: None, cells: Some([list, content]) }),
     Shell = "Shell" known(Known::Former { table: None, memory: Some(Memory::Shell), cells: None }),

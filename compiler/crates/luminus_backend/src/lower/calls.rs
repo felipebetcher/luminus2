@@ -1,6 +1,7 @@
-//! The calls a body makes (`body.rs`): of a declared function, its row
-//! or its C symbol; of a copy; and of a function value, through its code
-//! address at the C type of its prototype. Each pushes the work of its
+//! The calls a body makes (`body.rs`): of a declared function, its row,
+//! its C symbol, or the calls of C that run a thread (`threads.rs`); of
+//! a copy; and of a function value, through its code address at the C
+//! type of its prototype. Each pushes the work of its
 //! arguments, each expected at the shape of the parameter it fills, and
 //! the work that makes the call once they are made.
 //!
@@ -21,7 +22,7 @@ use crate::lower::not_lowered::{Form, NotLowered};
 use crate::lower::rows::key_values;
 use crate::lower::runs::{Runs, text_bytes};
 use crate::lower::work::{Around, Exit, Expect, Work};
-use luminus_copies::{Copy, Node, Prototype, Row};
+use luminus_copies::{Copy, Layout, Node, Prototype, Row};
 use luminus_structures::Id;
 
 /// A call of a declared function: its row, or its C symbol, given
@@ -90,7 +91,9 @@ pub(super) fn call(
             let cell = memory::cell(copies, laids, types)?;
             let laid = match expect {
                 Expect::Laid(laid) => Some(laid),
-                Expect::Own | Expect::Nothing => result_laid(laids, prototype.result())?,
+                Expect::Own | Expect::Nothing => {
+                    declared_result(copies, laids, declared, prototype.result())?
+                }
             };
             written = access.writes().then_some(cell.element);
             let operands = operands?;
@@ -108,7 +111,7 @@ pub(super) fn call(
         }) => {
             let operands = operands?;
             let keys = key_values(copies, arguments, keys).map_err(refused)?;
-            let laid = result_laid(laids, prototype.result())?;
+            let laid = declared_result(copies, laids, declared, prototype.result())?;
             work.push(Work::Instruction {
                 declared: declared.index(),
                 arguments: operands.len(),
@@ -124,11 +127,27 @@ pub(super) fn call(
             kept,
         }) => {
             let operands = operands?;
-            let laid = result_laid(laids, prototype.result())?;
+            let laid = declared_result(copies, laids, declared, prototype.result())?;
             work.push(Work::Call {
                 symbol: *symbol,
                 arguments: operands.len(),
                 kept: *kept,
+                laid,
+            });
+            (prototype, operands)
+        }
+        Some(Runs::Thread(_)) => {
+            let operands = operands?;
+            let prototype = &copies
+                .declared(declared)
+                .crossing
+                .as_ref()
+                .ok_or(refused(Form::NoPrototype))?
+                .prototype;
+            let laid = declared_result(copies, laids, declared, prototype.result())?;
+            work.push(Work::Thread {
+                declared: declared.index(),
+                arguments: operands.len(),
                 laid,
             });
             (prototype, operands)
@@ -140,19 +159,44 @@ pub(super) fn call(
         return Err(refused(Form::ArgumentsUnpaired));
     }
     // The value a row of memory writes is of the cell's type, whose
-    // shape its C type does not say.
+    // shape its C type does not say; a function value is a code address,
+    // which its C type, an address, does not tell apart.
     let count = prototype.parameters().len();
+    let called = copies.declared(declared);
+    let binders = called
+        .crossing
+        .as_ref()
+        .map_or(&[][..], |crossing| &crossing.binders[..]);
     let mut expected = Vec::with_capacity(count);
     for (place, c_type) in prototype.parameters().iter().enumerate() {
-        expected.push(Expect::Laid(match written {
-            Some(element) if place + 1 == count => element,
-            _ => laids.of_c(c_type)?,
-        }));
+        let valued = binders
+            .get(place)
+            .is_some_and(|&binder| called.values.iter().any(|value| value.binder == binder));
+        expected.push(match written {
+            Some(element) if place + 1 == count => Expect::Laid(element),
+            _ if valued => Expect::Own,
+            _ => Expect::Laid(laids.of_c(c_type)?),
+        });
     }
     for (&argument, expect) in operands.iter().zip(expected).rev() {
         work.push(Work::Lower(argument, expect, Exit::Push));
     }
     Ok(None)
+}
+
+/// The shape of the result of a declared function: of its layout, where
+/// the copies keep it, whose fields are those a field of the result is
+/// chosen by; else of its C type.
+fn declared_result(
+    copies: &luminus_copies::Copies,
+    laids: &mut Laids,
+    declared: Id<luminus_copies::Declared>,
+    result: Option<&luminus_copies::CType>,
+) -> Result<Option<Id<Laid>>, NotLowered> {
+    match copies.declared(declared).result {
+        Some(layout) if result.is_some() => Ok(Some(laids.of_layout(copies.layouts(), layout)?)),
+        _ => result_laid(laids, result),
+    }
 }
 
 fn result_laid(
@@ -223,7 +267,7 @@ pub(super) fn entry(around: &Around<'_>, copy: Id<Copy>) -> Result<Id<Function>,
 pub(super) fn call_value(
     (around, laids, work): (&Around<'_>, &mut Laids, &mut Vec<Work>),
     (function, arguments): (Id<Node>, &[Id<Node>]),
-    (prototype, c_type): (Id<Prototype>, Id<CFunctionType>),
+    (prototype, c_type, result): (Id<Prototype>, Id<CFunctionType>, Option<Id<Layout>>),
 ) -> Result<(), NotLowered> {
     let copies = around.copies;
     let prototype = copies.prototype(prototype);
@@ -238,7 +282,13 @@ pub(super) fn call_value(
             declared: None,
         });
     }
-    let laid = result_laid(laids, prototype.result())?;
+    // The result's layout, whose fields a field of it is chosen by.
+    let laid = match result {
+        Some(layout) if prototype.result().is_some() => {
+            Some(laids.of_layout(copies.layouts(), layout)?)
+        }
+        _ => result_laid(laids, prototype.result())?,
+    };
     work.push(Work::CallCode {
         c_type,
         arguments: given.len(),

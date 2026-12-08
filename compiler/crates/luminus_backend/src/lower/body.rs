@@ -54,6 +54,7 @@ use crate::lower::memory::{self, Access, Cell};
 use crate::lower::not_lowered::{Form, NotLowered, waits};
 use crate::lower::rows;
 use crate::lower::runs::Runs;
+use crate::lower::threads;
 use crate::lower::work::{Around, Exit, Expect, Made, Point, Scrutinee, Target, Work, leaves};
 use luminus_copies::{Callee, Copy, List, Node, Slot};
 use luminus_structures::{Id, Map};
@@ -257,6 +258,27 @@ impl<'a, 'program> Walk<'a, 'program> {
                     Vec::new()
                 };
                 self.push(results, laid.filter(|_| kept));
+                Ok(())
+            }
+            Work::Thread {
+                declared,
+                arguments,
+                laid,
+            } => {
+                let Some(Runs::Thread(thread)) = self.around.runs.get(declared) else {
+                    return Err(NotLowered::Fault("a thread of no row of threads"));
+                };
+                let given = leaves(self.take(arguments)?);
+                let paused = self
+                    .current
+                    .take()
+                    .ok_or(NotLowered::Fault("a thread where no path goes"))?;
+                let (paused, made) =
+                    threads::call(&mut self.builder, paused, self.laids, thread, &given)?;
+                let mut writer = self.builder.resume(paused);
+                let results = given_leaves(&mut writer, self.laids, laid, made);
+                self.current = Some(writer.pause());
+                self.push(results.map_err(NotLowered::Fault)?, laid);
                 Ok(())
             }
             Work::CallCode {
@@ -649,13 +671,14 @@ impl<'a, 'program> Walk<'a, 'program> {
                 function,
                 arguments,
                 prototype,
+                result,
             } => {
                 let prototype = prototype.ok_or(waits(Form::NoPrototype))?;
                 let c_type = self.write(|writer| writer.c_type(copies.prototype(prototype)))?;
                 calls::call_value(
                     (self.around, &mut *self.laids, &mut self.work),
                     (function, copies.items(arguments)),
-                    (prototype, c_type),
+                    (prototype, c_type, result),
                 )?;
             }
             Node::Function { .. }
@@ -826,15 +849,33 @@ impl<'a, 'program> Walk<'a, 'program> {
         let Shaped::Record(parts) = &self.laids.get(record).shape else {
             return Err(NotLowered::Fault("a constructor of no record"));
         };
-        if parts.len() != fields.len() {
+        // A record laid from a C type holds the fields in the program
+        // alone, which the erased fields leave in order.
+        let copies = self.around.copies;
+        let in_program = fields
+            .iter()
+            .filter(|&&field| copies.read(field) != Node::Erased)
+            .count();
+        let every_field = parts.len() == fields.len();
+        if !every_field && parts.len() != in_program {
             return Err(NotLowered::Fault(
                 "a record of other fields than its layout",
             ));
         }
-        let expected: Vec<Expect> = parts
-            .iter()
-            .map(|part| part.map_or(Expect::Nothing, |part| Expect::Laid(part.laid)))
-            .collect();
+        let mut parts_left = parts.iter();
+        let mut expected = Vec::with_capacity(fields.len());
+        for &field in fields {
+            let part = if every_field || copies.read(field) != Node::Erased {
+                parts_left.next()
+            } else {
+                None
+            };
+            expected.push(
+                part.copied()
+                    .flatten()
+                    .map_or(Expect::Nothing, |part| Expect::Laid(part.laid)),
+            );
+        }
         self.work.push(Work::Gather {
             count: fields.len(),
             laid: Some(record),

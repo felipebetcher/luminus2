@@ -1154,11 +1154,12 @@ impl<'s> Check<'s> {
                 }
             }),
         };
-        let prototype = match (&called, typed) {
-            (Called::Value(_), Some((type_, values))) => {
-                self.prototype_as_value((layout, writing), type_, values)?
-            }
-            _ => None,
+        let (prototype, result) = match (&called, typed) {
+            (Called::Value(_), Some((type_, values))) => (
+                self.prototype_as_value((layout, writing), type_, values)?,
+                self.result_in_build((layout, writing), type_, values)?,
+            ),
+            _ => (None, None),
         };
         let arguments = writing.copies.list(arguments);
         Ok(match called {
@@ -1171,6 +1172,7 @@ impl<'s> Check<'s> {
                 function,
                 arguments,
                 prototype,
+                result,
             },
         })
     }
