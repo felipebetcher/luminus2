@@ -435,8 +435,8 @@ fn dump_copies_writes_main_with_only_what_runs() {
     let (status, written) = run(&["dump", "copies"], &[], "../examples/hello.lus");
     assert_eq!(status, 0, "{written}");
     let expected = "copy #0 main: 0 slots, of which 0 binders, [] -> _
-  puts(_, _, std.memory.text_address([104, 101, 108, 108, 111]), _, _, _);
-  puts(_, _, std.memory.text_address([119, 111, 114, 108, 100]), _, _, _);
+  puts#0(_, _, std.memory.text_address#1([104, 101, 108, 108, 111]), _, _, _);
+  puts#0(_, _, std.memory.text_address#1([119, 111, 114, 108, 100]), _, _, _);
   _
 ";
     assert!(written.starts_with(expected), "{written}");
@@ -518,12 +518,59 @@ fn dump_copies_says_which_arguments_of_a_declared_call_are_keys() {
         "constants/a_call_marks_its_keys.lus",
     );
     assert_eq!(status, 0, "{written}");
-    assert!(written.contains("  $0 = scaled(3, 2);\n"), "{written}");
+    assert!(written.contains("  $0 = scaled#2(3, 2);\n"), "{written}");
     let declared = written
         .lines()
         .find(|line| line.starts_with("declared #") && line.contains(" scaled: "))
         .unwrap_or_default();
     assert!(declared.contains(", keys 1, "), "{written}");
+}
+
+#[test]
+fn dump_copies_writes_a_declared_function_at_two_types_as_two_instances() {
+    // `measured` at `u64` and at `u8`: two instances, each with the
+    // layout of its type, and each call names its own.
+    let (status, written) = run(
+        &["dump", "copies"],
+        &[],
+        "constants/a_declared_function_at_two_types.lus",
+    );
+    assert_eq!(status, 0, "{written}");
+    let layout_of = |shape: &str| {
+        written
+            .lines()
+            .find_map(|line| line.strip_suffix(&format!(": {shape}")))
+            .and_then(|line| line.strip_prefix("layout "))
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let instance_of = |layout: &str| {
+        written
+            .lines()
+            .find(|line| {
+                line.starts_with("declared #")
+                    && line.contains(" measured: ")
+                    && line.contains(&format!(", types 0: {layout}, "))
+            })
+            .and_then(|line| line.strip_prefix("declared "))
+            .and_then(|line| line.split(' ').next())
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let wide = instance_of(&layout_of("u64"));
+    let narrow = instance_of(&layout_of("u8"));
+    assert!(
+        !wide.is_empty() && !narrow.is_empty() && wide != narrow,
+        "{written}"
+    );
+    assert!(
+        written.contains(&format!("  $0 = measured{wide}(_, 1);\n")),
+        "{written}"
+    );
+    assert!(
+        written.contains(&format!("  $1 = measured{narrow}(_, 2);\n")),
+        "{written}"
+    );
 }
 
 #[test]
@@ -594,17 +641,36 @@ fn dump_copies_writes_data_symbols_and_constants() {
     // items, and a float literal the field of the call that gives it.
     let (status, written) = run(&["dump", "copies"], &[], "../examples/counter.lus");
     assert_eq!(status, 0, "{written}");
-    assert!(written.contains("memory.read(_, &counter, "), "{written}");
+    assert!(
+        calls(&written, "memory.read", "(_, &counter, "),
+        "{written}"
+    );
     assert!(written.contains("data #0 counter: #0 = 0\n"), "{written}");
     let (status, written) = run(&["dump", "copies"], &[], "../examples/table.lus");
     assert_eq!(status, 0, "{written}");
     assert!(
-        written.contains("constant_address(_, [1, 2, 4, 8, 16, 32, 64, 128])"),
+        calls(
+            &written,
+            "constant_address",
+            "(_, [1, 2, 4, 8, 16, 32, 64, 128])"
+        ),
         "{written}"
     );
     let (status, written) = run(&["dump", "copies"], &[], "../examples/floating.lus");
     assert_eq!(status, 0, "{written}");
-    assert!(written.contains("= from_bits(.#1(), "), "{written}");
+    assert!(calls(&written, "= from_bits", "(.#1(), "), "{written}");
+}
+
+/// Whether the dump calls `callee`, at any of its instances, `#n`,
+/// with arguments that start as `arguments` do.
+fn calls(written: &str, callee: &str, arguments: &str) -> bool {
+    written
+        .match_indices(&format!("{callee}#"))
+        .any(|(at, found)| {
+            written[at + found.len()..]
+                .trim_start_matches(|character: char| character.is_ascii_digit())
+                .starts_with(arguments)
+        })
 }
 
 #[test]

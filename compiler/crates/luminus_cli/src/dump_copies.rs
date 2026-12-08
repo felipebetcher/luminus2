@@ -4,7 +4,8 @@
 //! with its id, its member and its frame, the layout of each slot and of
 //! its result, `_` for none, then a line for each statement of its body
 //! and one for its value; each declared function a copy calls is a line with its
-//! prototype, its keys by their place among its binders, and how it runs,
+//! prototype, its keys by their place among its binders, the layout of
+//! each `Type` argument after the place of its binder, and how it runs,
 //! its row of the backend's table or its C symbol; and each data symbol a copy reads is a line with the layout
 //! of what it holds and, for a cell of static memory, its first value.
 //!
@@ -14,8 +15,9 @@
 //! number is its digits, a list is `[ ]`, a tuple `( )`, and a value of a
 //! constructor `.#n( )` by the constructor's number in its type. A copy
 //! called is named with its id, `main#0`, since a member has a copy for
-//! each value of its keys, and a function written in a body that a value
-//! carries is `function`; a function value is `&` and its code, and the
+//! each value of its keys, and so is a declared function, `puts#0`, by
+//! its instance; a function written in a body that a value carries is
+//! `function`; a function value is `&` and its code, and the
 //! address of a data symbol `&` and its name. A copy used as a value says
 //! on its line the C prototype it is called by, `as a value`, and a call
 //! through a value says it after its arguments, `as`. A join
@@ -102,6 +104,14 @@ pub(crate) fn written(
         if !declared.keys.is_empty() {
             let keys: Vec<String> = declared.keys.iter().map(u32::to_string).collect();
             out.push_str(&format!(", keys {}", keys.join(", ")));
+        }
+        if !declared.types.is_empty() {
+            let types: Vec<String> = declared
+                .types
+                .iter()
+                .map(|argument| format!("{}: {}", argument.binder, named(argument.layout)))
+                .collect();
+            out.push_str(&format!(", types {}", types.join(", ")));
         }
         match implementations.get(index).cloned().flatten() {
             Some(Implementation::Row(row)) => out.push_str(&format!(", the row {row:?}\n")),
@@ -203,7 +213,6 @@ fn layout(layouts: &Layouts, id: Id<Layout>, out: &mut String) {
     out.push_str(&text);
 }
 
-/// The name of what a call calls or a function value is the code of.
 /// A C prototype: its parameters and its result, `void` for none.
 fn prototype_text(prototype: &Prototype) -> String {
     let parameters: Vec<String> = prototype
@@ -217,10 +226,17 @@ fn prototype_text(prototype: &Prototype) -> String {
     format!("({}) -> {result}", parameters.join(", "))
 }
 
+/// The name of what a call calls or a function value is the code of,
+/// with its id: a member has a copy, and a declared function an
+/// instance, for each value of its `Type` arguments and keys.
 fn callee_name(copies: &Copies, name: &dyn Fn(&Owner) -> String, callee: Callee) -> String {
     match callee {
         Callee::Copy(copy) => format!("{}#{}", copy_name(copies.copy(copy), name), copy.index()),
-        Callee::Declared(declared) => name(&copies.declared(declared).owner),
+        Callee::Declared(declared) => format!(
+            "{}#{}",
+            name(&copies.declared(declared).owner),
+            declared.index()
+        ),
     }
 }
 

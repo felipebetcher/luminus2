@@ -1,0 +1,14 @@
+//~ BUILD
+//~ RULE compilation.md#instances
+// Every `Type` binder is monomorphized, a declared function's too:
+// `measured` called at `u64` and at `u8` is two instances, each with the
+// layout of its type, as the copy of a definition would be.
+(Effects, puts) = std.effects;
+
+external measured: function (T: Type, at: u64) -> u64;
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
+    wide = measured(T = u64, at = 1);
+    narrow = measured(T = u8, at = 2);
+    puts(text = "measured");
+};
