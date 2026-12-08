@@ -1,0 +1,41 @@
+//~ RULE tokens.md#the-search-for-tokens/what-the-checker-knows-of-the-tokens-it-holds
+//~ RULE theory.md#where-marks-are-written/three-kinds-of-function
+// A token bound from the result of a call gives the facts of one token,
+// as a parameter does, where the function holds it: one that runs or is
+// tracked. A function whose result is `ghost` and whose binders are not
+// used once is erased, every binder is held `ghost`, and no fact is
+// stated of a binder held so.
+
+(Pointer, Access, Part) = std.memory;
+
+external give: tracked function (at: Pointer(u64), v: ghost u64, p: Part, h: Access(at, v, part = p));
+external make: tracked function (p: Part) -> (at: Pointer(u64), v: ghost u64, h: Access(at, v, part = p));
+external wants: function (p: Part, whole: p <= 1) -> Natural;
+external number: function (n: Natural) -> u64;
+
+parameter = function (at: Pointer(u64), v: ghost u64, p: Part, h: Access(at, v, part = p)) -> u64 {
+    n = wants(p, _);
+    give(at, v, p, h);
+    number(n)
+};
+
+runs = function (p: Part) -> u64 {
+    (at = at, v = v, h = h) = make(p);
+    n = wants(p, _);
+    give(at, v, p, h);
+    number(n)
+};
+
+tracks = tracked function (p: Part) -> Natural {
+    (at = at, v = v, h = h) = make(p);
+    n = wants(p, _);
+    give(at, v, p, h);
+    n
+};
+
+erased = function (p: Part) -> Natural {
+    (at = at, v = v, h = h) = make(p);
+    n = wants(p, _); //~ ERROR LUS3001
+    give(at, v, p, h);
+    n
+};

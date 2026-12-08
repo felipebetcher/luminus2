@@ -22,7 +22,6 @@ right at run time: the text has no proof for it.
 |---|---|---|---|---|---|---|
 | A1 | A mend beside a token neither proved the same nor apart | accepted; the text says LUS4008 | read: `address.rs`, `by_address` reports a doubt only where nothing answers | 2 files, 100 to 200 lines | the text must decide first | neither: right at run time |
 | B1 | The 20 meetings of `mend_named_by_a_field` under `through-loop` | LUS4018 in 14, LUS2002 in 6 | read and fixed on the branch `f6/parts-over-carried-values-on-main` (`a6f9d28f5`): F.6, and what a keeping meets taken back from the step; the quick run passes there, and the 20 are 0 | 7 files, 261 lines in, 78 out, built | designed (`b1-design.md`, F.9); lands once the design is read | neither; the closing run |
-| B18 | A token bound from a call's result, its part asked `<= 1` | LUS3001 at the hole | not read: the same token as a parameter passes; `token_facts.rs`, which tokens the index enters, is where to start | unknown | needs reading | neither |
 | B19 | A loop given as an argument of a call | LUS9003, "the checker gave a rule a part walked in another place" | not read | unknown | needs reading | neither |
 | B20 | A loop bound with no type inside a block or a loop, its type fixed by what follows | LUS9003 at `decision.rs:407` in a block; LUS4018 in a loop | not read | unknown | needs reading | neither |
 | B2 | M2: an entry that waits for its type and holds a call | LUS4008; now with a program | read: the place of the search for `read = _` holds its moves, so `settle_reserved` makes the whole place a new value | 3 to 5 files, 200 lines or more | designed in the entry: the place settled field by field, a field that reads what the block bound the field of the place | a cache: the answer follows when an unknown is solved |
@@ -358,42 +357,6 @@ count_rule = function (value: u64) -> Phase {
     phase_of(value == 0)
 };
 f = function (x: u64, h: count_rule(x) == .Held) -> Empty { _ };   // LUS3001
-```
-
-### B18. A token bound from a call's result gives no fact of one token
-
-A token bound from the result of a call, `(at = at, v = v, h = h) =
-make(p)` with `h: Access(at, v, part = p)`, gives the hole after it no
-fact of one token: `wants(p, _)`, whose hole asks `p <= 1`, is LUS3001,
-"the hypotheses read are none". The same token as a parameter of the
-function gives `p <= 1`, and the program passes.
-
-The text accepts it. tokens.md, What the checker knows of the tokens it
-holds: "A fact of one token is stated of any token held in the program",
-and Decided arithmetic states the first fact, the part at most 1, where
-it reads the part of an access. `h` is held after the call as it is held
-as a parameter.
-
-Not read. Where to start: `token_facts.rs`, which tokens are entered in
-the index the facts are stated from, and whether a token bound by a
-tuple pattern from a call's result is entered.
-
-```
-(Pointer, Access, Part) = std.memory;
-external give: tracked function (at: Pointer(u64), v: ghost u64, p: Part, h: Access(at, v, part = p));
-external make: tracked function (p: Part) -> (at: Pointer(u64), v: ghost u64, h: Access(at, v, part = p));
-external wants: function (p: Part, whole: p <= 1) -> Natural;
-param = function (at: Pointer(u64), v: ghost u64, p: Part, h: Access(at, v, part = p)) -> Natural {
-    n = wants(p, _);   // accepted
-    give(at, v, p, h);
-    n
-};
-result = function (p: Part) -> Natural {
-    (at = at, v = v, h = h) = make(p);
-    n = wants(p, _);   // LUS3001
-    give(at, v, p, h);
-    n
-};
 ```
 
 ### B19. A loop given as an argument of a call
