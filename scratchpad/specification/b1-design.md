@@ -238,11 +238,12 @@ an index (`luminus_checker_tokens`, `search`), 2 or 3 files, 100 to 200
 lines, with a program in `tests/loops/` of an exit that gives `t0` after
 a turn that adds, refused at the exit.
 
-**A range carried through two loops** (`failing.md`, B17) is not this
-cause. No part there names a value carried before it. The cut inside the
-inner loop is a step that cannot wait, so it keeps the token's address
-part at its value at the entry; the path out holds only the rest after
-the first cell, at another address, and the head asks the token whole.
-It is the keeping of a part a turn changes (values.md, `loop`: "Where a
-turn changes it, the loop's list states the token as an invariant"), to
-be read with the rewrite `through-loop`, which states no invariant.
+**A range carried through two loops**, which `through-loop` showed
+beside B1, was no part of a loop's head. Its smallest program carried no
+range: a loop given as the value of another loop's `break` was walked
+with no type, as a value with a type of its own, so its value's type
+waited, the token around both waited at its meeting, and the statement
+after them found none. A loop takes the type expected of it and hands it
+to its exits, as a block and a `match` hand it to what they end in
+(values.md, `loop`, Exits: "The value has the expected type"), and the
+program passes (`tests/loops/a_loop_given_as_the_value_of_a_break.lus`).
