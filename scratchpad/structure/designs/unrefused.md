@@ -198,8 +198,9 @@ an unknown:
   rule makes good: `state/roles.rs:583` (`call_read`, the order
   written) 16,010; `use_count/action.rs:347` (`NoTerm`) 2;
   `functions/function.rs:876` (the function's own type solves it) 1.
-- Marked as a finding: `asking/token_requests.rs:220` (a binder of a
-  type not known plays no role in the request) 4.
+- Read at the request's arguments, as the text now says:
+  `asking/token_requests.rs:220` (a binder of a type not known waits
+  where its argument is fixed) 4.
 
 The 17 not reached by the probe that keep their mark:
 
@@ -267,7 +268,7 @@ found either way, and the reason is the code's and the text's.
 | `state/roles.rs:583` | holds | syntax.md, Read where it stands (r1, Order 9): `call_read` reads in the order written, and a wait met out of turn is LUS9003 |
 | `use_count/action.rs:347` | argued | theory.md, rule 6 of Rules: a call of "a function value that is not known" is no term. Tried: a `_` callee a later statement fixes is LUS2002 at its own statement, written either way, since a hole is fixed by its statement. 1 reach, `usage/kinds.lus` |
 | `functions/function.rs:876` | holds | syntax.md, Read where it stands; its reaches are a definition `held: _ = function …` and a binding (`elaboration/unknowns.lus`), no entry: a lambda given as an entry waits (syntax.md, Lambdas) |
-| `asking/token_requests.rs:220` | argued | tokens.md, The address: "Where the former of a request has a binder of type `Pointer(_)`". Read as the former declares it, no unknown changes the roles; the code reads the binder at the request's arguments, so `x: T` at `T = Pointer(u64)` is an address. That reading is the finding, and it is the text's to settle. 1 reach, `loops/type_changes.lus` |
+| `asking/token_requests.rs:220` | holds | tokens.md, The address: "The type of a binder is read at the request's arguments before it, as are the binders of the part and the content", so `F(Pointer(u64), p)` and `G(p)` of `G(x: Pointer(u64))` are searched alike. A binder whose type waits on an unknown waits for it where its argument is fixed; one left open chooses nothing. No program of `tests/` reaches the wait: a request that mentions an unknown waits before it is read. 1 reach, `loops/type_changes.lus`, its argument open; `tokens/a_former_at_a_pointer_has_its_address.lus`, `tokens/an_address_whose_type_a_later_entry_fixes.lus` |
 
 The count: 33 read, 0 left. 1 false "no", fixed. 23 hold: 5 by a
 sentence of the text, the others by their receiver or their reading, and
