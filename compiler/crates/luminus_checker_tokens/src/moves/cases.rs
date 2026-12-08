@@ -608,8 +608,6 @@ fn written_in_front(
 /// constructor that fits, whose body `branch` gives at the type of the
 /// branch, the case by its place among those that fit. The fields and
 /// the hypotheses of a branch are names of the scope while it is walked.
-// tidy(as_it_stands): the value of a scrutinee as it was walked: a variable is typed as itself, and
-// any other value, an unknown among them, is written back from its type
 fn matched<'s, L: crate::view::HoldsTokens<'s>>(
     check: &mut L,
     node: Node,
@@ -618,7 +616,7 @@ fn matched<'s, L: crate::view::HoldsTokens<'s>>(
     branch: &mut dyn FnMut(&mut L, usize, Expected) -> Stopping<Typed>,
 ) -> Stopping<Typed> {
     let subject = check.checker().rules.counting().subject();
-    let typed = match scrutinee.value.as_it_stands() {
+    let typed = match scrutinee.value.as_it_stands_or_fault()? {
         ValueForm::Local(variable) => check.tokens().typing().variable(Fresh::NEW, variable)?,
         value @ (ValueForm::Sort(..)
         | ValueForm::FunctionType(_)

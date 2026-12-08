@@ -163,11 +163,11 @@ impl<'s> Typing<'_, 's> {
     /// signals, its first argument, mention none of them, so the loop
     /// waits on a set it named at its entry; `Other` for any other value.
     /// O(the binders of `waited` and the walk of the signals).
-    // tidy(as_it_stands): the declared type of the member `known_member` found, read where the open
-    // entries of the statement are filled (`take_mentions`) and the reading cannot wait: a member
-    // that plays a role is declared before it is mentioned
     fn waited_of(&mut self, value: Value, parameters: &[Local]) -> Result<Passed, Wrong> {
-        let read = self.converting().weak_head(value)?.as_it_stands();
+        let read = self
+            .converting()
+            .weak_head(value)?
+            .as_it_stands_or_fault()?;
         let Some((luminus_terms::Known::Waited { .. }, global, arguments)) =
             self.converting().known_member_of(read)?
         else {
@@ -177,7 +177,7 @@ impl<'s> Typing<'_, 's> {
         let Some(closure) = self
             .converting()
             .weak_head(type_)?
-            .as_it_stands()
+            .as_it_stands_or_fault()?
             .function_type()
         else {
             return Ok(Passed::Other);
@@ -187,7 +187,10 @@ impl<'s> Typing<'_, 's> {
         while telescope.given() < telescope.count() {
             let position = telescope.given() as usize;
             let binder = self.converting().parameter(&telescope)?;
-            let read = self.converting().weak_head(binder)?.as_it_stands();
+            let read = self
+                .converting()
+                .weak_head(binder)?
+                .as_it_stands_or_fault()?;
             if let Some((luminus_terms::Known::Obligations { .. }, _, _)) =
                 self.converting().known_member_of(read)?
             {
@@ -221,8 +224,6 @@ impl<'s> Typing<'_, 's> {
     /// `progressed` says that the `Effects` it gives back has that trace
     /// with what the turn did in front, and that the turn made progress.
     /// O(the parameters, and a conversion for each `Effects`).
-    // tidy(as_it_stands): read where the open entries of the statement are filled
-    // (`take_mentions`), where the reading cannot wait
     fn progressed_of(
         &mut self,
         arguments: &[Value],
@@ -233,7 +234,10 @@ impl<'s> Typing<'_, 's> {
         };
         for (position, &parameter) in parameters.iter().enumerate() {
             let type_ = self.local_type(parameter);
-            let read = self.converting().weak_head(type_)?.as_it_stands();
+            let read = self
+                .converting()
+                .weak_head(type_)?
+                .as_it_stands_or_fault()?;
             let Some((luminus_terms::Known::Effects, _, given)) =
                 self.converting().known_member_of(read)?
             else {
@@ -261,19 +265,20 @@ impl<'s> Typing<'_, 's> {
     /// What a value under casts is of `parameters` where it is the known
     /// `progressed` applied (`progressed_of`); `Other` for any other.
     /// O(the casts, and `progressed_of`).
-    // tidy(as_it_stands): read where the open entries of the statement are filled
-    // (`take_mentions`), where the reading cannot wait
     fn progressed_cast(&mut self, mut value: Value, parameters: &[Local]) -> Result<Passed, Wrong> {
         loop {
             self.machine.step()?;
             value = self.machine.force(self.writer, value)?;
-            match value.as_it_stands() {
+            match value.as_it_stands_or_fault()? {
                 ValueForm::Neutral(neutral) => match self.cast_of(neutral) {
                     Some(cast) => value = cast,
                     None => return Ok(Passed::Other),
                 },
                 ValueForm::Rigid(_) => {
-                    let read = self.converting().weak_head(value)?.as_it_stands();
+                    let read = self
+                        .converting()
+                        .weak_head(value)?
+                        .as_it_stands_or_fault()?;
                     return match self
                         .converting()
                         .known_member_of(read)?

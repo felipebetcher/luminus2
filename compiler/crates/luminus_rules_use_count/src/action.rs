@@ -175,8 +175,6 @@ impl<'s> Counting<'_, 's> {
     /// value is held `ghost` where the value is, at any depth of
     /// patterns: O(that depth).
     // tidy(decides origin_constant): how a variable is held, for the verdict of a call through it
-    // tidy(as_it_stands): the value a local was taken from, written by the rule that took it, read
-    // as the local it is where it is one
     fn variable_known(&mut self, local: Local) -> Rule<Verdict> {
         let node = self.machine.region()[local];
         if self.count.memos().called_through(local) {
@@ -210,7 +208,7 @@ impl<'s> Counting<'_, 's> {
         // (`language/syntax.md`, Taking a value apart). The value is read
         // as it was written, before what a branch learned of it.
         if !ghost && let Origin::Field { from, .. } = node.origin() {
-            ghost = match from.as_it_stands() {
+            ghost = match from.as_it_stands_or_fault()? {
                 ValueForm::Local(outer) if outer != local => {
                     self.nested(|check| check.variable_known(outer))? == Verdict::Term
                 }

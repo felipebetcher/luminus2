@@ -141,8 +141,6 @@ impl Measured {
 /// binder. A definition of a cycle walked again is known by the unknown
 /// `T` of its fuel's type, which the binder's type holds while the part
 /// is in work.
-// tidy(as_it_stands): the callee as written: a join point a fuel was found for is called by its
-// name
 pub fn at_call(
     check: &mut Tokens<'_, '_>,
     function: Value,
@@ -151,7 +149,11 @@ pub fn at_call(
 ) -> Option<Stopping<Typed>> {
     let position = parameter.position;
     // The callee as written: a join point is called by its name.
-    if let Some(join) = function.as_it_stands().local()
+    let form = match function.as_it_stands_or_fault() {
+        Ok(form) => form,
+        Err(wrong) => return Some(Err(wrong.into())),
+    };
+    if let Some(join) = form.local()
         && check.tokens.logs.fueled.contains(&(join, position))
     {
         let inside = check.tokens.frames.iter::<Fuel>().find_map(|(at, fuel)| {

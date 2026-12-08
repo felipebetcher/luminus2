@@ -292,8 +292,6 @@ pub fn filled_goal(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<A
 /// rules check against the goal as it computes. `NotMine` where the
 /// layout does not compute to a record, as at a type not known.
 /// O(the links), each a part.
-// tidy(as_it_stands): the record `rep` gives, at its weak head: a value that is no tuple is not
-// this decider's (a finding: where it is an unknown the decider could wait)
 fn by_fields(
     check: &mut Searching<'_, '_>,
     goal: &Goal<'_>,
@@ -336,7 +334,7 @@ fn by_fields(
         asked,
     )? == luminus_checker_asking::shapes::Kind::TupleType
     {
-        if reps.as_it_stands().tuple().is_none() {
+        if reps.as_it_stands_or_fault()?.tuple().is_none() {
             return Ok(Err(Answer::NotMine));
         };
         let Some((fields, _)) = luminus_checker_report::printer::field_signs(check.checker, asked)?

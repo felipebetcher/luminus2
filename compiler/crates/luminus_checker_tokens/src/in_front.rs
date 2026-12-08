@@ -640,8 +640,6 @@ fn reserved_here(check: &Tokens<'_, '_>, local: Local, path: &[u32]) -> Option<L
 /// environment reads it: the name reserved for it where one stands, or a
 /// new one. None where no environment is in force, or the local is no
 /// token of the scope around.
-// tidy(as_it_stands): whether the value of a part is a name of the scope, as made: a value that
-// waits names none
 pub fn through(
     check: &mut Tokens<'_, '_>,
     local: Local,
@@ -695,7 +693,12 @@ pub fn through(
     )?;
     // The first name of the place kept for it stands in the scope, where
     // the walk stands in a sequence.
-    let reserved = match check.typing().value(&typed)?.as_it_stands().local() {
+    let reserved = match check
+        .typing()
+        .value(&typed)?
+        .as_it_stands_or_fault()?
+        .local()
+    {
         Some(name) => (depth..check.checker.scope.entries().len())
             .find(|&place| check.checker.scope.entries()[place].local == name)
             .map(|place| (name, place)),

@@ -773,6 +773,15 @@ impl From<Wrong> for Stop {
     }
 }
 
+/// What evaluation refuses, as the rules refuse it: a value read where no
+/// unknown reaches is one (`Value::as_it_stands_or_fault`).
+impl From<luminus_rules::EvaluationWrong> for Stop {
+    fn from(wrong: luminus_rules::EvaluationWrong) -> Self {
+        let wrong: Wrong = wrong.into();
+        Self::Refusal(wrong.into())
+    }
+}
+
 pub type Stopping<T> = Result<T, Stop>;
 
 /// A comparison kept to the end of the block: it waited on the value of

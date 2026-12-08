@@ -377,7 +377,7 @@ impl<'s> Counting<'_, 's> {
             // A call of the static cell where a mention of it was refused
             // rests on that refusal (`static_mentioned`).
             if let StuckAt::Call(call) = stuck
-                && self.static_cell(call) == Some(true)
+                && self.static_cell(call)? == Some(true)
                 && self.count.faults().any_of(FaultKind::StaticElsewhere)
             {
                 return Ok(());

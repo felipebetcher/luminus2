@@ -481,14 +481,12 @@ impl<'s> Converting<'_, 's> {
     /// # Errors
     ///
     /// `NotAType` for what is no type.
-    // tidy(as_it_stands): a type after weak head, whose unknown is its own shape (`Shape::Unknown`)
-    // before its head is read
     pub(crate) fn shape_of(&mut self, type_: Value) -> Rule<Shaped> {
         let type_ = self.weak_head(type_)?;
         if let Some(unknown) = self.machine.flexible(type_) {
             return Ok((type_, Shape::Unknown(unknown)));
         }
-        let shape = match type_.as_it_stands() {
+        let shape = match type_.as_it_stands_or_fault()? {
             ValueForm::Sort(..) => Shape::Sort,
             ValueForm::FunctionType(closure) => Shape::Function(closure),
             ValueForm::Over(_) => Shape::Row,
@@ -996,8 +994,6 @@ impl<'s> Converting<'_, 's> {
     /// scrutinee is of no `type` is read as a value that waits. The arm
     /// of a constructor is the case taken at its value over new fields,
     /// its branch or the rest of its sequence.
-    // tidy(as_it_stands): a scrutinee of no `type` known is read as a value that waits, which the
-    // walk answers
     fn walk_branches<P: Property<'s>>(
         &mut self,
         property: &mut P,
@@ -1022,7 +1018,7 @@ impl<'s> Converting<'_, 's> {
             Some(scrutinee) => match self.matched_type(scrutinee)? {
                 Some(scrutinee_type) => self
                     .weak_head(scrutinee_type)?
-                    .as_it_stands()
+                    .as_it_stands_or_fault()?
                     .member_applied(self.machine.region())
                     .map(|former| (scrutinee, former)),
                 None => None,
@@ -1037,7 +1033,7 @@ impl<'s> Converting<'_, 's> {
         };
         let variable = self
             .force(scrutinee)?
-            .as_it_stands()
+            .as_it_stands_or_fault()?
             .local()
             .filter(|&local| self.local_value(local).is_none());
         // A scrutinee made of a field the walk bound is a value whoever
@@ -1138,8 +1134,6 @@ impl<'s> Converting<'_, 's> {
     /// The answer of one arm of a case, or the arm where it is the same
     /// case again: the case taken at the value of a constructor, or its
     /// default branch.
-    // tidy(as_it_stands): a branch read by the walk: a case again is the same `match`, any other
-    // value is read as a part
     fn branch_answer<P: Property<'s>>(
         &mut self,
         property: &mut P,
@@ -1161,7 +1155,7 @@ impl<'s> Converting<'_, 's> {
             }
         }?;
         let branch = self.weak_head(branch)?;
-        if let Some(neutral) = branch.as_it_stands().neutral()
+        if let Some(neutral) = branch.as_it_stands_or_fault()?.neutral()
             && let Some((inner, at)) = self.machine.region()[neutral]
                 .elimination()
                 .and_then(Elimination::case)

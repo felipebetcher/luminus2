@@ -221,8 +221,6 @@ impl<'s> Typing<'_, 's> {
     /// argument is that binder itself, a binding opening to its value, or
     /// a piece of it, which do not grow; or it grows from it
     /// (`language/values.md`, Keys). O(each argument).
-    // tidy(as_it_stands): read where the open entries of the statement are filled
-    // (`take_mentions`), so no unknown is left to wait on
     fn handed(
         &mut self,
         instances: &[(u32, Value)],
@@ -243,7 +241,7 @@ impl<'s> Typing<'_, 's> {
                 continue;
             }
             let mut itself = self.machine.force(self.writer, value)?;
-            while let Some(local) = itself.as_it_stands().local()
+            while let Some(local) = itself.as_it_stands_or_fault()?.local()
                 && let Some(bound) = self.machine.opened_local(local)
             {
                 itself = self.machine.force(self.writer, bound)?;
@@ -258,7 +256,7 @@ impl<'s> Typing<'_, 's> {
                 handed.push(Handed {
                     from: from as u32,
                     to,
-                    grows: !matches!(itself.as_it_stands().local(), Some(named) if named == local),
+                    grows: !matches!(itself.as_it_stands_or_fault()?.local(), Some(named) if named == local),
                 });
             }
         }

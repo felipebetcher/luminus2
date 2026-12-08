@@ -32,6 +32,7 @@ pub mod terms {
 }
 
 pub use luminus_values::enumerations;
+pub use luminus_values::limits::Wrong as EvaluationWrong;
 pub(crate) use luminus_values::{evaluate, value};
 
 pub use admission::admitted::{Admissions, Admitted, AdmittedBlocks, Lemmas, Refused, Shown};

@@ -140,8 +140,6 @@ impl<'s> Counting<'_, 's> {
     /// # Errors
     ///
     /// What reading the class of a type refuses.
-    // tidy(as_it_stands): a value the program has in hand, read by its form: one not written with a
-    // constructor is no value in hand
     // tidy(decides type_of_waiting): the type of what a projection reads a field of
     // tidy(ends): the parts of a value, each made before the value that holds it, and
     // what a projection reads, made before it; what is forced on the way spends the machine's
@@ -150,7 +148,7 @@ impl<'s> Counting<'_, 's> {
         let mut work: ValuesTyped = vec![(value, type_)];
         while let Some((value, type_)) = work.pop() {
             let value = self.machine.force(self.writer, value)?;
-            match value.as_it_stands() {
+            match value.as_it_stands_or_fault()? {
                 ValueForm::Local(local) => {
                     if !self.in_hand(local)? {
                         return Ok(false);
@@ -194,7 +192,7 @@ impl<'s> Counting<'_, 's> {
                     // holds.
                     let Some(node) = self.machine.constructor_of(self.writer, value)? else {
                         let former = value
-                            .as_it_stands()
+                            .as_it_stands_or_fault()?
                             .member_applied(self.machine.region())
                             .is_some_and(|member| {
                                 self.machine

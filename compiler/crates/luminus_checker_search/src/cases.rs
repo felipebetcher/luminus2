@@ -1058,7 +1058,7 @@ fn generalized(
     // as the hypothesis of a default branch reads a binder of the goal
     // the scrutinee was found under, and they are written as what they
     // are.
-    let unnamed = goal.opened_variables();
+    let unnamed = goal.opened_variables()?;
     for &(proof, type_) in &base.hypotheses {
         match check
             .checker

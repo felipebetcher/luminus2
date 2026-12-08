@@ -1095,8 +1095,6 @@ pub fn token_of_field(
 /// tokens of the class), each one relation.
 // tidy(decides addresses_root): the key of the class of the tokens at an address, each then
 // compared by the relation of two addresses
-// tidy(as_it_stands): the root an address is kept by, as it stands, as the hypotheses of the scope
-// keep it (`luminus_checker_asking`, `addresses.rs`, `key`)
 pub fn at_address(
     check: &mut Tokens<'_, '_>,
     node: Node,
@@ -1106,7 +1104,7 @@ pub fn at_address(
     use crate::search::relation::Relation;
     let Some(root) =
         luminus_checker_asking::addresses::root(&mut check.asking().checker.rules, address)?
-            .as_it_stands()
+            .as_it_stands_or_fault()?
             .local()
     else {
         return Ok((Vec::new(), Vec::new()));

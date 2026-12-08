@@ -1535,9 +1535,6 @@ impl<'s> Typing<'_, 's> {
     /// arguments to the frame of its telescope.
     /// `end_cell` is a tracked function: an erased callee not known yet
     /// is none.
-    // tidy(as_it_stands): the declared type of `end_cell`, read where the callee is: the callee as
-    // written: an unknown there is a function the table of instances gives once the arguments are
-    // typed, which the call cannot wait for (a finding: the driver would have to ask it again)
     fn mark_binder(
         &mut self,
         callee: Callee,
@@ -1559,7 +1556,10 @@ impl<'s> Typing<'_, 's> {
             let position = telescope.given() as usize;
             let binder = self.converting().parameter(&telescope)?;
             // The declared type of `end_cell`, read as the callee is.
-            let read = self.converting().weak_head(binder)?.as_it_stands();
+            let read = self
+                .converting()
+                .weak_head(binder)?
+                .as_it_stands_or_fault()?;
             if self.converting().known_head_of(read) == Some(Known::Frame) {
                 return Ok(Some(position));
             }
@@ -1589,9 +1589,6 @@ impl<'s> Typing<'_, 's> {
     /// # Errors
     ///
     /// At the bound of the check.
-    // tidy(as_it_stands): whether the type of a written binder is a binder the call leaves out,
-    // read over the callee's telescope, whose binders are variables: an unknown at the head is
-    // none, and the entry is then read in its turn, where it waits as any part
     pub fn given_last(
         &mut self,
         telescope: &Telescope,
@@ -1641,7 +1638,7 @@ impl<'s> Typing<'_, 's> {
                 true => self
                     .converting()
                     .weak_head(type_)?
-                    .as_it_stands()
+                    .as_it_stands_or_fault()?
                     .local()
                     .and_then(|head| locals.iter().position(|&before| before == head))
                     .filter(|&head| left_out.get(head) == Some(&true)),

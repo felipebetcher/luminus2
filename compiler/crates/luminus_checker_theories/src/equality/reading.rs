@@ -466,7 +466,7 @@ fn computed(check: &mut Asking<'_, '_>, value: Value) -> Stopping<Value> {
                 // gives the same stuck value again is none.
                 if let Some(next) = check.typing().unfold(neutral)? {
                     let next = check.checker.rules.converting().force(next)?;
-                    if !same_stuck(check.checker, at, next) {
+                    if !same_stuck(check.checker, at, next)? {
                         at = next;
                         continue;
                     }
@@ -531,18 +531,16 @@ fn computed(check: &mut Asking<'_, '_>, value: Value) -> Stopping<Value> {
 
 /// Whether a value a step gave is the stuck value it was given, made
 /// again: one head, one elimination of one kind, of one value.
-// tidy(as_it_stands): whether a step gave back the value it was given, made again: two values
-// compared by their form
-fn same_stuck(check: &Checker<'_>, before: Value, after: Value) -> bool {
+fn same_stuck(check: &Checker<'_>, before: Value, after: Value) -> Stopping<bool> {
     if before == after {
-        return true;
+        return Ok(true);
     }
     // Two values compared by their form, as made.
     let (Some(before), Some(after)) = (
-        before.as_it_stands().neutral(),
-        after.as_it_stands().neutral(),
+        before.as_it_stands_or_fault()?.neutral(),
+        after.as_it_stands_or_fault()?.neutral(),
     ) else {
-        return false;
+        return Ok(false);
     };
     let (one, other) = (check.rules.neutral(before), check.rules.neutral(after));
     let heads = match (one.head, other.head) {
@@ -553,7 +551,7 @@ fn same_stuck(check: &Checker<'_>, before: Value, after: Value) -> bool {
         }
         _ => false,
     };
-    heads
+    Ok(heads
         && one.of == other.of
         && std::mem::discriminant(&one.elimination) == std::mem::discriminant(&other.elimination)
         && match (one.elimination, other.elimination) {
@@ -568,7 +566,7 @@ fn same_stuck(check: &Checker<'_>, before: Value, after: Value) -> bool {
                 Some(EliminationShape::Address(_, luminus_rules::Addressed::Field(other))),
             ) => one == other,
             _ => false,
-        }
+        })
 }
 
 /// A value of a tuple type or of a `type` of one constructor that is not

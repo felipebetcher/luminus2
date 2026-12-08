@@ -160,8 +160,6 @@ impl<'s> Converting<'_, 's> {
         Ok(true)
     }
 
-    // tidy(as_it_stands): two values whose heads the `match` read, each a member applied: one not
-    // written with a constructor waits (`Step::Waits`)
     fn unify_step(
         &mut self,
         equation: Equation,
@@ -189,14 +187,16 @@ impl<'s> Converting<'_, 's> {
         // A variable with no value, of the sides read above, which no
         // unknown stands at.
         let variable = |check: &Self, value: Value| {
-            value
-                .as_it_stands()
-                .local()
-                .filter(|&local| check.machine.region()[local].value().is_none())
+            Ok::<_, Wrong>(
+                value
+                    .as_it_stands_or_fault()?
+                    .local()
+                    .filter(|&local| check.machine.region()[local].value().is_none()),
+            )
         };
         // Of two variables the one bound later is defined: a variable is
         // made after those its type mentions.
-        let sides = match (variable(self, left), variable(self, right)) {
+        let sides = match (variable(self, left)?, variable(self, right)?) {
             (Some(one), Some(other)) if other > one => vec![(other, left), (one, right)],
             (Some(one), Some(other)) => vec![(one, right), (other, left)],
             (Some(one), None) => vec![(one, right)],
@@ -230,7 +230,7 @@ impl<'s> Converting<'_, 's> {
         // A list is the constructor it stands for.
         let left = self.machine.constructor_form(self.writer, left)?;
         let right = self.machine.constructor_form(self.writer, right)?;
-        match left.as_it_stands() {
+        match left.as_it_stands_or_fault()? {
             // Two constructors: injectivity and conflict. Anything else,
             // as a call of a member with no body, waits.
             ValueForm::Rigid(_) | ValueForm::Constructed(_) => {
@@ -238,8 +238,8 @@ impl<'s> Converting<'_, 's> {
                 // The match read `left`'s head; `right` not written with a
                 // constructor waits (`Step::Waits`).
                 let (Some(one), Some(other)) = (
-                    left.as_it_stands().constructor_applied(region),
-                    right.as_it_stands().constructor_applied(region),
+                    left.as_it_stands_or_fault()?.constructor_applied(region),
+                    right.as_it_stands_or_fault()?.constructor_applied(region),
                 ) else {
                     return Ok(Step::Waits);
                 };
@@ -272,7 +272,7 @@ impl<'s> Converting<'_, 's> {
                 )?))
             }
             ValueForm::Tuple(one) => {
-                let Some(other) = right.as_it_stands().tuple() else {
+                let Some(other) = right.as_it_stands_or_fault()?.tuple() else {
                     return Ok(Step::Waits);
                 };
                 let Some(closure) = self.settled_head(equation.left_type)?.tuple_type() else {

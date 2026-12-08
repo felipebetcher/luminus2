@@ -148,11 +148,17 @@ impl<'s> Counting<'_, 's> {
     /// Whether a value is the static cell (`language/values.md`,
     /// `memory.static`), and then whether it is called: a call makes a
     /// cell, and the name alone is the function that makes one. O(1).
-    // tidy(as_it_stands): a value as written, the call of the static cell or not
-    pub(crate) fn static_cell(&self, value: Value) -> Option<bool> {
-        let node = value.as_it_stands().member_applied(self.machine.region())?;
-        (self.machine.known(self.writer, node.global()) == Some(Known::StaticCell))
-            .then(|| node.arguments().is_some())
+    pub(crate) fn static_cell(&self, value: Value) -> Result<Option<bool>, Wrong> {
+        let Some(node) = value
+            .as_it_stands_or_fault()?
+            .member_applied(self.machine.region())
+        else {
+            return Ok(None);
+        };
+        Ok(
+            (self.machine.known(self.writer, node.global()) == Some(Known::StaticCell))
+                .then(|| node.arguments().is_some()),
+        )
     }
 
     /// What stops a constant a part wrote from coming to a value form

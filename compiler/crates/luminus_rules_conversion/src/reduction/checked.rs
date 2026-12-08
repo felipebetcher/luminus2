@@ -104,7 +104,6 @@ impl<'s> Converting<'_, 's> {
         self.nested(|check| check.value_form_here(value))
     }
 
-    // tidy(as_it_stands): a value the checker's run computed, read as written
     fn value_form_here(&mut self, value: Value) -> Result<Value, Wrong> {
         self.machine.step()?;
         let value = self.weak_head(value)?;
@@ -120,7 +119,10 @@ impl<'s> Converting<'_, 's> {
             }
             Ok::<_, Wrong>(check.machine.run_of(&parts))
         };
-        if let Some(node) = value.as_it_stands().application(self.machine.region()) {
+        if let Some(node) = value
+            .as_it_stands_or_fault()?
+            .application(self.machine.region())
+        {
             let Some(given) = node.arguments() else {
                 return Ok(value);
             };
@@ -132,7 +134,7 @@ impl<'s> Converting<'_, 's> {
         }
         // A member applied is read above; any other value but a tuple
         // stays as it is.
-        Ok(match value.as_it_stands().tuple() {
+        Ok(match value.as_it_stands_or_fault()?.tuple() {
             Some(tuple) => {
                 let fields = self.machine.region()[tuple].fields();
                 let fields = parts(self, fields)?;

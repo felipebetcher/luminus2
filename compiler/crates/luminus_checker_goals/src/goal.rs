@@ -443,24 +443,26 @@ impl Goal<'_> {
     /// proof by cases, the proof of each hypothesis of the branch as made
     /// (a variable, or a path of one, which names none) and the fields
     /// the splits made. Each once, in that order. O(them, squared).
-    // tidy(as_it_stands): the proof of each hypothesis of a branch, as made: a variable, or a path
-    // of one, which reads none
-    pub fn opened_variables(&self) -> Vec<luminus_rules::Local> {
+    ///
+    /// # Errors
+    ///
+    /// A fault where the proof of a hypothesis is an unknown.
+    pub fn opened_variables(&self) -> Stopping<Vec<luminus_rules::Local>> {
         let mut opened: Vec<luminus_rules::Local> =
             self.parameters().map(|&(local, _, _)| local).collect();
         if let Some(within) = self.within() {
-            let branch = within
-                .hypotheses
-                .iter()
-                .filter_map(|&(proof, _)| proof.as_it_stands().local())
-                .chain(within.made.iter().map(|&(local, _)| local));
+            let mut branch = Vec::new();
+            for &(proof, _) in &within.hypotheses {
+                branch.extend(proof.as_it_stands_or_fault()?.local());
+            }
+            branch.extend(within.made.iter().map(|&(local, _)| local));
             for local in branch {
                 if !opened.contains(&local) {
                     opened.push(local);
                 }
             }
         }
-        opened
+        Ok(opened)
     }
 
     /// The hypotheses of the scope, or those a hole that waited kept,

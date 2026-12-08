@@ -691,21 +691,18 @@ pub(crate) fn lambda<'s>(
 /// environment (`environment.rs`). A lambda waits on it until the end of
 /// its statement; a binder of any other type not known yet is left to the
 /// lambda's body and the entries after it.
-// tidy(as_it_stands): the type a function is walked against, where it is a function type: an
-// unknown expected is none, and the function's own type solves it, as the rule of a function does
-// not wait (`luminus_rules`, a function type holds its kind)
 pub(crate) fn open_binder(
     check: &mut Walking<'_>,
     expected: Expected,
 ) -> Stopping<Option<Unknown>> {
-    // As it stands: an unknown expected is no function type, and the
-    // function's own type solves it.
+    // As it stands: a type expected that is no function type has no such
+    // binder.
     if check
         .checker
         .rules
         .converting()
         .weak_head(expected.type_())?
-        .as_it_stands()
+        .as_it_stands_or_fault()?
         .function_type()
         .is_none()
     {
@@ -880,8 +877,8 @@ pub(crate) fn expected_kind(
     rules: &mut luminus_rules::Check<'_>,
     expected: Expected,
 ) -> Stopping<Option<Kind>> {
-    // As it stands: an unknown expected is no function type, and the
-    // function's own type solves it.
+    // As it stands: a type expected that is no function type has no such
+    // binder.
     if rules
         .converting()
         .weak_head(expected.type_())?

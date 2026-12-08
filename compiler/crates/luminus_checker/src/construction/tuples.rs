@@ -125,8 +125,6 @@ pub(crate) fn tuple<'s>(
 /// names that field. Where several fields hold the local, it names the
 /// first (`language/syntax.md`, Tuple types). O(the fields and the types
 /// written).
-// tidy(as_it_stands): the local a bare name in a field holds, forced: a value that is no local, an
-// unknown among them, holds none
 pub(crate) fn tuple_of_its_fields<'s>(
     check: &mut Walking<'s>,
     node: Node,
@@ -154,15 +152,16 @@ pub(crate) fn tuple_of_its_fields<'s>(
         let typed = named(check, form.value, began, walked)?;
         let value = check.typing().value(&typed)?;
         // A bare name holds the local it is, as it stands.
-        let held = bare.and(
-            check
+        let held = match bare {
+            Some(_) => check
                 .checker
                 .rules
                 .converting()
                 .force(value)?
-                .as_it_stands()
+                .as_it_stands_or_fault()?
                 .local(),
-        );
+            None => None,
+        };
         fields.push(TupleField {
             name: statement.text(name),
             type_: typed.type_(),

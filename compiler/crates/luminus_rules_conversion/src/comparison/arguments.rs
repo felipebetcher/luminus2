@@ -438,13 +438,11 @@ impl<'s> Converting<'_, 's> {
 
     /// The binders of a type that is read as a function type: a function
     /// type, or a row type.
-    // tidy(as_it_stands): a step of a comparison: the binders of a type read as a function type,
-    // past the comparison of values that wait (`machine.rs`, `waiting`)
     pub(super) fn binders_of(
         &mut self,
         type_: Value,
     ) -> Answer<Option<crate::types::telescope::Telescope>> {
-        Ok(match type_.as_it_stands() {
+        Ok(match type_.as_it_stands_or_fault()? {
             ValueForm::FunctionType(closure) => Some(self.telescope_of(closure)?),
             ValueForm::Over(over) => Some(self.over_telescope(over)?),
             ValueForm::Sort(..)

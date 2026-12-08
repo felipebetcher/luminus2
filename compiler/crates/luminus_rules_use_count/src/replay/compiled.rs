@@ -257,42 +257,46 @@ impl<'s> Counting<'_, 's> {
     /// program (LUS6002), so one that a later solution would change may
     /// not be given. No program reaches it. O(the value).
     // tidy(decides spine_step): whether the head of a value a copy computes is a constant
-    // tidy(as_it_stands): the replay of what is finished reads it; an unknown is a fault, refused
-    // where it is met
     fn waits_on_constant(&mut self, value: Value) -> Result<bool, Wrong> {
-        Ok(match self.converting().weak_head(value)?.as_it_stands() {
-            ValueForm::Local(local) => self.is_constant(local),
-            ValueForm::Neutral(neutral) => {
-                let mut at = neutral;
-                while let Some(of) = self.machine.region()[at].of() {
-                    at = of;
+        Ok(
+            match self
+                .converting()
+                .weak_head(value)?
+                .as_it_stands_or_fault()?
+            {
+                ValueForm::Local(local) => self.is_constant(local),
+                ValueForm::Neutral(neutral) => {
+                    let mut at = neutral;
+                    while let Some(of) = self.machine.region()[at].of() {
+                        at = of;
+                    }
+                    match self.machine.region()[at].head() {
+                        Head::Local(local) => self.is_constant(local),
+                        Head::Definition(_) | Head::Member(_) => self.names_a_constant(value)?,
+                        Head::Unknown(_) => return Err(Wrong::malformed()),
+                        Head::Cast(_)
+                        | Head::Ap(_)
+                        | Head::Decided(_)
+                        | Head::Unopened(_)
+                        | Head::Join(..) => false,
+                    }
                 }
-                match self.machine.region()[at].head() {
-                    Head::Local(local) => self.is_constant(local),
-                    Head::Definition(_) | Head::Member(_) => self.names_a_constant(value)?,
-                    Head::Unknown(_) => return Err(Wrong::malformed()),
-                    Head::Cast(_)
-                    | Head::Ap(_)
-                    | Head::Decided(_)
-                    | Head::Unopened(_)
-                    | Head::Join(..) => false,
+                // A former at arguments that are not known, as a fixed
+                // integer of a sign that is a key, and a tuple type whose
+                // fields are.
+                ValueForm::Rigid(_) | ValueForm::Constructed(_) | ValueForm::TupleType(_) => {
+                    self.names_a_constant(value)?
                 }
-            }
-            // A former at arguments that are not known, as a fixed
-            // integer of a sign that is a key, and a tuple type whose
-            // fields are.
-            ValueForm::Rigid(_) | ValueForm::Constructed(_) | ValueForm::TupleType(_) => {
-                self.names_a_constant(value)?
-            }
-            ValueForm::Sort(..)
-            | ValueForm::FunctionType(_)
-            | ValueForm::Function(_)
-            | ValueForm::Tuple(_)
-            | ValueForm::Suspended(_)
-            | ValueForm::Over(_)
-            | ValueForm::Literal(_) => false,
-            ValueForm::Unknown(_) => return Err(Wrong::malformed()),
-        })
+                ValueForm::Sort(..)
+                | ValueForm::FunctionType(_)
+                | ValueForm::Function(_)
+                | ValueForm::Tuple(_)
+                | ValueForm::Suspended(_)
+                | ValueForm::Over(_)
+                | ValueForm::Literal(_) => false,
+                ValueForm::Unknown(_) => return Err(Wrong::malformed()),
+            },
+        )
     }
 
     /// Whether a value names a constant of the definition in work, which
@@ -345,7 +349,6 @@ pub trait CompiledForRules<'s> {
 }
 
 impl<'s> CompiledForRules<'s> for Counting<'_, 's> {
-    // tidy(as_it_stands): a declared type, read where the replay reads a finished statement
     fn demanded(&mut self, function: Value, arguments: &[Value]) -> Result<Option<Copy>, Wrong> {
         let mention = match self.definition_named(function)? {
             Some(mention) => mention,
@@ -353,7 +356,7 @@ impl<'s> CompiledForRules<'s> for Counting<'_, 's> {
             None => match self
                 .machine
                 .force(self.writer, function)?
-                .as_it_stands()
+                .as_it_stands_or_fault()?
                 .rigid()
             {
                 Some(rigid)
@@ -383,7 +386,7 @@ impl<'s> CompiledForRules<'s> for Counting<'_, 's> {
         let Some(closure) = self
             .converting()
             .weak_head(type_)?
-            .as_it_stands()
+            .as_it_stands_or_fault()?
             .function_type()
         else {
             return Ok(None);
@@ -431,14 +434,13 @@ impl<'s> CompiledForRules<'s> for Counting<'_, 's> {
         Ok(any.then_some(Copy { mention, values }))
     }
 
-    // tidy(as_it_stands): the callee as written, read where the replay reads a finished statement
     fn definition_named(&mut self, function: Value) -> Result<Option<Mention>, Wrong> {
         // As written: its head opened would be the function it is.
         Ok(
             match self
                 .machine
                 .force(self.writer, function)?
-                .as_it_stands()
+                .as_it_stands_or_fault()?
                 .neutral()
             {
                 Some(neutral) => {

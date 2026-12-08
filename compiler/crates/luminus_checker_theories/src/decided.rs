@@ -526,7 +526,7 @@ fn read_locals(
         .iter()
         .map(|entry| entry.local)
         .collect();
-    for local in of.opened_variables() {
+    for local in of.opened_variables()? {
         if !scope.contains(&local) {
             scope.push(local);
         }

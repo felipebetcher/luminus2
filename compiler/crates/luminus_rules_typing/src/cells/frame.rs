@@ -424,9 +424,6 @@ impl<'s> Typing<'_, 's> {
 
     /// What a binder of a frame mentions among those before it, directly
     /// or through one it mentions, in the order of the frame.
-    // tidy(as_it_stands): a binder of a frame holds the variable the frame made for it, or a value
-    // its caller gave or a field of the value it is read at, which names a field before it only
-    // where it is a variable
     pub(super) fn mentioned_before(
         &mut self,
         frame: &Frame,
@@ -436,7 +433,8 @@ impl<'s> Typing<'_, 's> {
         for at in 0..=position {
             let mut named = Vec::new();
             for before in 0..at {
-                let Some(local) = frame.binders[before].local.as_it_stands().local() else {
+                let Some(local) = frame.binders[before].local.as_it_stands_or_fault()?.local()
+                else {
                     return Err(Wrong::malformed());
                 };
                 if self

@@ -148,6 +148,80 @@ marked item. About +25 lines, not landed (as `order/count.patch`). Then:
   did for `waits_on_constant`.
 - A mark reached is read against the text, as rows r1 to r3 were.
 
+**What the probe found** (Left 4.4, 8 December). The marks of items
+were 103: 68 in the rules, 35 in the checker. On the quick run (883
+programs) and on `tunings=all` of `library/` and `examples/`, 33 are
+reached and 70 are not. 53 of the 70 now read through
+`Value::as_it_stands_or_fault`, which refuses an unknown as malformed,
+and need no mark: 50 marks are left, 34 in the rules and 16 in the
+checker. Counted by item, the calls through `.map(Value::as_it_stands)`
+read as closures. The probe does not run the meetings: every meeting
+of `tests/` (107,438 rewrites) found 80 that meet an unknown at a place
+of the rows of a `match` whose scrutinee is fixed later
+(`matching/scrutinee_fixed_later.lus`, `elaboration/woken_two.lus` and
+4 more). The 6 readers of that reason keep their mark.
+
+The 33 reached, by the reason each mark gives, with the calls that met
+an unknown:
+
+- The unknown goes on to a reader that waits on it, or that names it:
+  `kernel/types.rs:375` (a sort pair, else the comparison) 29,507;
+  `types/class.rs:525` and `:684` (`Shape::Unknown`, each property
+  answers) 34,626 and 32; `arithmetic/numbers.rs:19` (open, named by
+  `numeric_waits`) 7,951; `writer/applied.rs:442` (`type_fitted`)
+  3,860; `types/class.rs:434` (`class_of`) 1,604; `kernel/typed.rs:1022`
+  (the rule of a type) 327; `types/class.rs:1075` (the class) 7;
+  `forms/declarations.rs:427` (compared whole) 4;
+  `readback/writes.rs:416` (a sort of its own) 3.
+- A step of a reading that stops at an unknown or reads past one read
+  above: `reduction/weak_head.rs:45` (the opening itself) 833,255;
+  `readback/writes.rs:120` (after `type_of_waiting`) 14,466;
+  `kernel/typed.rs:731` (the suspension of a term, as kept) 1,943;
+  `equality/reading.rs:436` (an atom of decided equality) 704.
+- A question of the form as written, where an unknown answers "no":
+  `types/mentions.rs:393` (mentions a variable or a member) 511,190;
+  `types/goals.rs:117` (a variable read through its value) 17,300;
+  `types/walk.rs:923` (an argument the walk made) 13,426;
+  `types/calls.rs:28` (the callee, a function the instances give later)
+  7,056; `comparison/questions.rs:322` (holds no occurrence of the
+  scrutinee, syntax.md, Refinement) 2,429; `asking/unify.rs:1843` (an
+  equation of addresses) 1,165; `asking/unify.rs:880` and `:822` (no
+  pattern, the pair stays blocked) 214 and 32; `use_count/constant.rs:545`
+  (the value a local was taken from) 168; `readback/quote.rs:2327` (no
+  call judged at its site) 54; `types/walk.rs:1374` (a part occurs) 18;
+  `tokens/moves.rs:873` (an operand as it is) 15.
+- Read where the reading cannot wait: `termination/arguments.rs:45`
+  (where the open entries are filled) 334; `reduction/checked.rs:212`
+  (where a binder is entered or the replay reads) 2,858;
+  `forms/declarations.rs:252` (the class a declared type writes) 7.
+- An answer that claims the least, or that the order written or another
+  rule makes good: `state/roles.rs:583` (`call_read`, the order
+  written) 16,010; `use_count/action.rs:347` (`NoTerm`) 2;
+  `functions/function.rs:876` (the function's own type solves it) 1.
+- Marked as a finding: `asking/token_requests.rs:220` (a binder of a
+  type not known plays no role in the request) 4.
+
+The 17 not reached by the probe that keep their mark:
+
+- Reached by the meetings, a place of the rows as made, a scrutinee
+  fixed later among them: `patterns/rows.rs:319` (`written`), `:530`
+  (`placed`), `:552` (`bind_place`), `:645` (`alias_bound_first`),
+  `patterns/tree.rs:390` (`branch`), `patterns/shared_bodies.rs:294`
+  (`stood_for`).
+
+- The words of a message, said where the reading stops:
+  `places/operand.rs:525`, `statement_end/ends.rs:347` (an unknown left
+  where the walk waited to the end, which nothing fixes now),
+  `readback/quote.rs:1054`.
+- The door of `Settled` itself: `reduction/weak_head.rs:168` and `:228`.
+- An unknown already answered as one: `rules/positive.rs:318`
+  (`Refusal::Stuck`), `writer/applied.rs:484` (`written_fitted`, which
+  waits), `use_count/constant.rs:195` (`StuckAt::Unknown`).
+- No way to say a fault: `kernel/reads.rs:71` (`scope_local`, read by
+  `?` on an option in closures), `kernel/scope.rs:579` (`named_in`, 11
+  callers, no result), `termination/holds.rs:758` (drops its errors
+  whole, so a fault would read as "no").
+
 ## 5. The walk read in another sequence than the text
 
 **The defect.** 9 of the 17 fixes of the order (`designs/order.md`, §2):
@@ -201,3 +275,25 @@ shape of 8 of the 9, each a pair of events out of the table's order.
 events: the table holds no condition, and the rows' own rule refuses
 it now. A new event not in the table is refused by the test, which
 names the form.
+
+**What the net found** (Left 4.5, 8 December, branch `left-4.5-events`,
+not on `main`). Two rows, the scrutinee (syntax.md, `match`) and the
+call (proofs.md, Equal types), read in the whole run under the plain
+tuning. First 40 programs failed, 76 faults. Two were the net's:
+
+- A form read twice in a statement: a call inferred, then checked at a
+  type, or read again after it waited. Each reading now begins with an
+  event of its own, and the order is read within one reading.
+- A `_` entry logged as an entry checked: a hole is found as a binder
+  left out is (syntax.md, Holes), and the meeting does not count it.
+
+Left then: 1 program, the walk's. `tests/equality/casts_after_the_result_is_met.lus`,
+`given_between`, `transitivity(b = y, xy, yz)` at `x == z`. The result
+`Equal(a, c)` names `a` and `c`, both left out, and the text's exception
+is for a binder "whose entry is a name or a call": so the result is met
+before `b = y` is checked. The walk checks `b = y` first, since `c`
+stands after `b` in the telescope and `result_before` reads the result
+under the binders before the one asked (`checked.rs`, `result_met`, the
+arm of binders left out). Meeting it before needs the rules to read the
+result ahead of a binder not given yet, or `b` given last: a change of
+the rules of a call, not of the net.

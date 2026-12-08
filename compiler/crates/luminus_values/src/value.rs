@@ -29,9 +29,11 @@
 //! module. Outside it a value is built by a maker of its form
 //! (`Value::local`) or `Value::from`, and read through
 //! `Value::as_it_stands`, which settles nothing, or, in the rules, through
-//! `Settled`, which waits. So above this crate every read of a value's
-//! head is one of the two, and the tidy lists each reader of the first
-//! with its reason (`luminus_tidy`, `as_it_stands`). The makers of a form
+//! `Settled`, which waits, or through `Value::as_it_stands_or_fault`,
+//! for a reader no unknown reaches, which refuses one. So above this
+//! crate every read of a value's head is one of the three, and the tidy
+//! lists each reader of the first with its reason (`luminus_tidy`,
+//! `as_it_stands`). The makers of a form
 //! whose handle only the region makes and nothing above reads apart (a
 //! closure, a tuple, a constructor applied, a literal, a suspension) are
 //! the crate's own.
@@ -276,6 +278,24 @@ impl Value {
     #[must_use]
     pub const fn as_it_stands(self) -> AsItStands {
         self.0
+    }
+
+    /// The value read as it stands, where it is no unknown: for a reader
+    /// that is given no unknown by what makes its value, so that "no" of
+    /// an unknown, which a later solution could make "yes", is never its
+    /// answer. An unknown is a fault where the reader stands
+    /// (`Wrong::Malformed`). O(1).
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` for an unknown.
+    #[inline]
+    #[track_caller]
+    pub fn as_it_stands_or_fault(self) -> Result<AsItStands, crate::limits::Wrong> {
+        if matches!(self.0, ValueForm::Unknown(_)) {
+            return Err(crate::limits::Wrong::malformed());
+        }
+        Ok(self.0)
     }
 
     /// The form, to be written in place: for the collection alone, which

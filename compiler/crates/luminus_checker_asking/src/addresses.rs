@@ -324,8 +324,6 @@ pub fn root(check: &mut luminus_rules::Check<'_>, address: Value) -> Stopping<Va
 
 /// The key of a token of the head `head` whose address is `address`, or
 /// that has none.
-// tidy(as_it_stands): the root a token is kept by, as it stands: keeping it reads nothing of a part
-// of a loop's head, and an unknown there is read below (`waits_on`)
 pub fn key(
     check: &mut Asking<'_, '_>,
     head: &crate::token_requests::Head,
@@ -338,7 +336,7 @@ pub fn key(
     // of a part of a loop's head, so the part stays open to the decision
     // until a search at an address compares with it.
     let root = root(&mut check.checker.rules, address)?;
-    Ok(match root.as_it_stands().local() {
+    Ok(match root.as_it_stands_or_fault()?.local() {
         Some(local) => Root::Local(local),
         None => match check.checker.rules.converting().waits_on(root)? {
             Some(unknown) if crate::heads::waiting_part(check.asking, unknown) => Root::PartOfAHead,
@@ -357,8 +355,6 @@ pub(crate) struct Link {
 
 /// The link an equation of two addresses makes, where one side is a
 /// local and the other starts from a local; none otherwise.
-// tidy(as_it_stands): the two sides of an equation of addresses, read as it stands as the equation
-// is (`unify.rs`, `address_link`)
 pub(crate) fn link(
     check: &mut Asking<'_, '_>,
     left: Value,
@@ -370,18 +366,23 @@ pub(crate) fn link(
     );
     let order =
         |check: &Asking<'_, '_>, local: Local| check.checker.scope.locals().get(&local).copied();
-    Ok(match (left.as_it_stands(), right.as_it_stands()) {
-        (ValueForm::Local(one), ValueForm::Local(other)) if one != other => {
-            // Of two locals, the one bound later is defined.
-            let (defined, root) = if order(check, one) > order(check, other) {
-                (one, other)
-            } else {
-                (other, one)
-            };
-            Some(Link { defined, root })
-        }
-        _ => None,
-    })
+    Ok(
+        match (
+            left.as_it_stands_or_fault()?,
+            right.as_it_stands_or_fault()?,
+        ) {
+            (ValueForm::Local(one), ValueForm::Local(other)) if one != other => {
+                // Of two locals, the one bound later is defined.
+                let (defined, root) = if order(check, one) > order(check, other) {
+                    (one, other)
+                } else {
+                    (other, one)
+                };
+                Some(Link { defined, root })
+            }
+            _ => None,
+        },
+    )
 }
 
 /// The roots whose tokens a request at an address starting from `root`

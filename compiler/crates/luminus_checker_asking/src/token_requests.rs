@@ -23,21 +23,20 @@ use luminus_rules::{Local, Shape, Value};
 /// or a statement that waits on a variable, its last call taken off as
 /// the arguments; a type that opens to such a `match` through a call of
 /// a definition is read at that call (`definition_called`,
-/// `language/tokens.md`, The search). None for a type with no head: an
-/// unknown, and a `match` written in the type whose scrutinee is open,
-/// which the request waits on; and a type that may convert with one of
-/// another head (`unify.rs`, `head_of`). O(the spine).
-// tidy(as_it_stands): the head of a token type: an unknown has none, which the request waits on
+/// `language/tokens.md`, The search). None for a type with no head: a
+/// `match` written in the type whose scrutinee is open, which the request
+/// waits on, and a type that may convert with one of another head
+/// (`unify.rs`, `head_of`). No unknown reaches it: one is a fault.
+/// O(the spine).
 // tidy(decides shape): the search reads the type a request asks by every head
 pub fn headed(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<Option<Headed>> {
     use luminus_rules::{EliminationShape, HeadShape};
-    // An unknown has no head here, which the request waits on.
     let read = check
         .checker
         .rules
         .converting()
         .weak_head(type_)?
-        .as_it_stands();
+        .as_it_stands_or_fault()?;
     if matches!(
         check.checker.rules.converting().known_head_of(read),
         Some(

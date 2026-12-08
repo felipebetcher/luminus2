@@ -160,11 +160,9 @@ fn of_two_allocations(
 }
 
 /// A root and the roots the links in scope make one with it.
-// tidy(as_it_stands): the root an address is kept by, as it stands, as the links in scope keep it
-// (`luminus_checker_asking`, `addresses.rs`, `key`)
 fn linked_roots(check: &mut Asking<'_, '_>, root: Value) -> Stopping<Vec<Value>> {
     // The root as it stands, as the links in scope keep it.
-    let Some(local) = root.as_it_stands().local() else {
+    let Some(local) = root.as_it_stands_or_fault()?.local() else {
         return Ok(vec![root]);
     };
     let mut roots = vec![root];

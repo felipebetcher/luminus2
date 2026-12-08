@@ -403,15 +403,13 @@ fn of_term(
 /// stands (`luminus_checker_asking`, `unify.rs`, `by_root`). It
 /// asks no relation of two addresses (`tokens::at_address`), which reads
 /// the arithmetic: through it, three programs of `tests/` broke.
-// tidy(as_it_stands): the root an address is kept by, as it stands, as the hypotheses of the scope
-// keep it (`luminus_checker_asking`, `addresses.rs`, `key`)
 // tidy(decides unify_tokens_at): the accesses a fact of tokens is stated of, at an address as it
 // stands: owed to read through `tokens::at_address`
 // tidy(decides addresses_root): the key of the accesses a fact of tokens is stated of: owed to read
 // through `tokens::at_address`
 fn at_address(check: &mut Asking<'_, '_>, at: Value) -> Stopping<Vec<Found>> {
     let Some(root) = luminus_checker_asking::addresses::root(&mut check.checker.rules, at)?
-        .as_it_stands()
+        .as_it_stands_or_fault()?
         .local()
     else {
         return Ok(Vec::new());

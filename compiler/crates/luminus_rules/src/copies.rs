@@ -641,8 +641,6 @@ impl<'s> Check<'s> {
     /// binders is a copy demanded, a declared function crosses, and a
     /// call of a function the checker runs computes.
     #[allow(clippy::too_many_arguments)]
-    // tidy(as_it_stands): the head of a call a copy walks, as it stands: an unknown there is read
-    // by its type (`type_of_waiting`), as every head that is no function
     // tidy(decides type_of_waiting): the type of a callee, for the telescope of its call
     fn copy_call(
         &mut self,
@@ -689,9 +687,9 @@ impl<'s> Check<'s> {
             }?);
         }
         let named = self.counting().definition_named(head)?;
-        // As it stands: an unknown at the head is read by its type
-        // below, as every head that is no function.
-        let weak = self.converting().weak_head(head)?.as_it_stands();
+        // As it stands: a head that is no function is read by its type
+        // below.
+        let weak = self.converting().weak_head(head)?.as_it_stands_or_fault()?;
         let mention = named.or(weak
             .application(self.machine.region())
             .map(|node| node.mention()));

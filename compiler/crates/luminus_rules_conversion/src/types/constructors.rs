@@ -352,8 +352,6 @@ impl<'s> ConstructorsForRules<'s> for Converting<'_, 's> {
         Ok(meet)
     }
 
-    // tidy(as_it_stands): the declared type of a constructor, which the rule of a constructor
-    // settled as a function type over the former's parameters (`declarations.rs`, `constructor`)
     fn fields_of(
         &mut self,
         former: RigidNode,
@@ -365,7 +363,7 @@ impl<'s> ConstructorsForRules<'s> for Converting<'_, 's> {
             return Err(Wrong::FieldCount);
         }
         let declared = self.machine.declared_type(self.writer, constructor)?;
-        let telescope = match self.weak_head(declared)?.as_it_stands() {
+        let telescope = match self.weak_head(declared)?.as_it_stands_or_fault()? {
             ValueForm::FunctionType(closure) => {
                 let mut telescope = self.telescope_of(closure)?;
                 for position in 0..parameters {

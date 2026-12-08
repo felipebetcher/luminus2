@@ -315,10 +315,8 @@ impl<'s> Converting<'_, 's> {
     /// # Errors
     ///
     /// `Malformed` for a call of no argument.
-    // tidy(as_it_stands): a head the reading of a goal met (`goal_head`), which answered an unknown
-    // as a wait before it
     pub fn judgment_at(&mut self, head: Value) -> Result<Option<Asked>, Wrong> {
-        match head.as_it_stands() {
+        match head.as_it_stands_or_fault()? {
             ValueForm::Rigid(rigid) => {
                 let node = self.machine.region()[rigid];
                 match self.known_name(node.global()).and_then(Judgment::of) {
@@ -580,7 +578,6 @@ impl<'s> Converting<'_, 's> {
     /// through the one reading of a record (`record`), as the checker's
     /// index of the scope reads it. A record met again on the way down is
     /// not entered again. O(the locals and the fields of their records).
-    // tidy(as_it_stands): a variable in scope, the local its binder made
     // tidy(ends): the fields of the records in scope, where a record met again on the way down is
     // not entered
     fn facts_among(&mut self, mut environment: Environment) -> Rule<Vec<Value>> {
@@ -592,7 +589,9 @@ impl<'s> Converting<'_, 's> {
                     .machine
                     .region()
                     .frame_value(frame, position)
-                    .and_then(|value| value.as_it_stands().local())
+                    .map(|value| value.as_it_stands_or_fault())
+                    .transpose()?
+                    .and_then(|value| value.local())
                 else {
                     continue;
                 };
@@ -724,13 +723,10 @@ impl<'s> Converting<'_, 's> {
     /// of numbers reads an order, successors on the lower side taken
     /// off. None for any other proposition. O(the steps to its head and
     /// the successors).
-    // tidy(as_it_stands): the call of `<=` a fact's result reads to a step at a time, and its lower
-    // side at its weak head: one that waits on an unknown bounds no `depth`, and the reading, which
-    // states nothing of what waits, asks it of no part
     fn depth_bound(&mut self, order: Value) -> Result<Option<(Value, Value)>, Wrong> {
         let read =
             self.goal_head::<_, Wrong>(order, &mut |_, _| Ok(None), &mut |check, head| {
-                let Some(neutral) = head.as_it_stands().neutral() else {
+                let Some(neutral) = head.as_it_stands_or_fault()?.neutral() else {
                     return Ok(None);
                 };
                 let Some(call) = check.machine.computed_call(check.writer, neutral) else {
@@ -762,7 +758,10 @@ impl<'s> Converting<'_, 's> {
             },
             None => low,
         };
-        let Some(node) = low.as_it_stands().member_applied(self.machine.region()) else {
+        let Some(node) = low
+            .as_it_stands_or_fault()?
+            .member_applied(self.machine.region())
+        else {
             return Ok(None);
         };
         let (Some(Known::Depth { .. }), Some(arguments)) =

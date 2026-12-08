@@ -45,7 +45,9 @@
 //!   (`Value`), so above that crate rustc refuses every read of it but
 //!   `Settled` and one door, `Value::as_it_stands`, which settles nothing
 //!   and says "no" of an unknown not solved yet; the one maker of
-//!   `Settled` takes the form through `Value::without_a_wait`. Every
+//!   `Settled` takes the form through `Value::without_a_wait`. A reader
+//!   no unknown reaches reads through `Value::as_it_stands_or_fault`,
+//!   which refuses one, and is not asked a reason. Every
 //!   reader through either, in every crate above values, conversion among
 //!   them, says why the value as it is now is the answer (`as_it_stands`),
 //!   and a module whose work is a value as it stands says so at its top.

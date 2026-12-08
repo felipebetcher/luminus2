@@ -596,8 +596,6 @@ enum Named {
 }
 
 /// The tokens a shell names in `taken`, in order, where each is one.
-// tidy(as_it_stands): the tokens a shell names, each the local written there: a piece that is no
-// local, an unknown among them, names no token held
 fn named_tokens(check: &mut Asking<'_, '_>, taken: Value) -> Stopping<Vec<Option<Named>>> {
     let Some(named) = check.typing().named_pieces(taken)? else {
         return Ok(Vec::new());
@@ -605,7 +603,7 @@ fn named_tokens(check: &mut Asking<'_, '_>, taken: Value) -> Stopping<Vec<Option
     let mut tokens = Vec::with_capacity(named.len());
     for (_, token) in named {
         let token = check.checker.rules.converting().read_through(token)?;
-        tokens.push(match token.as_it_stands().local() {
+        tokens.push(match token.as_it_stands_or_fault()?.local() {
             Some(local) => Some(
                 match luminus_checker_state::path_index::spent(check.checker, local, &[])? {
                     None => Named::InHand(held_local(&mut check.checker.rules, local)?),

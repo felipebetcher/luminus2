@@ -1999,7 +1999,6 @@ impl<'s> Counting<'_, 's> {
     /// is no such constructor, or a field is no local bound on the path.
     /// A field held `ghost` holds no value, and is no use. O(the fields
     /// at every depth).
-    // tidy(as_it_stands): each field a branch bound, the variable it made for it
     // tidy(ends): the fields a `match` refined a local to, each made by the pattern after
     // the local it is a field of
     fn refined_fields(&mut self, paths: &Paths, local: Local) -> Rule<Option<Vec<(Local, u32)>>> {
@@ -2033,7 +2032,7 @@ impl<'s> Counting<'_, 's> {
                     .region()
                     .argument(arguments, position)
                     .ok_or(Wrong::malformed())?;
-                let Some(field) = argument.as_it_stands().local() else {
+                let Some(field) = argument.as_it_stands_or_fault()?.local() else {
                     return Ok(None);
                 };
                 inner.push(field);
@@ -2100,7 +2099,6 @@ impl<'s> Counting<'_, 's> {
 
     /// As `through_refined`, of the fields of a path: the local reached,
     /// and how many fields of the path it took.
-    // tidy(as_it_stands): the field a branch bound, the variable it made for it
     fn through_refined_path(
         &mut self,
         paths: &Paths,
@@ -2119,7 +2117,9 @@ impl<'s> Counting<'_, 's> {
                 .machine
                 .region()
                 .argument(node.fields(), field)
-                .and_then(|inner| inner.as_it_stands().local())
+                .map(|value| value.as_it_stands_or_fault())
+                .transpose()?
+                .and_then(|inner| inner.local())
             else {
                 break;
             };

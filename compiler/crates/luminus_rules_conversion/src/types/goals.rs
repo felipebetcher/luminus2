@@ -57,8 +57,6 @@ impl<'s> Converting<'_, 's> {
     ///
     /// The bound of the check.
     // tidy(decides opened_value): the one reader of a goal's head, a step at a time
-    // tidy(as_it_stands): the one reader of a goal's head: an unknown is answered `GoalRead::Waits`
-    // before the head is read
     pub(crate) fn goal_read(&mut self, reading: &mut GoalReading) -> Result<GoalRead, Wrong> {
         loop {
             let Some(forced) = reading.met.take() else {
@@ -69,7 +67,7 @@ impl<'s> Converting<'_, 's> {
                 reading.met = Some(forced);
                 return Ok(GoalRead::Meets(forced));
             };
-            match forced.as_it_stands() {
+            match forced.as_it_stands_or_fault()? {
                 ValueForm::FunctionType(_) => return Ok(GoalRead::FunctionType(forced)),
                 // One step, as a rule that compares takes it: a
                 // definition, a rule of computation, a cast, a local a

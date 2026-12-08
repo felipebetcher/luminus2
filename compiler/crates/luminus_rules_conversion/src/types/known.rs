@@ -545,15 +545,13 @@ impl<'s> KnownForRules<'s> for Converting<'_, 's> {
         self.machine.known(self.writer, global)
     }
 
-    // tidy(as_it_stands): the member `layout` stated, evaluated, of a block that stood: a member
-    // at its head
     fn layout_member(&mut self) -> Result<Option<RigidNode>, Wrong> {
         let Some((_, value)) = self.stated_mention(Stating::Layout, None)? else {
             return Ok(None);
         };
         Ok(self
             .weak_head(value)?
-            .as_it_stands()
+            .as_it_stands_or_fault()?
             .member_applied(self.machine.region())
             .map(|rigid| RigidNode::new(rigid.mention(), None)))
     }
@@ -574,8 +572,6 @@ impl<'s> KnownForRules<'s> for Converting<'_, 's> {
 
     // tidy(decides judgment_one_value): a match that names every judgment: which an instance states
     // premises for
-    // tidy(as_it_stands): a stated mention evaluated, of a block that stood: a member or a call of
-    // one, never an unknown of the check
     fn instance_premises(&mut self, judgment: Judgment, node: RigidNode) -> Rule<Option<Premises>> {
         let former = node.global();
         let Some(block) = self.machine.block_of(former) else {
@@ -587,7 +583,7 @@ impl<'s> KnownForRules<'s> for Converting<'_, 's> {
             return Ok(None);
         };
         // Its type at the reading the block states it read it under.
-        let mention = match instance.as_it_stands() {
+        let mention = match instance.as_it_stands_or_fault()? {
             ValueForm::Rigid(rigid) => self.machine.region()[rigid].mention(),
             ValueForm::Neutral(neutral) => {
                 let head = self.machine.region()[neutral].head();
@@ -703,8 +699,6 @@ impl<'s> KnownForRules<'s> for Converting<'_, 's> {
         Ok(Value::rigid(self.machine.rigid_member(mention)))
     }
 
-    // tidy(as_it_stands): a stated mention evaluated, of a block that stood: a member or a
-    // definition at its head
     fn stated_mention(
         &mut self,
         stating: Stating,
@@ -717,9 +711,12 @@ impl<'s> KnownForRules<'s> for Converting<'_, 's> {
         // A member alone: a definition waits as its head until opened.
         // A stated mention evaluated, of a block that stood: its head is a
         // member or a definition, read as it stands.
-        let found = match value.as_it_stands().application(self.machine.region()) {
+        let found = match value
+            .as_it_stands_or_fault()?
+            .application(self.machine.region())
+        {
             Some(node) => node.global(),
-            None => match value.as_it_stands() {
+            None => match value.as_it_stands_or_fault()? {
                 ValueForm::Neutral(neutral) => {
                     let node = self.machine.region()[neutral];
                     match (node.head(), node.elimination(), node.of()) {

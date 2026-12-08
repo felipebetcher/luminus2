@@ -529,7 +529,6 @@ impl<'s> Typing<'_, 's> {
 
     /// The type of a variable of a finished term.
     #[inline(never)]
-    // tidy(as_it_stands): a variable in scope, the local its binder made
     fn infer_variable(
         &mut self,
         term: Term,
@@ -539,7 +538,7 @@ impl<'s> Typing<'_, 's> {
         match self
             .machine
             .lookup(environment, index)?
-            .as_it_stands()
+            .as_it_stands_or_fault()?
             .local()
         {
             Some(local) => self.variable(Self::read_node(term, environment), local),

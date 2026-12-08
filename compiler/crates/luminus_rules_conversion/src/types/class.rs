@@ -596,14 +596,14 @@ impl<'s> Converting<'_, 's> {
     ///
     /// What `class_of` refuses.
     // tidy(decides origin_constant): the class a local is held at
-    // tidy(as_it_stands): the value a local was taken from, written by the rule that took it, read
-    // as the local it is where it is one
     pub fn held_local(&mut self, local: Local) -> Rule<Held> {
         let mut chain = vec![local];
         while let Some(from) = self.machine.region()[chain[chain.len() - 1]]
             .origin()
             .taken_from()
-            .and_then(|from| from.as_it_stands().local())
+            .map(|value| value.as_it_stands_or_fault())
+            .transpose()?
+            .and_then(|from| from.local())
         {
             if chain.contains(&from) {
                 break;

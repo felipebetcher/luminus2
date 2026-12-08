@@ -531,7 +531,6 @@ impl<'s> TelescopeForRules<'s> for Converting<'_, 's> {
         Ok(())
     }
 
-    // tidy(as_it_stands): the type the row of an equality stands for, read as the equality was
     fn record_read(&mut self, head: impl Into<AsItStands>) -> Result<Option<Record>, Wrong> {
         let former = match head.into() {
             ValueForm::TupleType(closure) => {
@@ -574,7 +573,7 @@ impl<'s> TelescopeForRules<'s> for Converting<'_, 's> {
                 // The type the row stands for, read as it stands as the
                 // equality was.
                 Some(crate::types::equality::Row::Type(type_)) => self.nested(|check| {
-                    let read = check.weak_head(type_)?.as_it_stands();
+                    let read = check.weak_head(type_)?.as_it_stands_or_fault()?;
                     check.record_read(read)
                 }),
                 _ => Ok(None),

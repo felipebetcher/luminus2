@@ -457,8 +457,6 @@ impl Rows {
 
     /// The term of a place where the walk stands, and the place as a
     /// subject: a name is mentioned there.
-    // tidy(as_it_stands): the value of a place of the rows, as made: the scrutinee, the local a
-    // binder bound or a field of one; whether it is a local of the scope is a question of its form
     pub(super) fn mention(
         &mut self,
         check: &mut Walking<'_>,
@@ -473,7 +471,7 @@ impl Rows {
             }
             Stands::Level(_) => {
                 let subject = check.checker.rules.counting().subject();
-                let Some(local) = value.as_it_stands().local() else {
+                let Some(local) = value.as_it_stands_or_fault()?.local() else {
                     return Err(Wrong::malformed().into());
                 };
                 let variable = check.typing().variable(Fresh::NEW, local)?;

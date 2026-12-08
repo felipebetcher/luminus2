@@ -299,13 +299,15 @@ impl<'s> Writing<'_, 's> {
     /// # Errors
     ///
     /// What reading the declared type refuses.
-    // tidy(as_it_stands): the value of a proof the search found, as written
     pub fn head_type(&mut self, value: Value) -> Result<Option<Value>, Wrong> {
         let value = self.machine.force(self.writer, value)?;
         // The value of a proof found, as written.
-        let mention = match value.as_it_stands().application(self.machine.region()) {
+        let mention = match value
+            .as_it_stands_or_fault()?
+            .application(self.machine.region())
+        {
             Some(node) => node.mention(),
-            None => match value.as_it_stands() {
+            None => match value.as_it_stands_or_fault()? {
                 ValueForm::Neutral(neutral) => {
                     let head = self.machine.region()[neutral].head();
                     match self.machine.region().member_called(head) {

@@ -438,8 +438,6 @@ fn moves_answered(check: &mut Tokens<'_, '_>, moves: Moves) -> Stopping<Typed> {
 /// name already or, where `apart` says so, the token a request's moves
 /// give, which stands wherever the tuple takes it. Time: the tuple of the
 /// tokens left, O(the scope the block binds).
-// tidy(as_it_stands): whether the term a step gave is a name already, as written: any other term,
-// an unknown among them, is bound by a name
 pub fn place_written<'s, L: crate::view::HoldsTokens<'s>>(
     check: &mut L,
     (expected, node, text, apart): (Expected, Option<Node>, &str, bool),
@@ -458,7 +456,7 @@ pub fn place_written<'s, L: crate::view::HoldsTokens<'s>>(
         let a_name = check
             .typing()
             .value(&term)?
-            .as_it_stands()
+            .as_it_stands_or_fault()?
             .local()
             .is_some();
         let named = if a_name || apart {
