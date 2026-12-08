@@ -17,18 +17,21 @@
 
 use super::held::held_constructors;
 use super::writing::{Waiting, Work, Writing};
-use super::{Copied, Copies, CopiesWalked, CopyFails};
+use super::{Copied, Copies, CopiesWalked, CopyFails, Crossed};
 use crate::value::{Global, Mention};
-use luminus_copies::{Callee, Crossing, Data, Layout, Owner, Prototype, TypeArgument};
+use luminus_copies::{
+    Callee, Crossing, Data, Layout, Owner, Prototype, TypeArgument, ValueParameter,
+};
 use luminus_rules_conversion::checked::ComputedArgument;
 use luminus_rules_conversion::layer::HoldsConverting;
 use luminus_rules_conversion::rules_only::CheckedForRules;
+use luminus_rules_conversion::rules_only::ClassForRules;
 use luminus_rules_conversion::rules_only::KnownForRules;
 use luminus_rules_conversion::rules_only::QuestionsForRules;
 use luminus_rules_conversion::rules_only::TelescopeForRules;
 use luminus_rules_use_count::layer::HoldsCountKept;
 use luminus_structures::Id;
-use luminus_terms::Declaration;
+use luminus_terms::{Class, Declaration};
 
 use crate::admission::check::Check;
 use crate::value::{Environment, Instance, RigidNode, Value};
@@ -339,6 +342,7 @@ impl<'s> Check<'s> {
         // The value of each `Type` argument the call is given, the first
         // at a binder of that type.
         let mut given_of_type: Vec<Option<Value>> = Vec::new();
+        let mut function_values = Vec::new();
         if let Some(closure) = self.converting().settled_head(type_)?.function_type() {
             let mut telescope = self.converting().telescope_of(closure)?;
             let kind = telescope.kind();
@@ -369,6 +373,22 @@ impl<'s> Check<'s> {
                     types.push(Some(argument));
                     given_of_type.push(None);
                 }
+                if crossing
+                    .as_ref()
+                    .is_some_and(|crossing| crossing.binders.contains(&position))
+                    && self
+                        .converting()
+                        .settled_head(type_)?
+                        .function_type()
+                        .is_some()
+                    && let Some(prototype) =
+                        self.prototype_as_value((layout, writing), type_, &[])?
+                {
+                    function_values.push(ValueParameter {
+                        binder: position,
+                        prototype,
+                    });
+                }
                 match given {
                     Some(value) => self.converting().give(&mut telescope, value)?,
                     None => {
@@ -398,7 +418,62 @@ impl<'s> Check<'s> {
             });
         }
         let owner = self.owner(mention.global());
-        Ok(writing.function(owner, crossing, (keys, arguments)))
+        Ok(writing.function(owner, crossing, (keys, arguments, function_values)))
+    }
+
+    /// A declared function called at a copy: no binder in the program as
+    /// declared is erased there, and its prototype at the copy crosses.
+    /// What stops the copy, and the prototype, none where the run has no
+    /// layout or a part's stays stuck.
+    pub(super) fn crossed_at(
+        &mut self,
+        layout: Option<RigidNode>,
+        mention: Mention,
+        values: &[Option<Value>],
+        variadic: Option<u32>,
+        crossed: &mut Vec<Crossed>,
+    ) -> Result<(Option<CopyFails>, Option<Crossing>), Refusal> {
+        let type_ = self.machine.declared_type(&self.writer, mention)?;
+        let Some(closure) = self.converting().settled_head(type_)?.function_type() else {
+            return Ok((None, None));
+        };
+        let mut given = self.converting().telescope_of(closure)?;
+        let mut declared = self.converting().telescope_of(closure)?;
+        for &value in values {
+            if given.given() >= given.count() {
+                break;
+            }
+            let mark = self.converting().next_binder(&given)?.mark;
+            let at_copy = self.converting().parameter(&given)?;
+            let as_declared = self.converting().parameter(&declared)?;
+            if !matches!(mark, Some(Class::Ghost | Class::Tracked))
+                && self.converting().in_program(as_declared)?
+                    != Some(luminus_rules_conversion::class::Answer::No)
+                && self.converting().in_program(at_copy)?
+                    == Some(luminus_rules_conversion::class::Answer::No)
+            {
+                return Ok((Some(CopyFails::Erases), None));
+            }
+            match value {
+                Some(value) => self.converting().give(&mut given, value)?,
+                None => {
+                    self.converting().bind(&mut given)?;
+                }
+            }
+            self.converting().bind(&mut declared)?;
+        }
+        let Some(call) = layout else {
+            return Ok((None, None));
+        };
+        let layout = self.machine.member_at(&self.writer, call)?;
+        let crossing = self.crossing(layout, type_, variadic, Some(values))?;
+        let global = mention.global();
+        crossed.push(Crossed {
+            block: self.machine.block_of(global).cloned(),
+            member: global.member(),
+            prototype: crossing.as_ref().map(|crossing| crossing.prototype.clone()),
+        });
+        Ok((None, crossing))
     }
 
     /// The C prototype of a function used as a value, of its type at the

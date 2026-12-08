@@ -131,8 +131,14 @@ pub enum Node {
     },
     /// A function that runs written in a body, a value: a node for each
     /// binder, its slot or erased, and its body. It reads the slots of the
-    /// frame it is written in.
-    Function { parameters: List, body: Id<Node> },
+    /// frame it is written in. Its C prototype where it stands at a
+    /// function type: none where it does not, as a join point, or the
+    /// layout of a part stays stuck.
+    Function {
+        parameters: List,
+        body: Id<Node>,
+        prototype: Option<Id<Prototype>>,
+    },
     /// Statements run in order, then the value of the sequence.
     Sequence { statements: List, result: Id<Node> },
     /// A statement: a value that runs bound to a name, to its slot where
@@ -240,6 +246,18 @@ pub struct Declared {
     pub crossing: Option<Crossing>,
     pub keys: Vec<u32>,
     pub types: Vec<TypeArgument>,
+    /// The prototype a function value it is given is called by, at each
+    /// binder of a function type its prototype holds.
+    pub values: Vec<ValueParameter>,
+}
+
+/// A binder of a function type a declared function is given a value at,
+/// and the C prototype of that type at the instance, which a call of the
+/// value is made by (`language/compilation.md`, Values).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct ValueParameter {
+    pub binder: u32,
+    pub prototype: Id<Prototype>,
 }
 
 /// A `Type` argument of a declared function: the place of its binder
@@ -484,6 +502,7 @@ impl Copies {
             | Node::Function {
                 parameters: list,
                 body: one,
+                ..
             }
             | Node::Sequence {
                 statements: list,

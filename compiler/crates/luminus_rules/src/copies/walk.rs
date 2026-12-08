@@ -28,13 +28,12 @@ use super::primitives::copy_primitive;
 use super::writing::{Placed, Waiting, Work, Writing};
 use super::{CaseWalked, CopyFails, Crossed, Part, Sequence, Stands, Statement};
 use crate::value::{ListItems, LiteralNode};
-use luminus_copies::{Callee, Crossing, List, Node};
+use luminus_copies::{Callee, List, Node};
 use luminus_rules_block_in_work::layer::HoldsWork;
 use luminus_rules_conversion::checked::{Builds, ComputedArgument};
 use luminus_rules_conversion::known::InHand;
 use luminus_rules_conversion::layer::HoldsConverting;
 use luminus_rules_conversion::rules_only::CheckedForRules;
-use luminus_rules_conversion::rules_only::ClassForRules;
 use luminus_rules_conversion::rules_only::KnownForRules;
 use luminus_rules_conversion::rules_only::TelescopeForRules;
 use luminus_rules_conversion::weak_head::SettledHead;
@@ -43,7 +42,7 @@ use luminus_rules_use_count::layer::HoldsCounting;
 use luminus_rules_use_count::rules_only::CompiledForRules;
 use luminus_rules_use_count::rules_only::ConstantForRules;
 use luminus_structures::Id;
-use luminus_terms::{Class, Declaration, Form, Kind, Kinded, Primitive, SequenceStatement, Term};
+use luminus_terms::{Declaration, Form, Kind, Kinded, Primitive, SequenceStatement, Term};
 use luminus_values::value::ValueForm;
 
 use crate::admission::check::Check;
@@ -373,9 +372,20 @@ impl<'s> Check<'s> {
             let parameters = writing.copies.list(&nodes);
             let body = writing.copies.reserve();
             if let Some(node) = fills {
-                writing
-                    .copies
-                    .write(node, Node::Function { parameters, body });
+                // Every function used as a value follows the C convention
+                // of the target (`language/compilation.md`, Values).
+                let prototype = match part.stands.type_ {
+                    Some(type_) => self.prototype_as_value((layout, writing), type_, &[])?,
+                    None => None,
+                };
+                writing.copies.write(
+                    node,
+                    Node::Function {
+                        parameters,
+                        body,
+                        prototype,
+                    },
+                );
             }
             written = Some((parameters, body));
         }
@@ -1163,61 +1173,6 @@ impl<'s> Check<'s> {
                 prototype,
             },
         })
-    }
-
-    /// A declared function called at a copy: no binder in the program as
-    /// declared is erased there, and its prototype at the copy crosses.
-    /// What stops the copy, and the prototype, none where the run has no
-    /// layout or a part's stays stuck.
-    fn crossed_at(
-        &mut self,
-        layout: Option<RigidNode>,
-        mention: Mention,
-        values: &[Option<Value>],
-        variadic: Option<u32>,
-        crossed: &mut Vec<Crossed>,
-    ) -> Result<(Option<CopyFails>, Option<Crossing>), Refusal> {
-        let type_ = self.machine.declared_type(&self.writer, mention)?;
-        let Some(closure) = self.converting().settled_head(type_)?.function_type() else {
-            return Ok((None, None));
-        };
-        let mut given = self.converting().telescope_of(closure)?;
-        let mut declared = self.converting().telescope_of(closure)?;
-        for &value in values {
-            if given.given() >= given.count() {
-                break;
-            }
-            let mark = self.converting().next_binder(&given)?.mark;
-            let at_copy = self.converting().parameter(&given)?;
-            let as_declared = self.converting().parameter(&declared)?;
-            if !matches!(mark, Some(Class::Ghost | Class::Tracked))
-                && self.converting().in_program(as_declared)?
-                    != Some(luminus_rules_conversion::class::Answer::No)
-                && self.converting().in_program(at_copy)?
-                    == Some(luminus_rules_conversion::class::Answer::No)
-            {
-                return Ok((Some(CopyFails::Erases), None));
-            }
-            match value {
-                Some(value) => self.converting().give(&mut given, value)?,
-                None => {
-                    self.converting().bind(&mut given)?;
-                }
-            }
-            self.converting().bind(&mut declared)?;
-        }
-        let Some(call) = layout else {
-            return Ok((None, None));
-        };
-        let layout = self.machine.member_at(&self.writer, call)?;
-        let crossing = self.crossing(layout, type_, variadic, Some(values))?;
-        let global = mention.global();
-        crossed.push(Crossed {
-            block: self.machine.block_of(global).cloned(),
-            member: global.member(),
-            prototype: crossing.as_ref().map(|crossing| crossing.prototype.clone()),
-        });
-        Ok((None, crossing))
     }
 
     /// Writes a value the checker computed at `node`, as the nodes of its

@@ -38,6 +38,7 @@
 use crate::value::{Frame, Value};
 use luminus_copies::{
     Callee, Copies, Crossing, Data, Declared, Node, Owner, Prototype, Slot, TypeArgument,
+    ValueParameter,
 };
 use luminus_rules_use_count::replay::compiled::Copy;
 use luminus_structures::{Id, Map};
@@ -162,13 +163,14 @@ impl Writing {
         &mut self,
         owner: Owner,
         crossing: Option<Crossing>,
-        (keys, types): (Vec<u32>, Vec<TypeArgument>),
+        (keys, types, values): (Vec<u32>, Vec<TypeArgument>, Vec<ValueParameter>),
     ) -> Callee {
         let found = self.functions.iter().find(|&&id| {
             let declared = self.copies.declared(id);
             declared.crossing == crossing
                 && declared.keys == keys
                 && declared.types == types
+                && declared.values == values
                 && same_member(&declared.owner, &owner)
         });
         if let Some(&id) = found {
@@ -179,6 +181,7 @@ impl Writing {
             crossing,
             keys,
             types,
+            values,
         });
         self.functions.push(id);
         Callee::Declared(id)

@@ -2,7 +2,8 @@
 // convention, and a call through it is a C call: "Every function used as
 // a value follows the C convention of the target". A number, a record
 // C passes in registers and one it passes in memory each go through a
-// call of a value and come back.
+// call of a value and come back, and a function written in a body is a
+// top-level function: "a lambda a top-level function".
 //~ RULE compilation.md#values
 (Effects, puts) = std.effects;
 
@@ -24,7 +25,8 @@ wide = function (f: function (w: Wide) -> Wide, w: Wide) -> Wide { f(w) };
 main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
     .Both(x, y) = pair(f = swap, p = .Both(x = 1, y = 2));
     .Four(a, b, c, d) = wide(f = mix, w = .Four(a = 1, b = 2, c = 3, d = 4));
-    match wrapping_sum(a = number(f = next, x = 20), b = x).sum == 24 {
+    written = number(f = function (x: u32) -> u32 { wrapping_sum(a = x, b = 2).sum }, x = 5);
+    match wrapping_sum(a = number(f = next, x = written), b = x).sum == 11 {
         .Yes {
             match b == 7 {
                 .Yes { puts(text = "called"); } //~ PRINTS called

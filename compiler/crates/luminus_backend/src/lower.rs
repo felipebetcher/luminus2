@@ -49,7 +49,7 @@ use crate::code::{
     Convention, Cycle, Declared, FunctionBuilder, FunctionFacts, MachineType, Program, ScalarFacts,
     Width, define,
 };
-use luminus_copies::{Callee, Copies, Copy, Implementation, Node};
+use luminus_copies::{Callee, Copies, Copy, Implementation, Node, Slot};
 use luminus_structures::{Id, Map, Set, strongly_connected};
 
 mod body;
@@ -91,6 +91,7 @@ pub fn lower(
         calls,
         data: reached_data,
         valued,
+        lifted,
     } = reached(copies, main)?;
     let conventions = conventions(&calls);
     let int = MachineType::Integer(Width::Bits32);
@@ -126,6 +127,51 @@ pub fn lower(
         let entry = declare_entry(&mut program, copies, &mut laids, (copy, function))?;
         entries.insert(copy, entry);
     }
+    // A function written in a body and used as a value is a top-level
+    // function (`language/compilation.md`, Values), an entry of the C type
+    // of its prototype that reads the frame it is written in.
+    let mut functions_written: Map<Id<Node>, Id<Function>> = Map::default();
+    for &(copy, node) in &lifted {
+        let Node::Function {
+            parameters,
+            prototype: Some(prototype),
+            ..
+        } = copies.read(node)
+        else {
+            continue;
+        };
+        let bound = bound_slots(copies, parameters)?;
+        let mut leaves = Vec::new();
+        let frame = copies.frame(copy);
+        for slot in &bound {
+            if let Some(layout) = frame.get(slot.0 as usize).copied().flatten() {
+                let laid = laids.of_layout(copies.layouts(), layout)?;
+                leaves.extend_from_slice(&laids.get(laid).leaves);
+            }
+        }
+        let c_type = program.c_type(copies.prototype(prototype).clone());
+        let signature = program
+            .c_signature(c_type)
+            .ok_or(waits(Form::VariantOfNoTag))?;
+        if signature.parameters() != leaves {
+            return Err(NotLowered::Fault(
+                "a function written in a body whose prototype has other leaves than its binders",
+            ));
+        }
+        let results = signature.results().to_vec();
+        let function = program.declare(Declared {
+            name: format!("function.{}", node.index()),
+            parameters: leaves
+                .into_iter()
+                .map(|machine_type| (machine_type, ScalarFacts::default()))
+                .collect(),
+            results,
+            convention: Convention::C,
+            facts: FunctionFacts::default(),
+            c_type: Some(c_type),
+        });
+        functions_written.insert(node, function);
+    }
     let mut cells = Map::default();
     for &data in &reached_data {
         let cell = copies.data(data);
@@ -141,17 +187,22 @@ pub fn lower(
         runs: &runs,
         functions: &functions,
         entries: &entries,
+        functions_written: &functions_written,
         cells: &cells,
     };
     {
         let (builder, start) =
             FunctionBuilder::new(&mut program, entry).ok_or(NotLowered::Fault("no entry"))?;
-        let walk = body::Walk::new(&around, &mut laids, main, builder, start)?;
+        let body = copies
+            .copy(main)
+            .body()
+            .ok_or(NotLowered::Fault("a copy with no body"))?;
+        let walk = body::Walk::new(&around, &mut laids, (main, &[]), builder, start)?;
         let body::Ran {
             mut builder,
             open,
             last,
-        } = walk.run(None, false)?;
+        } = walk.run(body, None, false)?;
         if let Some(paused) = open {
             if last.is_some_and(|leaves| !leaves.is_empty()) {
                 return Err(waits(Form::MainWithValues));
@@ -176,8 +227,45 @@ pub fn lower(
             .transpose()?;
         let (builder, start) =
             FunctionBuilder::new(&mut program, function).ok_or(NotLowered::Fault("no function"))?;
-        let walk = body::Walk::new(&around, &mut laids, copy, builder, start)?;
-        let body::Ran { builder, open, .. } = walk.run(result, true)?;
+        let bound: Vec<Slot> = (0..copies.copy(copy).parameters()).map(Slot).collect();
+        let body = copies
+            .copy(copy)
+            .body()
+            .ok_or(NotLowered::Fault("a copy with no body"))?;
+        let walk = body::Walk::new(&around, &mut laids, (copy, &bound), builder, start)?;
+        let body::Ran { builder, open, .. } = walk.run(body, result, true)?;
+        if open.is_some() {
+            return Err(NotLowered::Fault(
+                "a path of a function that gives nothing back",
+            ));
+        }
+        let body = builder
+            .finish()
+            .map_err(|_| NotLowered::Fault("a block left unwritten"))?;
+        define(&mut program, function, body).map_err(NotLowered::Refused)?;
+    }
+    for &(copy, node) in &lifted {
+        let (
+            Some(&function),
+            Node::Function {
+                parameters,
+                body,
+                prototype: Some(prototype),
+            },
+        ) = (functions_written.get(&node), copies.read(node))
+        else {
+            continue;
+        };
+        let bound = bound_slots(copies, parameters)?;
+        let result = copies
+            .prototype(prototype)
+            .result()
+            .map(|c_type| laids.of_c(c_type))
+            .transpose()?;
+        let (builder, start) =
+            FunctionBuilder::new(&mut program, function).ok_or(NotLowered::Fault("no function"))?;
+        let walk = body::Walk::new(&around, &mut laids, (copy, &bound), builder, start)?;
+        let body::Ran { builder, open, .. } = walk.run(body, result, true)?;
         if open.is_some() {
             return Err(NotLowered::Fault(
                 "a path of a function that gives nothing back",
@@ -245,12 +333,16 @@ fn declare_entry(
 
 /// The copies `main` reaches, `main` first, each once in the order met,
 /// the calls of each, by their places in that order, the static cells
-/// they read, each once, and the copies used as values, each once.
+/// they read, each once, the copies used as values, each once, and the
+/// functions written in their bodies that stand as values.
 struct Reached {
     order: Vec<Id<Copy>>,
     calls: Vec<Vec<usize>>,
     data: Vec<Id<luminus_copies::Data>>,
     valued: Vec<Id<Copy>>,
+    /// The functions written in a body that stand as values, each with
+    /// the copy whose frame it reads.
+    lifted: Vec<(Id<Copy>, Id<Node>)>,
 }
 
 fn reached(copies: &Copies, main: Id<Copy>) -> Result<Reached, NotLowered> {
@@ -261,6 +353,8 @@ fn reached(copies: &Copies, main: Id<Copy>) -> Result<Reached, NotLowered> {
     let mut data = Vec::new();
     let mut data_met: Set<Id<luminus_copies::Data>> = Set::default();
     let mut valued = Vec::new();
+    let mut joins: Set<Id<Node>> = Set::default();
+    let mut lifted = Vec::new();
     let mut valued_met: Set<Id<Copy>> = Set::default();
     let mut next = 0;
     while let Some(&copy) = order.get(next) {
@@ -282,6 +376,16 @@ fn reached(copies: &Copies, main: Id<Copy>) -> Result<Reached, NotLowered> {
                     order.len() - 1
                 });
                 called.push(found);
+            }
+            if let Node::Join { function } = read {
+                joins.insert(function);
+            }
+            if let Node::Function {
+                prototype: Some(_), ..
+            } = read
+                && !joins.contains(&node)
+            {
+                lifted.push((copy, node));
             }
             if let Node::Code(Callee::Copy(callee)) = read {
                 place.entry(callee).or_insert_with(|| {
@@ -307,6 +411,7 @@ fn reached(copies: &Copies, main: Id<Copy>) -> Result<Reached, NotLowered> {
         calls,
         data,
         valued,
+        lifted,
     })
 }
 
@@ -373,6 +478,21 @@ fn conventions(calls: &[Vec<usize>]) -> Vec<Convention> {
         }
     }
     conventions
+}
+
+/// The slots a function written in a body binds, of its binders in the
+/// program, in order.
+fn bound_slots(copies: &Copies, parameters: luminus_copies::List) -> Result<Vec<Slot>, NotLowered> {
+    let mut bound = Vec::new();
+    for &parameter in copies.items(parameters) {
+        let read = copies.read(parameter);
+        if let Node::Local(slot) = read {
+            bound.push(slot);
+        } else if read != Node::Erased {
+            return Err(NotLowered::Fault("a binder that is no slot"));
+        }
+    }
+    Ok(bound)
 }
 
 /// The leaves of a copy's binders in the program, and of its result.

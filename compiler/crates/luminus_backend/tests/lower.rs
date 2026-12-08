@@ -154,7 +154,11 @@ fn each_form_not_lowered_yet_is_refused_by_its_form() {
         refused(|written| {
             let parameters = written.copies.list(&[]);
             let body = written.copies.node(Node::Erased);
-            written.copies.node(Node::Function { parameters, body })
+            written.copies.node(Node::Function {
+                parameters,
+                body,
+                prototype: None,
+            })
         }),
         Form::FunctionValue
     );

@@ -70,7 +70,6 @@ pub(super) struct Ran<'program> {
 pub(super) struct Walk<'a, 'program> {
     around: &'a Around<'a>,
     laids: &'a mut Laids,
-    copy: &'a Copy,
     copy_id: Id<Copy>,
     builder: FunctionBuilder<'program>,
     current: Option<Paused>,
@@ -82,12 +81,14 @@ pub(super) struct Walk<'a, 'program> {
 }
 
 impl<'a, 'program> Walk<'a, 'program> {
-    /// The walk of the body of a copy into its function, whose entry's
-    /// parameters are the leaves of its binders in the program.
+    /// The walk of a body of a copy into its function, whose entry's
+    /// parameters are the leaves of the slots it binds, in order: the
+    /// copy's binders in the program, or those of a function written in
+    /// its body.
     pub(super) fn new(
         around: &'a Around<'a>,
         laids: &'a mut Laids,
-        copy_id: Id<Copy>,
+        (copy_id, bound): (Id<Copy>, &[Slot]),
         builder: FunctionBuilder<'program>,
         entry: crate::code::Reserved,
     ) -> Result<Self, NotLowered> {
@@ -97,7 +98,6 @@ impl<'a, 'program> Walk<'a, 'program> {
         let mut walk = Self {
             around,
             laids,
-            copy,
             copy_id,
             builder,
             current: None,
@@ -111,8 +111,8 @@ impl<'a, 'program> Walk<'a, 'program> {
         let parameters = writer.parameters();
         walk.current = Some(writer.pause());
         let mut at = 0;
-        for slot in 0..copy.parameters() {
-            let laid = walk.slot_laid(Slot(slot))?;
+        for &slot in bound {
+            let laid = walk.slot_laid(slot)?;
             let count = laid.map_or(0, |laid| walk.laids.get(laid).leaves.len());
             let leaves = (at..at + count)
                 .map(|place| {
@@ -122,7 +122,10 @@ impl<'a, 'program> Walk<'a, 'program> {
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             at += count;
-            walk.held[slot as usize] = Some(Made { leaves, laid });
+            *walk
+                .held
+                .get_mut(slot.0 as usize)
+                .ok_or(NotLowered::Fault("a binder past the frame"))? = Some(Made { leaves, laid });
         }
         Ok(walk)
     }
@@ -147,13 +150,10 @@ impl<'a, 'program> Walk<'a, 'program> {
     /// on to it.
     pub(super) fn run(
         mut self,
+        body: Id<Node>,
         expect: Option<Id<Laid>>,
         exit_by_return: bool,
     ) -> Result<Ran<'program>, NotLowered> {
-        let body = self
-            .copy
-            .body()
-            .ok_or(NotLowered::Fault("a copy with no body"))?;
         let expect = expect.map_or(Expect::Nothing, Expect::Laid);
         let exit = if exit_by_return {
             Exit::Return
@@ -658,6 +658,12 @@ impl<'a, 'program> Walk<'a, 'program> {
                     (prototype, c_type),
                 )?;
             }
+            Node::Function { .. }
+                if let Some(&function) = self.around.functions_written.get(&node) =>
+            {
+                let address = self.write(|writer| writer.function_address(function))?;
+                self.push(vec![address], None);
+            }
             Node::Code(Callee::Declared(_)) | Node::Function { .. } => {
                 return Err(waits(Form::FunctionValue));
             }
@@ -703,7 +709,10 @@ impl<'a, 'program> Walk<'a, 'program> {
                 self.work.push(Work::Lower(value, expected, Exit::Push));
             }
             Node::Join { function } => {
-                let Node::Function { parameters, body } = copies.read(function) else {
+                let Node::Function {
+                    parameters, body, ..
+                } = copies.read(function)
+                else {
                     return Err(NotLowered::Fault("a join point that is no function"));
                 };
                 self.targets.insert(

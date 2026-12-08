@@ -125,6 +125,17 @@ pub(crate) fn written(
                 .collect();
             out.push_str(&format!(", types {}", types.join(", ")));
         }
+        if !declared.values.is_empty() {
+            let values: Vec<String> = declared
+                .values
+                .iter()
+                .map(|value| {
+                    let prototype = copies.prototype(value.prototype);
+                    format!("{}: {}", value.binder, prototype_text(prototype))
+                })
+                .collect();
+            out.push_str(&format!(", function values {}", values.join(", ")));
+        }
         match implementations.get(index).cloned().flatten() {
             Some(Implementation::Row(row)) => out.push_str(&format!(", the row {row:?}\n")),
             Some(Implementation::Symbol(symbol)) => out.push_str(&format!(
@@ -349,7 +360,9 @@ fn node(copies: &Copies, name: &dyn Fn(&Owner) -> String, at: Id<Node>, out: &mu
                 items(arguments, ("(", ")"), &mut work);
                 work.push(Work::Node(function));
             }
-            Node::Function { parameters, body } => {
+            Node::Function {
+                parameters, body, ..
+            } => {
                 out.push_str("function ");
                 work.push(Work::Text(" }"));
                 work.push(Work::Node(body));
