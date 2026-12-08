@@ -10,10 +10,13 @@
 //! be built: a sort, a function type, a row, a declared former, whose
 //! values come from no constructor. A type that waits on a variable is
 //! not known (`Waits`), and so is a member of the block declared ahead,
-//! and a `match` that waits whose branches answer apart. The fields a
-//! walk binds are values whoever builds the type chooses
-//! (`each_field`): a type that waits on them alone can be built, and
-//! a `match` on one is each of its branches (`walk.rs`).
+//! and a `match` that waits whose branches answer apart. A member of
+//! the block declared ahead, and a definition of it whose cycle is not
+//! whole, are given later: an answer that read one is the least so far
+//! (`Least`), and whoever reads it asks again where the block ends.
+//! The fields a walk binds are values whoever builds the type chooses
+//! (`each_field`): a type that waits on them alone can be built, and a
+//! `match` on one is each of its branches (`walk.rs`).
 //!
 //! The answers are Kleene's three values, `Never < Waits < Yes`: "and" is
 //! the least, "either" the greatest. A `type` met again inside its own
@@ -87,7 +90,10 @@ impl<'s> Property<'s> for CanBeBuilt {
             // What waits only on values whoever builds the type chooses
             // is never shown to have no value, and nothing decides it.
             Shape::Waiting if check.names_only_chosen(type_)? => Some(Built::Yes),
-            Shape::Waiting => Some(Built::Waits),
+            Shape::Waiting => {
+                check.waits_on_own(type_)?;
+                Some(Built::Waits)
+            }
             Shape::Tuple(_) | Shape::Branches(_) => None,
         })
     }

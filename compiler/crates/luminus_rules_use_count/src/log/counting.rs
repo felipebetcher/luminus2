@@ -774,6 +774,15 @@ impl<'s> Counting<'_, 's> {
             Obligation::InProgram { type_ } => (self.converting().class_of(type_)?.in_program
                 == luminus_rules_conversion::class::Answer::No)
                 .then_some(FaultKind::ClassDoesNotBelong),
+            Obligation::Unbuilt {
+                former,
+                number,
+                constructor,
+            } => (self
+                .converting()
+                .constructor_built(former, number, constructor)?
+                != luminus_rules_conversion::built::Built::Never)
+                .then_some(FaultKind::BranchOwed),
             Obligation::CalledThrough { value } => {
                 let forced = self.machine.force(self.writer, value)?;
                 if let Some(unknown) = self.machine.flexible(forced) {

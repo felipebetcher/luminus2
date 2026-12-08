@@ -119,8 +119,8 @@ use crate::layer::Converting;
 use crate::types::class::TypeClass;
 use crate::types::mentions::{Met, Walk as MentionsWalk};
 use crate::value::{
-    Arguments, Closure, ClosureNode, Elimination, Global, Local, Neutral, RigidNode, Standing,
-    Value,
+    Arguments, Closure, ClosureNode, Elimination, Global, Head, Local, Neutral, RigidNode,
+    Standing, Value,
 };
 use luminus_rules_block_in_work::layer::Nesting;
 use luminus_rules_block_in_work::run::Rule;
@@ -729,6 +729,29 @@ impl<'s> Converting<'_, 's> {
             crate::value::Least::new(()).noted(self.machine.values());
         }
         own
+    }
+
+    /// Whether a type that waits waits on a definition of the block in
+    /// work, one whose cycle is not whole: it opens once the block gives
+    /// the rest of it, so what a walk reads of it is the least so far,
+    /// noted as `known_by_type_alone` notes it. O(1).
+    pub(super) fn waits_on_own(&mut self, type_: Value) -> Result<bool, Wrong> {
+        let Some(neutral) = type_.as_it_stands_or_fault()?.neutral() else {
+            return Ok(false);
+        };
+        Ok(match self.machine.region()[neutral].head() {
+            Head::Definition(mention) => self.known_by_type_alone(mention.global()),
+            // A member with no body waits for ever, and the others on no
+            // member.
+            Head::Local(_)
+            | Head::Unknown(_)
+            | Head::Cast(_)
+            | Head::Ap(_)
+            | Head::Decided(_)
+            | Head::Member(_)
+            | Head::Unopened(_)
+            | Head::Join(..) => false,
+        })
     }
 
     fn walk_from<P: Property<'s>>(&mut self, property: &mut P, type_: Value) -> Rule<P::Answer> {

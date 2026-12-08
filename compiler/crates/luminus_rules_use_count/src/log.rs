@@ -98,19 +98,20 @@
 
 use crate::action::ActionForRules;
 use luminus_rules_conversion::layer::HoldsConverting;
+use luminus_rules_conversion::rules_only::BuiltForRules;
 use luminus_rules_conversion::rules_only::ClassForRules;
 use luminus_rules_conversion::rules_only::ConstructorsForRules;
 use luminus_rules_conversion::rules_only::KindsForRules;
 use luminus_rules_conversion::rules_only::TelescopeForRules;
 use luminus_terms::Unknown;
-use luminus_terms::{Class, Instruction, Kind, Kinded, Member};
+use luminus_terms::{Class, ConstructorNumber, Instruction, Kind, Kinded, Member};
 
 use crate::action::{FunctionMark, Ran, Reason};
 use crate::evaluate::Kinding;
 use crate::here::{Here, Standing};
 use crate::layer::Counting;
 use crate::memos::CountMemos;
-use crate::value::{Global, Holding, ListItems, Local, Origin, Value};
+use crate::value::{Global, Holding, ListItems, Local, Mention, Origin, RigidNode, Value};
 use luminus_rules_block_in_work::entries::Leaned;
 use luminus_rules_block_in_work::entries::Verdict;
 use luminus_rules_block_in_work::run::FaultKind;
@@ -585,6 +586,16 @@ pub enum Obligation {
         type_: Value,
         given: bool,
     },
+    /// A constructor a `match` gives no branch is never built (rule 5 of
+    /// Rules), where what that read is only the least so far of the
+    /// block in work: a member declared ahead, or a definition whose
+    /// cycle is not whole (`built.rs`). It is asked again where the
+    /// block is whole, and anything but `Never` there wants the branch.
+    Unbuilt {
+        former: RigidNode,
+        number: ConstructorNumber,
+        constructor: Mention,
+    },
 }
 
 impl Obligation {
@@ -603,7 +614,7 @@ impl Obligation {
             | Self::Defaulted { type_, .. }
             | Self::DefaultedField { type_, .. }
             | Self::Found { type_, .. } => Some(type_),
-            Self::CalledThrough { .. } => None,
+            Self::CalledThrough { .. } | Self::Unbuilt { .. } => None,
         }
     }
 

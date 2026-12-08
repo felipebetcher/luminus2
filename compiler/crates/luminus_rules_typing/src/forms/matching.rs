@@ -146,7 +146,7 @@ use luminus_rules_conversion::mentions::{Mentions, Met, Walk};
 use luminus_rules_conversion::telescope::Telescope;
 use luminus_rules_conversion::undecided::Conversion;
 use luminus_rules_conversion::unify::Equation;
-use luminus_rules_use_count::log::{InCell, Subject, SubjectKind};
+use luminus_rules_use_count::log::{InCell, Obligation, Subject, SubjectKind};
 
 /// A branch a rule asks its driver to check.
 #[derive(Debug)]
@@ -723,15 +723,30 @@ impl<'s> Typing<'_, 's> {
             // no branch: no value of it reaches the `match`. Its answer
             // is read under the refinement of its fit, and one that
             // waits on an unknown waits with it. One that waits on a
-            // variable of the scope, or on a member declared ahead, is
-            // not shown never built and needs its branch.
-            let built = self
-                .converting()
-                .constructor_built(former, number, constructor);
+            // variable of the scope is not shown never built and needs
+            // its branch. One that read what the block in work gives
+            // later is left out, and owed: asked again where the block
+            // is whole, anything but `Never` there wants the branch.
+            let built = self.answered(|check| {
+                check
+                    .converting()
+                    .constructor_built(former, number, constructor)
+            });
             self.converting().refine_to(before);
-            return Ok(match built? {
-                Built::Never => Entry::Omitted,
-                Built::Waits | Built::Yes => Entry::Missing,
+            return Ok(match built {
+                luminus_rules_conversion::class::Answered::NotFinal(built) => {
+                    built?;
+                    self.counting().oblige(Obligation::Unbuilt {
+                        former,
+                        number,
+                        constructor,
+                    })?;
+                    Entry::Omitted
+                }
+                luminus_rules_conversion::class::Answered::Final(built) => match built? {
+                    Built::Never => Entry::Omitted,
+                    Built::Waits | Built::Yes => Entry::Missing,
+                },
             });
         }
         // No value reaches the branch of a constructor that is never

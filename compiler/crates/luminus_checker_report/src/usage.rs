@@ -45,6 +45,7 @@ pub(crate) fn code(kind: FaultKind) -> Code {
         FaultKind::UnboundedOwes => Code::NoAccessHere,
         FaultKind::ErasedFunctionRuns => Code::ErasedDefinitionUsedAtRuntime,
         FaultKind::NothingToLookAt => Code::MatchWithNothingToLookAt,
+        FaultKind::BranchOwed => Code::ConstructorHasNoBranch,
         FaultKind::NoTermWhereNothingRuns
         | FaultKind::CalledThroughNotKnown
         | FaultKind::LookedNotHeld => Code::CallIsNoTerm,
@@ -109,7 +110,7 @@ pub(crate) fn section(kind: FaultKind) -> &'static str {
         | FaultKind::MarkInsideChangesClass
         | FaultKind::TrackedOnFree
         | FaultKind::CountedInGhostFunction => "theory.md#where-marks-are-written",
-        FaultKind::QuotientRead => "syntax.md#match",
+        FaultKind::QuotientRead | FaultKind::BranchOwed => "syntax.md#match",
         FaultKind::FreeTypeFieldUsedOnce => "syntax.md#inductive-types",
         FaultKind::ClassDoesNotBelong => "theory.md#the-class",
         FaultKind::BareType | FaultKind::DeclaredValueNothingGives => "syntax.md#definitions",
@@ -187,6 +188,9 @@ pub(crate) fn text(kind: FaultKind) -> &'static str {
         }
         FaultKind::ErasedFunctionRuns => {
             "an erased function, or a declared value its name holds erased, is used here where code runs"
+        }
+        FaultKind::BranchOwed => {
+            "no row takes a value of a constructor that can be built once the block is whole: add a branch for it"
         }
         FaultKind::NothingToLookAt => {
             "no tag of this value is in the program, and two constructors of its type that can be built fit it"
@@ -332,6 +336,7 @@ fn note(kind: FaultKind) -> &'static str {
         | FaultKind::CaptureOfFactNotObjective
         | FaultKind::ErasedFunctionRuns
         | FaultKind::NothingToLookAt
+        | FaultKind::BranchOwed
         | FaultKind::LeftOutWhereItRuns
         | FaultKind::HoleWhereItRuns
         | FaultKind::NoTermWhereNothingRuns
@@ -509,6 +514,7 @@ fn report<'s, C: Says<'s>>(check: &mut Checker<'s, C>, faults: Vec<Fault>, whole
                     | FaultKind::CaptureOfFactNotObjective
                     | FaultKind::ErasedFunctionRuns
                     | FaultKind::NothingToLookAt
+                    | FaultKind::BranchOwed
                     | FaultKind::LeftOutWhereItRuns
                     | FaultKind::HoleWhereItRuns
                     | FaultKind::NoTermWhereNothingRuns
@@ -596,6 +602,7 @@ fn report<'s, C: Says<'s>>(check: &mut Checker<'s, C>, faults: Vec<Fault>, whole
                 | FaultKind::CaptureOfFactNotObjective
                 | FaultKind::ErasedFunctionRuns
                 | FaultKind::NothingToLookAt
+                | FaultKind::BranchOwed
                 | FaultKind::LeftOutWhereItRuns
                 | FaultKind::HoleWhereItRuns
                 | FaultKind::NoTermWhereNothingRuns

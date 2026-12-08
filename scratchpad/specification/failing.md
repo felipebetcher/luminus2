@@ -34,7 +34,6 @@ would touch, a guess from the reading, not a fix tried.
 | F1 | U11: moves taken up that wait again inside their place | no program | read | unknown | needs a design | neither |
 | F2 | X: writers that announced the subject after the part | no program, before the fix or after | read | done | fixed at each writer | neither |
 | F3 | D: a call judged at its site that names a binder the goal opens | no program | read | unknown | needs a design | neither |
-| F4 | A `match` decided before a `type` it reads through a field is written | LUS2014 where the text accepts | probed: the type declared ahead is a neutral, read as `Shape::Waiting`, a final `Waits` | `walk.rs`, `matching.rs`, a count obligation | designed in the entry | neither |
 | F5 | `merged` reads `natural_sum` as offered | no program | read | small | a run without the role grows unbounded first | neither |
 | F6 | A part walked later read where it is placed | no program | read | unknown | needs a design | a cache: the order of the log |
 | G1 | The marks of an attempt still written by hand | no program fails | read | unknown | needs a design | neither |
@@ -266,52 +265,6 @@ in_a_loop = function (at: Pointer(u64), v: ghost u64, whole: Access(at, v)) -> (
     (whole = _)   // LUS4018
 };
 ```
-
-### F4. A `match` decided before a `type` it reads through a field is written
-
-```
-Later: Type;
-Holder = type { Holds(later: Later) };
-Pair = (h: Holder, why: match h { });                     // LUS2014
-Later = type { Never(gone: Empty), Odd(pair: Pair) };
-```
-
-The text accepts it. Once the block is whole, `Never` is never built (an
-`Empty` field), and `Odd` holds `Pair`, which holds `Holder`, which holds
-`Later` again: rule 5 takes the least fixed point, so no constructor of
-`Later` can be built, `Holds` is never built, and the `match` needs no
-branch. With `Kept(byte: u8)` in place of `Never` it is LUS2014, rightly.
-
-`Later`'s definition reads `Pair`, so `Pair` is checked before `Later`
-is written. There `Later` is a neutral, a definition declared ahead
-whose cycle is not whole, and the walk reads it as `Shape::Waiting`
-(`walk.rs`, `shape_of`): rule 5 answers `Waits` with nothing noted, a
-final answer, and coverage reads it as "needs its branch"
-(`matching.rs`, `enter_constructor`). Only a rigid of a member declared
-ahead is `Shape::Ahead`, which notes `Least`. Where the program
-mentions `Later` only in bodies, or after it is written, the `match` is
-checked after `Later`, and the answer is the text's.
-
-The design, as the class of a `type` does where it read a `type` that
-lacks constructors (`declarations.rs`, `former_ends`, `former_owed`):
-
-- The walk reads a neutral whose head is a member of the block in work
-  declared ahead and not yet written as `Shape::Ahead`, as a rigid of
-  one: `known_by_type_alone` notes `Least`, and an answer that read it
-  is not final.
-- Coverage asks rule 5 of a constructor with no branch inside
-  `answered` (`layer.rs`). `Final(Never)` needs no branch, `Final(_)`
-  needs one, as now. `NotFinal(_)` is a branch owed: the constructor
-  is left out of the `match` as one never built, and the count keeps
-  an obligation at the `match`, the former, the constructor and its
-  arguments, which `judge_whole` asks again where the block is whole.
-  There `Never` holds the `match`, and anything else is LUS2014 at it.
-- So nothing is admitted on a guess: the block is refused at its end
-  where the branch was owed, and the `match` waits for the block as
-  any decision that read a member declared ahead does.
-
-The tests: the program above, accepted; with `Kept(byte: u8)`, LUS2014
-at the `match`.
 
 ## Where the text decided and the compiler does not follow
 

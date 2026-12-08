@@ -1,0 +1,18 @@
+//~ RULE syntax.md#match/unification
+//~ RULE theory.md#rules
+// theory.md, rule 5 of Rules: what can be built is read of the block
+// whole. `Pair` reads `Later` before it is written, and `Later` holds
+// `Pair` again: no constructor of `Later` can be built, its `Never` holds
+// an `Empty` and its `Odd` the cycle, so `Holds` is never built and the
+// `match` needs no branch.
+Later: Type;
+Holder = type { Holds(later: Later) };
+Pair = (h: Holder, why: match h { });
+Later = type { Never(gone: Empty), Odd(pair: Pair) };
+
+// The same with a constructor of `Built` that can be built: once the
+// block is whole, `Holds` is, and its branch is wanted.
+Built: Type;
+Keeper = type { Keeps(built: Built) };
+Kept = (k: Keeper, why: match k { }); //~ ERROR LUS2014
+Built = type { Here(unit: Unit), Again(kept: Kept) };

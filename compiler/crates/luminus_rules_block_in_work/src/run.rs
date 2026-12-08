@@ -779,6 +779,10 @@ pub enum FaultKind {
     /// A binder its function's type calls through is given what may not
     /// end (`holds.rs`): the type would run it.
     CalledThroughMayNotEnd,
+    /// A `match` gives no branch to a constructor that can be built,
+    /// which was known only once the block was whole (`Obligation`,
+    /// `Unbuilt`).
+    BranchOwed,
     /// A mark the type cannot have.
     MarkDoesNotFit,
     /// A `free type` with a field used once (`language/syntax.md`,
