@@ -1,6 +1,7 @@
 //! The copies of a build as flat tables with indices: the copies, the
 //! nodes of their bodies, one pool of the lists the nodes hold, one of
-//! the words of their numbers, and the declared functions they call.
+//! the words of their numbers, the declared functions they call, and the
+//! data symbols whose addresses they read.
 //!
 //! **A copy** is a definition that runs at the values of its instance
 //! binders (`language/values.md`, Keys). Its body holds only what runs:
@@ -22,8 +23,13 @@
 //! does not know the type, as of the result of a function written in a
 //! body.
 //!
+//! **A data symbol** is a cell of static memory or a declared value
+//! (`language/compilation.md`, Values): its name is its address, which the
+//! linker resolves (`language/values.md`, Keys).
+//!
 //! Time: O(1) to add or read an entry, O(its length) to add a list.
-//! Space: one entry for each copy, node and declared function, one id
+//! Space: one entry for each copy, node, declared function and data
+//! symbol, one id
 //! for each item of a list and each slot of a frame, and the words of
 //! each number.
 
@@ -76,6 +82,8 @@ pub enum Node {
     Erased,
     /// The value in a slot of the frame.
     Local(Slot),
+    /// The address of a data symbol.
+    Data(Id<Data>),
     /// An integer, by its sign and its magnitude.
     Number {
         negative: bool,
@@ -204,6 +212,16 @@ pub struct Declared {
     pub prototype: Option<Prototype>,
 }
 
+/// A data symbol a copy reads the address of: the layout of what it
+/// holds, none where it stays stuck; and, for a cell of static memory,
+/// the value it holds when the program starts, none for a declared value.
+#[derive(Clone, Debug)]
+pub struct Data {
+    pub owner: Owner,
+    pub layout: Option<Id<Layout>>,
+    pub value: Option<Id<Node>>,
+}
+
 /// The erased copies of a build.
 #[derive(Default)]
 pub struct Copies {
@@ -212,6 +230,7 @@ pub struct Copies {
     lists: Vec<Id<Node>>,
     words: Vec<u32>,
     declared: Table<Declared>,
+    data: Table<Data>,
     layouts: Layouts,
     /// The layout of each slot of each frame, a run for each copy.
     frames: Vec<Option<Id<Layout>>>,
@@ -322,6 +341,10 @@ impl Copies {
         self.declared.push(declared)
     }
 
+    pub fn data_symbol(&mut self, data: Data) -> Id<Data> {
+        self.data.push(data)
+    }
+
     /// A magnitude of these words, the lowest first.
     ///
     /// # Panics
@@ -334,7 +357,8 @@ impl Copies {
         Magnitude { first, count }
     }
 
-    /// Names anew the owner of each copy and declared function: the
+    /// Names anew the owner of each copy, declared function and data
+    /// symbol: the
     /// block whose end walked them is none in them until it is frozen.
     pub fn rename_owners(&mut self, mut rename: impl FnMut(&mut Owner)) {
         for index in 0..self.copies.len() {
@@ -344,6 +368,9 @@ impl Copies {
         }
         for index in 0..self.declared.len() {
             rename(&mut self.declared[Id::<Declared>::from_index(index)].owner);
+        }
+        for index in 0..self.data.len() {
+            rename(&mut self.data[Id::<Data>::from_index(index)].owner);
         }
     }
 
@@ -381,6 +408,18 @@ impl Copies {
     #[must_use]
     pub fn declared(&self, declared: Id<Declared>) -> &Declared {
         &self.declared[declared]
+    }
+
+    /// How many data symbols the copies read: their ids are those below
+    /// it.
+    #[must_use]
+    pub fn data_count(&self) -> usize {
+        self.data.len()
+    }
+
+    #[must_use]
+    pub fn data(&self, data: Id<Data>) -> &Data {
+        &self.data[data]
     }
 
     /// The words of a magnitude, the lowest first.

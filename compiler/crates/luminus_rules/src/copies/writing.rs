@@ -302,13 +302,17 @@ impl Writing {
     }
 
     /// Whether a node runs nothing: erased, a slot, a number, the code of
-    /// a function, or a value built of those. O(the nodes it holds).
+    /// a function, the address of a data symbol, or a value built of those. O(the nodes it holds).
     // tidy(ends): each node it holds is pushed once, and a node holds only nodes written before it
     fn runs_nothing(&self, node: Id<Node>) -> bool {
         let mut waiting = vec![node];
         while let Some(node) = waiting.pop() {
             match self.copies.read(node) {
-                Node::Erased | Node::Local(_) | Node::Number { .. } | Node::Code(_) => {}
+                Node::Erased
+                | Node::Local(_)
+                | Node::Number { .. }
+                | Node::Code(_)
+                | Node::Data(_) => {}
                 Node::Items(list) | Node::Tuple(list) | Node::Constructed { fields: list, .. } => {
                     waiting.extend_from_slice(self.copies.items(list));
                 }

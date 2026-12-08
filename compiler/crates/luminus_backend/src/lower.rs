@@ -217,7 +217,9 @@ fn form_of(node: Node) -> Form {
         Node::Match { .. } | Node::Arm { .. } | Node::Take { .. } => Form::Match,
         Node::Join { .. } | Node::Label { .. } | Node::Jump { .. } => Form::Loop,
         Node::Function { .. } | Node::Code(_) | Node::CallValue { .. } => Form::FunctionValue,
-        Node::FieldAddress { .. } | Node::Items(_) | Node::Repeated { .. } => Form::Memory,
+        Node::FieldAddress { .. } | Node::Items(_) | Node::Repeated { .. } | Node::Data(_) => {
+            Form::Memory
+        }
         Node::Number { .. } => Form::NumberOfNoWidth,
         Node::Unwritten
         | Node::Erased
@@ -371,6 +373,7 @@ pub fn lower(
                         }
                     }
                     Node::Unwritten
+                    | Node::Data(_)
                     | Node::Items(_)
                     | Node::Repeated { .. }
                     | Node::Tuple(_)

@@ -5,7 +5,8 @@
 //! its result, `_` for none, then a line for each statement of its body
 //! and one for its value; each declared function a copy calls is a line with its
 //! prototype and how it runs, its row of the backend's table or its C
-//! symbol.
+//! symbol; and each data symbol a copy reads is a line with the layout
+//! of what it holds and, for a cell of static memory, its first value.
 //!
 //! A node is written as the source would write the value: a call is its
 //! callee and one argument for each binder, `_` for one that is erased; a
@@ -14,7 +15,8 @@
 //! constructor `.#n( )` by the constructor's number in its type. A copy
 //! called is named with its id, `main#0`, since a member has a copy for
 //! each value of its keys, and a function written in a body that a value
-//! carries is `function`; a function value is `&` and its code. A join
+//! carries is `function`; a function value is `&` and its code, and the
+//! address of a data symbol `&` and its name. A join
 //! point or a label is named by the id of its statement, `#n`, which a
 //! `jump #n( )` goes to. A form the walk does not write yet is
 //! `unwritten`.
@@ -105,6 +107,19 @@ pub(crate) fn written(
             )),
             None => out.push_str(", no row and no symbol\n"),
         }
+    }
+    for index in 0..copies.data_count() {
+        let data = copies.data(Id::from_index(index));
+        out.push_str(&format!("data #{index} {}: ", name(&data.owner)));
+        match data.layout {
+            Some(layout) => out.push_str(&format!("#{}", layout.index())),
+            None => out.push('_'),
+        }
+        if let Some(value) = data.value {
+            out.push_str(" = ");
+            node(copies, name, value, &mut out);
+        }
+        out.push('\n');
     }
     out
 }
@@ -228,6 +243,7 @@ fn node(copies: &Copies, name: &dyn Fn(&Owner) -> String, at: Id<Node>, out: &mu
             Node::Unwritten => out.push_str("unwritten"),
             Node::Erased => out.push('_'),
             Node::Local(slot) => out.push_str(&format!("${}", slot.0)),
+            Node::Data(data) => out.push_str(&format!("&{}", name(&copies.data(data).owner))),
             Node::Number {
                 negative,
                 magnitude,
