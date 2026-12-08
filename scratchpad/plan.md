@@ -70,7 +70,10 @@ Opened by the owner on 8 December, with the costliest program first.
 
 | Task | Size | Ends when |
 |---|---|---|
-| K.1: `examples/tagged.lus` read to where its cost goes (332.6 G instructions alone, 15 s of the 24 s the examples take in the quick run) | Not started. A reading with counts, in `scratchpad/costs/tagged.md`; a fix under about 150 lines that changes no answer lands with it | the document says what repeats, with its count, and the rows that follow with their sizes |
+| K.1: `examples/tagged.lus` read to where its cost goes (332.6 G instructions alone, 15 s of the 24 s the examples take in the quick run) | Done: `scratchpad/costs/tagged.md`, and `94396fdea`, 7 lines in, 2 out: a decided term of the block in work is not read again where a quote writes it back (106,701 reads of 77 terms). `tagged.lus` 332.2 G to 189.3 G; the quick run 1,147.2 G to 936.3 G | the document says what repeats, with its count, and the rows that follow with their sizes |
+| K.2: a closed term whose walk began lambdas and captured nothing keeps its type (`scratchpad/costs/tagged.md`, 2): of 1,834 runs of the rule of `decided` in `tagged.lus`, 1,289 are refused the memo of types for a lambda begun inside the goal | Not started. 30 to 60 lines in `luminus_rules_use_count` and `finished/walk.rs`, and a program beside `judgments/hole_in_a_lambda` | `tagged.lus` from 189.3 G to about 57 G, the quick run from 936.3 G to about 780 G; the whole run and the closing run say what they say now |
+| K.3: a decided term of the block is one object: written back as the term its rule made, or held once as a member mentioned by name (Lean's `mkAuxLemma`) | Not started. A design first, then 100 to 250 lines in `quote.rs` and `luminus_terms` | the runs of the rule of `decided` in `tagged.lus` equal its distinct goals (1,834 runs of 415 terms now) |
+| K.4: `library/stream.lus` and `constants/key_copy_of_a_library_call.lus` read to what repeats: not the cause of `tagged.lus`; 54% and 56% of their samples are the rules with a condition, each condition a search of its own with case splits | Not started. A reading, with a probe of the conditions asked by shape | a document with counts asked and distinct, and the rows that follow |
 
 ## What the compiler still gets wrong
 
