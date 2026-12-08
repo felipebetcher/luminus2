@@ -79,7 +79,12 @@ whose hypotheses contradict still gives a value of its type
 **Cases.** A goal that waits on a `match` stuck on a variable `s` of a `type`
 is decided by cases: the `match` on `s`, one branch per constructor the
 unification of [`match`](syntax.md#match) leaves, where the goal and the
-hypotheses that wait on `s` reduce. An equality is split as a refutation is:
+hypotheses that wait on `s` reduce. A hypothesis that waits on such a
+`match` gives the cases as the goal does, whether it is a parameter the goal
+opens (**Under parameters**) or one of the scope: with `h: phase(x) ==
+.Held`, where no case of `phase` gives `.Held`, the goal `Empty` waits on
+nothing and is decided by the cases of what `phase(x)` waits on, each of
+which refutes `h`. An equality is split as a refutation is:
 `Equal(next(next(next(c))), c)` over three colours holds in each case. A goal
 that waits on a `match` stuck on a value `e` that is no variable, as a call or
 a field of one, takes `e` over by a new variable:
