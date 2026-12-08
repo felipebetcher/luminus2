@@ -25,6 +25,7 @@ use crate::moves::content_taken;
 use crate::moves::frozen::thawed;
 use crate::moves::held_local;
 use crate::moves::joined;
+use crate::moves::mend::Mended;
 use crate::moves::mend::asked_content;
 use crate::moves::mend::mended_at;
 use crate::moves::mend::viewed::into_view;
@@ -186,14 +187,26 @@ pub(crate) fn by_address(
     } else if moves
         && let Some(position) = asked.roles.content
         && let target = luminus_checker_asking::addresses::read(&mut check.asking(), address)?
-        && let Some(mended) = mended_at(
+        && let mend = mended_at(
             check,
             node,
             (Some(asked.arguments[position]), &asked.head),
             &target,
         )?
+        && !matches!(mend, Mended::NoShell)
     {
-        same.push((mended, None, true));
+        match mend {
+            Mended::Token(mended) => same.push((mended, None, true)),
+            // The pieces placed do not cover what is asked: a token
+            // neither proved the same nor apart is then in doubt
+            // (`language/tokens.md`, The address).
+            Mended::Uncovered | Mended::NoShell => {
+                return Err(match doubt.why {
+                    Some(why) => in_doubt(check.checker(), node, why),
+                    None => missing(&mut check.asking(), node, None, None),
+                });
+            }
+        }
     } else if moves
         && let Some([of, ..]) = check.typing().access_parts(type_)?
         && let Some(back) = crate::moves::reinterpreted::mended(check, node, (asked, at), of)?

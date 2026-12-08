@@ -15,12 +15,8 @@ programs below, which no test holds.
 only the error is known. A size counts the files and the lines a fix
 would touch, a guess from the reading, not a fix tried.
 
-One program below is accepted where the text refuses it, A1, and it is
-right at run time: the text has no proof for it.
-
 | # | What | Today | Cause | Size | Difficulty | Matters for |
 |---|---|---|---|---|---|---|
-| A1 | A mend beside a token neither proved the same nor apart | accepted, as the text now says (tokens.md, The address) | read: `address.rs`, `by_address` reports a doubt only where nothing answers | a test | the text decided; the program of the entry is owed as a test | neither |
 | B19 | A loop given as an argument of a call | LUS9003, "the checker gave a rule a part walked in another place" | not read | unknown | needs reading | neither |
 | B20 | A loop bound with no type inside a block or a loop, its type fixed by what follows | LUS9003 at `decision.rs:407` in a block; LUS4018 in a loop | not read | unknown | needs reading | neither |
 | B21 | A hole of an erased binder decided in a build, the call under a `match` whose branches act | LUS4021 at the `match` around it | probed: the fault is said where the solution of the hole is written back (`solve_written`), at a call that looks (`call.rs`, `Function::ends`); `luminus check` accepts it | unknown | needs reading | neither; six meetings of a test written with the hole |
@@ -49,32 +45,6 @@ right at run time: the text has no proof for it.
 | G1 | The marks of an attempt still written by hand | no program fails | read | unknown | needs a design | neither |
 | G2 | The layers of the rules after the ports | no program fails | read | unknown | needs a design | neither |
 | G3 | What an order of the work still reaches | no program fails | read | unknown | needs a design | a cache: an answer read "no" of an unknown |
-
-## Accepted where the text refuses
-
-### A1. A mend beside a token neither proved the same nor apart
-
-Accepted, and the text now says so (tokens.md, The address): pieces
-proved in their places that cover what is asked are mended whatever is
-known of the others. `by_address` (`address.rs`) keeps the doubt and
-reports it only where nothing answers; here the pieces of `record`
-answer, and `data`, at an address of a parameter of another type, is
-neither proved the same nor apart. The program is owed as a test, and
-beside it one where the pieces do not cover what is asked, LUS4008.
-
-```
-(Pointer, Access) = std.memory;
-Pair = type { (first: u64, second: u64) };
-external keep: function (pair: Pointer(Pair), places: ghost Pair = _, record: Access(pair, places) = _) -> (record: Access(pair, places));
-step = function (n: Natural, pair: Pointer(Pair), places: ghost Pair, record: Access(pair, places),
-    bytes: Pointer(Array(u8, n)), cells: ghost Array(u8, n), data: Access(bytes, cells))
-    -> (record: Access(pair, _) = _, data) {
-    first = pair.first;
-    mutable pair.first = first;
-    keep(pair = pair);                                    // accepted
-    (data)
-};
-```
 
 ## Refused where the text accepts
 

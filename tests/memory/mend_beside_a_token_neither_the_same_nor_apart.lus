@@ -1,0 +1,29 @@
+//~ RULE tokens.md#the-search-for-tokens/the-address
+// tokens.md, The address: pieces proved in their places that cover what
+// is asked are mended whatever is known of the others. `data`, at an
+// address of a parameter of another type, is neither proved the same as
+// `pair` nor apart from it; the pieces of `record` cover `pair`, so `keep`
+// takes the record mended.
+(Pointer, Access) = std.memory;
+Pair = type { (first: u64, second: u64) };
+external keep: function (pair: Pointer(Pair), places: ghost Pair = _, record: Access(pair, places) = _) -> (record: Access(pair, places));
+external give: function (at: Pointer(u64), v: ghost u64 = _, cell: Access(at, v) = _) -> Unit;
+covered = function (n: Natural, pair: Pointer(Pair), places: ghost Pair, record: Access(pair, places),
+    bytes: Pointer(Array(u8, n)), cells: ghost Array(u8, n), data: Access(bytes, cells))
+    -> (record: Access(pair, _) = _, data) {
+    first = pair.first;
+    mutable pair.first = first;
+    keep(pair = pair);
+    (data)
+};
+// Where the pieces do not cover what is asked, the cell of `second` given
+// away, the token neither proved the same nor apart is in doubt.
+uncovered = function (n: Natural, pair: Pointer(Pair), places: ghost Pair, record: Access(pair, places),
+    bytes: Pointer(Array(u8, n)), cells: ghost Array(u8, n), data: Access(bytes, cells))
+    -> (data) {
+    first = pair.first;
+    mutable pair.first = first;
+    give(at = pair.second.pointer);
+    keep(pair = pair); //~ ERROR LUS4008
+    (data)
+};

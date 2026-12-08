@@ -57,6 +57,7 @@ use crate::moves::forgotten;
 use crate::moves::held_local;
 use crate::moves::holds_free;
 use crate::moves::instance_of;
+use crate::moves::mend::Mended;
 use crate::moves::mend::mended_at;
 use crate::moves::moved_through;
 use crate::moves::pointed;
@@ -359,8 +360,10 @@ fn windows_mended(
         if seen {
             continue;
         }
-        if let Some(mended) = mended_at(check, node, (None, former), &window)? {
-            pieces.push(mended);
+        match mended_at(check, node, (None, former), &window)? {
+            Mended::Token(mended) => pieces.push(mended),
+            Mended::NoShell => {}
+            Mended::Uncovered => return Err(missing(&mut check.asking(), node, None, None)),
         }
         windows.push(window);
     }

@@ -46,14 +46,25 @@ use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
 use luminus_rules::{Local, Value};
 
+/// What a mend at an address gives (`mended_at`).
+pub(crate) enum Mended {
+    /// The token mended.
+    Token(Held),
+    /// No shell of the former asked is at the address.
+    NoShell,
+    /// A shell is there, and a piece of a cell is in no token in scope.
+    Uncovered,
+}
+
 /// The token of the former `former` at an address mended from the
 /// pieces of its cut, where its shell is in scope, of a family of that
 /// former: each piece is found at its own address, itself mended where
 /// its own shell is there, and the content is the one asked, the shell's
 /// where each piece holds what the shell's content has, or the record of
 /// what the pieces hold, at what a content asked open in part fixes of
-/// it (`language/memory.md`, The mend). None where no such shell is at
-/// the address.
+/// it (`language/memory.md`, The mend). `NoShell` where no such shell is
+/// at the address, and `Uncovered` where a piece of a cell is in no token
+/// in scope: the pieces placed do not cover what is asked.
 // tidy(bounded): one level for each field of a record held in place in a cell, mended from the
 // pieces of its cut: the nesting of the cell type as written
 pub(crate) fn mended_at(
@@ -61,9 +72,9 @@ pub(crate) fn mended_at(
     node: Node,
     (asked, former): (Option<Value>, &Head),
     target: &luminus_checker_asking::addresses::Address,
-) -> Stopping<Option<Held>> {
+) -> Stopping<Mended> {
     let Some(head) = role_head(&mut check.checker.members, Role::Shell) else {
-        return Ok(None);
+        return Ok(Mended::NoShell);
     };
     let (live, _) = at_class(check, (&head, None), target.root)?;
     let mut shell = None;
@@ -93,7 +104,7 @@ pub(crate) fn mended_at(
         }
     }
     let Some(shell) = shell else {
-        return Ok(None);
+        return Ok(Mended::NoShell);
     };
     // A content asked open in part is no content asked: it chooses
     // nothing, and the record is built at the value it asks.
@@ -112,7 +123,7 @@ pub(crate) fn mended_at(
     let Some([of, at, held_content, part, taken, kept, family]) =
         check.typing().shell_parts(shell.type_)?
     else {
-        return Ok(None);
+        return Ok(Mended::NoShell);
     };
     let token_type = crate::moves::mend::pieces::family_at(
         &mut check.asking(),
@@ -175,7 +186,7 @@ pub(crate) fn mended_at(
                     .steps
                     .push(luminus_checker_asking::addresses::Step::Field(field));
                 let Some(held) = piece_at(check, node, &below, (Some(family), former))? else {
-                    return Err(missing(&mut check.asking(), node, None, None));
+                    return Ok(Mended::Uncovered);
                 };
                 let Some([_, _, content, _]) = check.typing().family_parts(family, held.type_)?
                 else {
@@ -460,7 +471,7 @@ pub(crate) fn mended_at(
             _ => Err(missing(&mut check.asking(), node, None, None)),
         }
     })?;
-    Ok(Some(mended))
+    Ok(Mended::Token(mended))
 }
 
 /// The token in scope that answers the type of a `tracked` field as a
@@ -578,7 +589,10 @@ pub(crate) fn piece_at(
     if let Some(back) = viewed_back(check, node, target)? {
         return Ok(Some(back));
     }
-    mended_at(check, node, (None, former), target)
+    Ok(match mended_at(check, node, (None, former), target)? {
+        Mended::Token(held) => Some(held),
+        Mended::NoShell | Mended::Uncovered => None,
+    })
 }
 
 /// The content a request fixes, where it fixes one.
