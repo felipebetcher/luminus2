@@ -31,12 +31,22 @@
 //! the modules bare in every file and the modules of roles in the order
 //! of their names, then each wave in the order its paths were written.
 //!
-//! Time: O(the bytes of the files loaded) over the threads, O(the bytes
-//! of the files under `std`) to find the modules of roles, and O(1)
-//! expected for each step of each path written. Space: the trees.
+//! A file a root holds is parsed once in a process, whatever runs reach
+//! it: its tree and its lines are kept by its text (`parsed`), and a
+//! later run with the same text takes them, with each statement reduced
+//! as the first run left it. A tree is made from its text alone, so a
+//! file taken is the file parsed. The files of no root, the programs of
+//! their runs, are parsed by each run and not kept.
+//!
+//! Time: O(the bytes of the files loaded) over the threads, each file a
+//! root holds parsed once a process, O(the bytes of the files under
+//! `std`) to find the modules of roles, and O(1) expected for each step
+//! of each path written. Space: the trees, and in the process each tree
+//! of a text a root held.
 
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 use luminus_abstract_syntax::{ReducedFile, Statement};
 use luminus_diagnostics::{Code, Diagnostic, File, Location, Message, Source, Value};
@@ -78,8 +88,8 @@ struct SourceFile {
     /// Where the file system holds it: none for the module the compiler
     /// writes and for a file given as a text alone.
     real: Option<PathBuf>,
-    file: ReducedFile,
-    lines: Lines,
+    file: Arc<ReducedFile>,
+    lines: Arc<Lines>,
     /// The name of its module: its path from the deepest root that holds
     /// it, or the path it was named by.
     module: String,
@@ -227,7 +237,7 @@ impl Sources {
                 let shown = library.shown.join(&file);
                 let text = read_text(texts, &shown, &real)?;
                 let shown = shown.to_string_lossy().into_owned();
-                let read = SourceFile::new(shown, format!("{LIBRARY}.{name}"), text)?;
+                let read = SourceFile::new(shown, format!("{LIBRARY}.{name}"), text, Kept::Yes)?;
                 for statement in whole_statements(&read.file) {
                     for name in luminus_names::exported(statement) {
                         bare_names.insert(statement.text(name).to_owned());
@@ -325,7 +335,7 @@ impl Sources {
                             continue;
                         }
                         let shown = shown.to_string_lossy().into_owned();
-                        let read = SourceFile::new(shown, module.clone(), text)?;
+                        let read = SourceFile::new(shown, module.clone(), text, Kept::Yes)?;
                         let declares =
                             !roles_declared(&read.file.statements().collect::<Vec<_>>()).is_empty();
                         if declares && !loader.numbers.contains_key(&real) {
@@ -416,7 +426,7 @@ impl Sources {
         let files = texts
             .into_iter()
             .map(|(path, text)| {
-                let mut file = SourceFile::new(path.clone(), path, text)?;
+                let mut file = SourceFile::new(path.clone(), path, text, Kept::No)?;
                 file.named = true;
                 Ok(file)
             })
@@ -608,11 +618,47 @@ impl luminus_diagnostics::Sources for Sources {
     }
 }
 
+/// Whether a file's tree is kept for the runs after its own: a file a
+/// root holds is, the program of a run is not.
+#[derive(Clone, Copy)]
+enum Kept {
+    Yes,
+    No,
+}
+
+/// A text parsed: its tree and its lines, or that it is too long.
+type Parsed = Option<(Arc<ReducedFile>, Arc<Lines>)>;
+
+/// Each text of a file a root held that a run of the process parsed,
+/// with what it parsed to. A run that asks for a text another run is
+/// parsing waits for it. O(1) expected to find a text, past hashing it.
+static PARSED: LazyLock<Mutex<Map<String, Arc<OnceLock<Parsed>>>>> =
+    LazyLock::new(|| Mutex::new(Map::default()));
+
+/// The tree and the lines of a text. O(its bytes).
+fn parse(text: String) -> Parsed {
+    let lines = Lines::new(&text);
+    let file = ReducedFile::parse(text).ok()?;
+    Some((Arc::new(file), Arc::new(lines)))
+}
+
 impl SourceFile {
-    fn new(path: String, module: String, text: String) -> Result<Self, ReadError> {
-        let lines = Lines::new(&text);
-        match ReducedFile::parse(text) {
-            Ok(file) => Ok(Self {
+    fn new(path: String, module: String, text: String, kept: Kept) -> Result<Self, ReadError> {
+        let parsed = match kept {
+            Kept::No => parse(text),
+            Kept::Yes => {
+                let cell = {
+                    let mut parsed = PARSED.lock().expect("no text is parsed under the lock");
+                    match parsed.get(&text) {
+                        Some(cell) => Arc::clone(cell),
+                        None => Arc::clone(parsed.entry(text.clone()).or_default()),
+                    }
+                };
+                cell.get_or_init(|| parse(text)).clone()
+            }
+        };
+        match parsed {
+            Some((file, lines)) => Ok(Self {
                 path,
                 real: None,
                 file,
@@ -622,7 +668,7 @@ impl SourceFile {
                 root_module: false,
                 edges: Vec::new(),
             }),
-            Err(_) => Err(ReadError::TooLong { path }),
+            None => Err(ReadError::TooLong { path }),
         }
     }
 }
@@ -736,12 +782,19 @@ impl Loader<'_> {
     /// The name of the module a file is: its path from the deepest root
     /// whose directory holds it, or the path it is shown by.
     fn module(&self, wanted: &Wanted) -> String {
+        self.under_root(wanted)
+            .unwrap_or_else(|| wanted.shown.to_string_lossy().into_owned())
+    }
+
+    /// The name of the module of a file a root holds: its path from the
+    /// deepest root that holds it. None for a file no root holds.
+    fn under_root(&self, wanted: &Wanted) -> Option<String> {
         let deepest = self
             .roots
             .iter()
             .filter(|root| wanted.real.starts_with(&root.directory))
             .max_by_key(|root| root.directory.components().count());
-        let under = deepest.and_then(|root| {
+        deepest.and_then(|root| {
             let inside = wanted.real.strip_prefix(&root.directory).ok()?;
             let inside = inside.with_extension("");
             let mut name = root.name.clone();
@@ -750,8 +803,7 @@ impl Loader<'_> {
                 name.push_str(&step.as_os_str().to_string_lossy());
             }
             Some(name)
-        });
-        under.unwrap_or_else(|| wanted.shown.to_string_lossy().into_owned())
+        })
     }
 
     /// Reads, parses and scans the files of the wave on every thread,
@@ -759,14 +811,20 @@ impl Loader<'_> {
     fn load_wave(&mut self) -> Result<(), ReadError> {
         let wave = std::mem::take(&mut self.wave);
         let names: Set<&str> = self.roots.iter().map(|root| root.name.as_str()).collect();
-        let modules: Vec<String> = wave.iter().map(|wanted| self.module(wanted)).collect();
+        let modules: Vec<(String, Kept)> = wave
+            .iter()
+            .map(|wanted| match self.under_root(wanted) {
+                Some(module) => (module, Kept::Yes),
+                None => (wanted.shown.to_string_lossy().into_owned(), Kept::No),
+            })
+            .collect();
         let (texts, target) = (self.texts, self.target);
         let ready: Vec<std::sync::Mutex<Option<SourceFile>>> = wave
             .iter()
             .map(|wanted| std::sync::Mutex::new(self.ready.remove(&wanted.real)))
             .collect();
         let items: Vec<_> = wave.iter().zip(&modules).zip(&ready).collect();
-        let read = in_parallel(&items, self.threads, |((wanted, module), ready)| {
+        let read = in_parallel(&items, self.threads, |((wanted, (module, kept)), ready)| {
             let read = ready.lock().expect("each file is read once").take();
             let mut file = match read {
                 Some(file) => file,
@@ -777,7 +835,7 @@ impl Loader<'_> {
                         read_text(texts, &wanted.shown, &wanted.real)?
                     };
                     let shown = wanted.shown.to_string_lossy().into_owned();
-                    SourceFile::new(shown, (*module).clone(), text)?
+                    SourceFile::new(shown, module.clone(), text, *kept)?
                 }
             };
             file.real = (!wanted.written).then(|| wanted.real.clone());
