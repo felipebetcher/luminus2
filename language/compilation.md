@@ -65,17 +65,23 @@ checker ([Constants and keys](values.md#constants-and-keys)).
   `ghost` leave, each read by
   [Decided arithmetic](proofs.md#decided-arithmetic) as a comparison of the
   number of `f` with a closed number (`f != 0`, `natural(f) < 200`, `f == c`,
-  or a definition the arithmetic reads to one), read at the `Type` arguments
-  and the keys of its type, every other argument unknown: a fact counts where
+  or a definition the arithmetic reads to one), read as the declaration of
+  its type writes it, at the `Type` arguments and the keys of that type and
+  at the fields beside `f`, every other argument unknown: a fact counts where
   the arithmetic, given it as its one hypothesis, bounds the number of `f` by
   closed numbers, whatever the fact is written as; a fact that relates two
-  fields bounds neither. A value has one layout in every copy that holds it,
-  and a copy is made for the `Type` arguments and the keys alone
-  ([Instances](#instances)), so an argument that is erased bounds nothing,
-  closed or not where the type is written: `index < length(items)` of a
-  ghost `items` leaves no niche, `natural(index) < 200` leaves one at every
-  instance, and `natural(index) < n` of a key `n` leaves one at the copy of
-  each `n`. Where they leave
+  fields bounds neither. A type has one layout in every copy that holds it
+  and under every equation a proof gives, and a copy is made for the `Type`
+  arguments and the keys alone ([Instances](#instances)), so a value written
+  in a type that is neither of them bounds nothing, closed or not where the
+  type is written. `type { (index: u64, small: natural(index) < 200) }`
+  leaves a niche wherever it is held, and a type of a key `n` whose fact is
+  `natural(index) < n` leaves one at the copy of each `n`. `index <
+  length(items)` of an `items` that is no key leaves none, and neither does
+  a fact written in a tuple type, as `(index: u64, small: natural(index) <
+  200)`, which a proof of `n == 200` makes the tuple written with `n`: a
+  tuple takes a niche from a field of a declared type, or from a declared
+  type handed its field that bounds it. Where they leave
   values in more than one run, it is the least range that may wrap and
   holds them all, which leaves out the longest run of values left out, the
   lowest of equals; where they leave none, every value. Of any other
