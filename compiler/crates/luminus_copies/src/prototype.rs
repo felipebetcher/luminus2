@@ -9,6 +9,15 @@
 
 use crate::CType;
 
+/// A prototype with the binder each parameter is, by its place among the
+/// binders of the function type: which argument of a call each operand
+/// of the C call is.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Crossing {
+    pub prototype: Prototype,
+    pub binders: Vec<u32>,
+}
+
 /// The C type of a declared function that runs.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct Prototype {

@@ -28,7 +28,7 @@ use super::primitives::copy_primitive;
 use super::writing::{Placed, Waiting, Work, Writing};
 use super::{CaseWalked, CopyFails, Crossed, Part, Sequence, Stands, Statement};
 use crate::value::{ListItems, LiteralNode};
-use luminus_copies::{Callee, List, Node, Prototype};
+use luminus_copies::{Callee, Crossing, List, Node};
 use luminus_rules_block_in_work::layer::HoldsWork;
 use luminus_rules_conversion::checked::{Builds, ComputedArgument};
 use luminus_rules_conversion::known::InHand;
@@ -1065,13 +1065,13 @@ impl<'s> Check<'s> {
             }
             Some(Declaration::External { variadic, .. }) => {
                 let given: Vec<_> = values.iter().copied().map(Some).collect();
-                let (fails, prototype) =
+                let (fails, crossing) =
                     self.crossed_at(layout, mention, &given, variadic, crossed)?;
                 if fails.is_none()
                     && let (Some(writing), Some(node), true) = (writing, fills, whole)
                 {
                     let callee =
-                        self.declared_callee((layout, writing), (mention, &given), prototype)?;
+                        self.declared_callee((layout, writing), (mention, &given), crossing)?;
                     let arguments = writing.copies.list(&nodes);
                     writing.copies.write(node, Node::Call { callee, arguments });
                 }
@@ -1176,7 +1176,7 @@ impl<'s> Check<'s> {
         values: &[Option<Value>],
         variadic: Option<u32>,
         crossed: &mut Vec<Crossed>,
-    ) -> Result<(Option<CopyFails>, Option<Prototype>), Refusal> {
+    ) -> Result<(Option<CopyFails>, Option<Crossing>), Refusal> {
         let type_ = self.machine.declared_type(&self.writer, mention)?;
         let Some(closure) = self.converting().settled_head(type_)?.function_type() else {
             return Ok((None, None));
@@ -1212,13 +1212,12 @@ impl<'s> Check<'s> {
         let layout = self.machine.member_at(&self.writer, call)?;
         let crossing = self.crossing(layout, type_, variadic, Some(values))?;
         let global = mention.global();
-        let prototype = crossing.map(|crossing| crossing.prototype);
         crossed.push(Crossed {
             block: self.machine.block_of(global).cloned(),
             member: global.member(),
-            prototype: prototype.clone(),
+            prototype: crossing.as_ref().map(|crossing| crossing.prototype.clone()),
         });
-        Ok((None, prototype))
+        Ok((None, crossing))
     }
 
     /// Writes a value the checker computed at `node`, as the nodes of its
@@ -1433,13 +1432,13 @@ impl<'s> Check<'s> {
                 Ok(Some(Callee::Copy(id)))
             }
             Some(Declaration::External { variadic, .. }) => {
-                let (_, prototype) =
+                let (_, crossing) =
                     self.crossed_at(layout, copy.mention, &copy.values, variadic, crossed)?;
                 let values = (copy.mention, &copy.values[..]);
                 Ok(Some(self.declared_callee(
                     (layout, writing),
                     values,
-                    prototype,
+                    crossing,
                 )?))
             }
             _ => Ok(None),
@@ -1492,8 +1491,8 @@ impl<'s> Check<'s> {
             self.converting().give(&mut telescope, argument)?;
         }
         let given: Vec<_> = arguments.iter().copied().map(Some).collect();
-        let (_, prototype) = self.crossed_at(layout, mention, &given, variadic, crossed)?;
-        let callee = self.declared_callee((layout, writing), (mention, &given), prototype)?;
+        let (_, crossing) = self.crossed_at(layout, mention, &given, variadic, crossed)?;
+        let callee = self.declared_callee((layout, writing), (mention, &given), crossing)?;
         Ok(Some((callee, runs)))
     }
 }

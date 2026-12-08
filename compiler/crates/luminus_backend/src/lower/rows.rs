@@ -157,16 +157,26 @@ fn ok_field(prototype: &Prototype) -> Option<&CType> {
 }
 
 /// The value of a key of an instruction, which the checker computed: a
-/// constructor of no field, or a number.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// constructor of no field, a number, or an array of numbers, as the
+/// indices of a shuffle.
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub(super) enum Key {
     Constructor(u32),
     Number(u64),
+    Numbers(Vec<u64>),
 }
 
-/// The value of the key a node is, none where it is neither.
+/// The value of the key a node is, none where it is none of those.
 pub(super) fn key(copies: &Copies, node: Id<Node>) -> Option<Key> {
     let read = copies.read(node);
+    if let Node::Items(items) = read {
+        return copies
+            .items(items)
+            .iter()
+            .map(|&item| number(copies, item))
+            .collect::<Option<Vec<u64>>>()
+            .map(Key::Numbers);
+    }
     if let Node::Constructed {
         constructor,
         fields,
@@ -175,17 +185,22 @@ pub(super) fn key(copies: &Copies, node: Id<Node>) -> Option<Key> {
     {
         return Some(Key::Constructor(constructor));
     }
+    number(copies, node).map(Key::Number)
+}
+
+/// The number a node is, where it is a number that fits 64 bits.
+fn number(copies: &Copies, node: Id<Node>) -> Option<u64> {
     let Node::Number {
         negative: false,
         magnitude,
-    } = read
+    } = copies.read(node)
     else {
         return None;
     };
     match *copies.words(magnitude) {
-        [] => Some(Key::Number(0)),
-        [low] => Some(Key::Number(u64::from(low))),
-        [low, high] => Some(Key::Number(u64::from(low) | (u64::from(high) << 32))),
+        [] => Some(0),
+        [low] => Some(u64::from(low)),
+        [low, high] => Some(u64::from(low) | (u64::from(high) << 32)),
         _ => None,
     }
 }
@@ -214,7 +229,7 @@ const UPDATES: [Update; 5] = [
 fn keyed<T: Copy>(table: &[T], key: Option<&Key>) -> Option<T> {
     match key? {
         Key::Constructor(number) => table.get(*number as usize).copied(),
-        Key::Number(_) => None,
+        Key::Number(_) | Key::Numbers(_) => None,
     }
 }
 
@@ -645,6 +660,18 @@ pub(super) fn instruction(
             vec![writer.splat(one(0)?, lanes)]
         }
         (Row::Extract, Some(_)) => vec![writer.extract(one(0)?, one(1)?)],
+        // The indices, the last key, are the mask (`simd.lus`, Shuffles).
+        (Row::Shuffle, _) => {
+            let Some(Key::Numbers(indices)) = keys.last() else {
+                return Err(fault);
+            };
+            let mask = indices
+                .iter()
+                .map(|&index| u32::try_from(index))
+                .collect::<Result<Vec<u32>, _>>()
+                .map_err(|_| fault)?;
+            vec![writer.shuffle((one(0)?, one(1)?), &mask)]
+        }
         (Row::Insert, Some(_)) => vec![writer.insert(one(0)?, one(2)?, one(1)?)],
         (Row::DecideLess, Some((signed, _))) => {
             return compared(writer, Comparison::Less { signed });
@@ -739,39 +766,19 @@ pub(super) fn instruction(
     Ok(Given::Leaves(leaves))
 }
 
-/// The operands of a call of an instruction, which are the parameters
-/// of its prototype, and the value of each of its keys. A key is a
-/// constant of the instruction and no operand; the prototype holds the
-/// binders with bytes, so where no key has bytes the operands are the
-/// arguments in the program that are no key, and where every key has
-/// them, every argument in the program.
-pub(super) fn placed(
+/// The value of each key of a call of an instruction, by its place among
+/// the arguments: a constant of the instruction.
+pub(super) fn key_values(
     copies: &Copies,
     arguments: &[Id<Node>],
     keys: &[u32],
-    parameters: usize,
-) -> Result<(Vec<Id<Node>>, Vec<Key>), Form> {
-    let mut operands = Vec::with_capacity(parameters);
-    let mut keyed = Vec::with_capacity(keys.len());
-    let mut values = Vec::with_capacity(keys.len());
-    for (place, &argument) in arguments.iter().enumerate() {
-        if keys.iter().any(|&key| key as usize == place) {
-            keyed.push(argument);
-            values.push(key(copies, argument).ok_or(Form::KeyUnread)?);
-        } else if copies.read(argument) != Node::Erased {
-            operands.push(argument);
-        }
-    }
-    if operands.len() + keyed.len() == parameters && !keyed.is_empty() {
-        operands = arguments
-            .iter()
-            .copied()
-            .filter(|&argument| copies.read(argument) != Node::Erased)
-            .collect();
-    }
-    match operands.len().cmp(&parameters) {
-        std::cmp::Ordering::Equal => Ok((operands, values)),
-        std::cmp::Ordering::Less => Err(Form::KeyWithBytes),
-        std::cmp::Ordering::Greater => Err(Form::ArgumentsUnpaired),
-    }
+) -> Result<Vec<Key>, Form> {
+    keys.iter()
+        .map(|&place| {
+            arguments
+                .get(place as usize)
+                .and_then(|&argument| key(copies, argument))
+                .ok_or(Form::KeyUnread)
+        })
+        .collect()
 }

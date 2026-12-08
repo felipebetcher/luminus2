@@ -129,6 +129,7 @@ pub enum Row {
     /// The operations of `simd.lus` that no operation of an integer
     /// plays lane by lane.
     Splat,
+    Shuffle,
     Extract,
     Insert,
     LanesLess,

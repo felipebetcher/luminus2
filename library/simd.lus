@@ -261,7 +261,7 @@ public indices_below = function (cells: List(Content(u32)), bound: Natural) -> B
 // Lane `i` of the result is the lane that index `i` names. The result has
 // `count(out)` lanes, as many as the indices, and the count of `a` and `b`
 // where the call does not name `out`.
-#[operation_on_values]
+#[role(shuffle), operation_on_values]
 public external shuffle: function (
     sign: constant Sign = _,
     width: constant Width = _,

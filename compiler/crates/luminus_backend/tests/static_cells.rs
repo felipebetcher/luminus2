@@ -256,7 +256,7 @@ fn each_static_cell_holds_the_bytes_c_gives_its_value() {
         let constant = written.typed(
             row(Row::ConstantAddress),
             None,
-            &[1],
+            (&[], &[1]),
             &[TypeArgument {
                 binder: 0,
                 layout: Some(check.layout),
@@ -290,7 +290,7 @@ fn each_static_cell_holds_the_bytes_c_gives_its_value() {
             None,
             None,
         )),
-        &[],
+        (&[0, 1], &[]),
         &[TypeArgument {
             binder: 0,
             layout: Some(word),

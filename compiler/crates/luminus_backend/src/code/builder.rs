@@ -33,8 +33,8 @@
 use crate::code::declarations::{Convention, Data, Function, Symbol};
 use crate::code::function::{
     Binary, Block, Body, Cases, Comparison, End, Float, FloatClass, FloatComparison, Instruction,
-    NoWrap, Operands, Operation, Order, Overflow, Reduction, Target, Unary, Update, Value, Values,
-    Wide,
+    Mask, NoWrap, Operands, Operation, Order, Overflow, Reduction, Target, Unary, Update, Value,
+    Values, Wide,
 };
 use crate::code::program::Program;
 use crate::code::types::{MachineType, Precision, Width};
@@ -84,6 +84,7 @@ pub struct FunctionBuilder<'program> {
     values: Table<Value>,
     operands: Vec<Id<Value>>,
     cases: Vec<(u64, Id<Block>)>,
+    masks: Vec<u32>,
     /// The block open or set aside, until its end is written.
     open: Option<Id<Block>>,
 }
@@ -119,6 +120,7 @@ impl<'program> FunctionBuilder<'program> {
             values: Table::new(),
             operands: Vec::new(),
             cases: Vec::new(),
+            masks: Vec::new(),
             open: None,
         };
         let entry = builder.reserve(&parameters, None);
@@ -230,6 +232,7 @@ impl<'program> FunctionBuilder<'program> {
             values: self.values,
             operands: self.operands,
             cases: self.cases,
+            masks: self.masks,
         })
     }
 }
@@ -487,6 +490,34 @@ impl BlockWriter<'_, '_> {
             | MachineType::Condition => MachineType::Condition,
         };
         self.one(Operation::Splat { operand, lanes }, result)
+    }
+
+    /// The lanes of two vectors of one type the mask names, in its order
+    /// (`Operation::Shuffle`).
+    pub(crate) fn shuffle(
+        &mut self,
+        (left, right): (Id<Value>, Id<Value>),
+        mask: &[u32],
+    ) -> Id<Value> {
+        let result = match self.type_of(left) {
+            MachineType::Vector { lane, .. } => MachineType::Vector {
+                lane,
+                lanes: word(mask.len()),
+            },
+            MachineType::Integer(_)
+            | MachineType::Byte
+            | MachineType::Float(_)
+            | MachineType::Address
+            | MachineType::Code
+            | MachineType::Condition => MachineType::Condition,
+        };
+        let start = word(self.builder.masks.len());
+        self.builder.masks.extend_from_slice(mask);
+        let mask = Mask {
+            start,
+            length: word(mask.len()),
+        };
+        self.one(Operation::Shuffle { left, right, mask }, result)
     }
 
     /// A lane of a vector (`Operation::Extract`).

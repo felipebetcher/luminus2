@@ -116,10 +116,11 @@ fn program() -> luminus_backend::code::Program {
     let u64 = int(8, false);
     let at = CType::Address;
     let typed = |written: &mut Written, which, parameters: Vec<CType>, result| {
+        let binders: Vec<u32> = (0..).take(parameters.len()).collect();
         written.typed(
             row(which),
             Some(Prototype::new(parameters, None, result)),
-            &[],
+            (&binders, &[]),
             &[TypeArgument {
                 binder: 0,
                 layout: Some(cell),

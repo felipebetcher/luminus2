@@ -185,6 +185,7 @@ pub(super) fn write(
         | Operation::IntegerOfFloat { .. }
         | Operation::FloatOfFloat { .. }
         | Operation::Splat { .. }
+        | Operation::Shuffle { .. }
         | Operation::Extract { .. }
         | Operation::Insert { .. }
         | Operation::Mask { .. }

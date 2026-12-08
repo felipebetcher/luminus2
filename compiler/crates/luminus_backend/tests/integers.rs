@@ -910,6 +910,8 @@ struct Lanes {
     gives_vector: bool,
     c: String,
     cases: Vec<Vec<i128>>,
+    /// The indices of a shuffle, its last key and parameter.
+    indices: Option<Vec<u32>>,
 }
 
 impl Lanes {
@@ -1024,6 +1026,7 @@ fn lanes_checks(bits: u32) -> Vec<Lanes> {
             gives_vector,
             c,
             cases: kept(cases, bits > 128),
+            indices: None,
         };
         for row in lane_wise {
             let Some(instruction) = INSTRUCTIONS.iter().find(|found| found.row == row) else {
@@ -1064,6 +1067,24 @@ fn lanes_checks(bits: u32) -> Vec<Lanes> {
             "for (int l = 0; l < N; l++) E[l] = x;".to_owned(),
             every(&lane_values, 1),
         ));
+        // Lanes of both vectors, the second's first, each once at most.
+        let mask: Vec<u32> = (0..lanes)
+            .map(|lane| (lane * 3 + lanes) % (2 * lanes))
+            .collect();
+        let named: Vec<String> = mask.iter().map(u32::to_string).collect();
+        checks.push(Lanes {
+            indices: Some(mask),
+            ..check(
+                Row::Shuffle,
+                vec![Taken::Vector; 2],
+                true,
+                format!(
+                    "V a, b; memcpy(&a, A, sizeof a); memcpy(&b, B, sizeof b); V s = __builtin_shufflevector(a, b, {}); memcpy(E, &s, sizeof E);",
+                    named.join(", ")
+                ),
+                every(&vectors, 2),
+            )
+        });
         checks.push(check(
             Row::Extract,
             vec![Taken::Vector, Taken::Index],
@@ -1234,7 +1255,7 @@ fn c_lanes(checks: &[Lanes]) -> String {
             c,
             "struct lanes_{index} {{ {result} v0; }};\n\
              void check_lanes_{index}(int32_t number{parameters}, struct lanes_{index} r) {{\n  \
-             typedef {t} T; typedef uint{bits}_t U; enum {{ W = {bits}, N = {n} }};\n  \
+             typedef {t} T; typedef {v} V; typedef uint{bits}_t U; enum {{ W = {bits}, N = {n} }};\n  \
              const T *A = table_{v}[0], *B = A, *C = A; {taken}(void)B; (void)C;\n  \
              T E[N]; T e = 0; (void)E; (void)e;\n  {{ {code} }}\n  {compare}\n  checked++;\n  \
              if (differs) {{ failed++; printf(\"row {row:?} of {v}, case %d: %lld where C gives %lld\\n\", number, {shown}); }}\n}}",
@@ -1314,11 +1335,27 @@ fn lanes_program(checks: &[Lanes], planted: Option<(Row, Row)>) -> luminus_backe
             Some((own, instead)) if own == check.row => instead,
             _ => check.row,
         };
-        let declared = written.keyed(
-            row(ran),
-            Some(Prototype::new(parameters, None, Some(result.clone()))),
-            &[0],
-        );
+        let declared = match &check.indices {
+            // The indices are a key with bytes: a parameter too.
+            Some(indices) => {
+                let mut parameters = parameters;
+                let count = u64::try_from(indices.len()).expect("few lanes");
+                parameters.push(CType::Array(Box::new(int(4, false)), count));
+                let binders: Vec<u32> = (1..).take(parameters.len()).collect();
+                let last = u32::try_from(parameters.len()).expect("few parameters");
+                written.typed(
+                    row(ran),
+                    Some(Prototype::new(parameters, None, Some(result.clone()))),
+                    (&binders, &[0, last]),
+                    &[],
+                )
+            }
+            None => written.keyed(
+                row(ran),
+                Some(Prototype::new(parameters, None, Some(result.clone()))),
+                &[0],
+            ),
+        };
         let mut checker_parameters = vec![int(4, true)];
         checker_parameters.extend(check.taken.iter().map(|kind| match kind {
             Taken::Vector => int(4, true),
@@ -1352,6 +1389,14 @@ fn lanes_program(checks: &[Lanes], planted: Option<(Row, Row)>) -> luminus_backe
                 };
                 let value = integer(&mut written, operand);
                 arguments.push(written.call(opaque, &[value]));
+            }
+            if let Some(indices) = &check.indices {
+                let items: Vec<Id<Node>> = indices
+                    .iter()
+                    .map(|&index| integer(&mut written, i128::from(index)))
+                    .collect();
+                let items = written.copies.list(&items);
+                arguments.push(written.copies.node(Node::Items(items)));
             }
             statements.push((Some(Slot(0)), written.call(declared, &arguments)));
             let mut arguments = vec![integer(&mut written, case)];

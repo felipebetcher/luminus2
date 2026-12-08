@@ -52,7 +52,7 @@ use crate::lower::image::constant;
 use crate::lower::laid::{Kind, Laid, Laids, Shaped};
 use crate::lower::memory::{self, Access, Cell};
 use crate::lower::not_lowered::{Form, NotLowered, waits};
-use crate::lower::rows::{self, placed};
+use crate::lower::rows::{self, key_values};
 use crate::lower::runs::{Runs, text_bytes};
 use crate::lower::work::{Exit, Expect, Made, Point, Scrutinee, Target, Work, leaves};
 use luminus_copies::{Callee, Copies, Copy, List, Node, Row, Slot};
@@ -913,6 +913,15 @@ impl<'a, 'program> Walk<'a, 'program> {
             .copied()
             .filter(|&argument| copies.read(argument) != Node::Erased)
             .collect();
+        // The argument each parameter of the prototype is, by its binder.
+        let operands = copies
+            .declared(declared)
+            .crossing
+            .iter()
+            .flat_map(|crossing| &crossing.binders)
+            .map(|&binder| arguments.get(binder as usize).copied())
+            .collect::<Option<Vec<Id<Node>>>>()
+            .ok_or(refused(Form::ArgumentsUnpaired));
         let mut written = None;
         let (prototype, operands) = match self.around.runs.get(declared.index()) {
             Some(Runs::Row(Row::TextAddress)) => {
@@ -955,21 +964,21 @@ impl<'a, 'program> Walk<'a, 'program> {
                     Expect::Own | Expect::Nothing => self.result_laid(prototype.result())?,
                 };
                 written = access.writes().then_some(cell.element);
+                let operands = operands?;
                 self.work.push(Work::Memory {
                     access,
                     cell,
-                    arguments: given.len(),
+                    arguments: operands.len(),
                     laid,
                     symbol: *symbol,
                 });
-                (prototype, given)
+                (prototype, operands)
             }
             Some(Runs::Instruction {
                 prototype, keys, ..
             }) => {
-                let (operands, keys) =
-                    placed(copies, arguments, keys, prototype.parameters().len())
-                        .map_err(refused)?;
+                let operands = operands?;
+                let keys = key_values(copies, arguments, keys).map_err(refused)?;
                 let laid = self.result_laid(prototype.result())?;
                 self.work.push(Work::Instruction {
                     declared: declared.index(),
@@ -985,14 +994,15 @@ impl<'a, 'program> Walk<'a, 'program> {
                 prototype,
                 kept,
             }) => {
+                let operands = operands?;
                 let laid = self.result_laid(prototype.result())?;
                 self.work.push(Work::Call {
                     symbol: *symbol,
-                    arguments: given.len(),
+                    arguments: operands.len(),
                     kept: *kept,
                     laid,
                 });
-                (prototype, given)
+                (prototype, operands)
             }
             Some(Runs::NoPrototype) => return Err(refused(Form::NoPrototype)),
             Some(Runs::NoRow) | None => return Err(refused(Form::NoRow)),

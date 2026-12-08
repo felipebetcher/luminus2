@@ -38,8 +38,8 @@
 //! for each item of a list and each slot of a frame, and the words of
 //! each number.
 
-use crate::Prototype;
 use crate::layouts::{Layout, Layouts};
+use crate::{Crossing, Prototype};
 use luminus_structures::{Id, Table};
 use luminus_terms::{Block, Member};
 use std::sync::Arc;
@@ -227,7 +227,8 @@ impl Copy {
 }
 
 /// A declared function a copy calls, at one instance: how it crosses to
-/// C, none where the layout of a part stays stuck; its keys, the binders
+/// C, its prototype and the binder each parameter is, none where the
+/// layout of a part stays stuck; its keys, the binders
 /// whose argument the checker computes (`language/values.md`, Keys), by
 /// their place among the binders, whose argument a call gives as the
 /// value of the key, which an instruction reads as one of its constants;
@@ -236,7 +237,7 @@ impl Copy {
 #[derive(Clone, Debug)]
 pub struct Declared {
     pub owner: Owner,
-    pub prototype: Option<Prototype>,
+    pub crossing: Option<Crossing>,
     pub keys: Vec<u32>,
     pub types: Vec<TypeArgument>,
 }

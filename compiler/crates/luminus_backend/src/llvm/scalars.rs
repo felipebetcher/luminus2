@@ -381,6 +381,22 @@ impl Scalars<'_> {
                     "shufflevector {vector} {one}, {vector} poison, <{lanes} x i32> zeroinitializer"
                 )
             }
+            Operation::Shuffle { left, right, mask } => {
+                let vector = type_text(self.body.machine_type(left));
+                let lanes: Vec<String> = self
+                    .body
+                    .mask(mask)
+                    .iter()
+                    .map(|place| format!("i32 {place}"))
+                    .collect();
+                format!(
+                    "shufflevector {vector} {}, {vector} {}, <{} x i32> <{}>",
+                    self.operand(left),
+                    self.operand(right),
+                    lanes.len(),
+                    lanes.join(", ")
+                )
+            }
             Operation::Extract { vector, index } => format!(
                 "extractelement {} {}, i64 {}",
                 type_text(self.body.machine_type(vector)),

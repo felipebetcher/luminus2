@@ -97,8 +97,8 @@ pub(crate) fn written(
     for index in 0..copies.declared_count() {
         let declared = copies.declared(Id::from_index(index));
         out.push_str(&format!("declared #{index} {}", name(&declared.owner)));
-        match &declared.prototype {
-            Some(prototype) => out.push_str(&format!(": {}", prototype_text(prototype))),
+        match &declared.crossing {
+            Some(crossing) => out.push_str(&format!(": {}", prototype_text(&crossing.prototype))),
             None => out.push_str(": no prototype"),
         }
         if !declared.keys.is_empty() {

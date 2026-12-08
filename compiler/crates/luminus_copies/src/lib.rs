@@ -20,4 +20,4 @@ pub use copies::{
 };
 pub use implementation::{Implementation, Row};
 pub use layouts::{FieldAt, Fields, Layout, Layouts, Machine, Records, Shape};
-pub use prototype::Prototype;
+pub use prototype::{Crossing, Prototype};

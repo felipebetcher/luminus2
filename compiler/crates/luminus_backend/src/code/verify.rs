@@ -679,6 +679,31 @@ impl Verifier<'_> {
                 )?;
                 self.results(results, &[MachineType::Vector { lane, lanes }])
             }
+            Operation::Shuffle { left, right, mask } => {
+                let (both, lane) = self.vector(left, at)?;
+                let (other, _) = self.vector(right, at)?;
+                self.check(
+                    both == other,
+                    Check::Types,
+                    "a shuffle of two vectors of two types",
+                )?;
+                let MachineType::Vector { lanes: from, .. } = both else {
+                    return Err(self.refuse(Check::Types, "a shuffle of no vector"));
+                };
+                let mask = self.body.mask(mask);
+                let lanes = u32::try_from(mask.len()).unwrap_or(0);
+                self.check(
+                    lanes >= 2 && lanes.is_power_of_two(),
+                    Check::Types,
+                    "a vector of a count of lanes that is no power of two from 2",
+                )?;
+                self.check(
+                    mask.iter().all(|&place| place < 2 * from),
+                    Check::Types,
+                    "a shuffle of a lane past its two vectors",
+                )?;
+                self.results(results, &[MachineType::Vector { lane, lanes }])
+            }
             Operation::Extract { vector, index } => {
                 let (_, lane) = self.vector(vector, at)?;
                 self.index(index, at)?;

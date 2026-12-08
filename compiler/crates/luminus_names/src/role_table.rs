@@ -778,6 +778,8 @@ roles! {
     Splat = "splat": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _, x: FixedInteger(sign, width)) -> (v: Vector(sign, width, lanes), same: _)"
         known(Known::VectorLiteral)
         row(Row::Splat),
+    Shuffle = "shuffle": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _ = _, out: constant _ = lanes, a: Vector(sign, width, lanes), b: Vector(sign, width, lanes), indices: constant _, inside: _ = _) -> (result: Vector(sign, width, out), same: _)"
+        row(Row::Shuffle),
     Insert = "insert": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _ = _, v: Vector(sign, width, lanes), i: FixedInteger(.Unsigned, .Bits64), x: FixedInteger(sign, width), inside: _ = _) -> (result: Vector(sign, width, lanes), at: lane(result, _) == _, others: ghost function (j: Natural, below: j < count(lanes), other: _) -> lane(result, j) == lane(v, j))"
         known(Known::VectorLiteral)
         row(Row::Insert),

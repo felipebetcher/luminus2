@@ -36,7 +36,9 @@
 //! the sequences waiting.
 
 use crate::value::{Frame, Value};
-use luminus_copies::{Callee, Copies, Data, Declared, Node, Owner, Prototype, Slot, TypeArgument};
+use luminus_copies::{
+    Callee, Copies, Crossing, Data, Declared, Node, Owner, Prototype, Slot, TypeArgument,
+};
 use luminus_rules_use_count::replay::compiled::Copy;
 use luminus_structures::{Id, Map};
 use luminus_terms::Term;
@@ -119,9 +121,9 @@ pub(super) struct Writing {
     declared: Vec<(Copy, Option<Term>, Id<luminus_copies::Copy>)>,
     /// Each function written in a body declared a copy, by its closure.
     functions_written: Vec<(Value, Id<luminus_copies::Copy>)>,
-    /// Each declared function, by its prototype; its member is that of
-    /// the declared function of its id.
-    functions: Vec<(Option<Prototype>, Id<Declared>)>,
+    /// Each declared function; its member is that of the declared
+    /// function of its id.
+    functions: Vec<Id<Declared>>,
     /// Each C prototype of a function value written, by its shape.
     // tidy(table): no answer: the entry each prototype has, so that equal ones are one
     prototypes: Map<Prototype, Id<Prototype>>,
@@ -159,26 +161,26 @@ impl Writing {
     pub(super) fn function(
         &mut self,
         owner: Owner,
-        prototype: Option<Prototype>,
+        crossing: Option<Crossing>,
         (keys, types): (Vec<u32>, Vec<TypeArgument>),
     ) -> Callee {
-        let found = self.functions.iter().find(|(other_prototype, id)| {
-            let declared = self.copies.declared(*id);
-            *other_prototype == prototype
+        let found = self.functions.iter().find(|&&id| {
+            let declared = self.copies.declared(id);
+            declared.crossing == crossing
                 && declared.keys == keys
                 && declared.types == types
                 && same_member(&declared.owner, &owner)
         });
-        if let Some(&(_, id)) = found {
+        if let Some(&id) = found {
             return Callee::Declared(id);
         }
         let id = self.copies.declared_function(Declared {
             owner,
-            prototype: prototype.clone(),
+            crossing,
             keys,
             types,
         });
-        self.functions.push((prototype, id));
+        self.functions.push(id);
         Callee::Declared(id)
     }
 

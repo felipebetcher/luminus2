@@ -374,7 +374,7 @@ fn program(
                         None,
                         Some(value_type()),
                     )),
-                    &[],
+                    (&[2, 5], &[]),
                     &at(check.layout),
                 ),
                 written.typed(
@@ -384,7 +384,7 @@ fn program(
                         None,
                         None,
                     )),
-                    &[],
+                    (&[2, 4, 8], &[]),
                     &at(written_layout),
                 ),
             )
@@ -397,7 +397,7 @@ fn program(
                         None,
                         Some(value_type()),
                     )),
-                    &[],
+                    (&[1], &[]),
                     &at(check.layout),
                 ),
                 written.typed(
@@ -407,7 +407,7 @@ fn program(
                         None,
                         None,
                     )),
-                    &[],
+                    (&[1, 3], &[]),
                     &at(written_layout),
                 ),
             )
@@ -559,7 +559,7 @@ fn untagged_write(held: Vec<u32>) -> Result<luminus_backend::code::Program, NotL
             None,
             None,
         )),
-        &[],
+        (&[1, 3], &[]),
         &[TypeArgument {
             binder: 0,
             layout: Some(layouts.untagged),
@@ -639,25 +639,27 @@ fn the_lanes_of_a_vector_are_loaded_and_stored_as_c_moves_their_cells() {
     let address = scalar(&mut written, Machine::Address, 8);
     let keys = [0, 1, 2];
     let loader = |written: &mut Written, which| {
-        written.keyed(
+        written.typed(
             row(which),
             Some(Prototype::new(
                 vec![CType::Address, int(8, false)],
                 None,
                 Some(CType::Record(vec![lanes.clone()])),
             )),
-            &keys,
+            (&[4, 7], &keys),
+            &[],
         )
     };
     let storer = |written: &mut Written, which| {
-        written.keyed(
+        written.typed(
             row(which),
             Some(Prototype::new(
                 vec![CType::Address, int(8, false), lanes.clone()],
                 None,
                 None,
             )),
-            &keys,
+            (&[4, 6, 7], &keys),
+            &[],
         )
     };
     let load = loader(&mut written, Row::LoadLanes);

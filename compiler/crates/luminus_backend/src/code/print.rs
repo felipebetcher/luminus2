@@ -400,6 +400,16 @@ fn write_operation(
             write_type(MachineType::Integer(to), out)
         }
         Operation::Splat { operand, lanes } => write!(out, "splat v{} to {lanes}", operand.index()),
+        Operation::Shuffle { left, right, mask } => {
+            let lanes: Vec<String> = body.mask(mask).iter().map(u32::to_string).collect();
+            write!(
+                out,
+                "shuffle v{} and v{} to [{}]",
+                left.index(),
+                right.index(),
+                lanes.join(", ")
+            )
+        }
         Operation::Extract { vector, index } => {
             write!(out, "lane v{} of v{}", index.index(), vector.index())
         }

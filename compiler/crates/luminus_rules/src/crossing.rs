@@ -43,7 +43,7 @@ use luminus_terms::{Class, Kind};
 
 use crate::admission::check::Check;
 use crate::value::{RigidNode, Value};
-use luminus_copies::{CType, Layout, Layouts, Machine, Prototype};
+use luminus_copies::{CType, Crossing, Layout, Layouts, Machine, Prototype};
 use luminus_rules_block_in_work::run::{Refusal, Wrong};
 use luminus_rules_conversion::class::Answer;
 use luminus_rules_layout::rules_only::LayoutForRules;
@@ -133,14 +133,6 @@ fn holds_vector_that_does_not_cross(c: &CType) -> bool {
         }
     }
     false
-}
-
-/// A prototype with the binder each parameter is, by its number among
-/// the binders of the function type.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Crossing {
-    pub prototype: Prototype,
-    pub binders: Vec<u32>,
 }
 
 impl<'s> Check<'s> {

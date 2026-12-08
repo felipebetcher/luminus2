@@ -5,8 +5,8 @@
 use luminus_backend::code::Program;
 use luminus_backend::lower::{NotLowered, lower};
 use luminus_copies::{
-    CType, Callee, Copies, Declared, Implementation, Layout, Node, Owner, Prototype, Row, Slot,
-    TypeArgument,
+    CType, Callee, Copies, Crossing, Declared, Implementation, Layout, Node, Owner, Prototype, Row,
+    Slot, TypeArgument,
 };
 use luminus_structures::Id;
 use luminus_terms::TermBuilder;
@@ -37,31 +37,43 @@ impl Written {
     }
 
     /// A declared function whose keys are the binders at these places,
-    /// as the walk of copies marks them.
+    /// as the walk of copies marks them, each parameter of its prototype
+    /// the next binder that is no key.
     pub(crate) fn keyed(
         &mut self,
         implementation: Option<Implementation>,
         prototype: Option<Prototype>,
         keys: &[u32],
     ) -> Id<Declared> {
-        self.typed(implementation, prototype, keys, &[])
+        let count = prototype
+            .as_ref()
+            .map_or(0, |prototype| prototype.parameters().len());
+        let parameters: Vec<u32> = (0..)
+            .filter(|binder| !keys.contains(binder))
+            .take(count)
+            .collect();
+        self.typed(implementation, prototype, (&parameters, keys), &[])
     }
 
-    /// A declared function with keys at these places and `Type`
-    /// arguments of these layouts, as the walk of copies writes an
-    /// instance.
+    /// A declared function whose prototype's parameters are the binders
+    /// at these places, with keys at those places and `Type` arguments of
+    /// these layouts, as the walk of copies writes an instance.
     pub(crate) fn typed(
         &mut self,
         implementation: Option<Implementation>,
         prototype: Option<Prototype>,
-        keys: &[u32],
+        (parameters, keys): (&[u32], &[u32]),
         types: &[TypeArgument],
     ) -> Id<Declared> {
         let owner = self.owner();
         self.implementations.push(implementation);
+        let crossing = prototype.map(|prototype| Crossing {
+            prototype,
+            binders: parameters.to_vec(),
+        });
         self.copies.declared_function(Declared {
             owner,
-            prototype,
+            crossing,
             keys: keys.to_vec(),
             types: types.to_vec(),
         })

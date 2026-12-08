@@ -42,7 +42,7 @@ pub use admission::ends::{
     Reads, StatementEnded,
 };
 pub use copies::{BuildStopped, BuildWalked, CopiesWalked, CopyFails, Crossed, Cycles, Root};
-pub use crossing::{Crossing, CrossingRefused, Place, refusals};
+pub use crossing::{CrossingRefused, Place, refusals};
 pub use declaring::{ExternalStated, ExternalWritten, WrittenRefused};
 pub use evaluate::Arm;
 pub use luminus_copies::{Copies, Prototype};

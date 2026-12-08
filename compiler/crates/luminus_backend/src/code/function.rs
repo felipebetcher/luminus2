@@ -94,6 +94,15 @@ pub(crate) struct Cases {
     pub(crate) length: u32,
 }
 
+/// The lanes a shuffle takes in the pool of masks of a function: each
+/// the place of a lane among those of its two vectors, the first's then
+/// the second's.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Mask {
+    pub(crate) start: u32,
+    pub(crate) length: u32,
+}
+
 /// How a block ends.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum End {
@@ -431,6 +440,13 @@ pub(crate) enum Operation {
     FloatOfFloat { operand: Id<Value>, to: Precision },
     /// A vector of `lanes` lanes, each the operand.
     Splat { operand: Id<Value>, lanes: u32 },
+    /// A vector of a lane for each place of the mask, the lane of the
+    /// two vectors it names, of one type; `shufflevector`.
+    Shuffle {
+        left: Id<Value>,
+        right: Id<Value>,
+        mask: Mask,
+    },
     /// The lane of a vector at an index of 64 bits below its count.
     Extract { vector: Id<Value>, index: Id<Value> },
     /// A vector with the lane at an index below its count made the value.
@@ -575,6 +591,7 @@ pub struct Body {
     pub(crate) values: Table<Value>,
     pub(crate) operands: Vec<Id<Value>>,
     pub(crate) cases: Vec<(u64, Id<Block>)>,
+    pub(crate) masks: Vec<u32>,
 }
 
 impl Body {
@@ -618,6 +635,11 @@ impl Body {
     pub(crate) fn cases(&self, cases: Cases) -> &[(u64, Id<Block>)] {
         let start = cases.start as usize;
         &self.cases[start..start + cases.length as usize]
+    }
+
+    pub(crate) fn mask(&self, mask: Mask) -> &[u32] {
+        let start = mask.start as usize;
+        &self.masks[start..start + mask.length as usize]
     }
 
     /// The blocks an end goes to.

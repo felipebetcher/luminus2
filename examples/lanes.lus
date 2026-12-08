@@ -266,7 +266,7 @@ moved = function (x: u32, y: u32) -> u64 {
     }
 };
 
-main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
     (y = y) = spread(x = 7);
     (sum = sum) = doubled(x = 3);
     unsigned: Array(u32, 2) = [6, 10];
@@ -275,7 +275,7 @@ main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
     small: Array(u8, 1) = [240];
     (result = found) = or(a = wrong(x = unsigned[0], y = unsigned[1], s = signed[0], t = wide[0], b = small[0]), b = moved(x = unsigned[1], y = unsigned[0]));
     match found == 0 {
-        .Yes { puts(text = "every operation was used"); }
+        .Yes { puts(text = "every operation was used"); } //~ PRINTS every operation was used
         .No { puts(text = "an operation is wrong"); }
     };
 };

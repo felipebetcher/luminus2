@@ -82,7 +82,10 @@ pub(super) fn declare_symbols(
     (0..copies.declared_count())
         .map(|index| {
             let declared = copies.declared(Id::from_index(index));
-            let prototype = declared.prototype.as_ref();
+            let prototype = declared
+                .crossing
+                .as_ref()
+                .map(|crossing| &crossing.prototype);
             match (implementations.get(index).cloned().flatten(), prototype) {
                 // `puts` is the C function of that name (`compilation.md`,
                 // Declared functions), which gives an `int`.

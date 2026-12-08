@@ -44,9 +44,11 @@ fn lowered(
 fn main_that_says_hello_twice_lays_one_datum() {
     let mut written = Written::new();
     let text_address = written.declared(row(Row::TextAddress), None);
-    let puts = written.declared(
+    let puts = written.typed(
         row(Row::Puts),
         Some(Prototype::new(vec![CType::Address], None, None)),
+        (&[2], &[]),
+        &[],
     );
     let calls: Vec<(Option<Slot>, Id<Node>)> = ["hello", "world", "hello"]
         .iter()

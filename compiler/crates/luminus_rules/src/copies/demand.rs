@@ -19,7 +19,7 @@ use super::held::held_constructors;
 use super::writing::{Waiting, Work, Writing};
 use super::{Copied, Copies, CopiesWalked, CopyFails};
 use crate::value::{Global, Mention};
-use luminus_copies::{Callee, Data, Layout, Owner, Prototype, TypeArgument};
+use luminus_copies::{Callee, Crossing, Data, Layout, Owner, Prototype, TypeArgument};
 use luminus_rules_conversion::checked::ComputedArgument;
 use luminus_rules_conversion::layer::HoldsConverting;
 use luminus_rules_conversion::rules_only::CheckedForRules;
@@ -330,7 +330,7 @@ impl<'s> Check<'s> {
         &mut self,
         (layout, writing): (Option<RigidNode>, &mut Writing),
         (mention, values): (Mention, &[Option<Value>]),
-        prototype: Option<Prototype>,
+        crossing: Option<Crossing>,
     ) -> Result<Callee, Refusal> {
         let type_ = self.machine.declared_type(&self.writer, mention)?;
         let mut keys = Vec::new();
@@ -398,7 +398,7 @@ impl<'s> Check<'s> {
             });
         }
         let owner = self.owner(mention.global());
-        Ok(writing.function(owner, prototype, (keys, arguments)))
+        Ok(writing.function(owner, crossing, (keys, arguments)))
     }
 
     /// The C prototype of a function used as a value, of its type at the
