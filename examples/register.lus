@@ -21,12 +21,12 @@ device = std.device;
 
 external environ: Pointer(u64);
 
-main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
     before = device.read(at = environ).got;
     device.write(at = environ, value = before);
     after = device.read(at = environ).got;
     match before == after {
-        .Yes { puts(text = "the register holds what was written"); }
+        .Yes { puts(text = "the register holds what was written"); } //~ PRINTS the register holds what was written
         .No { puts(text = "the register changed"); }
     };
 };

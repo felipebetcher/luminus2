@@ -58,7 +58,13 @@ pub(crate) fn code(report: &Report) -> Result<Program, NotBuilt> {
             Message::new("the erased copies of the build hold no copy of `main`"),
         )
     })?;
-    lower(&build.copies, main, &build.implementations).map_err(|not| {
+    lower(
+        &build.copies,
+        main,
+        &build.implementations,
+        &build.data_symbols,
+    )
+    .map_err(|not| {
         let said = Value::Text(not.to_string());
         let code = match not {
             NotLowered::Waits { .. } => Code::NotBuiltYet,

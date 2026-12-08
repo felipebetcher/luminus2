@@ -516,17 +516,22 @@ pub(crate) enum Operation {
     },
     /// A fence at an order that is not `.Relaxed`, which is no step.
     Fence(Order),
-    /// The scalar at an address, which `align` divides.
+    /// The scalar at an address, which `align` divides; `volatile`
+    /// where it is kept as written, none dropped, merged or moved over
+    /// another volatile access (`device.read`).
     Load {
         address: Id<Value>,
         machine_type: MachineType,
         align: u32,
+        volatile: bool,
     },
-    /// A scalar written at an address, which `align` divides.
+    /// A scalar written at an address, which `align` divides; `volatile`
+    /// as a load is (`device.write`).
     Store {
         address: Id<Value>,
         value: Id<Value>,
         align: u32,
+        volatile: bool,
     },
     /// The address `bytes` past `base`, in the object `base` is in: a
     /// field step.

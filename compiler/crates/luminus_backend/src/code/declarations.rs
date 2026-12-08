@@ -156,26 +156,31 @@ impl Symbol {
     }
 }
 
-/// An object of data: read-only, a text once by its bytes; or a static
-/// cell, which the program writes, one object for each, at the alignment
-/// of its type.
+/// An object of data, at the alignment of its type.
 pub struct Data {
-    pub(super) bytes: Vec<u8>,
+    pub(super) held: Held,
     pub(super) align: u64,
-    pub(super) writable: bool,
+}
+
+/// What an object of data holds.
+pub(crate) enum Held {
+    /// Read-only bytes, a text or a constant once by its bytes.
+    Constant(Vec<u8>),
+    /// A static cell the program writes, these bytes at first, one
+    /// object for each.
+    Cell(Vec<u8>),
+    /// A declared value: a data symbol of that name, which the linker
+    /// gives (`language/compilation.md`, Values).
+    Linked(Vec<u8>),
 }
 
 impl Data {
-    pub(crate) fn bytes(&self) -> &[u8] {
-        &self.bytes
+    pub(crate) fn held(&self) -> &Held {
+        &self.held
     }
 
     pub(crate) fn align(&self) -> u64 {
         self.align
-    }
-
-    pub(crate) fn writable(&self) -> bool {
-        self.writable
     }
 }
 

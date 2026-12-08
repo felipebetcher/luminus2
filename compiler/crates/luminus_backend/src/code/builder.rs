@@ -683,11 +683,23 @@ impl BlockWriter<'_, '_> {
         machine_type: MachineType,
         align: u32,
     ) -> Id<Value> {
+        self.load_kept(address, machine_type, (align, false))
+    }
+
+    /// The scalar at an address, volatile where `volatile`
+    /// (`Operation::Load`).
+    pub(crate) fn load_kept(
+        &mut self,
+        address: Id<Value>,
+        machine_type: MachineType,
+        (align, volatile): (u32, bool),
+    ) -> Id<Value> {
         self.one(
             Operation::Load {
                 address,
                 machine_type,
                 align,
+                volatile,
             },
             machine_type,
         )
@@ -695,11 +707,23 @@ impl BlockWriter<'_, '_> {
 
     /// A scalar written at an address (`Operation::Store`).
     pub(crate) fn store(&mut self, address: Id<Value>, value: Id<Value>, align: u32) {
+        self.store_kept(address, value, (align, false));
+    }
+
+    /// A scalar written at an address, volatile where `volatile`
+    /// (`Operation::Store`).
+    pub(crate) fn store_kept(
+        &mut self,
+        address: Id<Value>,
+        value: Id<Value>,
+        (align, volatile): (u32, bool),
+    ) {
         self.write(
             Operation::Store {
                 address,
                 value,
                 align,
+                volatile,
             },
             &[],
         );

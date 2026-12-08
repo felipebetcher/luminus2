@@ -89,10 +89,13 @@ pub(super) enum Access {
     /// The address `bytes` past the one given: of a field of a record in
     /// a cell (`language/memory.md`, A record in a cell), no row's.
     Field { bytes: u64 },
+    /// A read or a write of `device.lus`: each leaf a volatile load or
+    /// store (`language/compilation.md`, Declared functions).
+    Device { writes: bool },
 }
 
 /// The row of each access.
-const ROWS: [(Row, Access); 23] = [
+const ROWS: [(Row, Access); 25] = [
     (Row::Read, Access::Read),
     (Row::MoveOut, Access::Read),
     (Row::Write, Access::Write),
@@ -116,6 +119,8 @@ const ROWS: [(Row, Access); 23] = [
     (Row::MoveArray, Access::Move { overlapping: true }),
     (Row::CopyBytes, Access::Move { overlapping: false }),
     (Row::FreezeBytes, Access::Freeze),
+    (Row::DeviceRead, Access::Device { writes: false }),
+    (Row::DeviceWrite, Access::Device { writes: true }),
 ];
 
 impl Access {
@@ -128,7 +133,10 @@ impl Access {
 
     /// Whether the last operand is the value written, of the type `T`.
     pub(super) fn writes(self) -> bool {
-        matches!(self, Self::Write | Self::WriteAt)
+        matches!(
+            self,
+            Self::Write | Self::WriteAt | Self::Device { writes: true }
+        )
     }
 
     /// The C function an access calls (`compilation.md`, Declared
@@ -157,7 +165,8 @@ impl Access {
             | Self::Retype
             | Self::Measure { .. }
             | Self::Freeze
-            | Self::Field { .. } => return None,
+            | Self::Field { .. }
+            | Self::Device { .. } => return None,
         };
         Some((name, Prototype::new(parameters, None, result)))
     }
@@ -282,13 +291,19 @@ pub(super) fn access(
                 | Access::Retype
                 | Access::Measure { .. }
                 | Access::Freeze
-                | Access::Field { .. } => {
+                | Access::Field { .. }
+                | Access::Device { .. } => {
                     return Err(NotLowered::Fault("an access of memory as a call"));
                 }
             };
             return Ok((writer.pause(), results));
         }
-        Access::Read | Access::Write | Access::ReadAt | Access::WriteAt | Access::Index => {}
+        Access::Read
+        | Access::Write
+        | Access::ReadAt
+        | Access::WriteAt
+        | Access::Index
+        | Access::Device { .. } => {}
     }
     let base = *given.first().ok_or(short.clone())?;
     let (paused, place, rest) = if access.indexed() {
@@ -301,20 +316,31 @@ pub(super) fn access(
         } else {
             writer.element(base, index, size)
         };
-        (writer.pause(), Place { address, align }, &given[2..])
+        (
+            writer.pause(),
+            Place {
+                address,
+                align,
+                volatile: false,
+            },
+            &given[2..],
+        )
     } else {
         (
             paused,
             Place {
                 address: base,
                 align,
+                volatile: matches!(access, Access::Device { .. }),
             },
             &given[1..],
         )
     };
     match access {
-        Access::Read | Access::ReadAt => load(builder, paused, laids.get(element), place),
-        Access::Write | Access::WriteAt => {
+        Access::Read | Access::ReadAt | Access::Device { writes: false } => {
+            load(builder, paused, laids.get(element), place)
+        }
+        Access::Write | Access::WriteAt | Access::Device { writes: true } => {
             let paused = store(builder, paused, laids, (element, &mut held), place, rest)?;
             Ok((paused, Vec::new()))
         }
@@ -439,6 +465,8 @@ fn bytes_asked(
 pub(super) struct Place {
     pub(super) address: Id<Value>,
     pub(super) align: u64,
+    /// Each access of a leaf is volatile.
+    pub(super) volatile: bool,
 }
 
 /// The alignment of an address `offset` bytes past one of `align`.
@@ -466,7 +494,7 @@ pub(super) fn load(
     for (&machine_type, &offset) in shaped.leaves.iter().zip(&shaped.offsets) {
         let address = writer.offset(place.address, offset);
         let align = align_word(aligned(place.align, offset))?;
-        leaves.push(writer.load(address, machine_type, align));
+        leaves.push(writer.load_kept(address, machine_type, (align, place.volatile)));
     }
     Ok((writer.pause(), leaves))
 }
@@ -493,7 +521,11 @@ pub(super) fn store(
     match &shaped.shape {
         Shaped::Scalar => {
             let mut writer = builder.resume(paused);
-            writer.store(place.address, leaves[0], align_word(place.align)?);
+            writer.store_kept(
+                place.address,
+                leaves[0],
+                (align_word(place.align)?, place.volatile),
+            );
             Ok(writer.pause())
         }
         Shaped::Record(parts) => {
@@ -541,7 +573,11 @@ pub(super) fn store(
                 Kind::Tagged => {
                     let tag = leaves[0];
                     let mut writer = builder.resume(paused);
-                    writer.store(place.address, tag, align_word(place.align)?);
+                    writer.store_kept(
+                        place.address,
+                        tag,
+                        (align_word(place.align)?, place.volatile),
+                    );
                     let numbers: Vec<Option<u128>> =
                         (0..constructors.len()).map(|c| Some(c as u128)).collect();
                     (
@@ -557,7 +593,11 @@ pub(super) fn store(
                     let offset = shaped.offsets[leaf];
                     let mut writer = builder.resume(paused);
                     let address = writer.offset(place.address, offset);
-                    writer.store(address, niche, align_word(aligned(place.align, offset))?);
+                    writer.store_kept(
+                        address,
+                        niche,
+                        (align_word(aligned(place.align, offset))?, place.volatile),
+                    );
                     let value = if writer.machine_type(niche) == MachineType::Address {
                         writer.number_of_address(niche)
                     } else {
@@ -667,6 +707,7 @@ fn at(
         Place {
             address,
             align: aligned(place.align, offset),
+            volatile: place.volatile,
         },
     )
 }

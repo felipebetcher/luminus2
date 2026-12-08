@@ -31,9 +31,11 @@ pub(super) fn write(
             address,
             machine_type,
             align,
+            volatile,
         } => writeln!(
             out,
-            "  %v{result} = load {}, ptr {}, align {align}",
+            "  %v{result} = load {}{}, ptr {}, align {align}",
+            if volatile { "volatile " } else { "" },
             type_text(machine_type),
             operand(address)
         ),
@@ -41,9 +43,11 @@ pub(super) fn write(
             address,
             value,
             align,
+            volatile,
         } => writeln!(
             out,
-            "  store {} {}, ptr {}, align {align}",
+            "  store {}{} {}, ptr {}, align {align}",
+            if volatile { "volatile " } else { "" },
             type_text(body.machine_type(value)),
             operand(value),
             operand(address)

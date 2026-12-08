@@ -43,7 +43,9 @@ mod text;
 mod x86_64;
 
 use crate::code::c_layout::{CLayout, c_layout};
-use crate::code::declarations::{CFunctionType, Convention, Function, ScalarFacts, Symbol};
+use crate::code::declarations::{
+    CFunctionType, Convention, Data, Function, Held, ScalarFacts, Symbol,
+};
 use crate::code::function::{Body, End, Operands, Operation, Value, Values};
 use crate::code::program::Program;
 use crate::code::types::{MachineType, Width};
@@ -86,17 +88,25 @@ pub fn llvm_text(program: &Program, target: Target) -> Result<String, NotEmitted
         let Some(object) = program.data_of(data) else {
             continue;
         };
-        let kind = if object.writable() {
-            "global"
-        } else {
-            "unnamed_addr constant"
+        let (kind, bytes) = match object.held() {
+            Held::Constant(bytes) => ("unnamed_addr constant", bytes),
+            Held::Cell(bytes) => ("global", bytes),
+            Held::Linked(_) => {
+                let _ = writeln!(
+                    out,
+                    "\n{} = external global i8, align {}",
+                    data_name(program, data),
+                    object.align()
+                );
+                continue;
+            }
         };
         let _ = writeln!(
             out,
             "\n@d{} = private {kind} [{} x i8] c\"{}\", align {}",
             data.index(),
-            object.bytes().len(),
-            Escaped(object.bytes()),
+            bytes.len(),
+            Escaped(bytes),
             object.align()
         );
     }
@@ -362,6 +372,15 @@ fn crosses_to_c(
 
 /// Bytes as LLVM writes them in a quoted string: a printable character
 /// itself, any other byte, `"` and `\` as `\` and two hex digits.
+/// The LLVM name of an object of data: its symbol where the linker
+/// gives it, else a private name by its number.
+fn data_name(program: &Program, data: Id<Data>) -> String {
+    match program.data_of(data).map(Data::held) {
+        Some(Held::Linked(symbol)) => format!("@\"{}\"", Escaped(symbol)),
+        _ => format!("@d{}", data.index()),
+    }
+}
+
 struct Escaped<'a>(&'a [u8]);
 
 impl std::fmt::Display for Escaped<'_> {
@@ -594,7 +613,7 @@ impl Writer<'_> {
                         | MachineType::Code
                         | MachineType::Condition => None,
                     },
-                    Operation::DataAddress(data) => Some(format!("@d{}", data.index())),
+                    Operation::DataAddress(data) => Some(data_name(self.program, data)),
                     Operation::FunctionAddress(function) => Some(format!(
                         "@\"{}\"",
                         Escaped(self.program.name(function).as_bytes())

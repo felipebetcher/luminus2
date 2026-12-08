@@ -871,6 +871,7 @@ impl Verifier<'_> {
                 address,
                 machine_type,
                 align,
+                ..
             } => {
                 self.address(address, at)?;
                 self.check(
@@ -885,6 +886,7 @@ impl Verifier<'_> {
                 address,
                 value,
                 align,
+                ..
             } => {
                 self.address(address, at)?;
                 self.check(

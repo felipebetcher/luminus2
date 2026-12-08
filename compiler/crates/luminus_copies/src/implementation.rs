@@ -193,6 +193,10 @@ pub enum Row {
     /// on a block from `malloc`, and `pthread_join` of it.
     Spawn,
     Join,
+    /// `read` and `write` of `device.lus`: a volatile load and a volatile
+    /// store of a cell at the layout of their `Type` argument.
+    DeviceRead,
+    DeviceWrite,
 }
 
 /// How a declared function runs.

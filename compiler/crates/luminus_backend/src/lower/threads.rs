@@ -186,6 +186,7 @@ fn define_entry(
     let place = Place {
         address,
         align: state_align,
+        volatile: false,
     };
     let (paused, given) = memory::load(&mut builder, paused, laids.get(state_laid), place)?;
     let mut writer = builder.resume(paused);
@@ -195,6 +196,7 @@ fn define_entry(
     let place = Place {
         address,
         align: result_align,
+        volatile: false,
     };
     let paused = memory::store(
         &mut builder,
@@ -258,6 +260,7 @@ pub(super) fn call(
             let place = Place {
                 address,
                 align: state_align,
+                volatile: false,
             };
             let paused = memory::store(
                 builder,
@@ -315,6 +318,7 @@ pub(super) fn call(
             let place = Place {
                 address,
                 align: result_align,
+                volatile: false,
             };
             let (paused, leaves) = memory::load(builder, paused, laids.get(result_laid), place)?;
             let mut writer = builder.resume(paused);

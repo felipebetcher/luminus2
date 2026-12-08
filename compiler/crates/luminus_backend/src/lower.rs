@@ -70,7 +70,8 @@ use runs::declare_symbols;
 
 /// The program of a build: `main`'s copy as the C entry `main`, and a
 /// function for each copy it reaches, given how each declared function
-/// the copies call runs, by its id.
+/// the copies call runs, and the C symbol of each declared value, each
+/// by its id.
 ///
 /// # Errors
 ///
@@ -80,6 +81,7 @@ pub fn lower(
     copies: &Copies,
     main: Id<Copy>,
     implementations: &[Option<Implementation>],
+    data_symbols: &[Option<Vec<u8>>],
 ) -> Result<Program, NotLowered> {
     if copies.copy(main).parameters() > 0 {
         return Err(waits(Form::MainWithValues));
@@ -176,12 +178,24 @@ pub fn lower(
     let mut cells = Map::default();
     for &data in &reached_data {
         let cell = copies.data(data);
-        let (Some(layout), Some(value)) = (cell.layout, cell.value) else {
+        let Some(layout) = cell.layout else {
             return Err(waits(Form::DataNotLaid));
         };
-        let bytes = image::image(copies, &mut laids, layout, value)?;
         let (_, align) = copies.layouts().size_and_align(layout);
-        cells.insert(data, program.cell(&bytes, align));
+        let object = match cell.value {
+            Some(value) => {
+                let bytes = image::image(copies, &mut laids, layout, value)?;
+                program.cell(&bytes, align)
+            }
+            None => {
+                let symbol = data_symbols
+                    .get(data.index())
+                    .and_then(Option::as_deref)
+                    .ok_or(NotLowered::Fault("a declared value with no C symbol"))?;
+                program.linked(symbol, align)
+            }
+        };
+        cells.insert(data, object);
     }
     let around = work::Around {
         copies,

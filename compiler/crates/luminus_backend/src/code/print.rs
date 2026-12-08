@@ -8,7 +8,7 @@
 //!
 //! Time: O(the size of the text). Space: the text.
 
-use crate::code::declarations::{Convention, Function, ScalarFacts, Signature};
+use crate::code::declarations::{Convention, Function, Held, ScalarFacts, Signature};
 use crate::code::function::{
     Binary, Body, Comparison, End, Float, FloatClass, FloatComparison, NoWrap, Operands, Operation,
     Order, Overflow, Reduction, Target, Unary, Update, Value, Values, Wide,
@@ -51,12 +51,16 @@ fn write_program(program: &Program, out: &mut String) -> fmt::Result {
         let Some(object) = program.data_of(data) else {
             continue;
         };
-        let kind = if object.writable() { "cell" } else { "data" };
+        let (kind, bytes) = match object.held() {
+            Held::Constant(bytes) => ("data", bytes),
+            Held::Cell(bytes) => ("cell", bytes),
+            Held::Linked(symbol) => ("linked", symbol),
+        };
         writeln!(
             out,
             "{kind} d{} = \"{}\", align {}",
             data.index(),
-            object.bytes().escape_ascii(),
+            bytes.escape_ascii(),
             object.align()
         )?;
     }
@@ -533,8 +537,9 @@ fn write_operation(
             address,
             machine_type,
             align,
+            volatile,
         } => {
-            write!(out, "load ")?;
+            write!(out, "load {}", if volatile { "volatile " } else { "" })?;
             write_type(machine_type, out)?;
             write!(out, " at v{} align {align}", address.index())
         }
@@ -542,9 +547,11 @@ fn write_operation(
             address,
             value,
             align,
+            volatile,
         } => write!(
             out,
-            "store v{} at v{} align {align}",
+            "store {}v{} at v{} align {align}",
+            if volatile { "volatile " } else { "" },
             value.index(),
             address.index()
         ),

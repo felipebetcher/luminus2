@@ -340,6 +340,12 @@ roles! {
         row(Row::Spawn),
     Join = "join": "function (R: Type = _, thread: _, done: _ = _, effects: _ = _, me: _ = _, owed: _ = _, obligations: _ = _, below: _ = _) -> _"
         row(Row::Join),
+    // `read` and `write` of `device.lus`, a volatile load and a volatile
+    // store (`lower/memory.rs`).
+    DeviceRead = "device_read": "function (T: free Type = _, at: _, part: _ = _, device: _ = _, plain: _ = _) -> _"
+        row(Row::DeviceRead),
+    DeviceWrite = "device_write": "function (T: free Type = _, at: _, part: _ = _, device: _ = _, value: _) -> _"
+        row(Row::DeviceWrite),
     Array = "Array"
         known(list = List, content = Content => Known::Former { table: Some(Table::Array), memory: None, cells: Some([list, content]) }),
     Shell = "Shell" known(Known::Former { table: None, memory: Some(Memory::Shell), cells: None }),

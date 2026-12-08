@@ -16,7 +16,7 @@
 
 use crate::code::c_layout::c_layout;
 use crate::code::declarations::{
-    CFunctionType, Data, Declared, Function, ScalarFacts, Signature, Symbol,
+    CFunctionType, Data, Declared, Function, Held, ScalarFacts, Signature, Symbol,
 };
 use crate::code::function::Body;
 use crate::code::types::MachineType;
@@ -40,6 +40,7 @@ pub struct Program {
     symbol_names: InternTable<Symbol>,
     data: Table<Data>,
     data_bytes: InternTable<Data>,
+    linked_names: InternTable<Data>,
 }
 
 /// The hash of a run of bytes, four to a word.
@@ -136,14 +137,14 @@ impl Program {
         let hash = hash_bytes(bytes);
         let data = &self.data;
         if let Some(found) = self.data_bytes.find(hash, |id| {
-            data[id].bytes == bytes && data[id].align == align
+            matches!(&data[id].held, Held::Constant(held) if held == bytes)
+                && data[id].align == align
         }) {
             return found;
         }
         let id = self.data.push(Data {
-            bytes: bytes.to_vec(),
+            held: Held::Constant(bytes.to_vec()),
             align,
-            writable: false,
         });
         self.data_bytes.insert(hash, id);
         id
@@ -153,10 +154,28 @@ impl Program {
     /// alignment.
     pub(crate) fn cell(&mut self, bytes: &[u8], align: u64) -> Id<Data> {
         self.data.push(Data {
-            bytes: bytes.to_vec(),
+            held: Held::Cell(bytes.to_vec()),
             align,
-            writable: true,
         })
+    }
+
+    /// A declared value: the data symbol of that name, once by its name,
+    /// at an alignment.
+    pub(crate) fn linked(&mut self, symbol: &[u8], align: u64) -> Id<Data> {
+        let hash = hash_bytes(symbol);
+        let data = &self.data;
+        if let Some(found) = self.linked_names.find(
+            hash,
+            |id| matches!(&data[id].held, Held::Linked(held) if held == symbol),
+        ) {
+            return found;
+        }
+        let id = self.data.push(Data {
+            held: Held::Linked(symbol.to_vec()),
+            align,
+        });
+        self.linked_names.insert(hash, id);
+        id
     }
 
     /// A function, with no body yet.

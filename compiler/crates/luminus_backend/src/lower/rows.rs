@@ -623,6 +623,8 @@ pub(super) fn instruction(
             | Row::CopyBytes
             | Row::FreezeBytes
             | Row::Spawn
+            | Row::DeviceRead
+            | Row::DeviceWrite
             | Row::Join,
             _,
         ) => {

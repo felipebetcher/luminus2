@@ -38,6 +38,7 @@ public Device = tracked type (T: Type = _, at: Pointer(T), part: Part = 1) { () 
 // which every list of size(T) numbers is a value: `plain`, which a call
 // leaves to the checker. A register is read at no Pointer and at no type with a
 // tag.
+#[role(device_read)]
 public external read: function (
     T: free Type = _,
     at: Pointer(T),
@@ -48,6 +49,7 @@ public external read: function (
 
 // Any part writes: a write leaves nothing that another holder of the Device
 // relies on.
+#[role(device_write)]
 public external write: function (T: free Type = _, at: Pointer(T), part: Part = _, device: Device(at, part = part) = _, value: T)
     -> (device);
 

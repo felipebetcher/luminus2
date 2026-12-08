@@ -11,7 +11,7 @@ use std::sync::Arc;
 use luminus_abstract_syntax::Statement;
 use luminus_copies::{Copies, Copy, Implementation};
 use luminus_diagnostics::File;
-use luminus_names::outside::implementation;
+use luminus_names::outside::{implementation, symbol};
 use luminus_names::{Module, Program};
 use luminus_rules::Admissions;
 use luminus_structures::Id;
@@ -24,6 +24,9 @@ pub(crate) struct Build {
     pub(crate) copies: Arc<Copies>,
     pub(crate) main: Option<Id<Copy>>,
     pub(crate) implementations: Vec<Option<Implementation>>,
+    /// The C symbol of each declared value the copies hold, by its id:
+    /// none for a cell of static memory, which the program holds.
+    pub(crate) data_symbols: Vec<Option<Vec<u8>>>,
     pub(crate) file: File,
 }
 
@@ -63,10 +66,21 @@ pub(crate) fn built(copies: Arc<Copies>, root: &Module, program: &Program, file:
             implementation(names, program, owner.block.as_ref()?, owner.member)
         })
         .collect();
+    let data_symbols = (0..copies.data_count())
+        .map(|index| {
+            let data = copies.data(Id::from_index(index));
+            if data.value.is_some() {
+                return None;
+            }
+            let owner = &data.owner;
+            symbol(names, program, owner.block.as_ref()?, owner.member).map(<[u8]>::to_vec)
+        })
+        .collect();
     Build {
         copies,
         main,
         implementations,
+        data_symbols,
         file,
     }
 }
