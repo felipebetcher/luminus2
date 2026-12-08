@@ -1555,17 +1555,26 @@ them parting from the count.
 
 ### Where the certificate parts, in every meeting
 
-The closing run on `ed180db69` (`tunings=all pairs=all`, 24 minutes)
-said `meetings: 788 programs, 108304 checks, 303 failed`. 235 of them
-were one fault, in 19 programs: LUS9003, "the search answered whether
-this token was spent here otherwise than the count of the finished
-statement reads it". 145 had one cause, which the certificate now reads
-(a part walked apart that comes to be placed nowhere holds nothing
-counted: `luminus_rules_use_count`, `answers_due`;
-`tests/matching/an_address_matched_in_each_row.lus`). 90 are left, in
-15 programs, 6 checks each, and the count is right in each: the search's
-index reads the log in the order it was written, where the count reads
-it in the order of placement (`scratchpad/structure/designs/one-account.md`).
+The closing run on `97a47a796` (`tunings=all pairs=all`, 32 minutes)
+says `meetings: 793 programs, 108385 checks, 158 failed`. 90 of them
+are one fault, in 15 programs, 6 checks each: LUS9003, "the search
+answered whether this token was spent here otherwise than the count of
+the finished statement reads it". The count is right in each: the
+search's index reads the log in the order it was written, where the
+count reads it in the order of placement
+(`scratchpad/structure/designs/one-account.md`).
+
+The run on `ed180db69` said 303 failed, 235 of them this fault. The 145
+that left are all of `memory/variant_cells.lus` (69),
+`matching/match_address.lus` (64), `matching/address_of_no_name.lus` and
+`matching/address_of_a_path.lus` (6 each). `f1db30c30` closed them: 145
+fail on the commit before it and 0 on it. An answer read from a part
+walked apart that comes to be placed nowhere waited for that part to be
+read, which it never was. So it was checked against the uses of a later
+path. Now it is checked at its point (`luminus_rules_use_count`,
+`replay.rs`, `answers_due`;
+`tests/matching/an_address_matched_in_each_row.lus`). No meeting failed
+that passed on `ed180db69`.
 
 | Cause | Checks | Programs |
 |---|---|---|
@@ -1597,15 +1606,17 @@ error where the program as written has none: LUS4008 56
 `memory/mend_of_a_range_moved_into_a_larger_block.lus` and
 `tokens/a_written_entry_reads_a_binder_a_token_fixes.lus` 8 each, half
 of them `through-loop`), LUS4001 6 (`memory/binders.lus`) and LUS2002 6
-(`memory/mend_named_by_a_field.lus`).
+(`memory/mend_named_by_a_field.lus`). They are the same meetings, with
+the same codes, as on `ed180db69`.
 
-The same run says `programs: 875 programs, 4 failed`, each failing
-under a tuning since before `3cb883762`. `library/array_list.lus` and
-`examples/lend.lus` pass since Order 1, where the steps one solution
-wakes are taken in the order they waited under every order of `Woken`
-(`scratchpad/structure/designs/order.md`, 4).
-`examples/lanes.lus` and `examples/tagged.lus` pass the
-budget `steps` with no shortcut, no collection and the smallest stacks.
+The same run says `programs: 880 programs, 2 failed`.
+`examples/lanes.lus` and `examples/tagged.lus` pass the budget `steps`
+with no shortcut, no collection and the smallest stacks.
+`library/array_list.lus` and `examples/lend.lus`, which failed on
+`ed180db69`, pass since `d1522a90c` (Order 1): `wake` queues one
+unknown's steps in the order they waited, so the requests at one token
+are answered in the order written (both fail on the commit before it
+and pass on it).
 
 ## The cost of a check with no shortcut
 
