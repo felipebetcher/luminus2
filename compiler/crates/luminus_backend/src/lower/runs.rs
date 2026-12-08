@@ -59,6 +59,9 @@ pub(super) enum Runs {
         prototype: Prototype,
         kept: bool,
     },
+    /// `constant_address`, at the layout of its type, none where it has
+    /// none.
+    Constant(Option<Id<Layout>>),
     /// A C symbol whose prototype the copies do not keep.
     NoPrototype,
     /// A declared function of the library with no row.
@@ -94,6 +97,9 @@ pub(super) fn declare_symbols(
                     Runs::Exit(program.symbol(b"exit", Prototype::new(vec![INT], None, None)))
                 }
                 (Some(Implementation::Row(Row::TextAddress)), _) => Runs::Row(Row::TextAddress),
+                (Some(Implementation::Row(Row::ConstantAddress)), _) => {
+                    Runs::Constant(declared.types.first().and_then(|argument| argument.layout))
+                }
                 (Some(Implementation::Row(row)), Some(prototype)) => Runs::Instruction {
                     row,
                     prototype: prototype.clone(),

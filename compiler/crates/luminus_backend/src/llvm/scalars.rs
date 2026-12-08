@@ -305,6 +305,11 @@ impl Scalars<'_> {
             Operation::NumberOfAddress(address) => {
                 format!("ptrtoint ptr {} to i64", self.operand(address))
             }
+            Operation::Freeze(operand) => format!(
+                "freeze {} {}",
+                type_text(self.body.machine_type(operand)),
+                self.operand(operand)
+            ),
             Operation::Float {
                 operation,
                 operands,

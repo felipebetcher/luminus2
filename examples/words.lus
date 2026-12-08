@@ -19,7 +19,7 @@
 (Effects, puts) = std.effects;
 bytes = std.bytes;
 
-main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
     // 0x0102030405060708: each byte holds its own place, from 8 at the low end.
     word: u64 = 72623859790382856;
     raw = bytes.bytes_of(at = word.pointer);
@@ -29,7 +29,7 @@ main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
 
     first = bytes.value(b = raw[0]);
     match first == 8 {
-        .Yes { puts(text = "the low byte is first"); }
+        .Yes { puts(text = "the low byte is first"); } //~ PRINTS the low byte is first
         .No { puts(text = "the high byte is first"); }
     };
 
@@ -46,14 +46,14 @@ main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
         fold()
     };
     match folded == 8 {
-        .Yes { puts(text = "the eight bytes fold to 8"); }
+        .Yes { puts(text = "the eight bytes fold to 8"); } //~ PRINTS the eight bytes fold to 8
         .No { puts(text = "the eight bytes fold to another number"); }
     };
 
     // The cell again: its address is the address of its bytes.
     back = word;
     match back == 72623859790382856 {
-        .Yes { puts(text = "the word is the same"); }
+        .Yes { puts(text = "the word is the same"); } //~ PRINTS the word is the same
         .No { puts(text = "the word changed"); }
     };
 };

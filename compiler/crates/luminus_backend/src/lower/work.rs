@@ -98,7 +98,8 @@ pub(super) enum Work {
     /// `Type` argument, whose leaves are of the shape `element`.
     Memory {
         access: Access,
-        layout: Id<luminus_copies::Layout>,
+        /// The size and the alignment of a cell.
+        measure: (u64, u64),
         element: Id<Laid>,
         arguments: usize,
         laid: Option<Id<Laid>>,

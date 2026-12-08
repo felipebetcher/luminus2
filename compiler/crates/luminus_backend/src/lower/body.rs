@@ -48,6 +48,7 @@ use crate::code::declarations::{Data, Function, Symbol};
 use crate::code::function::{Block, Value};
 use crate::code::{BlockWriter, FunctionBuilder, MachineType, NoWrap, Width};
 use crate::lower::built::{Built, Given, bits, given_leaves, number_bits, number_of};
+use crate::lower::image::constant;
 use crate::lower::laid::{Kind, Laid, Laids, Shaped};
 use crate::lower::memory::{self, Access};
 use crate::lower::not_lowered::{Form, NotLowered, waits};
@@ -279,12 +280,12 @@ impl<'a, 'program> Walk<'a, 'program> {
             }
             Work::Memory {
                 access,
-                layout,
+                measure,
                 element,
                 arguments,
                 laid,
                 symbol,
-            } => self.memory((access, symbol), layout, element, arguments, laid),
+            } => self.memory((access, symbol), measure, element, arguments, laid),
             Work::End { symbol } => {
                 let status = leaves(vec![self.take_one()?]);
                 let [status] = status[..] else {
@@ -361,13 +362,12 @@ impl<'a, 'program> Walk<'a, 'program> {
     fn memory(
         &mut self,
         (access, symbol): (Access, Option<Id<Symbol>>),
-        layout: Id<luminus_copies::Layout>,
+        measure: (u64, u64),
         element: Id<Laid>,
         arguments: usize,
         laid: Option<Id<Laid>>,
     ) -> Result<(), NotLowered> {
         let given = leaves(self.take(arguments)?);
-        let measure = self.around.copies.layouts().size_and_align(layout);
         let paused = self
             .current
             .take()
@@ -567,9 +567,9 @@ impl<'a, 'program> Walk<'a, 'program> {
                 arguments,
             } => {
                 let arguments = copies.items(arguments);
-                if let Some(bytes) = self.call(declared, arguments, expect)? {
+                if let Some((bytes, align)) = self.call(declared, arguments, expect)? {
                     let mut writer = self.writer()?;
-                    let address = writer.address_of_bytes(&bytes);
+                    let address = writer.address_of_bytes(&bytes, align);
                     self.current = Some(writer.pause());
                     self.push(vec![address], None);
                 }
@@ -873,14 +873,14 @@ impl<'a, 'program> Walk<'a, 'program> {
     }
 
     /// A call of a declared function: its row, or its C symbol, given
-    /// its arguments in the program; or the bytes of a text, whose
-    /// address it is.
+    /// its arguments in the program; or the bytes of a text or a
+    /// constant and their alignment, whose address it is.
     fn call(
         &mut self,
         declared: Id<luminus_copies::Declared>,
         arguments: &[Id<Node>],
         expect: Expect,
-    ) -> Result<Option<Vec<u8>>, NotLowered> {
+    ) -> Result<Option<(Vec<u8>, u64)>, NotLowered> {
         let copies = self.around.copies;
         let refused = |form| NotLowered::Waits {
             form,
@@ -891,12 +891,21 @@ impl<'a, 'program> Walk<'a, 'program> {
             .copied()
             .filter(|&argument| copies.read(argument) != Node::Erased)
             .collect();
+        let mut written = None;
         let (prototype, operands) = match self.around.runs.get(declared.index()) {
             Some(Runs::Row(Row::TextAddress)) => {
                 let [text] = given[..] else {
                     return Err(NotLowered::Fault("a text address of other than one text"));
                 };
-                return text_bytes(copies, text).map(Some);
+                return text_bytes(copies, text).map(|bytes| Some((bytes, 1)));
+            }
+            Some(&Runs::Constant(layout)) => {
+                let [value] = given[..] else {
+                    return Err(NotLowered::Fault(
+                        "a constant address of other than one value",
+                    ));
+                };
+                return constant(copies, self.laids, layout, value).map(Some);
             }
             Some(Runs::Exit(symbol)) => {
                 let [status] = given[..] else {
@@ -918,35 +927,21 @@ impl<'a, 'program> Walk<'a, 'program> {
                 symbol,
                 ..
             }) if let Some(access) = Access::of(*row) => {
-                let layout = types.first().copied().flatten().ok_or(NotLowered::Fault(
-                    "an access of memory at a type of no layout",
-                ))?;
-                let element = self.laids.of_layout(copies.layouts(), layout)?;
+                let (element, measure) = memory::element(copies, self.laids, types)?;
                 let laid = match expect {
                     Expect::Laid(laid) => Some(laid),
                     Expect::Own | Expect::Nothing => self.result_laid(prototype.result())?,
                 };
-                if given.len() != prototype.parameters().len() {
-                    return Err(refused(Form::ArgumentsUnpaired));
-                }
                 self.work.push(Work::Memory {
                     access,
-                    layout,
+                    measure,
                     element,
                     arguments: given.len(),
                     laid,
                     symbol: *symbol,
                 });
-                let last = given.len().checked_sub(1);
-                for (place, &argument) in given.iter().enumerate().rev() {
-                    let expect = if access.writes() && Some(place) == last {
-                        Expect::Laid(element)
-                    } else {
-                        Expect::Laid(self.laids.of_c(&prototype.parameters()[place])?)
-                    };
-                    self.work.push(Work::Lower(argument, expect, Exit::Push));
-                }
-                return Ok(None);
+                written = access.writes().then_some(element);
+                (prototype, given)
             }
             Some(Runs::Instruction {
                 prototype, keys, ..
@@ -969,9 +964,6 @@ impl<'a, 'program> Walk<'a, 'program> {
                 prototype,
                 kept,
             }) => {
-                if given.len() != prototype.parameters().len() {
-                    return Err(refused(Form::ArgumentsUnpaired));
-                }
                 let laid = self.result_laid(prototype.result())?;
                 self.work.push(Work::Call {
                     symbol: *symbol,
@@ -984,9 +976,16 @@ impl<'a, 'program> Walk<'a, 'program> {
             Some(Runs::NoPrototype) => return Err(refused(Form::NoPrototype)),
             Some(Runs::NoRow) | None => return Err(refused(Form::NoRow)),
         };
+        if operands.len() != prototype.parameters().len() {
+            return Err(refused(Form::ArgumentsUnpaired));
+        }
         let mut expected = Vec::with_capacity(prototype.parameters().len());
         for c_type in prototype.parameters() {
             expected.push(Expect::Laid(self.laids.of_c(c_type)?));
+        }
+        // The value a row of memory writes is of the cell's type.
+        if let (Some(element), Some(last)) = (written, expected.last_mut()) {
+            *last = Expect::Laid(element);
         }
         for (&argument, expect) in operands.iter().zip(expected).rev() {
             self.work.push(Work::Lower(argument, expect, Exit::Push));

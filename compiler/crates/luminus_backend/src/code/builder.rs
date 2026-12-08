@@ -312,8 +312,8 @@ impl BlockWriter<'_, '_> {
 
     /// The address of the object of these bytes, laid in the program's
     /// data once for each run of bytes (`Program::data`).
-    pub(crate) fn address_of_bytes(&mut self, bytes: &[u8]) -> Id<Value> {
-        let data = self.builder.program.data(bytes);
+    pub(crate) fn address_of_bytes(&mut self, bytes: &[u8], align: u64) -> Id<Value> {
+        let data = self.builder.program.data(bytes, align);
         self.data_address(data)
     }
 
@@ -408,6 +408,12 @@ impl BlockWriter<'_, '_> {
             Operation::NumberOfAddress(address),
             MachineType::Integer(Width::Bits64),
         )
+    }
+
+    /// The operand fixed where it is undefined (`Operation::Freeze`).
+    pub(crate) fn freeze(&mut self, operand: Id<Value>) -> Id<Value> {
+        let machine_type = self.type_of(operand);
+        self.one(Operation::Freeze(operand), machine_type)
     }
 
     /// An operation of floats (`Operation::Float`), of the type of its

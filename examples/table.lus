@@ -69,17 +69,17 @@ exponent = function (wanted: u64) -> Option(u64) {
 
 // The two inputs are read from an array in the frame, so neither call is a
 // closed computation: both run.
-main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
     inputs: Array(u64, 2) = [5, 32];
     high = power(index = inputs[0]);
     match high == 32 {
-        .Yes { puts(text = "2 to the 5 is 32"); }
+        .Yes { puts(text = "2 to the 5 is 32"); } //~ PRINTS 2 to the 5 is 32
         .No { puts(text = "the table is wrong"); }
     };
     match exponent(wanted = inputs[1]) {
         .Some(value = found) {
             match found == 5 {
-                .Yes { puts(text = "32 is 2 to the 5"); }
+                .Yes { puts(text = "32 is 2 to the 5"); } //~ PRINTS 32 is 2 to the 5
                 .No { puts(text = "the scan is wrong"); }
             };
         }

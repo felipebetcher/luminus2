@@ -595,6 +595,15 @@ impl Verifier<'_> {
                 )?;
                 self.results(results, &[to])
             }
+            Operation::Freeze(operand) => {
+                let operand = self.used(operand, at)?;
+                self.check(
+                    matches!(operand, MachineType::Byte | MachineType::Integer(_)),
+                    Check::Types,
+                    "a freeze of what is no byte and no integer",
+                )?;
+                self.results(results, &[operand])
+            }
             Operation::NumberOfAddress(address) => {
                 let address = self.used(address, at)?;
                 self.check(

@@ -401,6 +401,10 @@ pub(crate) enum Operation {
     Bits { operand: Id<Value>, to: MachineType },
     /// The number of an address, an integer of 64 bits.
     NumberOfAddress(Id<Value>),
+    /// A byte or an integer that is some fixed value of its type where
+    /// the operand is undefined, and the operand otherwise: LLVM's
+    /// `freeze`.
+    Freeze(Id<Value>),
     /// Its operands, as many as the operation takes, in the pool.
     Float {
         operation: Float,

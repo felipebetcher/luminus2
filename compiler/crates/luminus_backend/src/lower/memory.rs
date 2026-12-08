@@ -22,7 +22,9 @@
 //! - The heap is C's (`compilation.md`, Declared functions): `allocate`
 //!   and `allocate_array` call `malloc`, `resize_array` calls `realloc`,
 //!   the three `deallocate` call `free`, and `move_array` calls
-//!   `memmove`.
+//!   `memmove`. Of `bytes.lus`, `copy_bytes` calls `memcpy`, and
+//!   `freeze_bytes` is a loop of a load, a `freeze` and a store of each
+//!   byte.
 //!
 //! Each access is at the alignment its address is known to have: that
 //! of the type at the address, as the layout gives it, and at an offset
@@ -36,11 +38,13 @@
 use crate::code::declarations::Symbol;
 use crate::code::function::Overflow;
 use crate::code::function::Value;
-use crate::code::{Binary, BlockWriter, FunctionBuilder, MachineType, NoWrap, Paused, Width};
+use crate::code::{
+    Binary, BlockWriter, Comparison, FunctionBuilder, MachineType, NoWrap, Paused, Width,
+};
 use crate::lower::built::number_bits;
 use crate::lower::laid::{Kind, Laid, Laids, Shaped};
 use crate::lower::not_lowered::{Form, NotLowered, waits};
-use luminus_copies::{CType, Prototype, Row};
+use luminus_copies::{CType, Copies, Layout, Prototype, Row};
 use luminus_structures::Id;
 
 /// What a row of `memory.lus` does to memory.
@@ -72,12 +76,16 @@ pub(super) enum Access {
     Resize,
     /// `free` of an address.
     Free,
-    /// `memmove` of `count` cells from the second address to the third.
-    Move,
+    /// `memmove` of `count` cells from the second address to the third,
+    /// or `memcpy` where the two do not overlap: `copy_bytes`.
+    Move { overlapping: bool },
+    /// A load, a `freeze` and a store of each of `count` bytes:
+    /// `freeze_bytes`.
+    Freeze,
 }
 
 /// The row of each access.
-const ROWS: [(Row, Access); 18] = [
+const ROWS: [(Row, Access); 20] = [
     (Row::Read, Access::Read),
     (Row::MoveOut, Access::Read),
     (Row::Write, Access::Write),
@@ -95,7 +103,9 @@ const ROWS: [(Row, Access); 18] = [
     (Row::Deallocate, Access::Free),
     (Row::DeallocateArray, Access::Free),
     (Row::DeallocateLibc, Access::Free),
-    (Row::MoveArray, Access::Move),
+    (Row::MoveArray, Access::Move { overlapping: true }),
+    (Row::CopyBytes, Access::Move { overlapping: false }),
+    (Row::FreezeBytes, Access::Freeze),
 ];
 
 impl Access {
@@ -122,8 +132,8 @@ impl Access {
             Self::Allocate { .. } => (b"malloc", vec![SIZE], Some(CType::Address)),
             Self::Resize => (b"realloc", vec![CType::Address, SIZE], Some(CType::Address)),
             Self::Free => (b"free", vec![CType::Address], None),
-            Self::Move => (
-                b"memmove",
+            Self::Move { overlapping } => (
+                if overlapping { b"memmove" } else { b"memcpy" },
                 vec![CType::Address, CType::Address, SIZE],
                 Some(CType::Address),
             ),
@@ -134,7 +144,8 @@ impl Access {
             | Self::Cell
             | Self::Index
             | Self::WithAddress
-            | Self::Retype => return None,
+            | Self::Retype
+            | Self::Freeze => return None,
         };
         Some((name, Prototype::new(parameters, None, result)))
     }
@@ -172,12 +183,13 @@ pub(super) fn access(
     let word = MachineType::Integer(Width::Bits64);
     match access {
         Access::Retype => return Ok((paused, vec![operand(0)?])),
+        Access::Freeze => return freeze_bytes(builder, paused, operand(0)?, operand(1)?),
         Access::Cell
         | Access::WithAddress
         | Access::Allocate { .. }
         | Access::Resize
         | Access::Free
-        | Access::Move => {
+        | Access::Move { .. } => {
             let mut writer = builder.resume(paused);
             let results = match access {
                 Access::Cell => vec![writer.slot(size, align_word(align)?)],
@@ -213,7 +225,7 @@ pub(super) fn access(
                     called(&mut writer, &[operand(0)?])?;
                     Vec::new()
                 }
-                Access::Move => {
+                Access::Move { .. } => {
                     // The cells exist, so their bytes are below 2^64.
                     let size = writer.constant(word, size);
                     let fits = NoWrap {
@@ -229,7 +241,8 @@ pub(super) fn access(
                 | Access::ReadAt
                 | Access::WriteAt
                 | Access::Index
-                | Access::Retype => {
+                | Access::Retype
+                | Access::Freeze => {
                     return Err(NotLowered::Fault("an access of memory as a call"));
                 }
             };
@@ -272,7 +285,69 @@ pub(super) fn access(
         | Access::Allocate { .. }
         | Access::Resize
         | Access::Free
-        | Access::Move => Err(NotLowered::Fault("an access of memory of no load or store")),
+        | Access::Move { .. }
+        | Access::Freeze => Err(NotLowered::Fault("an access of memory of no load or store")),
+    }
+}
+
+/// A load, a `freeze` and a store of each of `count` bytes at `at`, in
+/// order: a loop on the index, which a count of 0 does not enter.
+fn freeze_bytes(
+    builder: &mut FunctionBuilder<'_>,
+    paused: Paused,
+    count: Id<Value>,
+    at: Id<Value>,
+) -> Result<(Paused, Vec<Id<Value>>), NotLowered> {
+    let word = MachineType::Integer(Width::Bits64);
+    let mut writer = builder.resume(paused);
+    let zero = writer.constant(word, 0);
+    let header = writer.reserve(&[word]);
+    let head = header.block();
+    writer.jump(head, &[zero]);
+    let mut writer = builder.open(header);
+    let index = writer
+        .parameters()
+        .get(0)
+        .ok_or(NotLowered::Fault("a loop of no index"))?;
+    let more = writer.compare(Comparison::Less { signed: false }, index, count);
+    let body = writer.reserve(&[]);
+    let exit = writer.reserve(&[]);
+    writer.branch(more, (body.block(), &[]), (exit.block(), &[]));
+    let mut writer = builder.open(body);
+    let address = writer.element(at, index, 1);
+    let byte = writer.load(address, MachineType::Byte, 1);
+    let fixed = writer.freeze(byte);
+    writer.store(address, fixed, 1);
+    let one = writer.constant(word, 1);
+    // The index is below the count, so the next one is below 2^64.
+    let fits = NoWrap {
+        unsigned: true,
+        signed: false,
+    };
+    let next = writer.binary(Binary::Sum(fits), index, one);
+    writer.jump(head, &[next]);
+    Ok((builder.open(exit).pause(), Vec::new()))
+}
+
+/// The shape of the cell a row of memory reaches, its size and its
+/// alignment: of its `Type` argument, or a byte for the rows of
+/// `bytes.lus`, which take none.
+pub(super) fn element(
+    copies: &Copies,
+    laids: &mut Laids,
+    types: &[Option<Id<Layout>>],
+) -> Result<(Id<Laid>, (u64, u64)), NotLowered> {
+    match types.first() {
+        Some(argument) => {
+            let layout = argument.ok_or(NotLowered::Fault(
+                "an access of memory at a type of no layout",
+            ))?;
+            Ok((
+                laids.of_layout(copies.layouts(), layout)?,
+                copies.layouts().size_and_align(layout),
+            ))
+        }
+        None => Ok((laids.of_c(&CType::Byte)?, (1, 1))),
     }
 }
 

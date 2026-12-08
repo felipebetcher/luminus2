@@ -1,6 +1,7 @@
-//! A static cell holds the bytes C gives its value before the program
-//! runs (`language/compilation.md`, Values): copies written by hand hold
-//! a cell of each value below, and `main` hands its address to C, which
+//! A static cell and a constant hold the bytes C gives their value
+//! (`language/compilation.md`, Values): copies written by hand hold a
+//! cell of each value below and take the address of the same value as a
+//! constant, and `main` hands each address to C, which
 //! writes the same value field by field into zeroed bytes and finds the
 //! two alike, byte for byte, and the cell at the alignment of its type.
 //!
@@ -248,6 +249,19 @@ fn each_static_cell_holds_the_bytes_c_gives_its_value() {
         );
         let address = written.copies.node(Node::Data(cell));
         statements.push((None, written.call(checker, &[address])));
+        // The same value as a constant, in read-only data.
+        let constant = written.typed(
+            row(Row::ConstantAddress),
+            None,
+            &[1],
+            &[TypeArgument {
+                binder: 0,
+                layout: Some(check.layout),
+            }],
+        );
+        let erased = written.erased();
+        let address = written.call(constant, &[erased, check.value]);
+        statements.push((None, written.call(checker, &[address])));
     }
     // A cell of 5 the program writes 9 to, which C then reads.
     let word = scalar(
@@ -290,6 +304,9 @@ fn each_static_cell_holds_the_bytes_c_gives_its_value() {
         + "void written(uint64_t *at) { checked++; if (*at != 9) { failed++; printf(\"the cell holds %llu\\n\", (unsigned long long)*at); } }\n";
     let program = written.framed(&statements, 0, None).expect("lowered");
     for printed in printed("static_cells", &program, &c, &["-O0", "-O2"], true) {
-        assert_eq!(printed, format!("{} checked, 0 failed\n", checks.len() + 1));
+        assert_eq!(
+            printed,
+            format!("{} checked, 0 failed\n", 2 * checks.len() + 1)
+        );
     }
 }

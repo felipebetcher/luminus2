@@ -447,6 +447,10 @@ roles! {
         row(Row::DeallocateLibc),
     MoveArray = "move_array": "function (T: linear Type = _, n: Natural = _, count: FixedInteger(.Unsigned, .Bits64), same: _ = _, cells: ghost Array(T, n) = _, source: Pointer(Array(T, n)), target: Pointer(Array(T, n)), from: _ = _, to: _ = _) -> (from: _, to: _)"
         row(Row::MoveArray),
+    CopyBytes = "copy_bytes": "function (n: Natural = _, count: FixedInteger(.Unsigned, .Bits64), same: _ = _, cells: ghost Array(Byte, n) = _, old: ghost Array(Byte, n) = _, part: _ = _, source: Pointer(Array(Byte, n)), target: Pointer(Array(Byte, n)), from: _ = _, to: _ = _) -> (from: _, to: _)"
+        row(Row::CopyBytes),
+    FreezeBytes = "freeze_bytes": "function (n: Natural = _, count: FixedInteger(.Unsigned, .Bits64), same: _ = _, cells: ghost Array(Byte, n) = _, at: Pointer(Array(Byte, n)), access: _ = _) -> (values: _, undefined: ghost function (i: Natural) -> FixedInteger(.Unsigned, .Bits8), same: _, long: _, access: _)"
+        row(Row::FreezeBytes),
     Read = "read": "function (T: free Type = _, at: Pointer(T), content: Content(T) = _, part: Part = _, full: Full(content) = _, access: Access(at, content, part = part) = _) -> (got: T, same: .Initialized(got) == content, access: Access(at, content, part = part))"
         row(Row::Read),
     MoveOut = "move_out": "function (T: linear Type = _, at: Pointer(T), content: Content(T) = _, full: Full(content) = _, access: Access(at, content) = _) -> (got: T, same: .Initialized(got) == content, access: Access(at, .Uninitialized))"
@@ -503,7 +507,8 @@ roles! {
     TextAddress = "text_address" known(Known::StaticAddress)
         row(Row::TextAddress),
     TextFrozen = "text_frozen": "function (bytes: constant List(FixedInteger(.Unsigned, .Bits8))) -> Frozen(text_address(bytes), text_of(bytes))",
-    ConstantAddress = "constant_address" known(Known::StaticAddress),
+    ConstantAddress = "constant_address" known(Known::StaticAddress)
+        row(Row::ConstantAddress),
     ConstantFrozen = "constant_frozen": "function (T: Type = _, value: constant T) -> Frozen(constant_address(value), value)",
     ReadAt = "read_at": "function (T: free Type = _, n: Natural = _, at: Pointer(Array(T, n)), cells: ghost Array(T, n) = _, part: Part = _, i: FixedInteger(.Unsigned, .Bits64), inside: i < n = _, full: Full(content_at(cells, i)) = _, access: Access(at, cells, part = part)) -> (got: T, same: .Initialized(got) == content_at(cells, i), access: Access(at, cells, part = part))"
         row(Row::ReadAt),

@@ -2,7 +2,9 @@
 //! (`language/compilation.md`, Declared functions): copies written by
 //! hand allocate an array of three cells of 24 bytes, which C fills;
 //! resize it to five, and C finds the first 72 bytes kept; move two
-//! cells one cell on, overlapping, as `memmove` does; step its address
+//! cells one cell on, overlapping, as `memmove` does; copy the first
+//! cell to the fourth with `copy_bytes` and freeze the four with
+//! `freeze_bytes`, which keeps each byte that holds a number; step its address
 //! by one byte with `with_address` and retype it, which C finds at the
 //! addresses it expects; resize it to no cell, which keeps a block; and
 //! free it. An array whose bytes pass 2^64 is `.None`, the null address,
@@ -42,6 +44,13 @@ void moved(void) {
     for (int b = 0; b < 24; b++) same &= block[b] == b;
     for (int b = 0; b < 48; b++) same &= block[24 + b] == b;
     CHECK(same, \"the move is not memmove's\");
+}
+void *fourth_cell(void *at) { return (unsigned char *)at + 72; }
+void copied(void) {
+    int same = 1;
+    for (int b = 0; b < 24; b++) same &= block[b] == b && block[72 + b] == b;
+    for (int b = 0; b < 48; b++) same &= block[24 + b] == b;
+    CHECK(same, \"the copy or the freeze is not C's\");
 }
 uint64_t number_past(void *at) { return (uint64_t)(uintptr_t)at + 1; }
 void stepped(void *at) { CHECK(at == block + 1, \"with_address is not at the number\"); }
@@ -157,6 +166,25 @@ fn program() -> luminus_backend::code::Program {
         Some(at.clone()),
     );
     let moved = c_function(&mut written, "moved", Vec::new(), None);
+    let copied = c_function(&mut written, "copied", Vec::new(), None);
+    let fourth_cell = c_function(
+        &mut written,
+        "fourth_cell",
+        vec![at.clone()],
+        Some(at.clone()),
+    );
+    let copy_bytes = written.declared(
+        row(Row::CopyBytes),
+        Some(Prototype::new(
+            vec![u64.clone(), at.clone(), at.clone()],
+            None,
+            None,
+        )),
+    );
+    let freeze_bytes = written.declared(
+        row(Row::FreezeBytes),
+        Some(Prototype::new(vec![u64.clone(), at.clone()], None, None)),
+    );
     let number_past = c_function(&mut written, "number_past", vec![at.clone()], Some(u64));
     let local = |written: &mut Written, slot| written.copies.node(Node::Local(Slot(slot)));
     let mut statements = Vec::new();
@@ -177,6 +205,15 @@ fn program() -> luminus_backend::code::Program {
     let target = local(&mut written, 2);
     step(&mut written, None, move_array, &[two, block, target]);
     step(&mut written, None, moved, &[]);
+    // A copy of the first cell to the fourth, then each of the first four
+    // cells frozen, which keeps every byte that holds a number.
+    step(&mut written, Some(9), fourth_cell, &[block]);
+    let bytes = written.number(false, &[24]);
+    let fourth = local(&mut written, 9);
+    step(&mut written, None, copy_bytes, &[bytes, block, fourth]);
+    let bytes = written.number(false, &[96]);
+    step(&mut written, None, freeze_bytes, &[bytes, block]);
+    step(&mut written, None, copied, &[]);
     step(&mut written, Some(3), number_past, &[block]);
     let number = local(&mut written, 3);
     step(&mut written, Some(4), with_address, &[block, number]);
@@ -209,9 +246,10 @@ fn program() -> luminus_backend::code::Program {
         Some(address),
         Some(address),
         Some(address),
+        Some(address),
     ];
     written
-        .framed(&statements, 9, Some(&frame))
+        .framed(&statements, 10, Some(&frame))
         .expect("lowered")
 }
 
@@ -219,6 +257,6 @@ fn program() -> luminus_backend::code::Program {
 fn each_row_of_the_heap_does_what_its_c_function_does() {
     let program = program();
     for printed in printed("heap_rows", &program, C_CHECKS, &["-O0", "-O2"], true) {
-        assert_eq!(printed, "9 checked, 0 failed\n");
+        assert_eq!(printed, "10 checked, 0 failed\n");
     }
 }

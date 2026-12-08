@@ -526,6 +526,7 @@ impl Writer<'_> {
                     | Operation::FloatClass { .. }
                     | Operation::Bits { .. }
                     | Operation::NumberOfAddress(_)
+                    | Operation::Freeze(_)
                     | Operation::Float { .. }
                     | Operation::FloatOfInteger { .. }
                     | Operation::IntegerOfFloat { .. }
@@ -676,6 +677,7 @@ impl Writer<'_> {
             | Operation::FloatClass { .. }
             | Operation::Bits { .. }
             | Operation::NumberOfAddress(_)
+            | Operation::Freeze(_)
             | Operation::Float { .. }
             | Operation::FloatOfInteger { .. }
             | Operation::IntegerOfFloat { .. }

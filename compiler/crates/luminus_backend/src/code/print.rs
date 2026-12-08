@@ -361,6 +361,7 @@ fn write_operation(
             write_type(to, out)
         }
         Operation::NumberOfAddress(address) => write!(out, "number of v{}", address.index()),
+        Operation::Freeze(operand) => write!(out, "freeze v{}", operand.index()),
         Operation::Float {
             operation,
             operands,

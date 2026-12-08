@@ -2066,6 +2066,7 @@ public reinterpretable_of_access: Reinterpretable(function (T, at, content, part
 // nothing defined and a piece of an address as they are, which a loop of reads
 // does not: a read takes no .Uninitialized cell. So padding stays padding, and an
 // address copied byte by byte is still that address.
+#[role(copy_bytes)]
 public external copy_bytes: function (
     n: Natural = _,
     count: u64,
@@ -2315,6 +2316,7 @@ public frozen = ghost function (cells: ghost List(Content(Byte)), undefined: gho
 // that number and a byte nothing defined is a number it does not know
 // (values.md, The checker's memory). What it leaves is numbers, `n` of
 // them: `long`, which is what the content of the access owes.
+#[role(freeze_bytes)]
 public external freeze_bytes: function (
     n: Natural = _,
     count: u64,

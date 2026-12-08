@@ -222,7 +222,7 @@ fn says_hello(program: &mut Program) {
         b"puts",
         Prototype::new(vec![CType::Address], None, Some(int)),
     );
-    let hello = program.data(b"hello\0");
+    let hello = program.data(b"hello\0", 1);
     let main = declare(program, "main", &[], &[INT], Convention::C);
     let (mut builder, entry) = FunctionBuilder::new(program, main).expect("declared");
     let mut writer = builder.open(entry);

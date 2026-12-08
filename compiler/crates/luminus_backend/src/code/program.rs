@@ -112,16 +112,19 @@ impl Program {
         id
     }
 
-    /// The read-only object of these bytes, one for each run of bytes.
-    pub fn data(&mut self, bytes: &[u8]) -> Id<Data> {
+    /// The read-only object of these bytes at an alignment, one for each
+    /// run of bytes and alignment.
+    pub fn data(&mut self, bytes: &[u8], align: u64) -> Id<Data> {
         let hash = hash_bytes(bytes);
         let data = &self.data;
-        if let Some(found) = self.data_bytes.find(hash, |id| data[id].bytes == bytes) {
+        if let Some(found) = self.data_bytes.find(hash, |id| {
+            data[id].bytes == bytes && data[id].align == align
+        }) {
             return found;
         }
         let id = self.data.push(Data {
             bytes: bytes.to_vec(),
-            align: 1,
+            align,
             writable: false,
         });
         self.data_bytes.insert(hash, id);

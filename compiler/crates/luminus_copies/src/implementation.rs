@@ -24,6 +24,10 @@ pub enum Row {
     /// after them, in read-only static data: one datum for each distinct
     /// list of bytes of a program.
     TextAddress,
+    /// The address of its constant argument laid at its type, in
+    /// read-only static data: one datum for each distinct value and
+    /// alignment of a program.
+    ConstantAddress,
     /// The operations of `fixed_integers.lus`, each of its operands, by
     /// the declaration that plays it, and those of `simd.lus` that are
     /// one of them lane by lane.
@@ -160,6 +164,10 @@ pub enum Row {
     DeallocateArray,
     DeallocateLibc,
     MoveArray,
+    /// The rows of `bytes.lus` over `count` bytes: `memcpy`, and a load,
+    /// a `freeze` and a store of each byte.
+    CopyBytes,
+    FreezeBytes,
 }
 
 /// How a declared function runs.

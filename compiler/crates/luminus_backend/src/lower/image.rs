@@ -27,6 +27,19 @@ enum Pending {
     Fields(List, Id<crate::lower::laid::Laid>, u64),
 }
 
+/// The bytes of a constant at the layout of its type, and their
+/// alignment.
+pub(super) fn constant(
+    copies: &Copies,
+    laids: &mut Laids,
+    layout: Option<Id<Layout>>,
+    value: Id<Node>,
+) -> Result<(Vec<u8>, u64), NotLowered> {
+    let layout = layout.ok_or(NotLowered::Fault("a constant of a type of no layout"))?;
+    let (_, align) = copies.layouts().size_and_align(layout);
+    Ok((image(copies, laids, layout, value)?, align))
+}
+
 /// The bytes of `value` at `layout`.
 pub(super) fn image(
     copies: &Copies,

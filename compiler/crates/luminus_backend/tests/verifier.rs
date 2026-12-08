@@ -202,7 +202,7 @@ fn a_program_is_printed_with_its_symbols_data_and_functions() {
     let mut program = Program::new();
     let int = MachineType::Integer(Width::Bits32);
     let puts = program.symbol(b"puts", puts_prototype());
-    let greeting = program.data(b"hi\0");
+    let greeting = program.data(b"hi\0", 1);
     let main = program.declare(Declared {
         name: "main".to_owned(),
         parameters: vec![],
