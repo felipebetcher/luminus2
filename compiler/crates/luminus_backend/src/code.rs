@@ -7,24 +7,24 @@
 //! scalars from the rules' `Layout` in the erased copies and writes them
 //! into instructions as numbers.
 //!
+//! The modules read down: the machine types, then what a program
+//! declares, then a function's body, then the program that holds the
+//! bodies; the builder, the verifier and the printer each read those.
+//!
 //! tidy(costless): the modules of the form
 
 mod builder;
+mod declarations;
 mod function;
 mod print;
 mod program;
 mod types;
 mod verify;
 
-pub use builder::{BlockWriter, FunctionBuilder, Reserved, Unwritten};
-pub use function::{
-    Block, Body, Case, Cases, Comparison, End, Instruction, Operands, Operation, Target, Value,
-    Values,
-};
+pub use builder::{FunctionBuilder, Unwritten};
+pub use declarations::{Convention, Cycle, Declared, Function, FunctionFacts, Range, ScalarFacts};
+pub use function::Comparison;
 pub use print::{text_of_function, text_of_program};
-pub use program::{
-    Convention, Cycle, Data, Declared, Function, FunctionFacts, Program, Range, ScalarFacts,
-    Signature, Symbol,
-};
-pub use types::{Lanes, MachineType, Precision, Width};
-pub use verify::{Check, Refusal};
+pub use program::Program;
+pub use types::{MachineType, Width};
+pub use verify::{Check, Refusal, define};

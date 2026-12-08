@@ -4,8 +4,8 @@
 //! results.
 
 use luminus_backend::code::{
-    Comparison, Convention, Cycle, Declared, End, FunctionBuilder, FunctionFacts, MachineType,
-    Operation, Program, ScalarFacts, Unwritten, Width,
+    Comparison, Convention, Cycle, Declared, FunctionBuilder, FunctionFacts, MachineType, Program,
+    ScalarFacts, Unwritten, Width, text_of_function,
 };
 
 const WORD: MachineType = MachineType::Integer(Width::Bits64);
@@ -25,7 +25,7 @@ fn declare(
 }
 
 #[test]
-fn a_branch_and_its_join_are_written_in_order_with_their_dominators() {
+fn a_branch_and_its_join_are_written_with_their_dominators() {
     let mut program = Program::new();
     let function = declare(&mut program, "least", Convention::Internal);
     let (mut builder, entry) = FunctionBuilder::new(&program, function).expect("declared");
@@ -35,27 +35,21 @@ fn a_branch_and_its_join_are_written_in_order_with_their_dominators() {
     let left = writer.reserve(&[]);
     let right = writer.reserve(&[]);
     let below = writer.compare(Comparison::Less { signed: false }, a, b);
-    let (join_block, left_block, right_block) = (join.block(), left.block(), right.block());
-    writer.branch(below, (left_block, &[]), (right_block, &[]));
+    let join_block = join.block();
+    writer.branch(below, (left.block(), &[]), (right.block(), &[]));
     builder.open(left).jump(join_block, &[a]);
     builder.open(right).jump(join_block, &[b]);
     let writer = builder.open(join);
     let least = writer.parameters().get(0).expect("one parameter");
     writer.give(&[least]);
     let body = builder.finish().expect("every block written");
-
-    assert_eq!(body.block_count(), 4);
-    let entry = body.block(body.entry());
-    assert_eq!(entry.dominator(), None);
-    assert_eq!(entry.parameters().len(), 2);
-    assert_eq!(entry.instructions().count(), 1);
-    for block in [join_block, left_block, right_block] {
-        assert_eq!(body.block(block).dominator(), Some(body.entry()));
-    }
-    assert!(matches!(body.block(join_block).end(), End::Return(_)));
     assert_eq!(
-        body.successors(entry.end()).collect::<Vec<_>>(),
-        vec![left_block, right_block]
+        text_of_function(&program, function, Some(&body)),
+        "function least(i64, i64) -> (i64) {\n\
+         b0(v0: i64, v1: i64):\n  v3 = less unsigned v0, v1\n  branch v3, b2(), b3()\n\
+         b1(v2: i64) under b0:\n  return v2\n\
+         b2() under b0:\n  jump b1(v0)\n\
+         b3() under b0:\n  jump b1(v1)\n}\n"
     );
 }
 
@@ -79,32 +73,22 @@ fn a_call_of_its_cycle_given_back_is_a_tail_call() {
     let even = declare(&mut program, "even", cycle);
     let odd = declare(&mut program, "odd", cycle);
     let outside = declare(&mut program, "outside", Convention::Internal);
-
-    let (mut builder, entry) = FunctionBuilder::new(&program, even).expect("declared");
-    let mut writer = builder.open(entry);
-    let arguments: Vec<_> = writer.parameters().iter().collect();
-    let results = writer.call(odd, &arguments);
-    let given: Vec<_> = results.iter().collect();
-    writer.give(&given);
-    let body = builder.finish().expect("written");
-    let entry = body.block(body.entry());
-    assert_eq!(entry.instructions().count(), 0);
-    assert!(matches!(entry.end(), End::TailCall { function, .. } if function == odd));
-    assert_eq!(body.value_count(), 2);
-
-    // A call of a function of no cycle stays a call.
-    let (mut builder, entry) = FunctionBuilder::new(&program, even).expect("declared");
-    let mut writer = builder.open(entry);
-    let arguments: Vec<_> = writer.parameters().iter().collect();
-    let results = writer.call(outside, &arguments);
-    let given: Vec<_> = results.iter().collect();
-    writer.give(&given);
-    let body = builder.finish().expect("written");
-    let entry = body.block(body.entry());
-    let call = entry.instructions().next().expect("the call");
-    assert!(matches!(
-        body.instruction(call).operation(),
-        Operation::Call { .. }
-    ));
-    assert!(matches!(entry.end(), End::Return(_)));
+    for (callee, end) in [
+        (odd, "  tail call odd(v0, v1)\n"),
+        (outside, "  v2 = call outside(v0, v1)\n  return v2\n"),
+    ] {
+        let (mut builder, entry) = FunctionBuilder::new(&program, even).expect("declared");
+        let mut writer = builder.open(entry);
+        let arguments: Vec<_> = writer.parameters().iter().collect();
+        let results = writer.call(callee, &arguments);
+        let given: Vec<_> = results.iter().collect();
+        writer.give(&given);
+        let body = builder.finish().expect("written");
+        assert_eq!(
+            text_of_function(&program, even, Some(&body)),
+            format!(
+                "function even(i64, i64) -> (i64) cycle 0 {{\nb0(v0: i64, v1: i64):\n{end}}}\n"
+            )
+        );
+    }
 }

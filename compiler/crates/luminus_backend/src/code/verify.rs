@@ -1,7 +1,7 @@
 //! The verifier of a function of the code form
 //! (`scratchpad/backend/code_form.md`, 4). A program holds a body only
-//! once it says yes (`Program::define`); a refusal is a fault of the
-//! compiler, which names the check.
+//! once it says yes (`define`); a refusal is a fault of the compiler,
+//! which names the check.
 //!
 //! 1. **Dominators.** Each block names a dominator, of smaller index, so
 //!    the claims are a tree rooted at the entry; and for each edge
@@ -19,8 +19,7 @@
 //! 3. **Uses.** Each value used is defined in a claimed ancestor of the
 //!    block that uses it, or earlier in the same block.
 //! 4. **Types.** Operands and results of each operation, arguments against
-//!    parameters, the cases of a switch distinct and inside its width,
-//!    returns against the results, a branch's two blocks different; a
+//!    parameters, returns against the results, a branch's two blocks different; a
 //!    condition is never a parameter or a result.
 //! 5. **Tail calls.** A tail call is to a function of the same cycle, with
 //!    the same results.
@@ -29,17 +28,18 @@
 //! 7. **Exists.** Each function, symbol, object of data, block and value
 //!    named is of the program and of the function.
 //!
-//! Time: O(blocks + edges + instructions + operands + c log c for the c
-//! cases of each switch). Space: a few numbers a block (its children in
+//! Time: O(blocks + edges + instructions + operands). Space: a few numbers a block (its children in
 //! the claimed tree, the interval of its subtree, whether it is reached)
 //! and one place a value.
 
+use crate::code::declarations::{Convention, Function, Signature};
 use crate::code::function::{
-    Block, Body, Case, Comparison, End, Operands, Operation, Target, Value, Values,
+    Block, Body, Comparison, End, Operands, Operation, Target, Value, Values,
 };
-use crate::code::program::{Convention, Function, Program, Signature};
+use crate::code::program::Program;
 use crate::code::types::MachineType;
 use luminus_structures::Id;
+use std::fmt;
 
 /// Which check of the verifier refused.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -58,9 +58,40 @@ pub enum Check {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Refusal {
     pub check: Check,
-    pub function: Id<Function>,
-    pub block: Option<Id<Block>>,
-    pub reason: &'static str,
+    function: Id<Function>,
+    block: Option<Id<Block>>,
+    reason: &'static str,
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            out,
+            "the check {:?} refuses function {}",
+            self.check,
+            self.function.index()
+        )?;
+        if let Some(block) = self.block {
+            write!(out, " at b{}", block.index())?;
+        }
+        write!(out, ": {}", self.reason)
+    }
+}
+
+/// Gives a declared function its body, once the verifier says yes: so
+/// every body a program holds is verified.
+///
+/// # Errors
+///
+/// What the verifier refuses, which is a fault of the lowering.
+///
+/// # Panics
+///
+/// Where the function has a body already.
+pub fn define(program: &mut Program, function: Id<Function>, body: Body) -> Result<(), Refusal> {
+    verified(program, function, &body)?;
+    program.set_body(function, body);
+    Ok(())
 }
 
 /// Where a value is defined: its block, and its place there, 0 for a
@@ -79,11 +110,7 @@ struct Verifier<'a> {
 }
 
 /// Says yes to the body of `function`, or what it refuses first.
-pub(crate) fn verified(
-    program: &Program,
-    function: Id<Function>,
-    body: &Body,
-) -> Result<(), Refusal> {
+fn verified(program: &Program, function: Id<Function>, body: &Body) -> Result<(), Refusal> {
     let mut verifier = Verifier {
         program,
         function,
@@ -137,9 +164,7 @@ impl Verifier<'_> {
             "a condition is a parameter or a result",
         )?;
         let entry = self.body.block(self.body.entry()).parameters();
-        let entry_types = entry
-            .iter()
-            .map(|value| self.body.value(value).machine_type());
+        let entry_types = entry.iter().map(|value| self.body.machine_type(value));
         self.check(
             entry_types.eq(signature.parameters().iter().copied()),
             Check::Types,
@@ -159,11 +184,7 @@ impl Verifier<'_> {
                 let highest = match machine_type {
                     MachineType::Integer(width) => width.highest(),
                     MachineType::Address => u64::MAX,
-                    MachineType::Float(_)
-                    | MachineType::Vector { .. }
-                    | MachineType::Byte
-                    | MachineType::Code
-                    | MachineType::Condition => 0,
+                    MachineType::Byte | MachineType::Code | MachineType::Condition => 0,
                 };
                 let inside = highest != 0 && range.low <= highest && range.high <= highest;
                 self.check(
@@ -226,8 +247,8 @@ impl Verifier<'_> {
         let mut work = vec![0];
         while let Some(from) = work.pop() {
             self.block = Some(from);
-            let end = self.body.block(Id::from_index(from)).end();
-            for to in self.body.successors(end) {
+            let end = self.body.end(Id::from_index(from));
+            for to in Body::successors(end) {
                 let to = to.index();
                 self.check(to < count, Check::Exists, "a block not of the function")?;
                 self.check(to != 0, Check::Reached, "an edge to the entry")?;
@@ -285,7 +306,7 @@ impl Verifier<'_> {
             Check::Uses,
             "a value used where its definition does not dominate",
         )?;
-        Ok(self.body.value(value).machine_type())
+        Ok(self.body.machine_type(value))
     }
 
     /// Checks 3 and 4 of arguments given to parameters of these types.
@@ -312,9 +333,7 @@ impl Verifier<'_> {
     }
 
     fn results(&self, results: Values, types: &[MachineType]) -> Result<(), Refusal> {
-        let found = results
-            .iter()
-            .map(|value| self.body.value(value).machine_type());
+        let found = results.iter().map(|value| self.body.machine_type(value));
         self.check(
             found.eq(types.iter().copied()),
             Check::Types,
@@ -349,7 +368,7 @@ impl Verifier<'_> {
     ) -> Result<(), Refusal> {
         let written = self.body.block(Id::from_index(block));
         for value in written.parameters().iter() {
-            let machine_type = self.body.value(value).machine_type();
+            let machine_type = self.body.machine_type(value);
             self.check(
                 machine_type != MachineType::Condition,
                 Check::Types,
@@ -362,7 +381,12 @@ impl Verifier<'_> {
             self.operation(instruction.operation(), instruction.results(), at)?;
             at += 1;
         }
-        self.end(written.end(), convention, signature, at)
+        self.end(
+            self.body.end(Id::from_index(block)),
+            convention,
+            signature,
+            at,
+        )
     }
 
     fn operation(&self, operation: Operation, results: Values, at: usize) -> Result<(), Refusal> {
@@ -371,25 +395,13 @@ impl Verifier<'_> {
                 let highest = match machine_type {
                     MachineType::Integer(width) => Some(width.highest()),
                     MachineType::Byte => Some(u64::from(u8::MAX)),
-                    MachineType::Float(_)
-                    | MachineType::Vector { .. }
-                    | MachineType::Address
-                    | MachineType::Code
-                    | MachineType::Condition => None,
+                    MachineType::Address | MachineType::Code | MachineType::Condition => None,
                 };
                 let fits = highest.is_some_and(|highest| bits <= highest);
                 self.check(
                     fits,
                     Check::Types,
                     "a constant that is no integer or byte of its bits",
-                )?;
-                self.results(results, &[machine_type])
-            }
-            Operation::Undefined(machine_type) => {
-                self.check(
-                    machine_type != MachineType::Condition,
-                    Check::Types,
-                    "an undefined condition",
                 )?;
                 self.results(results, &[machine_type])
             }
@@ -452,7 +464,7 @@ impl Verifier<'_> {
         let parameters = self.body.block(target.block()).parameters();
         let types: Vec<MachineType> = parameters
             .iter()
-            .map(|value| self.body.value(value).machine_type())
+            .map(|value| self.body.machine_type(value))
             .collect();
         self.given(self.operands(target.arguments), &types, at)
     }
@@ -484,31 +496,6 @@ impl Verifier<'_> {
                 )?;
                 self.jump_to(then, at)?;
                 self.jump_to(otherwise, at)
-            }
-            End::Switch {
-                value,
-                cases,
-                default,
-            } => {
-                let MachineType::Integer(width) = self.used(value, at)? else {
-                    return Err(self.refuse(Check::Types, "a switch on no integer"));
-                };
-                let cases = self.body.cases(cases);
-                let targets = cases.iter().map(|case| case.block()).chain(default);
-                for block in targets {
-                    let parameters = self.body.block(block).parameters();
-                    self.check(
-                        parameters.is_empty(),
-                        Check::Types,
-                        "a switch to a block with parameters",
-                    )?;
-                }
-                let mut numbers: Vec<u64> = cases.iter().map(|case: &Case| case.number()).collect();
-                let inside = numbers.iter().all(|&number| number <= width.highest());
-                self.check(inside, Check::Types, "a case outside the width")?;
-                numbers.sort_unstable();
-                let distinct = numbers.windows(2).all(|pair| pair[0] != pair[1]);
-                self.check(distinct, Check::Types, "two cases of one number")
             }
             End::Return(values) => self.given(self.operands(values), signature.results(), at),
             End::TailCall {

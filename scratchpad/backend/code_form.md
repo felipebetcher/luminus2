@@ -171,8 +171,10 @@ tables but links instructions in lists, because its passes edit in place
 (read: `ir/layout.rs`, `ir/dfg.rs`). Ours never edits a function after it
 is written, so a block's instructions are a contiguous range:
 
-- `blocks`: parameters (a range of values), instructions (a range), the
-  end, and the claimed dominator (a block of smaller index);
+- `blocks`: parameters (a range of values), instructions (a range), and
+  the claimed dominator (a block of smaller index);
+- `ends`: the end of each block, beside it. An end names blocks and a
+  block names no end, so the types read down with no ring;
 - `instructions`: an operation of at most 16 bytes (two operands, or a
   range in `operands`, and immediates), and the first of its results;
 - `values`: one machine type each. Where a value is defined is not
@@ -194,8 +196,10 @@ thousand statements is a hundred thousand iterations.
 **Equal by shape is one object.** A machine type is a small `Copy` value
 and is its own shape. Signatures, C types and data objects are interned
 in tables of the program, by shape. A function is one per copy, which the
-rules already made one per instance (E4). Names and places stand beside:
+rules already made one per instance (E4). Names, bodies and places stand beside:
 the name of each function in a table the printer and the emitter read,
+its body in another, set once by the verifier's `define`, so what a
+program declares names no body,
 and later a place for each instruction, for debug information. A C symbol
 is no name of ours: the linker reads it, so it is in the program's table
 of symbols.

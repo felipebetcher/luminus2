@@ -30,11 +30,11 @@
 //! Time: O(1) for each value, instruction and end, beside copying its
 //! operands; `finish` is O(the blocks). Space: the body's tables.
 
+use crate::code::declarations::{Convention, Data, Function, Symbol};
 use crate::code::function::{
-    Block, Body, Case, Cases, Comparison, End, Instruction, Operands, Operation, Target, Value,
-    Values,
+    Block, Body, Comparison, End, Instruction, Operands, Operation, Target, Value, Values,
 };
-use crate::code::program::{Convention, Data, Function, Program, Symbol};
+use crate::code::program::Program;
 use crate::code::types::MachineType;
 use luminus_structures::{Id, Table};
 
@@ -72,7 +72,6 @@ pub struct FunctionBuilder<'program> {
     instructions: Table<Instruction>,
     values: Table<Value>,
     operands: Vec<Id<Value>>,
-    cases: Vec<Case>,
 }
 
 /// The one open block of a builder.
@@ -104,7 +103,6 @@ impl<'program> FunctionBuilder<'program> {
             instructions: Table::new(),
             values: Table::new(),
             operands: Vec::new(),
-            cases: Vec::new(),
         };
         let entry = builder.reserve(&parameters, None);
         Some((builder, entry))
@@ -154,9 +152,7 @@ impl<'program> FunctionBuilder<'program> {
         }
     }
 
-    /// The parameters of a block.
-    #[must_use]
-    pub fn parameters(&self, block: Id<Block>) -> Values {
+    fn parameters(&self, block: Id<Block>) -> Values {
         self.blocks[block.index()].parameters
     }
 
@@ -167,6 +163,7 @@ impl<'program> FunctionBuilder<'program> {
     /// The first block reserved and never written.
     pub fn finish(self) -> Result<Body, Unwritten> {
         let mut blocks = Table::new();
+        let mut ends = Vec::with_capacity(self.blocks.len());
         for (index, block) in self.blocks.into_iter().enumerate() {
             let Some((instructions_start, instructions_length, end)) = block.written else {
                 return Err(Unwritten(Id::from_index(index)));
@@ -175,26 +172,21 @@ impl<'program> FunctionBuilder<'program> {
                 parameters: block.parameters,
                 instructions_start,
                 instructions_length,
-                end,
                 dominator: block.dominator,
             });
+            ends.push(end);
         }
         Ok(Body {
             blocks,
+            ends,
             instructions: self.instructions,
             values: self.values,
             operands: self.operands,
-            cases: self.cases,
         })
     }
 }
 
 impl BlockWriter<'_, '_> {
-    #[must_use]
-    pub fn block(&self) -> Id<Block> {
-        self.block
-    }
-
     #[must_use]
     pub fn parameters(&self) -> Values {
         self.builder.parameters(self.block)
@@ -221,10 +213,6 @@ impl BlockWriter<'_, '_> {
 
     pub fn constant(&mut self, machine_type: MachineType, bits: u64) -> Id<Value> {
         self.one(Operation::Constant { machine_type, bits }, machine_type)
-    }
-
-    pub fn undefined(&mut self, machine_type: MachineType) -> Id<Value> {
-        self.one(Operation::Undefined(machine_type), machine_type)
     }
 
     pub fn data_address(&mut self, data: Id<Data>) -> Id<Value> {
@@ -308,22 +296,6 @@ impl BlockWriter<'_, '_> {
             condition,
             then,
             otherwise,
-        });
-    }
-
-    pub fn switch(self, value: Id<Value>, cases: &[(u64, Id<Block>)], default: Option<Id<Block>>) {
-        let start = word(self.builder.cases.len());
-        self.builder
-            .cases
-            .extend(cases.iter().map(|&(number, block)| Case { number, block }));
-        let cases = Cases {
-            start,
-            length: word(cases.len()),
-        };
-        self.end(End::Switch {
-            value,
-            cases,
-            default,
         });
     }
 

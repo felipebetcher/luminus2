@@ -8,9 +8,10 @@
 //!
 //! Time: O(the size of the text). Space: the text.
 
+use crate::code::declarations::{Convention, Function, ScalarFacts, Signature};
 use crate::code::function::{Body, Comparison, End, Operands, Operation, Target, Value, Values};
-use crate::code::program::{Convention, Function, Program, ScalarFacts, Signature};
-use crate::code::types::{MachineType, Precision};
+use crate::code::program::Program;
+use crate::code::types::MachineType;
 use luminus_structures::Id;
 use std::fmt::{self, Write};
 
@@ -55,7 +56,7 @@ fn write_program(program: &Program, out: &mut String) -> fmt::Result {
     }
     for function in program.functions() {
         writeln!(out)?;
-        let body = program.function(function).and_then(Function::body);
+        let body = program.body(function);
         write_function(program, function, body, out)?;
     }
     Ok(())
@@ -109,7 +110,7 @@ fn write_function(
             writeln!(out)?;
         }
         write!(out, "  ")?;
-        write_end(program, body, written.end(), out)?;
+        write_end(program, body, body.end(block), out)?;
         writeln!(out)?;
     }
     writeln!(out, "}}")
@@ -145,9 +146,6 @@ fn write_signature(signature: &Signature, facts: &[ScalarFacts], out: &mut Strin
 fn write_type(machine_type: MachineType, out: &mut String) -> fmt::Result {
     match machine_type {
         MachineType::Integer(width) => write!(out, "i{}", width.bits()),
-        MachineType::Float(Precision::Single) => write!(out, "f32"),
-        MachineType::Float(Precision::Double) => write!(out, "f64"),
-        MachineType::Vector { lane, lanes } => write!(out, "i{}x{}", lane.bits(), lanes.count()),
         MachineType::Byte => write!(out, "byte"),
         MachineType::Address => write!(out, "address"),
         MachineType::Code => write!(out, "code"),
@@ -162,7 +160,7 @@ fn write_parameters(body: &Body, parameters: Values, out: &mut String) -> fmt::R
             write!(out, ", ")?;
         }
         write!(out, "v{}: ", value.index())?;
-        write_type(body.value(value).machine_type(), out)?;
+        write_type(body.machine_type(value), out)?;
     }
     write!(out, ")")
 }
@@ -194,10 +192,6 @@ fn write_operation(
             write!(out, "constant ")?;
             write_type(machine_type, out)?;
             write!(out, " {bits}")
-        }
-        Operation::Undefined(machine_type) => {
-            write!(out, "undefined ")?;
-            write_type(machine_type, out)
         }
         Operation::DataAddress(data) => write!(out, "address of d{}", data.index()),
         Operation::Compare {
@@ -252,20 +246,6 @@ fn write_end(program: &Program, body: &Body, end: End, out: &mut String) -> fmt:
             write_target(body, then, out)?;
             write!(out, ", ")?;
             write_target(body, otherwise, out)
-        }
-        End::Switch {
-            value,
-            cases,
-            default,
-        } => {
-            write!(out, "switch v{}", value.index())?;
-            for case in body.cases(cases) {
-                write!(out, ", {} b{}", case.number(), case.block().index())?;
-            }
-            match default {
-                Some(block) => write!(out, ", else b{}", block.index()),
-                None => Ok(()),
-            }
         }
         End::Return(values) => {
             write!(out, "return ")?;

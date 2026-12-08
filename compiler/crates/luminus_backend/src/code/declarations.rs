@@ -1,0 +1,147 @@
+//! What a program of the code form declares (`scratchpad/backend/code_form.md`,
+//! 1): the signatures, conventions and facts of its functions, its C
+//! symbols and its objects of read-only data. The bodies are above, in
+//! `function.rs` and `program.rs`: a call names a function by its id, and
+//! nothing here names a body.
+//!
+//! Every question here is O(1); hashing a signature is O(its types).
+
+use crate::code::types::MachineType;
+use luminus_structures::{Id, hash_words};
+
+/// The types a function or a C symbol takes and gives.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) struct Signature {
+    pub(super) parameters: Vec<MachineType>,
+    pub(super) results: Vec<MachineType>,
+}
+
+impl Signature {
+    pub(crate) fn parameters(&self) -> &[MachineType] {
+        &self.parameters
+    }
+
+    pub(crate) fn results(&self) -> &[MachineType] {
+        &self.results
+    }
+
+    pub(super) fn hash(parameters: &[MachineType], results: &[MachineType]) -> u64 {
+        let mut words = Vec::with_capacity(parameters.len() + results.len() + 1);
+        words.extend(parameters.iter().map(|machine_type| machine_type.word()));
+        words.push(u32::MAX);
+        words.extend(results.iter().map(|machine_type| machine_type.word()));
+        hash_words(&words)
+    }
+}
+
+/// A strongly connected part of the calls of the program whose functions
+/// call each other in tail position, by its number.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Cycle(pub u32);
+
+/// How a function is called (`code_form.md`, 1, Functions and calls).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Convention {
+    /// Every copy outside a cycle of tail calls: LLVM's `fastcc`.
+    Internal,
+    /// A function of a cycle: LLVM's `tailcc`, and its tail calls
+    /// `musttail`.
+    Cycle(Cycle),
+    /// An entry C calls: `main`, a symbol of the root module, a function
+    /// used as a value.
+    C,
+}
+
+/// A range of the numbers a scalar holds, `low ..= high`, which wraps
+/// where `low` is above `high` (`language/compilation.md`, Layout, the
+/// niche).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Range {
+    pub low: u64,
+    pub high: u64,
+}
+
+/// What is known of a scalar a function takes (`code_form.md`, 3, The
+/// facts). Each is off until the lowering turns it on.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct ScalarFacts {
+    /// Never undefined: LLVM's `noundef`. Never of a byte, nor of a slot
+    /// a constructor leaves out.
+    pub defined: bool,
+    /// The numbers it holds: LLVM's `range`, or `nonnull` of an address.
+    pub range: Option<Range>,
+}
+
+/// What is known of a function.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct FunctionFacts {
+    /// It ends or acts: LLVM's `mustprogress`.
+    pub(crate) progress: bool,
+    /// It returns, and so does every call it makes: LLVM's `willreturn`.
+    pub(crate) returns: bool,
+}
+
+/// A function of the program: how it is called and what is known of it.
+/// Its body stands beside it, in the program.
+pub struct Function {
+    pub(super) signature: Id<Signature>,
+    pub(super) convention: Convention,
+    pub(super) facts: FunctionFacts,
+    /// One for each parameter of the signature.
+    pub(super) parameter_facts: Vec<ScalarFacts>,
+}
+
+impl Function {
+    pub(crate) fn signature(&self) -> Id<Signature> {
+        self.signature
+    }
+
+    pub(crate) fn convention(&self) -> Convention {
+        self.convention
+    }
+
+    pub(crate) fn facts(&self) -> FunctionFacts {
+        self.facts
+    }
+
+    pub(crate) fn parameter_facts(&self) -> &[ScalarFacts] {
+        &self.parameter_facts
+    }
+}
+
+/// A C function the program calls, by the name the linker reads.
+pub struct Symbol {
+    pub(super) name: Vec<u8>,
+    pub(super) signature: Id<Signature>,
+}
+
+impl Symbol {
+    pub(crate) fn name(&self) -> &[u8] {
+        &self.name
+    }
+
+    pub(crate) fn signature(&self) -> Id<Signature> {
+        self.signature
+    }
+}
+
+/// An object of read-only data: a constant or a string literal, once by
+/// its bytes.
+pub struct Data {
+    pub(super) bytes: Vec<u8>,
+}
+
+impl Data {
+    pub(crate) fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+}
+
+/// What a function is declared with.
+pub struct Declared {
+    pub name: String,
+    pub parameters: Vec<(MachineType, ScalarFacts)>,
+    pub results: Vec<MachineType>,
+    pub convention: Convention,
+    pub facts: FunctionFacts,
+}

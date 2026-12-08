@@ -1,10 +1,10 @@
-//! The verifier and the printer: a function written right is defined, a function
-//! wrong in the way each check reads is refused with that check's name,
-//! and the function refused is printed.
+//! The verifier and the printer: a function written right is defined, a
+//! function wrong in the way each check reads is refused with that
+//! check's name, and a program and a function refused are printed.
 
 use luminus_backend::code::{
     Check, Comparison, Convention, Cycle, Declared, Function, FunctionBuilder, FunctionFacts,
-    MachineType, Program, Range, ScalarFacts, Width, text_of_function,
+    MachineType, Program, Range, ScalarFacts, Width, define, text_of_function, text_of_program,
 };
 use luminus_structures::Id;
 
@@ -41,13 +41,7 @@ fn a_function_written_right_is_defined() {
     let result = writer.parameters().get(0).expect("one parameter");
     writer.give(&[result]);
     let body = builder.finish().expect("every block written");
-    assert_eq!(program.define(function, body), Ok(()));
-    assert!(
-        program
-            .function(function)
-            .and_then(Function::body)
-            .is_some()
-    );
+    assert_eq!(define(&mut program, function, body), Ok(()));
 }
 
 #[test]
@@ -69,7 +63,7 @@ fn a_jump_from_outside_the_claimed_subtree_is_refused_by_dominators() {
     builder.open(right).jump(inner_block, &[]);
     builder.open(inner).give(&[a]);
     let body = builder.finish().expect("every block written");
-    let refusal = program.define(function, body).expect_err("refused");
+    let refusal = define(&mut program, function, body).expect_err("refused");
     assert_eq!(refusal.check, Check::Dominators);
 }
 
@@ -84,7 +78,7 @@ fn a_block_no_edge_reaches_is_refused_by_reached() {
     writer.give(&[a]);
     builder.open(alone).unreachable();
     let body = builder.finish().expect("every block written");
-    let refusal = program.define(function, body).expect_err("refused");
+    let refusal = define(&mut program, function, body).expect_err("refused");
     assert_eq!(refusal.check, Check::Reached);
 }
 
@@ -109,7 +103,7 @@ fn a_value_of_one_side_used_on_the_other_is_refused_by_uses() {
     let result = writer.parameters().get(0).expect("one parameter");
     writer.give(&[result]);
     let body = builder.finish().expect("every block written");
-    let refusal = program.define(function, body).expect_err("refused");
+    let refusal = define(&mut program, function, body).expect_err("refused");
     assert_eq!(refusal.check, Check::Uses);
 }
 
@@ -124,7 +118,7 @@ fn a_comparison_of_two_widths_is_refused_by_types() {
     let _ = writer.compare(Comparison::Equal, a, narrow);
     writer.give(&[a]);
     let body = builder.finish().expect("every block written");
-    let refusal = program.define(function, body).expect_err("refused");
+    let refusal = define(&mut program, function, body).expect_err("refused");
     assert_eq!(refusal.check, Check::Types);
 }
 
@@ -137,7 +131,7 @@ fn a_tail_call_out_of_a_cycle_is_refused_by_tail_calls() {
     let [a, b] = [0, 1].map(|place| writer.parameters().get(place).expect("two parameters"));
     writer.tail_call(function, &[a, b]);
     let body = builder.finish().expect("every block written");
-    let refusal = program.define(function, body).expect_err("refused");
+    let refusal = define(&mut program, function, body).expect_err("refused");
     assert_eq!(refusal.check, Check::TailCalls);
 }
 
@@ -158,7 +152,7 @@ fn a_range_past_the_width_is_refused_by_facts() {
     let (mut builder, entry) = FunctionBuilder::new(&program, function).expect("declared");
     builder.open(entry).give(&[]);
     let body = builder.finish().expect("every block written");
-    let refusal = program.define(function, body).expect_err("refused");
+    let refusal = define(&mut program, function, body).expect_err("refused");
     assert_eq!(refusal.check, Check::Facts);
 }
 
@@ -172,7 +166,7 @@ fn data_not_of_the_program_is_refused_by_exists() {
     let _ = writer.data_address(Id::from_index(3));
     writer.give(&[a]);
     let body = builder.finish().expect("every block written");
-    let refusal = program.define(function, body).expect_err("refused");
+    let refusal = define(&mut program, function, body).expect_err("refused");
     assert_eq!(refusal.check, Check::Exists);
 }
 
@@ -198,5 +192,36 @@ fn a_refused_function_is_printed_with_its_blocks() {
          b0(v0: i64, v1: i64):\n  return v0\n\
          b1() under b0:\n  unreachable\n}\n"
     );
-    assert!(program.define(function, body).is_err());
+    assert!(define(&mut program, function, body).is_err());
+}
+
+#[test]
+fn a_program_is_printed_with_its_symbols_data_and_functions() {
+    let mut program = Program::new();
+    let int = MachineType::Integer(Width::Bits32);
+    let puts = program.symbol(b"puts", &[MachineType::Address], &[int]);
+    let greeting = program.data(b"hi\0");
+    let main = program.declare(Declared {
+        name: "main".to_owned(),
+        parameters: vec![],
+        results: vec![int],
+        convention: Convention::C,
+        facts: FunctionFacts::default(),
+    });
+    let (mut builder, entry) = FunctionBuilder::new(&program, main).expect("declared");
+    let mut writer = builder.open(entry);
+    let address = writer.data_address(greeting);
+    let _ = writer.call_symbol(puts, &[address]);
+    let zero = writer.constant(int, 0);
+    writer.give(&[zero]);
+    let body = builder.finish().expect("every block written");
+    assert_eq!(define(&mut program, main, body), Ok(()));
+    assert_eq!(
+        text_of_program(&program),
+        "symbol puts(address) -> (i32)\n\
+         data d0 = \"hi\\x00\"\n\
+         \n\
+         function main() -> (i32) c {\n\
+         b0():\n  v0 = address of d0\n  v1 = call symbol puts(v0)\n  v2 = constant i32 0\n  return v2\n}\n"
+    );
 }
