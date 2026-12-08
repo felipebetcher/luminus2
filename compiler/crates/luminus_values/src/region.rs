@@ -235,6 +235,14 @@ impl Values<'_> {
         self.0.nodes.set_value(local, value)
     }
 
+    /// Keeps what is known of the fields of a name that has no value: a
+    /// value of its type whose parts not known are those projections of
+    /// the name (`LocalNode::known`). O(1).
+    #[inline]
+    pub fn keep_known(&mut self, local: Local, known: Value) {
+        self.0.nodes.keep_known(local, known)
+    }
+
     /// Says where a local comes from, which says how it is held. O(1).
     #[inline]
     pub fn set_origin(&mut self, local: Local, origin: Origin) {

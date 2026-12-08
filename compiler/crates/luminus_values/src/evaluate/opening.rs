@@ -448,13 +448,24 @@ impl<'s> State<'s> {
     /// that compares reads a cast, a definition, a declared member or a
     /// move at the head, or a `match` on the way (`spine.rs`). Every
     /// level holds the head, so what the spine waits on is read in O(1),
-    /// and nothing is kept for it.
+    /// and nothing is kept for it. A name that keeps what is known of its
+    /// fields waits so for evaluation, and, where `compared`, for a rule
+    /// that compares it is no such head: a projection of it opens by the
+    /// step that reads it (`luminus_rules_conversion`, `known.rs`).
     // tidy(decides plain): a spine of calls and projections on a variable opens by no rule
-    pub fn waits_on_its_head(&self, work: &TermBuilder<'s>, neutral: Neutral) -> bool {
+    pub fn waits_on_its_head(
+        &self,
+        work: &TermBuilder<'s>,
+        neutral: Neutral,
+        compared: bool,
+    ) -> bool {
         let node = &self.region[neutral];
         node.plain
             && match node.head {
-                Head::Local(local) => self.region[local].value.is_none(),
+                Head::Local(local) => {
+                    let local = &self.region[local];
+                    local.value().is_none() && !(compared && local.known().is_some())
+                }
                 Head::Unknown(flexible) => work.solution(self.region[flexible].unknown).is_none(),
                 Head::Definition(_)
                 | Head::Cast(_)
@@ -540,7 +551,7 @@ impl<'s> State<'s> {
         let Some(of) = spine else {
             return Control::Unfold(neutral);
         };
-        if self.waits_on_its_head(work, neutral) {
+        if self.waits_on_its_head(work, neutral, false) {
             return Control::Kept(neutral);
         }
         if self.takes(Shortcut::Through)

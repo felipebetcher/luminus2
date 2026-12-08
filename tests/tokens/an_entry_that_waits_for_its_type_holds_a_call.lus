@@ -1,0 +1,31 @@
+//~ RULE syntax.md#application/unification
+// syntax.md, Application, Unification: what a statement decides for the
+// rest of its block is read where it ends, over names in scope. The token
+// of `read = _` is found by moves that take the access of `pair.a` out of
+// `pair`, a call that is no term, so the entry is a new value; what of it
+// stands in scope is still known of it, `values = pass(pair.a.pointer)`,
+// so the access given back is of `pair.a` and mends it. The answer does
+// not follow when `S` is solved: with `S` and `R` written, it is the same.
+(Pointer, Access) = std.memory;
+Half = (values: Pointer(u64), item: ghost u64 = _, read: Access(values, item) = _);
+Summed = function (state: ghost Half) -> Type { (read: Access(state.values, state.item)) };
+external give: function (S: Type = _, R: function (state: ghost S) -> Type = _, state: S, run: function (state: S) -> R(state))
+    -> (made: Result(R(state), (back: S, same: back == state)));
+external sum_half: function (state: Half) -> Summed(state);
+pass = function (at: Pointer(u64)) -> Pointer(u64) { at };
+waits = function () -> (value: u64, one: value == 1 = _) {
+    pair: (a: u64, b: u64) = (a = 1, b = 2);
+    match give(state = (values = pass(at = pair.a.pointer)), run = sum_half).made {
+        .Ok(value = got) { (read) = got; }
+        .Error(reason = (back, same = same)) { (values) = back; }
+    };
+    (value = pair.a)
+};
+written = function () -> (value: u64, one: value == 1 = _) {
+    pair: (a: u64, b: u64) = (a = 1, b = 2);
+    match give(S = Half, R = Summed, state = (values = pass(at = pair.a.pointer)), run = sum_half).made {
+        .Ok(value = got) { (read) = got; }
+        .Error(reason = (back, same = same)) { (values) = back; }
+    };
+    (value = pair.a)
+};

@@ -436,11 +436,16 @@ fn moves_answered(check: &mut Tokens<'_, '_>, moves: Moves) -> Stopping<Typed> {
 /// its statement stood, in the order of the source, whenever it is
 /// written. The term is bound in the block and named, unless it is a
 /// name already or, where `apart` says so, the token a request's moves
-/// give, which stands wherever the tuple takes it. Time: the tuple of the
-/// tokens left, O(the scope the block binds).
+/// give, which stands wherever the tuple takes it. The value of the
+/// step's term goes in `term_given` where the term, apart from what was
+/// written in front of it, is a term: where the block gives a new value
+/// by a call that is no term in front of it, what of that value stands
+/// in scope is known of the name (`Check::settle_reserved`). Time: the
+/// tuple of the tokens left, O(the scope the block binds).
 pub fn place_written<'s, L: crate::view::HoldsTokens<'s>>(
     check: &mut L,
     (expected, node, text, apart): (Expected, Option<Node>, &str, bool),
+    term_given: &mut Option<Value>,
     walk: impl FnOnce(&mut L) -> Stopping<Typed>,
 ) -> Stopping<Typed> {
     crate::in_front::body(check, (expected, None), |check| {
@@ -453,6 +458,11 @@ pub fn place_written<'s, L: crate::view::HoldsTokens<'s>>(
         let began = check.checker().rules.counting().began();
         let term = walk(check)?;
         let check = &mut check.tokens();
+        // What the step wrote in front is held by the block's sequence:
+        // what was typed since `began` is the term's own.
+        if check.checker.rules.count_kept().front_needed(&began) == luminus_rules::Verdict::Term {
+            *term_given = Some(check.typing().value(&term)?);
+        }
         let a_name = check
             .typing()
             .value(&term)?

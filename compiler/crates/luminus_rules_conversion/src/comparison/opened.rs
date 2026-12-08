@@ -154,7 +154,7 @@ impl<'s> Converting<'_, 's> {
     /// the head, and a comparison of two spines asks at each level, the
     /// square of the depth where each level walked.
     fn opened_neutral(&mut self, neutral: Neutral) -> Result<Option<Value>, Wrong> {
-        if self.machine.waits_on_its_head(self.writer, neutral)
+        if self.machine.waits_on_its_head(self.writer, neutral, true)
             || self.machine.waits(self.writer, neutral, true)
         {
             return Ok(None);

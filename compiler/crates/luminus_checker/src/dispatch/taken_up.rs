@@ -29,11 +29,13 @@ use luminus_rules::{Expected, Typed};
 /// it is (`in_front::body`), as it would stand in front of its
 /// statement. Only a step that stood where nothing runs, or where no
 /// statement stands, has no place: nothing is written in front of it.
+/// The value of the step's term goes in `term_given` where its place
+/// knows it (`place_written`).
 pub(crate) fn in_its_place<'s>(
     check: &mut Walking<'s>,
-    step: Taken<'s>,
-    chosen: Option<Choice>,
+    (step, chosen): (Taken<'s>, Option<Choice>),
     place: Option<(Expected, Option<Node>, String)>,
+    term_given: &mut Option<luminus_rules::Value>,
 ) -> Stopping<Typed> {
     let ends = step.ends_its_path();
     // The moves of a request give the token they name, a part apart.
@@ -50,6 +52,7 @@ pub(crate) fn in_its_place<'s>(
             luminus_checker_tokens::waits::waiting::place_written(
                 check,
                 (expected, node, &text, apart),
+                term_given,
                 walk,
             )
         }

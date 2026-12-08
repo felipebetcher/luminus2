@@ -488,6 +488,12 @@ pub struct LocalNode {
     /// Whether its value is one a refinement in force gave it: it has
     /// none again when the refinement ends.
     pub(crate) refined: bool,
+    /// Whether `value` holds what is known of the fields of a name that
+    /// has no value, in place of a value it is bound to (`Values::keep_known`):
+    /// a projection of the name is that part of it where a rule that
+    /// compares opens it (`luminus_rules_conversion`, `known.rs`). A bit,
+    /// so a local that keeps none pays no byte for it.
+    pub(crate) known: bool,
     /// The level of the binder the writer opened for it: how many
     /// binders stood outside it. None for a local no writer bound.
     pub(crate) level: Option<luminus_terms::BinderLevel>,
@@ -518,12 +524,25 @@ impl LocalNode {
         self.type_
     }
 
+    /// What a binding is bound to; none for a variable, and none for a
+    /// name that keeps what is known of its fields (`known`).
     #[inline]
     #[must_use]
     pub fn value(&self) -> Option<Value> {
-        self.value
+        self.value.filter(|_| !self.known)
+    }
+
+    /// What is known of the fields of a name that has no value: a value
+    /// of its type whose parts are those known, and each part not known
+    /// that projection of the name itself (`Values::keep_known`).
+    #[inline]
+    #[must_use]
+    pub fn known(&self) -> Option<Value> {
+        self.value.filter(|_| self.known)
     }
 }
+
+const _: () = assert!(size_of::<LocalNode>() == 40);
 
 /// Where a local comes from, which says how it is held, for the verdict
 /// of a call through it.

@@ -71,7 +71,7 @@ impl<'s> State<'s> {
         if self.region[local].refined {
             self.region.readings.read_refined(Some(local));
         }
-        self.region[local].value
+        self.region[local].value()
     }
 
     /// Whether a definition is stated or known to be an action: one that

@@ -457,6 +457,10 @@ impl Nodes {
     /// A refinement defines a variable for what is checked under it.
     pub(crate) fn define(&mut self, local: Local, value: Value) {
         let node = &mut self.locals[local.0];
+        debug_assert!(
+            !node.known,
+            "a name that keeps what is known of it is no variable"
+        );
         node.value = Some(value);
         node.refined = true;
     }
@@ -554,7 +558,18 @@ impl Nodes {
     /// Gives a local the value it is bound to, or none. O(1).
     #[inline]
     pub(crate) fn set_value(&mut self, local: Local, value: Option<Value>) {
-        self.locals[local.0].value = value;
+        let node = &mut self.locals[local.0];
+        node.value = value;
+        node.known = false;
+    }
+
+    /// Keeps what is known of the fields of a name that has no value
+    /// (`LocalNode::known`). O(1).
+    #[inline]
+    pub(crate) fn keep_known(&mut self, local: Local, known: Value) {
+        let node = &mut self.locals[local.0];
+        node.value = Some(known);
+        node.known = true;
     }
 
     /// Says where a local comes from, which says how it is held. O(1).
@@ -581,6 +596,7 @@ impl Nodes {
             value,
             origin: Origin::Made,
             refined: false,
+            known: false,
             level: None,
         }))
     }
@@ -592,6 +608,7 @@ impl Nodes {
             value: None,
             origin: Origin::Allocated,
             refined: false,
+            known: false,
             level: None,
         }))
     }

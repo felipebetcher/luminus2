@@ -456,6 +456,7 @@ fn take_up_alone<'s>(check: &mut Walking<'s>, kept: u32, chosen: Option<Choice>)
         let (expected, node, text) = place.written_as();
         (expected, node, text.to_owned())
     });
+    let mut term_given = None;
     let resumed = luminus_checker_state::checker::where_entry_stands(check, there, |check| {
         let stands_at = walk.later.stands_at();
         luminus_rules::Typing::resumed(check, walk.later, walk.step, |check, step| {
@@ -468,7 +469,8 @@ fn take_up_alone<'s>(check: &mut Walking<'s>, kept: u32, chosen: Option<Choice>)
                     | Taken::Walk(Step::Turn { .. } | Step::Jump { .. })
             );
             let take_up = |check: &mut Walking<'s>| {
-                in_its_place(check, step, chosen, place).map(|typed| check.typing().taken_up(typed))
+                in_its_place(check, (step, chosen), place, &mut term_given)
+                    .map(|typed| check.typing().taken_up(typed))
             };
             let standing = luminus_checker_state::path_index::StandingAt(stands_at);
             luminus_structures::setting::with(check, where_requested.then_some(standing), take_up)
@@ -484,7 +486,9 @@ fn take_up_alone<'s>(check: &mut Walking<'s>, kept: u32, chosen: Option<Choice>)
     // sequence, and the functions around it, leaned on it until then.
     let raised = gave.verdict();
     match walk.place {
-        Some(place) => crate::front::bound_in_front::settle(check, place.reservation, gave)?,
+        Some(place) => {
+            crate::front::bound_in_front::settle(check, place.reservation, (gave, term_given))?;
+        }
         // What a jump gives is the loop's, held where the loop gives it.
         None if jump => check
             .checker

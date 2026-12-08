@@ -14,6 +14,7 @@ pub mod checked;
 mod equation;
 mod floats;
 mod held;
+mod known;
 mod operands;
 pub mod rules_of_computation;
 mod spine;

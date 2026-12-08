@@ -974,7 +974,15 @@ impl<'s> Writing<'_, 's> {
     /// its part was walked, by what the walk typed (`WalkGave`): a
     /// binding of the part, a new value, or a binding that leans on
     /// `members`, not decided yet. It spends what the walk gave, and
-    /// answers what the sequence of the statement holds of it. O(1).
+    /// answers what the sequence of the statement holds of it. O(1)
+    /// beside what is known of a new value.
+    ///
+    /// A new value, as a call that is no term in front of the step's term
+    /// gives (`luminus_checker_tokens`, `place_written`), is no term, and
+    /// the name has no value; what of `term_given`, the value of the
+    /// step's term where that is a term, stands where the name does is
+    /// kept on the name (`keep_known`), so a projection of the name is
+    /// that part (`luminus_rules_conversion`, `known.rs`).
     ///
     /// # Errors
     ///
@@ -982,7 +990,7 @@ impl<'s> Writing<'_, 's> {
     pub fn settle_reserved(
         &mut self,
         reserved: Reserved,
-        gave: luminus_rules_use_count::log::WalkGave,
+        (gave, term_given): (luminus_rules_use_count::log::WalkGave, Option<Value>),
     ) -> Result<luminus_rules_use_count::log::WalkHeld, Refusal> {
         self.work.alive(gave.attempt())?;
         self.count.walk_spent();
@@ -1001,6 +1009,9 @@ impl<'s> Writing<'_, 's> {
             // none, and the value of the name is the name itself.
             Verdict::NoTerm => {
                 self.machine.values().set_value(local, None);
+                if let Some(given) = term_given {
+                    self.keep_known(local, reserved.value, given)?;
+                }
                 Ok(self.writer.builder.at(name))
             }
             Verdict::Term | Verdict::Undecided => {
@@ -1032,6 +1043,87 @@ impl<'s> Writing<'_, 's> {
 }
 
 impl<'s> Writing<'_, 's> {
+    /// Keeps on a name that has no value what is known of it: its first
+    /// field, the step's term of its place, is `given` where each part of
+    /// it stands in the scope of `unknown`, the name's place, field by
+    /// field, and each part that reads what the place bound is that
+    /// projection of the name. Nothing is kept where no part is known.
+    /// Each part is checked where it is kept, by writing it in that scope,
+    /// so conversion reads what is kept and decides nothing of it
+    /// (`luminus_rules_conversion`, `known.rs`). O(the value written back).
+    fn keep_known(&mut self, local: Local, unknown: Unknown, given: Value) -> Result<(), Wrong> {
+        let name = Value::local(local);
+        let first = self.typing().field_of(name, 0)?;
+        let Some(known) = self.known_part(given, unknown, first)? else {
+            return Ok(());
+        };
+        let rest = self.typing().field_of(name, 1)?;
+        let values = self.machine.values().reserve(2);
+        self.machine.values().give(values, 0, known);
+        self.machine.values().give(values, 1, rest);
+        let known = self.machine.values().tuple(values);
+        self.machine.values().keep_known(local, known);
+        Ok(())
+    }
+
+    /// What of `value` stands in the scope of `unknown`, where `left` is
+    /// the projection of the name it is the value of: the value where it
+    /// is written there, a tuple field by field, each field not known
+    /// that field of `left`; none where no part is known. O(the value
+    /// written back), each tuple a level deeper.
+    // tidy(as_it_stands): a value forced and not written in scope is known field by field where it is a tuple; any other, one that holds an unknown not solved among them, is left to the name, which stays a true equation
+    // tidy(bounded): the tuples of the value, one level of its type each
+    fn known_part(
+        &mut self,
+        value: Value,
+        unknown: Unknown,
+        left: Value,
+    ) -> Result<Option<Value>, Wrong> {
+        let value = self.machine.force(self.writer, value)?;
+        let written = luminus_rules_typing::layer::attempt(
+            self,
+            luminus_rules_typing::layer::Kind::Trial,
+            |writing| {
+                let written = quote(&mut writing.typing(), value, Target::ScopeOf(unknown));
+                let end = luminus_rules_typing::layer::End::GiveUp(
+                    luminus_rules_typing::layer::Levels::Back,
+                );
+                (end, written)
+            },
+        );
+        match written {
+            Ok(_) => return Ok(Some(value)),
+            Err(Escape::Wrong(wrong)) => return Err(wrong),
+            Err(Escape::OutOfScope | Escape::Occurs | Escape::Waits(_) | Escape::OtherType) => {}
+        }
+        let Some(tuple) = value.as_it_stands().tuple() else {
+            return Ok(None);
+        };
+        let fields = self.machine.region()[tuple].fields();
+        let count = fields.count();
+        let mut parts = Vec::with_capacity(count as usize);
+        let mut any = false;
+        for field in 0..count {
+            let part = self
+                .machine
+                .region()
+                .argument(fields, field)
+                .ok_or(Wrong::malformed())?;
+            let left_part = self.typing().field_of(left, field)?;
+            let known = self.known_part(part, unknown, left_part)?;
+            any |= known.is_some();
+            parts.push(known.unwrap_or(left_part));
+        }
+        if !any {
+            return Ok(None);
+        }
+        let values = self.machine.values().reserve(count as usize);
+        for (field, part) in (0..).zip(parts) {
+            self.machine.values().give(values, field, part);
+        }
+        Ok(Some(self.machine.values().tuple(values)))
+    }
+
     /// A binding whose value is a call that is a term only where some
     /// members not decided yet are no actions (`Verdict::Undecided`): its
     /// value is set aside, and the name's value is an unknown of the scope

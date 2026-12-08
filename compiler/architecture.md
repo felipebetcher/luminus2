@@ -1658,6 +1658,12 @@ writes in front of itself, in a block whose value it is. Where nothing
 runs a step of the walk has no place, and writes nothing in front: a
 placeholder stands for its term. The moves of a request have one wherever
 a move is bound in front, which is outside a type where nothing runs too.
+A block whose moves run a call that is no term gives a new value, and
+the name of the statement has none; what of the step's term stands in
+scope is kept on the name's node (`luminus_values`, `LocalNode::known`,
+by `luminus_rules_writer`, `settle_reserved`), and a projection of the
+name opens to that part by a step of conversion and by every reader
+that reads through a binding (`luminus_rules_conversion`, `known.rs`).
 
 Solving an unknown wakes its list and nothing else. What is never woken
 is the unknown left open where the definition ends, LUS2002 for the oldest,

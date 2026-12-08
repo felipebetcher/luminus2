@@ -335,7 +335,7 @@ pub(crate) fn bound_constant<'s>(
 pub(crate) fn settle(
     check: &mut Walking<'_>,
     reservation: Reservation,
-    gave: luminus_rules::WalkGave,
+    (gave, term_given): (luminus_rules::WalkGave, Option<luminus_rules::Value>),
 ) -> Stopping<()> {
     let verdict = gave.verdict();
     let local = reservation.reserved.local();
@@ -344,7 +344,7 @@ pub(crate) fn settle(
         .checker
         .rules
         .writing()
-        .settle_reserved(reservation.reserved, gave)?;
+        .settle_reserved(reservation.reserved, (gave, term_given))?;
     decided_late(&mut check.asking(), local)?;
     check.tokens.reservation_closed(unknown);
     if !check.tokens.sequence_ended(reservation.serial) && verdict != Verdict::Term {

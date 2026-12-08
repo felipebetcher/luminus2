@@ -103,7 +103,8 @@ impl<'s> Converting<'_, 's> {
     }
 
     /// A value as a reader that steps what is written reads it: forced, a
-    /// binding opened to what it is bound to, and a list of cells seen as
+    /// binding opened to what it is bound to, a field known of a name that
+    /// has no value opened to that part (`known.rs`), and a list of cells seen as
     /// an array (`Primitive::Sized`) as that list. Each reader that steps a
     /// value written in a type, a list among them, reads through this, so
     /// none reads a binding or a cast of its own as an atom. O(the
@@ -125,6 +126,10 @@ impl<'s> Converting<'_, 's> {
                 && let Some(bound) = self.machine.opened_local(local)
             {
                 value = self.force(bound)?;
+            } else if let Some(neutral) = value.as_it_stands().neutral()
+                && let Some(known) = self.known_field(neutral)?
+            {
+                value = self.force(known)?;
             } else {
                 return Ok(value);
             }

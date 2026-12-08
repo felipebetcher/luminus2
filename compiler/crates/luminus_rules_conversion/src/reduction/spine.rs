@@ -13,7 +13,9 @@
 //! again by the nodes above it, here, kept in the cell of the node it is
 //! the value of where the step says so (`Stepped`).
 //!
-//! **The order.** A cast by the heads of its two types (`cast.rs`); a
+//! **The order.** A projection of a name that keeps what is known of its
+//! fields, by what it keeps (`known.rs`); a cast by the heads of its two
+//! types (`cast.rs`); a
 //! call of a definition that unfolds only on closed arguments, on closed
 //! ones (`held.rs`, `held_call`); a `match` on a proof by its indices
 //! (`case_on_proof.rs`); a call of a declared function whose result names
@@ -25,7 +27,8 @@
 //! which may come back here.
 //!
 //! No step reads a spine of calls and projections whose head is a
-//! variable or an unknown (`State::waits_on_its_head`): a step added that
+//! variable or an unknown (`State::waits_on_its_head`), but a name that
+//! keeps what is known of its fields, which is neither: a step added that
 //! does takes that function with it.
 //!
 //! **Whole.** A neutral is whole where nothing opens it: evaluation
@@ -234,7 +237,8 @@ impl<'s> Converting<'_, 's> {
     /// here, so the two open the same.
     pub(crate) fn compared_step(&mut self, neutral: Neutral) -> Result<Option<Value>, Wrong> {
         let spine = self.spine(neutral);
-        let steps: [Step<'s>; 7] = [
+        let steps: [Step<'s>; 8] = [
+            |check, spine| check.known_step(spine),
             |check, spine| check.cast_step(spine),
             |check, spine| check.held_call(spine, false),
             |check, spine| check.case_step(spine),

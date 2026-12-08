@@ -96,7 +96,7 @@ impl<'s> Converting<'_, 's> {
             };
             // A neutral found to open by nothing is told so again while
             // nothing it read changed (`KeptAnswers::stuck`).
-            if self.machine.waits_on_its_head(self.writer, neutral)
+            if self.machine.waits_on_its_head(self.writer, neutral, true)
                 || self.machine.waits(self.writer, neutral, true)
             {
                 return Ok(value);
