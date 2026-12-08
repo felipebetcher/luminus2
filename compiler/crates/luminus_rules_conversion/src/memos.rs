@@ -53,6 +53,11 @@ pub(crate) struct ConversionMemos {
     /// What a call of a declared member computed to, by the number of
     /// the shape of the call in `shapes` (`equation.rs`, `called_value`).
     called: Answers<u32, Computed, Stable>,
+    /// That a call of a declared member computes to nothing, by the number
+    /// of the shape of the call: a waiting answer, which an unknown solved
+    /// or a variable a refinement defines may change (`equation.rs`,
+    /// `called_value`).
+    uncomputed: Answers<u32, (), Waiting>,
     /// The shapes of the calls `called` is keyed by, each value shaped
     /// once.
     // tidy(table): no answer: the shapes of the calls `called` is keyed by, taken back with a
@@ -93,6 +98,7 @@ pub(crate) struct ConversionMemosMark {
     blocked: usize,
     walked: AnswersMark,
     called: AnswersMark,
+    uncomputed: AnswersMark,
     shapes: ShapesMark,
     tags: AnswersMark,
     skipped: AnswersMark,
@@ -154,6 +160,8 @@ tables! {
     Walked: walked, (Asked, Value) => Kept, Cyclic<Waiting>;
     /// What a call of a declared member computed to.
     Called: called, u32 => Computed, Stable;
+    /// That a call of a declared member computes to nothing.
+    Uncomputed: uncomputed, u32 => (), Waiting;
     /// Whether a `type` needs a tag.
     Tags: tags, (Source, Member) => bool, Stable;
     /// Where the skipped positions of a member start, how many, and
@@ -271,6 +279,7 @@ impl ConversionMemos {
             blocked: Vec::new(),
             walked: Answers::new(),
             called: Answers::new(),
+            uncomputed: Answers::new(),
             shapes: Shapes::exact(),
             tags: Answers::new(),
             skipped: Answers::new(),
@@ -298,6 +307,7 @@ impl Part for ConversionMemos {
             blocked,
             walked,
             called,
+            uncomputed,
             shapes,
             tags,
             skipped,
@@ -313,6 +323,7 @@ impl Part for ConversionMemos {
             blocked: blocked.len(),
             walked: walked.mark(),
             called: called.mark(),
+            uncomputed: uncomputed.mark(),
             shapes: shapes.mark(),
             tags: tags.mark(),
             skipped: skipped.mark(),
@@ -333,6 +344,7 @@ impl Part for ConversionMemos {
             blocked,
             walked,
             called,
+            uncomputed,
             shapes,
             tags,
             skipped,
@@ -347,6 +359,7 @@ impl Part for ConversionMemos {
         blocked.truncate(mark.blocked);
         walked.back(mark.walked);
         called.back(mark.called);
+        uncomputed.back(mark.uncomputed);
         shapes.back(mark.shapes);
         tags.back(mark.tags);
         skipped.back(mark.skipped);
@@ -408,6 +421,7 @@ impl Follows for ConversionMemos {
             blocked: _,
             walked,
             called,
+            uncomputed,
             shapes: _,
             tags,
             skipped,
@@ -421,6 +435,7 @@ impl Follows for ConversionMemos {
         compared_heads.enter();
         walked.enter();
         called.enter();
+        uncomputed.enter();
         tags.enter();
         skipped.enter();
         linear_forms.enter();
@@ -435,6 +450,7 @@ impl Follows for ConversionMemos {
             blocked: _,
             walked,
             called,
+            uncomputed,
             shapes: _,
             tags,
             skipped,
@@ -448,6 +464,7 @@ impl Follows for ConversionMemos {
         compared_heads.lift();
         walked.lift();
         called.lift();
+        uncomputed.lift();
         tags.lift();
         skipped.lift();
         linear_forms.lift();
@@ -463,6 +480,7 @@ impl Follows for ConversionMemos {
             blocked: _,
             walked,
             called,
+            uncomputed,
             shapes: _,
             tags,
             skipped,
@@ -476,6 +494,7 @@ impl Follows for ConversionMemos {
         compared_heads.forget_positional();
         walked.forget_positional();
         called.forget_positional();
+        uncomputed.forget_positional();
         tags.forget_positional();
         skipped.forget_positional();
         linear_forms.forget_positional();

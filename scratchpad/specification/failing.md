@@ -30,7 +30,7 @@ would touch, a guess from the reading, not a fix tried.
 | D1 | `Gate(k)`, a type empty only by cases | LUS4023 | read: rule 5 of `g` waits on the entry `n` of `stop`, which only the last step of unification fixes; the meeting reads a rule 5 that waits as "reached" (`meeting.rs`, `ended_since`) | `meeting.rs`, `decision.rs` | the meeting's decision must wait on an end's reach, inside the decision; pressing the unknown at the end was built and refused other programs | neither |
 | D4 | A shell that crosses a meeting, its `taken` naming a token that crosses before it | LUS4018 at the mend after it | the text decided (syntax.md, Where paths meet, Parts that differ): the part is the token as it leaves, what leaves a telescope | `crossing.rs` and `decision.rs`, the tuple of the meeting a telescope over what crosses | needs a design | neither |
 | E1 | `examples/lanes.lus` and `examples/tagged.lus` under the plain tuning | LUS9002, the budget `steps` | measured: the plain path spends 626M steps on one definition of `tagged.lus`, 14.3M as written; `lanes.lus` 277 passes `space` too | the runner's rule, `runner/mod.rs` | designed in the entry: B, the count is the work done and a tuning is checked to its answer | a cache: a budget passed depends on the work a shortcut saves |
-| E2 | `region_operations.lus` and `an_address_moved_back...` cost the most | 4.3G and 64.6G as written | read in part: a neutral opened again at each comparison | unknown | needs a design | a cache, as E1 |
+| E2 | `an_address_moved_back...` decides again a goal a hole proved before | 7.09G as written | read: four of five holes of the law decided twice; the first repetition, a call that computes nothing read again, is removed | the driver and `SearchKept` | designed in the entry | a cache, as E1 |
 | E3 | A part asked of several pieces, compared by `q <= p` | `arc.lus` 42.5G | not read | unknown | needs reading | neither |
 | F1 | U11: moves taken up that wait again inside their place | no program | read | unknown | needs a design | neither |
 | F2 | X: writers that announced the subject after the part | no program, before the fix or after | read | done | fixed at each writer | neither |
@@ -545,21 +545,43 @@ crosses a check.
 
 ### E2. The costliest programs
 
-As written, less the base: `concurrency/region_operations.lus` 4.3G,
-`memory/an_address_moved_back_to_its_own_number.lus` 64.6G (54G before),
-`loops/call_taken_up_late.lus` 7.9G,
-`memory/mend_at_what_the_statement_asks.lus` 4.8G. Every tuning, each in a
-check of its own (`tunings=all`), costs 647G, 1,479G, 423G and 388G
-whole. The check with no shortcut takes 21.0 s, 45.2 s, 7.8 s and 5.1 s,
-so the last two are costly no more. `region_operations`, 110 lines, costs
-most with `stuck` off: a neutral found to open no further is opened again
-at each comparison that meets it. `an_address_moved_back`, 33 lines,
-costs 64.6G as written, where decided equality fits the moves of its law
-to their binders for five holes. Not read further. At `6ac89907b` the
-whole run picked for it no shortcut, no collection, the smallest stacks,
-the events read against the text and the wakes held to the end of the
-statement: it passed the 200 s of a piece there, 1,842 G instructions
-alone, and the whole run failed.
+Counted with `perf stat -e instructions` on this machine, less the base
+of the library (24.75G after, 25.39G before).
+`concurrency/region_operations.lus` costs 3.18G as written (4.33G
+before) and 3.78G with `stuck` off (206.9G before);
+`memory/an_address_moved_back_to_its_own_number.lus` costs 7.09G as
+written (8.32G before; the 64.6G above was counted on another machine
+and before other fixes) and 7.46G with `stuck` off (19.3G before). The
+quick run costs 791.5G (851.4G before).
+
+The first repetition is removed. With `stuck` off, weak head opened a
+neutral again at each comparison that met it, and nothing kept that the
+call of a declared function at its bottom computes nothing: the memo of
+the equation (`equation.rs`, `called_value`) kept a call's value by its
+shape and not the answer "nothing", so each meeting read the equation
+again, which reads each argument as a number, whose calls read theirs.
+That answer is a waiting one, kept by the shape with what it read
+(`memos.rs`, `Uncomputed`), and not kept where the computation met a
+call inside its own computation.
+
+The second is counted and not built. `moved_back` costs 6.2G, 5.1G of
+it the call of `moving_back_to_own_number_restores_address` with its
+five holes; the fits of decided equality are not it (1,306 fits and 27
+readers past the base). Four of the five goals were decided before, at
+the holes of the two `with_address` calls, and are decided again from
+nothing at the law, with more hypotheses in scope: `natural(tagged_number)`
+not 0, 5.5 ms then 53 ms; it fits, 5.8 ms then 30 ms; `natural(plain_number)`
+not 0, 58 ms then 261 ms; it fits, 58 ms then 216 ms. Only `same`, 263
+ms, is new. The design: a goal a hole proved is a fact of the scope from
+the end of its statement on, as a hypothesis is, while the locals its
+proof reads stand and no refinement it was proved under has ended; the
+driver asks the facts proved in scope before it opens a decider, by the
+goal converting with the one proved, and the hole is given the proof
+already written, which the rules judge again where it now stands as
+they judge any decided term (`decided.rs`), by its goal and the
+hypotheses it read: a lookup in place of a search, and the evidence is
+the same certificate. Each in the scope of the block (`SearchKept`),
+taken back with the scope. Not built.
 
 ### E3. A part asked of several pieces, compared by `q <= p`
 

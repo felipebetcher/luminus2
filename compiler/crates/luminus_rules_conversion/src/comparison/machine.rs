@@ -145,6 +145,10 @@ pub(crate) struct Comparisons {
     /// the equation of their result (`reduction/equation.rs`,
     /// `called_value`), the outermost first.
     calls_in_work: Vec<u32>,
+    /// How many times a call was met inside its own computation, and left
+    /// as it is (`call_begins`): a call found to compute nothing where one
+    /// was met may compute elsewhere, and is not kept so.
+    calls_met_again: u32,
     /// The reading of the turn of conversion in work, which a difference
     /// found in it rests on (`readings.rs`, `different`).
     comparing: Option<Comparing>,
@@ -212,10 +216,16 @@ impl Comparisons {
     /// already: one met again inside its own computation is not opened.
     pub(crate) fn call_begins(&mut self, shape: u32) -> bool {
         if self.calls_in_work.contains(&shape) {
+            self.calls_met_again += 1;
             return false;
         }
         self.calls_in_work.push(shape);
         true
+    }
+
+    /// How many times a call was met inside its own computation so far.
+    pub(crate) fn calls_met_again(&self) -> u32 {
+        self.calls_met_again
     }
 
     /// The call computed last ends.

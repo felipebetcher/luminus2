@@ -604,9 +604,10 @@ pub struct Shortcuts {
     /// whether it is a `match` that waits, is read again
     /// (`luminus_rules_conversion`, `opened.rs`, `compared_head`).
     pub compared_heads: bool,
-    /// A call of a declared member computed is read again by the shape of
-    /// the call (`luminus_rules_conversion`, `equation.rs`, `called_value`).
-    /// Off, it is computed again wherever it is opened.
+    /// A call of a declared member computed, or found to compute nothing,
+    /// is read again by the shape of the call (`luminus_rules_conversion`,
+    /// `equation.rs`, `called_value`). Off, it is computed again wherever
+    /// it is opened.
     pub called: bool,
     /// The answer of a condition of a rule, proved or refuted at a level
     /// of the search, is read again by the parts and branches below it

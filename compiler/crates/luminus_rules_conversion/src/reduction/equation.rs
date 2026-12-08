@@ -93,6 +93,18 @@
 //! call, as Lean's kernel reads a term again in its caches of the weak
 //! head by the term itself (`type_checker.cpp`, `whnf_core`, `whnf`).
 //!
+//! **A call that computes nothing** is kept so by its shape too
+//! (`Uncomputed`), a waiting answer: it hangs on each unknown its reading
+//! met and is not read under a refinement that came in after it, since
+//! an unknown solved or a variable defined may make an argument closed.
+//! Kept nowhere, every meeting of a call of that shape reads its equation
+//! again, and reading the equation reads each argument as a number, whose
+//! calls read theirs: a value that waits on such calls, opened at each
+//! comparison that meets it, reads the whole of it again each time. A
+//! call found to compute nothing where a call inside it was met inside
+//! its own computation (below) is not kept so: met elsewhere, it may
+//! compute.
+//!
 //! **A call met inside its own computation**, through the type of a
 //! field that reads one left to it, `small: Bounded(found)`, is the call,
 //! which nothing opens (`Comparisons::call_begins`), as GHC's black hole
@@ -119,7 +131,8 @@
 //!
 //! Time: the binders of the declared type, and the steps that read the
 //! equation, once for each shape of a call while its answer holds; a call
-//! of a shape computed before, O(its arguments); a call of a member
+//! of a shape computed before, O(its arguments), and so is one of a shape
+//! found to compute nothing; a call of a member
 //! stated to name no value, O(its arguments) for its shape and nothing
 //! of its type. Stating it is the binders of the type and the weak head
 //! of its result, once for each declared member. Space: the values those
@@ -423,19 +436,31 @@ impl<'s> Converting<'_, 's> {
             }
         }
         let shape = self.call_shape_number(member.mention(), &arguments)?;
-        if self.work.limits().tuning.shortcuts.called
-            && let Some(kept) = self.kept_answer::<crate::memos::Called>(shape)
-        {
+        let kept = self.work.limits().tuning.shortcuts.called;
+        if kept && let Some(kept) = self.kept_answer::<crate::memos::Called>(shape) {
             return Ok(Some(self.machine.values().answer(kept)));
+        }
+        if kept && let Some(kept) = self.kept_answer::<crate::memos::Uncomputed>(shape) {
+            self.machine.values().answer(kept);
+            return Ok(None);
         }
         // A call met inside its own computation is not opened.
         if !self.kept.comparisons_mut().call_begins(shape) {
             return Ok(None);
         }
         let start = self.reading_starts();
+        let met_again = self.kept.comparisons().calls_met_again();
         let value = self.computed_call(member, runs, Some(call));
         self.kept.comparisons_mut().call_ends();
         let Some(value) = value? else {
+            // That it computes nothing waits on what it read, and is not
+            // kept where a call inside it was left as it stood.
+            if self.kept.comparisons().calls_met_again() == met_again {
+                let reads = self.reads_since(start);
+                self.kept
+                    .memos_mut()
+                    .keep_answer::<crate::memos::Uncomputed>(shape, (), reads);
+            }
             return Ok(None);
         };
         let computed = Computed { value, call };
