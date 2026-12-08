@@ -213,12 +213,16 @@ fn called(
 
 /// A token type read by its head and its arguments, with the role of each
 /// the search reads; none where the type is not known yet to have a head.
-/// The roles are read off the type of the head: a former's declared type,
+/// The roles are read off the type of the head, a former's declared type
 /// or the type of the value of a spine, `A.Owned`, whose binders say the
-/// same as a former's.
-// tidy(as_it_stands): the roles of the binders of the head of a token type, each as it stands: a
-// binder of a type not known yet plays no role in the request (a finding: the request could wait on
-// it)
+/// same as a former's, at the request's arguments (`language/tokens.md`,
+/// The address): a binder `x: T` at `T = Pointer(u64)` is an address. A
+/// binder whose type waits on an unknown has its role once the unknown is
+/// fixed, so where its argument is fixed the request waits on it; an
+/// argument the request leaves open chooses nothing, and has no role.
+// tidy(as_it_stands): the roles of the binders of the head of a token type, each as it stands at
+// the arguments: a type that waits on an unknown waits (`waits_on`) where its argument is fixed,
+// and a variable's type has no role under any value
 // tidy(decides type_of_waiting): the type of a function called
 pub fn read(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<Option<Asked>> {
     let Some(Headed {
@@ -266,6 +270,13 @@ pub fn read(check: &mut Asking<'_, '_>, type_: Value) -> Stopping<Option<Asked>>
             return Ok(None);
         }
         let binder = check.checker.rules.converting().parameter(&telescope)?;
+        // A type that waits gives the binder its role once it is fixed: an
+        // argument fixed waits for it, and one left open chooses nothing.
+        if let Some(on) = check.checker.rules.converting().waits_on(binder)?
+            && !is_open(check, value)?
+        {
+            return Err(luminus_checker_state::checker::waits(on));
+        }
         // Each read by what the rules know the binder's type to be.
         use luminus_rules::terms::{Known, Memory};
         // The roles of the search's request, read as the binder stands.

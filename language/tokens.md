@@ -102,7 +102,11 @@ with no name ([Blocks](syntax.md#blocks)).
 
 **The address.** Where the former of a request has a binder of type
 `Pointer(_)`, the first such argument is its **address**, and the address
-chooses the candidate. The rest is found from it. An address the request
+chooses the candidate. The rest is found from it. The type of a binder is
+read at the request's arguments before it, as are the binders of the part and
+the content: with `F(T: Type, x: T)`, `F(Pointer(u64), p)` has its address at
+`p`, as `G(p)` of `G(x: Pointer(u64))` has, and a binder whose type waits on
+an unknown waits for it where its argument is fixed. An address the request
 leaves open chooses nothing: it is found as any argument left open, from
 the candidates whose other arguments answer, which must stand at one
 address, or it is LUS4020. A candidate at an address of another allocation

@@ -1,0 +1,26 @@
+// The type of a binder is read at the request's arguments
+// (`language/tokens.md`, The address): `F(Pointer(u64), p)` of a former
+// generic in its type has its address at `p`, as `G(p)` of a former
+// written at `Pointer(u64)` has, and the two are searched alike.
+(Pointer) = std.memory;
+external F: function (T: Type, x: T) -> tracked Type;
+external G: function (x: Pointer(u64)) -> tracked Type;
+external use_f: function (p: Pointer(u64), h: F(Pointer(u64), p) = _) -> (h: F(Pointer(u64), p));
+external use_g: function (p: Pointer(u64), h: G(p) = _) -> (h: G(p));
+
+found = function (p: Pointer(u64), hf: F(Pointer(u64), p), hg: G(p)) //~ RULE tokens.md#the-search-for-tokens/the-address
+    -> (hf: F(Pointer(u64), p), hg: G(p)) {
+    (h = hf) = use_f(p = p);
+    (h = hg) = use_g(p = p);
+    (hf = hf, hg = hg)
+};
+
+// Each at another address than the one asked, neither the same nor apart.
+elsewhere_f = function (p: Pointer(u64), q: Pointer(u64), hf: F(Pointer(u64), q)) -> (hf: F(Pointer(u64), q)) {
+    use_f(p = p); //~ ERROR LUS4008
+    (hf = hf)
+};
+elsewhere_g = function (p: Pointer(u64), q: Pointer(u64), hg: G(q)) -> (hg: G(q)) {
+    use_g(p = p); //~ ERROR LUS4008
+    (hg = hg)
+};
