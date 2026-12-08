@@ -558,14 +558,17 @@ Each was tried once and no program reaches it.
   writes inside a function name only locals of the site.
 - F5. `merged` (`addresses.rs`) takes `natural_sum` as offered: where the
   run plays none, two offsets stay two steps, where the law of two offsets
-  needs the role. It reads an address with no node in hand, so nothing
-  says where. Tried: a `std` with only `natural_sum` taken out, as
-  `without_role` (`command.rs`) makes one, and `x: u8 = 1;` over it: a
-  number is then read in unary, one level of `read_number` for each
-  `Successor` (`polynomials.rs`, `read_number_once`), nested on the
-  growing stack. The process holds 4.2 GB after a minute. That is no
-  growth of the region, and the budget of bytes made of E5 did not stop
-  it. The other reads are closed: the fuel, a
+  needs the role. To say LUS1004 it needs a place, and it reads an
+  address with no node in hand: its 25 callers, through
+  `addresses::read` and `read_again`, are moves of `luminus_checker_tokens`,
+  two of them in `waiting.rs`. A cut already says LUS1004 at its node
+  where no `natural_sum` is played (`sliced.rs`, `range_end`), so an
+  offset of an offset reaches `merged` only where a program writes the
+  offsets itself. Tried: a `std` with only `natural_sum` taken out, as
+  `without_role` (`command.rs`) makes one, and `x: u8 = 1;` over it. It
+  is accepted, after 720G instructions: with no role a sum is read by
+  its definition, one `.Successor` at a time, a turn of the reader's
+  loop for each (`polynomials.rs`, `read_layered`). The other reads are closed: the fuel, a
   proof of bytes, the contradiction, a default branch's hypothesis and
   the entry of `main` say LUS1004 (`command.rs`, `a_measure_needs_the_fuel`
   and the three after it). `ToBytes` and `Full` are read by the head of

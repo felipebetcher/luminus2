@@ -329,7 +329,12 @@ impl<'s> Converting<'_, 's> {
         Ok(())
     }
 
-    // tidy(decides opened_value): a value read as a number
+    /// A number read once: the closed part of each layer of
+    /// `.Successor`s and offsets is added up in a loop, and what is under
+    /// the last layer is read (`read_layered`). So the depth of a reading
+    /// follows the operations of the number, never its value: a number
+    /// that unfolds one `.Successor` at a time, as a sum the run computes
+    /// by its definition does, is a turn of the loop for each.
     fn read_number_once(
         &mut self,
         reader: &mut Reader,
@@ -339,6 +344,22 @@ impl<'s> Converting<'_, 's> {
         if let Sort::Fraction(fraction) = sort {
             return self.read_fraction(reader, value, fraction);
         }
+        let mut offset = Polynomial::default();
+        let read = self.read_layered(reader, value, sort, &mut offset)?;
+        Ok(read.map(|mut read| {
+            add(&mut read, offset, &Integer::ONE);
+            read
+        }))
+    }
+
+    // tidy(decides opened_value): a value read as a number
+    fn read_layered(
+        &mut self,
+        reader: &mut Reader,
+        value: Value,
+        sort: Sort,
+        offset: &mut Polynomial,
+    ) -> Result<Result<Polynomial, Unread>, Wrong> {
         let mut met = self.machine.force(self.writer, value)?;
         let mut value = met;
         let (linear, opens) = match reader.extent {
@@ -362,18 +383,19 @@ impl<'s> Converting<'_, 's> {
             let layer = self.machine.layer(self.writer, value);
             if layer.of().is_some() {
                 let closed = constant(Integer::from_natural(layer.closed()));
-                return Ok(match layer.rest() {
-                    None => Ok(closed),
-                    Some(rest) => {
-                        match self.nested(|check| check.read_number(reader, rest, sort))? {
-                            Ok(mut rest) => {
-                                add(&mut rest, closed, &Integer::ONE);
-                                Ok(rest)
-                            }
-                            Err(unread) => Err(unread),
-                        }
+                let Some(rest) = layer.rest() else {
+                    return Ok(Ok(closed));
+                };
+                add(offset, closed, &Integer::ONE);
+                met = self.machine.force(self.writer, rest)?;
+                value = met;
+                if linear && opens {
+                    let weak = self.weak_head(value)?;
+                    if weak.as_it_stands().neutral().is_none() {
+                        value = weak;
                     }
-                });
+                }
+                continue;
             }
             if let Some((number, field)) = self.integer_constructor(value) {
                 let field =
