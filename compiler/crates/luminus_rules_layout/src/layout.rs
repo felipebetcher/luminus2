@@ -67,7 +67,9 @@ use luminus_terms::{ConstructorNumber, Declaration, Kind, Known, Table};
 use luminus_values::value::ValueForm;
 
 use crate::layout_node::{LayoutField, LayoutNode, ScalarField, ScalarKind, flag};
-use crate::records::{Niche, declared_former, laid_choices, laid_constructor_record, laid_record};
+use crate::records::{
+    Niche, as_declared, declared_former, laid_choices, laid_constructor_record, laid_record,
+};
 use luminus_rules_block_in_work::layer::Nesting;
 use luminus_rules_block_in_work::layer::ReadsWork;
 use luminus_rules_block_in_work::run::{Refusal, Wrong};
@@ -494,7 +496,7 @@ fn laid_here(
         }
         ValueForm::TupleType(closure) => {
             let telescope = check.telescope_of(closure)?;
-            laid_record(check, words, telescope, None, laying)
+            laid_record(check, words, (telescope, None, None), laying)
         }
         ValueForm::Rigid(rigid) => laid_former(check, words, type_, rigid, laying),
         ValueForm::Sort(..)
@@ -889,6 +891,10 @@ fn laid_type(
     let (writer, machine) = check.work_and_state();
     let constructors = machine.constructor_mentions(writer, node.mention());
     let declared = declared_former(check, global)?;
+    let read = match as_declared(check, node, &[])? {
+        Ok(read) => read,
+        Err(stuck) => return Ok(stuck_on(laying, stuck)),
+    };
     // Whether some layout holds wherever the type is used asks no
     // decision of what waits: a constructor whose building waits on a
     // variable may be built there, and is laid out (`copies.rs`,
@@ -915,14 +921,15 @@ fn laid_type(
             return laid_empty(check, (words, laying), false).map(Some);
         }
         Some(ConstructorsLaid::Alone(alone)) => {
-            return laid_constructor_record(check, words, node, declared, alone, laying);
+            let formers = (node, declared, read);
+            return laid_constructor_record(check, words, formers, alone, laying);
         }
         Some(ConstructorsLaid::Untagged(_)) => false,
         Some(ConstructorsLaid::Tagged) => true,
     };
     let mut records = Vec::with_capacity(constructors.len());
     for number in 0..constructors.len() {
-        match laid_constructor_record(check, words, node, declared, number, laying)? {
+        match laid_constructor_record(check, words, (node, declared, read), number, laying)? {
             Some(record) => records.push(record),
             None => return Ok(None),
         }

@@ -1,0 +1,21 @@
+// A comparison written in a tuple type bounds nothing: a proof of
+// `m == 200` makes `(index: u64, small: natural(index) < 200)` the tuple
+// written with `m`, one layout. So an `Option` of it is a tag and an
+// index, in `main` and in the one copy of `kept`, where `m` is erased.
+//~ RULE compilation.md#layout
+(Effects, puts) = std.effects;
+(size) = std.memory;
+
+two_words: Equal(size(Option((index: u64, small: natural(index) < 200))), 16) = .Reflexivity;
+
+kept = function (
+    m: Natural = _,
+    x: Option((index: u64, small: natural(index) < m)),
+) -> Option((index: u64, small: natural(index) < m)) { x };
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
+    match kept(m = 200, x = .Some(value = (index = 3, small = _))) {
+        .Some(value = _) { puts(text = "held"); } //~ PRINTS held
+        .None { puts(text = "none"); }
+    }
+};

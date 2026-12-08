@@ -79,9 +79,14 @@ slot_low: Equal(
     ),
 ) = .Reflexivity;
 
-// A tuple takes the niche of its proofs as a record does.
+// A tuple takes no niche from a comparison written in it, which a proof
+// of an equation may make another; it takes one from a field of a
+// declared type.
 Loose = type { Missing, Held(small: (value: u8, below: natural(value) < 200)) };
-loose: Equal(size(Loose), 1) = .Reflexivity;
+loose: Equal(size(Loose), 2) = .Reflexivity;
+UnderTwoHundred = type (value: u8) { (below: natural(value) < 200) };
+Sealed = type { Missing, Held(small: (value: u8, below: UnderTwoHundred(value))) };
+sealed: Equal(size(Sealed), 1) = .Reflexivity;
 
 // The facts among the fields are read by decided arithmetic: `!=`, `==`,
 // a definition read to a comparison, and two bounds. The values left out

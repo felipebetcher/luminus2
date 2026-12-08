@@ -37,7 +37,6 @@ right at run time: the text has no proof for it.
 | D2 | `Plain` of a `type` whose index leaves one constructor | LUS3005; one case LUS3001 | read: `whole` and `apart_in` of `bytes.lus`, the table of instances (`instances.rs`, `from_table`) | the index: `bytes.lus`, three lemmas, `model/`; the array: unknown | the owner decided the index; each half needs a design | neither |
 | D4 | A shell that crosses a meeting, its `taken` naming a token that crosses before it | LUS4018 at the mend after it | the text opens the part (syntax.md, Where paths meet, Parts that differ) | none until the text says; then `crossing.rs` and `decision.rs`, the tuple of the meeting a telescope over what crosses | the text must decide first | neither |
 | D3 | A candidate whose argument is a `match` that waits, every branch of another former | answers, LUS4020 | the text says such a candidate answers | none until the text says | the text must decide first | neither |
-| D5 | A niche read at a value of a type that is neither a `Type` argument nor a key | `Found(items, key)` is 8 bytes in `main`, 16 in `binary_search` | read: the layout walk reads a fact off the type with its arguments put in; the text reads it as the declaration writes it, every argument that is no `Type` argument, key or field beside it unknown (compilation.md, Layout) | the layout walk (`luminus_rules_layout`): what a fact is read from | needs a design | the backend: one value with two layouts |
 | E1 | `examples/lanes.lus` and `examples/tagged.lus` under the plain tuning | LUS9002, the budget `steps` | the shortcuts carry the count | unknown | needs a design | a cache: a budget passed depends on the work a shortcut saves |
 | E2 | `region_operations.lus` and `an_address_moved_back...` cost the most | 4.3G and 64.6G as written | read in part: a neutral opened again at each comparison | unknown | needs a design | a cache, as E1 |
 | E3 | A part asked of several pieces, compared by `q <= p` | `arc.lus` 42.5G | not read | unknown | needs reading | neither |
@@ -618,35 +617,6 @@ branched = function (flag: Bool, at: Pointer(Locked), v: ghost Locked, whole: Ac
     (whole = _)   // LUS4018
 };
 ```
-
-### D5. A niche read at a value of a type that is neither a `Type` argument nor a key
-
-The compiler gives one type two layouts by where it is laid out. In
-`examples/binary_search.lus`, `Found(items, key)` is `Option((index: u64,
-holds: Holds(items, key, index)))`. In `main`, where `items` is the
-closed list of nine, the layout walk reads `holds` as `index < 9`, which
-leaves a niche: 8 bytes, `.None` a value of `index` (`luminus dump
-copies`, layout `#7`). In the one copy of `binary_search`, where `items`
-is a variable, the fact bounds nothing: a tag of 1 byte, the record at
-8, 16 bytes (layout `#9`). The copy gives back the 16 bytes, and `main`
-reads its result as the 8.
-
-The text refuses the 8: a fact is read "as the declaration of its type
-writes it, at the `Type` arguments and the keys of that type and at the
-fields beside `f`, every other argument unknown", since "A type has one
-layout in every copy that holds it and under every equation a proof
-gives" (compilation.md, Layout). `Holds` is declared with `items` no key,
-so `index < length(items)` leaves no niche in `main` either, and `Found`
-is a tag and an index, 16 bytes, at both.
-
-The layout walk reads the facts off the tuple `Found` unfolds to, its
-arguments already put in, where a closed `items` is a value like any
-other. The fix is what the walk reads a fact from: at a declared type,
-its declaration, with its `Type` binders and its keys put in, the fields
-beside `f` where an argument is built of them alone, and every other
-binder unknown; a comparison written in a tuple type itself bounds
-nothing. Then no order of evaluation shows: the walk never asks whether
-`Found` was opened.
 
 ## Costs and budgets
 

@@ -8,8 +8,23 @@
 //! its offset: an address cannot be zero, a tag past the last
 //! constructor is none, and an unsigned field of a record, a constructor
 //! or a tuple holds only the values the facts among its fields leave.
-//! Each erased field is read once by decided arithmetic (`read_fact`),
-//! at the arguments of its type; a fact or a difference of one unknown,
+//! Each erased field is read once by decided arithmetic (`read_fact`).
+//!
+//! **What a fact is read from** (`language/compilation.md`, Layout). A
+//! type has one layout under every equation a proof gives, so a fact is
+//! read as the declaration of its type writes it. For the fields of a
+//! constructor the walk is handed two telescopes of them: one at the
+//! arguments of the type, which lays out the fields, and one at the
+//! declaration (`as_declared`), with the arguments of the `Type` binders
+//! and of the keys put in and every other binder a variable, which gives
+//! the facts. A key's argument that is not closed leaves the type stuck.
+//! What the declaration writes itself, a closed number, is read as
+//! written. A tuple type has no declaration: a comparison written in it
+//! bounds nothing, and a ghost field of a declared type bounds a field
+//! beside it where that type is handed the field, read at the type's
+//! declaration with the fields beside put in (`tuple_fact`).
+//!
+//! A fact or a difference of one unknown,
 //! `natural` of an unsigned field, bounds that field or puts a value out,
 //! and an `Equal` or its negation at the field's own type with a literal
 //! is the same comparison through the view (`relation`). The values
@@ -30,6 +45,8 @@
 //! blocked where its reading met one (`different_after`, `Failure::refuted`)
 
 use crate::layout::LayoutForRules;
+use luminus_rules_conversion::checked::ComputedArgument;
+use luminus_rules_conversion::rules_only::CheckedForRules;
 use luminus_rules_conversion::rules_only::ConstructorsForRules;
 use luminus_rules_conversion::rules_only::EquationForRules;
 use luminus_rules_conversion::rules_only::KnownForRules;
@@ -37,7 +54,7 @@ use luminus_rules_conversion::rules_only::PropositionsForRules;
 use luminus_rules_conversion::rules_only::TelescopeForRules;
 use luminus_structures::Integer;
 use luminus_terms::arithmetic::Form;
-use luminus_terms::{Class, Known, Table};
+use luminus_terms::{Class, Declaration, Known, Table};
 use luminus_values::value::ValueForm;
 
 use crate::layout::{Laid, Laying, Words, laid_empty, laid_node, laid_number, stuck_on};
@@ -535,13 +552,105 @@ pub(crate) fn declared_former(
     Ok(RigidNode::new(mention, arguments))
 }
 
+/// The declared type `node` at the arguments a fact is read at
+/// (`language/compilation.md`, Layout): its declaration, with the
+/// argument of each `Type` binder and each key put in
+/// (`computed_argument`), and, in a tuple, an argument that is one of the
+/// fields `beside` the fact; every other binder a new variable. A type
+/// has one layout under every equation a proof gives, so no other value
+/// written in the type is read. A key's argument that is not closed is
+/// what the type is stuck on, as an array's count is: a copy closes a
+/// key of its own, and any other value there a proof may make another.
+/// O(the binders of the former, and each key's argument).
+pub(crate) fn as_declared(
+    check: &mut Converting<'_, '_>,
+    node: RigidNode,
+    beside: &[Local],
+) -> Result<Result<RigidNode, Value>, Wrong> {
+    let mention = node.mention();
+    let (writer, machine) = check.work_and_state();
+    let declared = machine.declared_type(writer, mention)?;
+    let Some(closure) = check
+        .weak_head(declared)?
+        .as_it_stands_or_fault()?
+        .function_type()
+    else {
+        return Ok(Ok(node));
+    };
+    let given = node.given();
+    let mut telescope = check.telescope_of(closure)?;
+    let mut position = 0;
+    while telescope.given() < telescope.count() {
+        let binder = check.next_binder(&telescope)?;
+        let type_ = check.parameter(&telescope)?;
+        let argument = check.state().region().argument(given, position);
+        let put_in = match argument {
+            Some(argument) => match check.computed_argument(None, &binder, type_)? {
+                ComputedArgument::Closed if !check.is_closed(argument)? => {
+                    return Ok(Err(argument));
+                }
+                ComputedArgument::Closed | ComputedArgument::UpToVariables => true,
+                ComputedArgument::Held => {
+                    let (writer, machine) = check.work_and_state();
+                    let forced = machine.force(writer, argument)?;
+                    beside.iter().any(|&field| Value::from(field) == forced)
+                }
+            },
+            None => false,
+        };
+        match argument.filter(|_| put_in) {
+            Some(argument) => check.give(&mut telescope, argument)?,
+            None => {
+                check.bind(&mut telescope)?;
+            }
+        }
+        position += 1;
+    }
+    Ok(Ok(RigidNode::new(mention, Some(check.given(&telescope)))))
+}
+
+/// The fact a ghost field of a tuple states, whose type is `type_`: a
+/// declared type read at its declaration (`as_declared`), the fields
+/// before it `beside`; none for any other type, as a comparison written
+/// in the tuple, which a proof of an equation may make another. Where
+/// the type is not known yet, or the declared type is stuck, what it is
+/// stuck on.
+fn tuple_fact(
+    check: &mut Converting<'_, '_>,
+    type_: Value,
+    beside: &[Local],
+) -> Result<Result<Option<Value>, Value>, Wrong> {
+    let head = check.weak_head(type_)?;
+    if head.blocking() == luminus_values::value::Blocking::OnAnUnknown {
+        return Ok(Err(head));
+    }
+    let Some(rigid) = head.as_it_stands_or_fault()?.rigid() else {
+        return Ok(Ok(None));
+    };
+    let node = check.state().region()[rigid];
+    let (writer, machine) = check.work_and_state();
+    if machine
+        .declaration(writer, node.global())
+        .and_then(Declaration::former)
+        .is_none()
+    {
+        return Ok(Ok(None));
+    }
+    let read = match as_declared(check, node, beside)? {
+        Ok(read) => read,
+        Err(stuck) => return Ok(Err(stuck)),
+    };
+    let (writer, machine) = check.work_and_state();
+    Ok(Ok(Some(machine.member_at(writer, read)?)))
+}
+
 /// The record of constructor `number` of a `type` at its arguments,
-/// its fields erased as the `type` declares them.
+/// its fields erased as the `type` declares them (`declared`), and its
+/// facts read at its declaration (`read`, `as_declared`).
 pub(crate) fn laid_constructor_record(
     check: &mut Converting<'_, '_>,
     words: Words,
-    node: RigidNode,
-    declared: RigidNode,
+    (node, declared, read): (RigidNode, RigidNode, RigidNode),
     number: usize,
     laying: &mut Laying,
 ) -> Result<Option<Laid>, Wrong> {
@@ -551,21 +660,24 @@ pub(crate) fn laid_constructor_record(
     let (Some(telescope), _) = check.fields_of(node, constructor)? else {
         return laid_empty(check, (words, laying), false).map(Some);
     };
+    let (facts, _) = check.fields_of(read, constructor)?;
     let (writer, machine) = check.work_and_state();
     let generic = machine.constructor_mentions(writer, declared.mention());
     let generic = *generic.get(number).ok_or(Wrong::malformed())?;
     let (declared, _) = check.fields_of(declared, generic)?;
-    laid_record(check, words, telescope, declared, laying)
+    laid_record(check, words, (telescope, declared, facts), laying)
 }
 
 /// The record of the fields of a telescope, each erased where it is
 /// held at `ghost` or `tracked` or where its type is of such a class
-/// in `declared`, the same fields as the `type` declares them.
+/// in `declared`, the same fields as the `type` declares them. The facts
+/// among the fields of a declared type are read off `facts`, its fields
+/// at its declaration; those of a tuple, which has none, from its ghost
+/// fields of a declared type (`tuple_fact`).
 pub(crate) fn laid_record(
     check: &mut Converting<'_, '_>,
     words: Words,
-    mut telescope: Telescope,
-    mut declared: Option<Telescope>,
+    (mut telescope, mut declared, mut read): (Telescope, Option<Telescope>, Option<Telescope>),
     laying: &mut Laying,
 ) -> Result<Option<Laid>, Wrong> {
     let mut fields: Vec<Option<Laid>> = Vec::new();
@@ -578,6 +690,10 @@ pub(crate) fn laid_record(
     while telescope.given() < telescope.count() {
         let binder = check.next_binder(&telescope)?;
         let type_ = check.parameter(&telescope)?;
+        let stated = match &read {
+            Some(read) => Some(check.parameter(read)?),
+            None => None,
+        };
         let class_type = match &declared {
             Some(declared) => check.parameter(declared)?,
             None => type_,
@@ -596,7 +712,15 @@ pub(crate) fn laid_record(
             };
         if erased {
             fields.push(None);
-            facts.push(type_);
+            let fact = match (stated, &read) {
+                (Some(stated), _) => Some(stated),
+                (None, Some(_)) => None,
+                (None, None) => match tuple_fact(check, type_, &variables)? {
+                    Ok(fact) => fact,
+                    Err(stuck) => return Ok(stuck_on(laying, stuck)),
+                },
+            };
+            facts.extend(fact);
             unsigned.push(None);
         } else {
             match check.laid(words, type_, laying)? {
@@ -611,10 +735,16 @@ pub(crate) fn laid_record(
                 _ => None,
             });
         }
-        variables.push(check.bind(&mut telescope)?);
+        let variable = check.bind(&mut telescope)?;
         if let Some(declared) = declared.as_mut() {
             check.bind(declared)?;
         }
+        // The facts of a declared type name its fields as its declaration
+        // binds them.
+        variables.push(match read.as_mut() {
+            Some(read) => check.bind(read)?,
+            None => variable,
+        });
     }
     // The values of each unsigned field the facts among the fields
     // leave, read by decided arithmetic.

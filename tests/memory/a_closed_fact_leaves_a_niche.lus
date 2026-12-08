@@ -1,0 +1,18 @@
+// A declared type whose fact is closed leaves a niche wherever it is
+// held: an `Option` of it is one word, in `main` and in the copy of
+// `kept`, which passes it on whatever type it is given.
+//~ RULE compilation.md#layout
+(Effects, puts) = std.effects;
+(size) = std.memory;
+
+Small = type { (index: u64, small: natural(index) < 200) };
+one_word: Equal(size(Option(Small)), 8) = .Reflexivity;
+
+kept = function (T: Type = _, x: Option(T)) -> Option(T) { x };
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
+    match kept(x = .Some(value = Small.(index = 3, small = _))) {
+        .Some(value = _) { puts(text = "held"); } //~ PRINTS held
+        .None { puts(text = "none"); }
+    }
+};

@@ -1,0 +1,20 @@
+// A declared type whose fact reads a key leaves a niche at the copy of
+// each value of the key: `Bounded(200)` is one word in an `Option`, in
+// `main` and in the copy of `kept` at 200.
+//~ RULE compilation.md#layout
+(Effects, puts) = std.effects;
+(size) = std.memory;
+
+Bounded = function (n: constant Natural) -> Type {
+    type { (index: u64, small: natural(index) < n) }
+};
+one_word: Equal(size(Option(Bounded(200))), 8) = .Reflexivity;
+
+kept = function (n: constant Natural, x: Option(Bounded(n))) -> Option(Bounded(n)) { x };
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
+    match kept(n = 200, x = .Some(value = .(index = 3, small = _))) {
+        .Some(value = _) { puts(text = "held"); } //~ PRINTS held
+        .None { puts(text = "none"); }
+    }
+};
