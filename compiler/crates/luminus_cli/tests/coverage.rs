@@ -363,17 +363,13 @@ fn marks_name_rules() {
 /// passes where exactly these have none, and fails where one gains a
 /// program, to be taken off. A line goes in the commit that writes its
 /// program, and the list when it is empty.
-const RULES_OWED: [(&str, &str); 4] = [
+const RULES_OWED: [(&str, &str); 3] = [
     (
         "compilation.md#compilation",
         "the backend: only a program that runs shows it, and the compiler builds none yet",
     ),
     (
         "compilation.md#values",
-        "the backend, as `compilation.md#compilation`",
-    ),
-    (
-        "compilation.md#symbols",
         "the backend, as `compilation.md#compilation`",
     ),
     (
