@@ -94,9 +94,12 @@ PINS = [
      "not split yet; a file is split along its sections when its concern is organised"),
     ("files_over_1500_lines", "luminus_rules_typing", 5,
      "not split yet; a file is split along its sections when its concern is organised"),
-    ("item_knot", "luminus_checker", 280,
+    ("item_knot", "luminus_checker", 284,
      "a cycle of items not cut yet; the organising steps cut the knots. A `match` checked against a "
-     "binder not fixed yet waits for it (`matches.rs`, `match_checked`), a door of the walk"),
+     "binder not fixed yet waits for it (`matches.rs`, `match_checked`), a door of the walk. A press "
+     "of the requests that wait takes up the walks they hold (`meeting.rs`, `pressed`), so each "
+     "reading that presses, an end, a loop's call, a join point and a meeting's start, is in the "
+     "walk's cycle"),
     ("item_knot", "luminus_checker_asking", 22,
      "a cycle of items not cut yet; the organising steps cut the knots"),
     ("item_knot", "luminus_checker_goals", 3,
