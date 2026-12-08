@@ -10,7 +10,7 @@
 
 use crate::view::Tokens;
 use luminus_abstract_syntax::Node;
-use luminus_checker_asking::addresses::{Address, Step, class, read, sum};
+use luminus_checker_asking::addresses::{Address, Step, class, read, read_again, sum};
 use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Stopping;
@@ -201,14 +201,27 @@ fn relation_here(
     asked: &Address,
     held: &Address,
 ) -> Stopping<Relation> {
-    if !check
+    // A part of a loop's head the comparison of the roots kept is now an
+    // address with steps of its own: each address is read again where it
+    // stands, and its roots compared so, until neither gains a step. Each
+    // part is kept once, so this ends.
+    let (mut asked, mut held) = (asked.clone(), held.clone());
+    while !check
         .asking()
         .converts_where_it_stands(asked.root, held.root)?
     {
-        if of_two_allocations(&mut check.asking(), asked.root, held.root)? {
-            return Ok(Relation::Apart);
+        let again = (
+            read_again(&mut check.asking(), &asked)?,
+            read_again(&mut check.asking(), &held)?,
+        );
+        if again.0.is_none() && again.1.is_none() {
+            if of_two_allocations(&mut check.asking(), asked.root, held.root)? {
+                return Ok(Relation::Apart);
+            }
+            return Ok(Relation::Other);
         }
-        return Ok(Relation::Other);
+        asked = again.0.unwrap_or(asked);
+        held = again.1.unwrap_or(held);
     }
     let common = asked.steps.len().min(held.steps.len());
     let mut proved = false;

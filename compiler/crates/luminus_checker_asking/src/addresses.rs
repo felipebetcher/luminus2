@@ -163,6 +163,29 @@ pub fn read(check: &mut Asking<'_, '_>, address: Value) -> Stopping<Address> {
     })
 }
 
+/// An address read again where its root has gained steps: a part of a
+/// loop's head, kept since the address was read, is the value it was
+/// kept to, an address of its own (`heads.rs`, A step that cannot wait).
+/// The root read so, then the steps it gained, then those the address
+/// had, merged. None where the root gains none. O(1) for a root that is
+/// a local; otherwise as `read` of the root.
+pub fn read_again(check: &mut Asking<'_, '_>, address: &Address) -> Stopping<Option<Address>> {
+    if steps_off(&mut check.checker.rules, address.root)?
+        .steps
+        .is_empty()
+    {
+        return Ok(None);
+    }
+    let root = read(check, address.root)?;
+    let mut steps = root.steps;
+    steps.extend_from_slice(&address.steps);
+    Ok(Some(Address {
+        root: root.root,
+        steps: merged(check, steps)?,
+        retyped_twice: root.retyped_twice || address.retyped_twice,
+    }))
+}
+
 /// The steps of an address with each range under a range, and each cell
 /// under a range, made one step by the laws of addresses
 /// (`language/memory.md`, At an index): an offset of an offset is one
