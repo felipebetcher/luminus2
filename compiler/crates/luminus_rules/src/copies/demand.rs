@@ -18,7 +18,7 @@
 use super::writing::{Waiting, Work, Writing};
 use super::{Copied, Copies, CopiesWalked, CopyFails};
 use crate::value::{Global, Mention};
-use luminus_copies::{Callee, Data, Layout, Owner, Prototype};
+use luminus_copies::{Callee, Data, Layout, Owner, Prototype, TypeArgument};
 use luminus_rules_conversion::checked::ComputedArgument;
 use luminus_rules_conversion::layer::HoldsConverting;
 use luminus_rules_conversion::rules_only::CheckedForRules;
@@ -316,18 +316,23 @@ impl<'s> Check<'s> {
         }
     }
 
-    /// The declared function a copy calls, at its prototype, with its
-    /// keys: each binder whose argument the walk of a call computes
-    /// closed (`computed_argument`), read at the values given where they
-    /// are, as the call reads it. O(the binders).
+    /// The declared function a copy calls, at its instance: its
+    /// prototype; its keys, each binder whose argument the walk of a call
+    /// computes closed (`computed_argument`); and its `Type` arguments,
+    /// each binder whose type is a sort, its argument laid out in the
+    /// build's layouts as a frame's types are (`laid_in_build`). Read at
+    /// the values given where they are, as the call reads them. O(the
+    /// binders, and the layout of each `Type` argument).
     pub(super) fn declared_callee(
         &mut self,
-        writing: &mut Writing,
+        (layout, writing): (Option<RigidNode>, &mut Writing),
         (mention, values): (Mention, &[Option<Value>]),
         prototype: Option<Prototype>,
     ) -> Result<Callee, Refusal> {
         let type_ = self.machine.declared_type(&self.writer, mention)?;
         let mut keys = Vec::new();
+        let mut binders = Vec::new();
+        let mut types = Vec::new();
         if let Some(closure) = self.converting().settled_head(type_)?.function_type() {
             let mut telescope = self.converting().telescope_of(closure)?;
             let kind = telescope.kind();
@@ -340,7 +345,18 @@ impl<'s> Check<'s> {
                 {
                     keys.push(position);
                 }
-                match values.get(position as usize).copied().flatten() {
+                let given = values.get(position as usize).copied().flatten();
+                if let Some(argument) = given
+                    && self
+                        .converting()
+                        .settled_head(type_)?
+                        .sort_parts()
+                        .is_some()
+                {
+                    binders.push(position);
+                    types.push(Some(argument));
+                }
+                match given {
                     Some(value) => self.converting().give(&mut telescope, value)?,
                     None => {
                         self.converting().bind(&mut telescope)?;
@@ -349,8 +365,14 @@ impl<'s> Check<'s> {
                 position += 1;
             }
         }
+        let laid = self.laid_in_build(layout, writing, &types)?;
+        let types = binders
+            .into_iter()
+            .zip(laid)
+            .map(|(binder, layout)| TypeArgument { binder, layout })
+            .collect();
         let owner = self.owner(mention.global());
-        Ok(writing.function(owner, prototype, keys))
+        Ok(writing.function(owner, prototype, (keys, types)))
     }
 
     /// The C prototype of a function used as a value, of its type at the

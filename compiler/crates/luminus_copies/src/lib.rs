@@ -15,7 +15,9 @@ mod layouts;
 mod prototype;
 
 pub use c_type::CType;
-pub use copies::{Callee, Copies, Copy, Data, Declared, List, Magnitude, Node, Owner, Slot};
+pub use copies::{
+    Callee, Copies, Copy, Data, Declared, List, Magnitude, Node, Owner, Slot, TypeArgument,
+};
 pub use implementation::{Implementation, Row};
 pub use layouts::{FieldAt, Fields, Layout, Layouts, Machine, Records, Shape};
 pub use prototype::Prototype;

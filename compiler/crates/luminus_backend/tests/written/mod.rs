@@ -41,6 +41,7 @@ impl Written {
             owner,
             prototype,
             keys: Vec::new(),
+            types: Vec::new(),
         })
     }
 

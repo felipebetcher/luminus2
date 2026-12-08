@@ -224,16 +224,28 @@ impl Copy {
     }
 }
 
-/// A declared function a copy calls, and how it crosses to C: none where
-/// the layout of a part stays stuck. Its keys are the binders whose
-/// argument the checker computes (`language/values.md`, Keys), by their
-/// place among the binders: the argument a call gives each is the value
-/// of the key, which an instruction reads as one of its constants.
+/// A declared function a copy calls, at one instance: how it crosses to
+/// C, none where the layout of a part stays stuck; its keys, the binders
+/// whose argument the checker computes (`language/values.md`, Keys), by
+/// their place among the binders, whose argument a call gives as the
+/// value of the key, which an instruction reads as one of its constants;
+/// and its `Type` arguments, each laid out (`language/compilation.md`,
+/// Instances). A declared function called at two types is two.
 #[derive(Clone, Debug)]
 pub struct Declared {
     pub owner: Owner,
     pub prototype: Option<Prototype>,
     pub keys: Vec<u32>,
+    pub types: Vec<TypeArgument>,
+}
+
+/// A `Type` argument of a declared function: the place of its binder
+/// among the binders, and the layout of the type, none where it has
+/// none.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct TypeArgument {
+    pub binder: u32,
+    pub layout: Option<Id<Layout>>,
 }
 
 /// A data symbol a copy reads the address of: the layout of what it

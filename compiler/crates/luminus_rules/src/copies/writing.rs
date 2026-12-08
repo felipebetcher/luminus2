@@ -36,7 +36,7 @@
 //! the sequences waiting.
 
 use crate::value::{Frame, Value};
-use luminus_copies::{Callee, Copies, Data, Declared, Node, Owner, Prototype, Slot};
+use luminus_copies::{Callee, Copies, Data, Declared, Node, Owner, Prototype, Slot, TypeArgument};
 use luminus_rules_use_count::replay::compiled::Copy;
 use luminus_structures::{Id, Map};
 use luminus_terms::Term;
@@ -160,12 +160,13 @@ impl Writing {
         &mut self,
         owner: Owner,
         prototype: Option<Prototype>,
-        keys: Vec<u32>,
+        (keys, types): (Vec<u32>, Vec<TypeArgument>),
     ) -> Callee {
         let found = self.functions.iter().find(|(other_prototype, id)| {
             let declared = self.copies.declared(*id);
             *other_prototype == prototype
                 && declared.keys == keys
+                && declared.types == types
                 && same_member(&declared.owner, &owner)
         });
         if let Some(&(_, id)) = found {
@@ -175,6 +176,7 @@ impl Writing {
             owner,
             prototype: prototype.clone(),
             keys,
+            types,
         });
         self.functions.push((prototype, id));
         Callee::Declared(id)

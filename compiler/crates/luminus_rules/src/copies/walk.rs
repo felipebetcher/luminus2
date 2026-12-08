@@ -1053,7 +1053,8 @@ impl<'s> Check<'s> {
                 if fails.is_none()
                     && let (Some(writing), Some(node), true) = (writing, fills, whole)
                 {
-                    let callee = self.declared_callee(writing, (mention, &given), prototype)?;
+                    let callee =
+                        self.declared_callee((layout, writing), (mention, &given), prototype)?;
                     let arguments = writing.copies.list(&nodes);
                     writing.copies.write(node, Node::Call { callee, arguments });
                 }
@@ -1418,7 +1419,11 @@ impl<'s> Check<'s> {
                 let (_, prototype) =
                     self.crossed_at(layout, copy.mention, &copy.values, variadic, crossed)?;
                 let values = (copy.mention, &copy.values[..]);
-                Ok(Some(self.declared_callee(writing, values, prototype)?))
+                Ok(Some(self.declared_callee(
+                    (layout, writing),
+                    values,
+                    prototype,
+                )?))
             }
             _ => Ok(None),
         }
@@ -1471,7 +1476,7 @@ impl<'s> Check<'s> {
         }
         let given: Vec<_> = arguments.iter().copied().map(Some).collect();
         let (_, prototype) = self.crossed_at(layout, mention, &given, variadic, crossed)?;
-        let callee = self.declared_callee(writing, (mention, &given), prototype)?;
+        let callee = self.declared_callee((layout, writing), (mention, &given), prototype)?;
         Ok(Some((callee, runs)))
     }
 }
