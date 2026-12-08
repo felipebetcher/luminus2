@@ -371,3 +371,62 @@ fn a_shape_over_a_run_not_filled_is_refused() {
         assert_eq!(shape.is_ok(), filled);
     }
 }
+
+/// The class of the sort a value opens to, its variables read through
+/// the refinements in force, where it is one.
+fn opened_class<'s>(
+    state: &mut State<'s>,
+    work: &TermBuilder<'s>,
+    value: Value,
+) -> Option<Option<Class>> {
+    state
+        .weak_head(work, value)
+        .unwrap()
+        .as_it_stands()
+        .sort_parts()
+        .map(|(class, _)| class)
+}
+
+/// A refinement ended and put in force again while an attempt is open,
+/// then the attempt given up: what is read through its variable after
+/// is forgotten where the refinement ends, as where it was in force
+/// once (`readings.rs`, `trail_taken_back`). `second` is the field
+/// `x.1` of a variable `x` the refinement makes a pair; outside it `x`
+/// has no value and `x.1` stands.
+#[test]
+fn a_refinement_put_in_force_again_forgets_what_read_it_where_it_ends() {
+    use luminus_values::value::{Elimination, Head};
+    let mut builder = TermBuilder::new();
+    let ghost = builder.sort(Some(Class::Ghost), None);
+    let linear = builder.sort(Some(Class::Linear), None);
+    let mut state = state();
+    let root = state.root();
+    let ghost = state
+        .evaluate(&builder, root, ghost.term(), Environment::EMPTY)
+        .unwrap();
+    let linear = state
+        .evaluate(&builder, root, linear.term(), Environment::EMPTY)
+        .unwrap();
+    let mut values = state.values();
+    let x = values.local(ghost);
+    let fields = values.reserve(2);
+    values.give(fields, 0, ghost);
+    values.give(fields, 1, linear);
+    let pair = values.tuple(fields);
+    let second = values.neutral(Head::Local(x), None, Some(Elimination::Project(1)));
+    let refinement = values.refine(x, pair, &mut KeepsNothing);
+    let mark = values.checkpoint();
+    assert_eq!(
+        opened_class(&mut state, &builder, second),
+        Some(Some(Class::Linear))
+    );
+    state.values().restore(None, &mut KeepsNothing);
+    state.values().restore(Some(refinement), &mut KeepsNothing);
+    state.values().rollback(mark, &mut KeepsNothing);
+    assert_eq!(
+        opened_class(&mut state, &builder, second),
+        Some(Some(Class::Linear))
+    );
+    state.values().restore(None, &mut KeepsNothing);
+    assert_eq!(opened_class(&mut state, &builder, second), None);
+}

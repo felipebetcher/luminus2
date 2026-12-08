@@ -564,6 +564,7 @@ impl Region {
         for cell in cells.taken_back(&cells_mark) {
             nodes.empty(cell);
         }
+        readings.trail_taken_back(cells.position());
         nodes.back(nodes_mark);
         levels.back(levels_mark);
         answers.back(answers_mark);

@@ -948,6 +948,22 @@ impl Readings {
         beside.lifted();
     }
 
+    /// The trail was taken back to `end` (`Region::rollback`). A
+    /// refinement in force since before the mark began at or before it,
+    /// but one ended and put in force again after the mark (`restore`)
+    /// began where the trail then ended, past it: it begins at `end`, so
+    /// each cell written under it from here is on its part of the trail
+    /// and is forgotten where it ends (`lift`). O(the refinements that
+    /// began past `end`), the innermost last in force and latest begun.
+    pub(crate) fn trail_taken_back(&mut self, end: usize) {
+        for in_force in self.in_force.iter_mut().rev() {
+            if in_force.trail <= end {
+                break;
+            }
+            in_force.trail = end;
+        }
+    }
+
     /// Makes the refinements in force those on the way to `to`: the ones
     /// down to the first the two ways share are ended, and those of the
     /// other come into force again. O(the refinements between the two),
