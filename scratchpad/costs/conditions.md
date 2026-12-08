@@ -63,9 +63,8 @@ natural(_.sum)` 81 times in `stream.lus`; in the goal of
 `array_list` that asks most, each of its conditions 16 times. 1,512 of the 2,680 are
 asked for a goal `Empty`, a contradiction looked for in scope.
 
-Across goals: in `array_list`, 8 goals ask the same sequence of
-questions, condition by condition, and 4, 3, 3, 3, 3 others; in
-`stream.lus`, 6, 5 and 4.
+Across the goals of one statement the same questions are asked again
+too: K.6, below.
 
 A condition refuted first and proved later is of two sibling branches:
 an answer found in one branch does not hold in another. What does hold
@@ -159,10 +158,34 @@ negation is asked, are most of the cost: answered whole, they would take
 `array_list` from 112.6 G to 71.9 G. The lookup is 2% of the samples of
 `array_list`, half of it the hypotheses of the asking goal.
 
+## K.6: the same questions at several goals
+
+Counted with a probe at each condition asked, printing the statement in
+work, the goal and the condition, with the shortcut off:
+
+| | Asks | Distinct by statement and condition | Asked again by another goal of the statement | Asked again by the same goal |
+|---|---|---|---|---|
+| `array_list` | 2,680 | 98 | 1,151 | 1,431 |
+| `stream.lus` | 802 | 147 | 457 | 198 |
+
+The questions asked again by other goals come from a few statements: in
+`array_list`, `lend` 868 and `resize_to` 171; in `stream.lus`,
+`write_memory` 176, `read_memory` 145 and `copy` 77. A statement asks
+many goals, a hole and a decided proof at each step of its body, and
+each goal is read with the hypotheses of its scope: the closure meets
+the same calls of those hypotheses, and each match asks the same
+conditions. In `lend` three goals ask the same 104 conditions in the
+same order. So they are one by shape where the hypotheses are, and the
+levels of K.5 do not reach them: the goals stand one after another, not
+one under another, and a level's answers are dropped when its goal
+ends. An answer found under some hypotheses holds for a later goal whose
+hypotheses begin with them, as it does for a branch.
+
 ## The rows that follow
 
 | Row | Size | Ends at |
 |---|---|---|
 | K.5: the answers of the conditions of a goal kept at the level of its split | Done, above | — |
-| K.6: the same sequence of questions at several goals (up to 8 in `array_list`) read to the statements they come from | A reading | the statements named, and whether the questions are one by shape |
+| K.6: the same sequence of questions at several goals read to the statements it comes from | Done, above | — |
+| K.7: the answers of conditions kept for the statement, read by every later goal whose hypotheses begin with those they were found under, dropped where the statement ends | A design, then the levels of K.5 given a level for the statement; its own switch or `Shortcuts::conditions` | `array_list` from 2,107 asks toward the 98 distinct by statement and condition, `stream.lus` from 861 toward 147, both counted in instructions; the whole run says what it says now |
 | K.8: a refuted answer read whole where the branch's hypotheses are known to agree with those above | A design first: what tells that a branch contradicts nothing above it before its rules are read | `array_list` from 112.6 G toward 71.9 G, `stream.lus` from 137.3 G toward 106.5 G, with the 9 asks of K.5 answered as the plain path answers them |
