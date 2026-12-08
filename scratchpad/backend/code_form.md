@@ -145,14 +145,22 @@ form that call is a call and a return of its results, and is found.
 
 **Memory.** An address is computed by `offset(base, bytes)`, a constant,
 and `element(base, index, size, facts)`. `load` and `store` move one
-scalar, with its alignment and whether it is volatile or atomic at an
-order. A read of a record is one load for each leaf, and a write of a
+scalar, with its alignment and whether it is volatile. A read of a record is one load for each leaf, and a write of a
 variant stores its tag and its constructor's leaves and no other byte
 (`compilation.md`, Values), under a switch where the constructor is not
 known. `slot(size, alignment)` is a cell of the frame, written in the
-entry block. `copy(to, from, bytes)` moves a held value. Atomics, fences,
-`expose` and `from_exposed`, `freeze` of a byte and the stack of `alloca`
-are instructions of the table (B.14).
+entry block. `copy(to, from, bytes)` moves a held value. `expose` and
+`from_exposed`, `freeze` of a byte and the stack of `alloca` are
+instructions of the table (B.14).
+
+**Atomics.** An atomic `load`, `store`, `compare exchange` (the integer
+held, then whether it was the one expected), `update` (add, subtract,
+or, and; the integer held) and `fence` are each one instruction at the
+order of C11 the program wrote, and the verifier refuses an order the
+instruction does not admit (`atomic.lus`). How LLVM keeps it is the
+emitter's (`llvm/atomics.rs`): a read whose order does not acquire is
+written at `acquire`, so that it passes no later store
+(`compilation.md`, Atomics).
 
 **Operations on values** are the rows of the backend's table: one
 operation for each row, with its keys (sign, width, order) as immediate
@@ -328,7 +336,8 @@ The emitter is one loop over each function's blocks, and writes:
 | call | `call fastcc` and `extractvalue`; a C call written by the ABI of the target |
 | constant, undefined | the literal in place; `poison` |
 | offset, element | `getelementptr inbounds i8, ptr %b, i64 c`; `getelementptr inbounds nuw [s x i8], ptr %b, i64 %i` |
-| load, store | `load`/`store` with `align`, `volatile`, or `atomic` and the order |
+| load, store | `load`/`store` with `align` and `volatile` |
+| atomic load, store, compare exchange, update, fence | `load atomic`, `store atomic`, a strong `cmpxchg` and `extractvalue`, `atomicrmw`, `fence`, at the order and at the alignment of the integer; a read that does not acquire at `acquire` |
 | data | `private unnamed_addr constant` of a packed struct of byte runs and pointers |
 
 `clang -O2 -ffp-contract=off` reads it (`design.md`, 2 and 3).
