@@ -1037,12 +1037,15 @@ impl<'s> Writing<'_, 's> {
     /// value is set aside, and the name's value is an unknown of the scope
     /// inside it until the end of the block decides those members
     /// (`settle_late`). So no rule opens the value meanwhile: a rule that
-    /// needs it waits on the unknown, as on any. None for a binding that
-    /// leans on nothing. O(the value written back).
+    /// needs it waits on the unknown, as on any. The value is not written
+    /// as a term until it is decided one: a value that runs a call that is
+    /// no term has no term (`language/syntax.md`, Blocks), and a term
+    /// written of it now would be owed it where its parts wait. None for
+    /// a binding that leans on nothing. O(1).
     ///
     /// # Errors
     ///
-    /// What writing the value back refuses.
+    /// What evaluating the mention of the unknown refuses.
     pub fn decide_late(&mut self, local: Local) -> Result<Option<Late>, Refusal> {
         let node = self.machine.region()[local];
         let Some(value) = node.value() else {
@@ -1051,9 +1054,7 @@ impl<'s> Writing<'_, 's> {
         let Some(members) = self.typing.take_leaned(local) else {
             return Ok(None);
         };
-        // The value as a term, and the name, of the scope inside it, where
-        // the unknown stands.
-        let term = self.typing().stated_value(value, node.type_(), &[])?;
+        // The name, of the scope inside it, where the unknown stands.
         let builder = &mut self.writer.builder;
         let name = builder.at(builder.depth().innermost().expect("a binder is open"));
         let (unknown, mention) = self.typing().unknown_here(node.type_())?;
@@ -1063,7 +1064,7 @@ impl<'s> Writing<'_, 's> {
         Ok(Some(Late {
             local,
             members,
-            value: term,
+            value,
             name,
             unknown,
         }))
@@ -1073,9 +1074,10 @@ impl<'s> Writing<'_, 's> {
     /// leans on are, each an action where `acts` says, or a statement
     /// reserved in front as what its part gave: the call it binds gives
     /// a new value where one of them is an action, and the name has no
-    /// value; otherwise its value is the call. What is not decided then
-    /// is no action. Solving the unknown wakes what waited on it. O(what
-    /// the members lean on) past giving the entry its value.
+    /// value; otherwise its value is the call, written in the scope of the
+    /// unknown. What is not decided then is no action. Solving the unknown
+    /// wakes what waited on it. O(what the members lean on) past writing
+    /// the value back and giving the entry its value.
     ///
     /// # Errors
     ///
@@ -1093,9 +1095,17 @@ impl<'s> Writing<'_, 's> {
                 self.machine.values().set_value(late.local, None);
                 late.name
             }
-            false => self
-                .solution_of(late.unknown, late.value, shown)
-                .map_err(Refusal::from)?,
+            false => {
+                let value = commit_if_ok(self, |writing| {
+                    quote(
+                        &mut writing.typing(),
+                        late.value,
+                        Target::ScopeOf(late.unknown),
+                    )
+                })?;
+                self.solution_of(late.unknown, value, shown)
+                    .map_err(Refusal::from)?
+            }
         };
         self.working()
             .fill_entry(late.unknown, term, Showing::of_type(shown))
@@ -1103,15 +1113,15 @@ impl<'s> Writing<'_, 's> {
 }
 
 /// A binding set aside until the end of its block (`Check::decide_late`):
-/// its name, the members its call leans on, its value written back and the
-/// name itself, each a term of the scope of the unknown that stands for
-/// the name's value.
+/// its name, the members its call leans on, its value, and the name
+/// itself as a term of the scope of the unknown that stands for the
+/// name's value.
 #[derive(Debug)]
 #[must_use]
 pub struct Late {
     local: crate::value::Local,
     members: Vec<Leaned>,
-    value: Term,
+    value: Value,
     name: Inferable,
     unknown: Unknown,
 }

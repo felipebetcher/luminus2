@@ -1,0 +1,26 @@
+// A binding whose value runs, at any depth, a call that is no term
+// names a new value (`language/syntax.md`, Blocks). The value of `main`
+// is named where its body ends, to leave its tokens; here it is a
+// `match` whose branches act, and its scrutinee waits on the hole `m`,
+// decided by the type of `held` at the end of the statement. The name
+// is decided a new value where the block ends, and nothing writes the
+// `match` as a term before then.
+//~ RULE syntax.md#blocks
+(Effects, puts) = std.effects;
+
+kept = function (m: Natural = _, x: Option((index: u64, small: natural(index) < m))) -> Option((index: u64, small: natural(index) < m)) { x };
+
+Meeting = free type { Here, There };
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ BUILD
+    match Meeting.Here {
+        .Here {
+            held: Option((index: u64, small: natural(index) < 200)) = .None;
+            match kept(x = held) {
+                .Some(value = _) { puts(text = "held"); }
+                .None { puts(text = "none"); }
+            }
+        }
+        .There { puts(text = "there"); }
+    }
+};

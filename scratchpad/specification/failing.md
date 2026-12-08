@@ -19,7 +19,6 @@ would touch, a guess from the reading, not a fix tried.
 |---|---|---|---|---|---|---|
 | B19 | A loop given as an argument of a call | LUS9003, "the checker gave a rule a part walked in another place" | not read | unknown | needs reading | neither |
 | B20 | A loop bound with no type inside a block or a loop, its type fixed by what follows | LUS9003 at `decision.rs:407` in a block; LUS4018 in a loop | not read | unknown | needs reading | neither |
-| B21 | A hole of an erased binder decided in a build, the call under a `match` whose branches act | LUS4021 at the `match` around it | probed: the fault is said where the solution of the hole is written back (`solve_written`), at a call that looks (`call.rs`, `Function::ends`); `luminus check` accepts it | unknown | needs reading | neither; six meetings of a test written with the hole |
 | B2 | M2: an entry that waits for its type and holds a call | LUS4008; now with a program | read: the place of the search for `read = _` holds its moves, so `settle_reserved` makes the whole place a new value | 3 to 5 files, 200 lines or more | designed in the entry: the place settled field by field, a field that reads what the block bound the field of the place | a cache: the answer follows when an unknown is solved |
 | B3 | R: a record opened into names before a loop that reads it whole | LUS4018, the same | read: `loops/handed.rs`, `handed_locals` | 2 files, about 100 lines | needs a design | neither |
 | B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | read: `sliced.rs`, `cut_by`, and `request.rs`, `decided`: no equation of two addresses of two types | 4 or 5 files, past 400 lines by the reading | designed (`b6-design.md`); waits on B15 | neither |
@@ -307,45 +306,6 @@ in_a_loop = function (at: Pointer(u64), v: ghost u64, whole: Access(at, v)) -> (
     u: Unit = loop outer { x = loop inner { inner.break(.()) }; outer.break(x) };
     (whole = _)   // LUS4018
 };
-```
-
-### B21. A hole of an erased binder decided in a build, under a `match` whose branches act
-
-A call that leaves an erased binder to a hole, `kept(x = held)` with
-`m: Natural = _` decided from the type of `held`, under a `match` whose
-branches both act, and that inside the branch of another `match`, is
-LUS4021, "a call that is no term stands where nothing runs", said at the
-outer `match`. It is said only where the program is built (`luminus
-dump copies`, a `//~ RUN` program): `luminus check` accepts it. Each of
-these passes: `m = 200` given; no outer `match`; one branch that acts.
-The test of meetings finds it in six rewrites of
-`tests/memory/a_comparison_in_a_tuple_leaves_no_niche.lus` written with
-the hole and a binding; the test gives `m = 200` instead.
-
-The text accepts it. Every call written stands in code that runs:
-`kept` is no action and `puts` is called in a branch, which runs
-(theory.md, Rules, 6). `m` is an erased binder, and its hole is decided
-by its type, `natural(index) < m` against `natural(index) < 200`, to a
-closed `200`, which holds no call.
-
-Probed: the fault is raised in `Function::ends` (`call.rs`), at a call
-whose arguments `looks` finds no token of, while the solution of a hole
-is written back at the end of the statement (`solve_written`, from
-`unify::owed_compared`, in `definitions::definition`). So the solution
-written for `m` holds a call: read back through the `match`, as it
-seems, and not as `200`. Not read further.
-
-```
-(Effects, puts) = std.effects;
-kept = function (m: Natural = _, x: Option((index: u64, small: natural(index) < m))) -> Option((index: u64, small: natural(index) < m)) { x };
-Meeting = free type { Here, There };
-main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { match Meeting.Here { .Here {
-    held: Option((index: u64, small: natural(index) < 200)) = .None;
-    match kept(x = held) {   // LUS4021 at the outer `match`, in a build
-        .Some(value = _) { puts(text = "held"); }
-        .None { puts(text = "none"); }
-    }
-} } };
 ```
 
 ## Messages and warnings
