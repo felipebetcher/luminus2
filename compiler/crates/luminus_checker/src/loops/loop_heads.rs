@@ -29,10 +29,18 @@ pub(super) fn path(check: &mut Walking<'_>, node: Node, head: usize) -> Stopping
     // What the path leaves is read here, so a request on it that waits
     // is answered first (`meeting.rs`, `pressed`).
     crate::meetings::meeting::pressed(check)?;
+    // Each value with parts, and each a part kept would read in its
+    // value at the entry, before it.
+    let mut seen: Vec<usize> = Vec::new();
+    for part in 0..check.asking.heads()[head].parts.len() {
+        let named = luminus_checker_asking::heads::named_before(&mut check.asking(), head, part)?;
+        seen.extend(named.into_iter().map(|(index, _)| index));
+        seen.push(check.asking.heads()[head].parts[part].carried);
+    }
+    seen.sort_unstable();
+    seen.dedup();
     let carried: Vec<(usize, Handed<'_>)> = {
         let head = &check.asking.heads()[head];
-        let mut seen: Vec<usize> = head.parts.iter().map(|part| part.carried).collect();
-        seen.dedup();
         seen.into_iter().map(|at| (at, head.carried[at])).collect()
     };
     let mut answers: Vec<(usize, Option<luminus_checker_asking::token_requests::Held>)> =
@@ -256,7 +264,10 @@ fn holds(
         return Ok(true);
     }
     let asked = match choice {
-        Choice::Kept => crate::writes::telescoped(check, entry)?,
+        Choice::Kept => {
+            let telescoped = crate::writes::telescoped(check, entry)?;
+            given_before(check, head, (path, part), telescoped)?
+        }
         Choice::Follows(at) => {
             let (name, _, view) = check.asking.heads()[head].parts[part].follows[at];
             let current = crate::writes::current(check, name)?;
@@ -275,4 +286,40 @@ fn holds(
         value,
         asked,
     )
+}
+
+/// A part's value at the entry, `entry`, read at a call over the tokens
+/// the call gives for the values carried before the part's own that it
+/// names (`heads::named_before`): each such local names the token the
+/// path answered for it, as `writes::telescoped` reads a written
+/// variable as its current value. A token answered inside another,
+/// which no local is, is left as the entry names it.
+/// O(the locals `entry` names, and the values carried before the part).
+fn given_before(
+    check: &mut Walking<'_>,
+    head: usize,
+    (path, part): (usize, usize),
+    entry: luminus_rules::Value,
+) -> Stopping<luminus_rules::Value> {
+    let named = luminus_checker_asking::heads::named_before(&mut check.asking(), head, part)?;
+    let mut naming = Vec::new();
+    for (index, outside) in named {
+        let answer = check.asking.heads()[head].paths[path]
+            .answers
+            .iter()
+            .find(|answer| answer.carried == index && answer.held.path.is_empty())
+            .map(|answer| answer.held.local);
+        if let Some(given) = answer
+            && given != outside
+            && let Some(depth) = check.checker.scope.bound_at(given)
+        {
+            naming.push((outside, luminus_checker_state::checker::level_at(depth)));
+        }
+    }
+    if naming.is_empty() {
+        return Ok(entry);
+    }
+    let typed = luminus_rules::HoldsWriting::writing(&mut check.checker.rules)
+        .written_typed_naming(entry, &naming)?;
+    Ok(check.typing().value(&typed)?)
 }

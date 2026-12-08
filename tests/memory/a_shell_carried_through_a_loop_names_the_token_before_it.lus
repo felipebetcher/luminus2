@@ -1,0 +1,38 @@
+// values.md, loop, The carried type: a part of the type of a value the
+// loop carries is kept at its value at the entry, and here that value
+// names a token the loop carries before it. The shell's `taken` names
+// `key`, a field of `parts`, which the loop carries as a token of its own
+// before the shell: the part is a function of the binders before the
+// shell, as a telescope types each binder over those before it, so the
+// mend at the exit reads the shell whole and finds the token named,
+// whether the exit is walked before the call that comes back or after.
+//~ RULE values.md#loop/the-carried-type
+(Pointer, Access, Shell) = std.memory;
+external Key: tracked Type;
+#[instance]
+external no_mask_of_key: NoMask(Key);
+Locked = type { (count: u64, key: Key) };
+exit_first = function (limit: u64, at: Pointer(Locked), v: ghost Locked,
+    parts: (count: Access(at.count.pointer, v.count), key: Key, shell: Shell(at, v, taken = [.(key)])))
+    -> (whole: Access(at, v)) {
+    i: u64 = 0;
+    loop again {
+        .Yes = i < limit else { .No { again.break((whole = _)) } };
+        mutable i = i + 1;
+        again()
+    }
+};
+call_first = function (limit: u64, at: Pointer(Locked), v: ghost Locked,
+    parts: (count: Access(at.count.pointer, v.count), key: Key, shell: Shell(at, v, taken = [.(key)])))
+    -> (whole: Access(at, v)) {
+    i: u64 = 0;
+    loop again {
+        match i < limit {
+            .Yes {
+                mutable i = i + 1;
+                again()
+            }
+            .No { again.break((whole = _)) }
+        }
+    }
+};
