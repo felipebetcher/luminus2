@@ -486,33 +486,52 @@ pub(crate) fn taken(
     mut pieces: Vec<Held>,
     moves: bool,
 ) -> Stopping<Taken> {
-    // The pieces that hold the part fixed, where several do.
+    // The pieces that answer the part fixed alone, where several are
+    // held: a request takes `q` of a held `p` where `q <= p` is proved
+    // (`language/tokens.md`, What a request takes). Several that answer
+    // are several answers, whatever moves may do, and one is taken alone;
+    // pieces are joined only where none answers alone, the pieces that
+    // together cover what is asked (The search). Where a comparison waits
+    // nothing is decided here. The piece taken alone is taken by the
+    // comparison made here, which is not made again.
     let mut holding = None;
+    let mut compared = None;
     if pieces.len() > 1
         && let Some(part) = asked.roles.part
         && !is_open(&mut check.asking(), asked.arguments[part])?
     {
-        let mut holds = Vec::new();
+        let mut alone = Vec::new();
+        let mut parts = Vec::new();
+        let mut waits = false;
         for (index, held) in pieces.iter().enumerate() {
-            let theirs = argument_of(check, held.type_, part)?;
-            match same_argument(
-                check,
-                node,
-                asked.types[part],
-                theirs,
-                asked.arguments[part],
-                false,
-            )? {
-                Same::Converts | Same::Proved(_) => holds.push(index),
-                Same::Stopped(spent) => return Err(budget(check.checker, node, spent)),
-                Same::Apart | Same::Doubt(_) => {}
+            match Waited::keeping(crate::moves::part_compared(check, node, asked, held, part))? {
+                AnswerOrWait::Answer(crate::moves::Parts::Short) => {}
+                AnswerOrWait::Answer(answers) => {
+                    alone.push(index);
+                    parts.push(answers);
+                }
+                AnswerOrWait::Waits(_) => waits = true,
             }
         }
-        if let [one] = holds[..] {
-            let piece = pieces.swap_remove(one);
-            pieces = vec![piece];
+        if !waits {
+            match alone[..] {
+                [] => {}
+                [one] => {
+                    let piece = pieces.swap_remove(one);
+                    pieces = vec![piece];
+                    compared = parts.pop();
+                }
+                _ => {
+                    return Err(several(
+                        check.checker,
+                        node,
+                        moves,
+                        alone.iter().map(|&at| &pieces[at]),
+                    ));
+                }
+            }
         }
-        holding = Some(holds);
+        holding = Some(alone);
     }
     if !moves && pieces.len() > 1 {
         return Err(match holding {
@@ -531,9 +550,12 @@ pub(crate) fn taken(
     for other in pieces {
         held = joined(check, node, held, other)?;
     }
-    match asked.roles.part {
-        Some(part) => part_taken(check, node, asked, address, held, part, moves),
-        None => Ok(Taken::Held(held)),
+    match (asked.roles.part, compared) {
+        (Some(part), Some(compared)) => {
+            crate::moves::part_taken_as(check, node, asked, (address, held, part), compared, moves)
+        }
+        (Some(part), None) => part_taken(check, node, asked, address, held, part, moves),
+        (None, _) => Ok(Taken::Held(held)),
     }
 }
 

@@ -317,14 +317,33 @@ pub(crate) fn part_taken(
     position: usize,
     moves: bool,
 ) -> Stopping<Taken> {
-    let wanted = asked.arguments[position];
-    let has = argument_of(check, held.type_, position)?;
     // A comparison that waits keeps the token chosen with the wait: the
     // request is deferred with it (`Found::Deferred`).
     let compared = match Waited::keeping(part_compared(check, node, asked, &held, position))? {
         AnswerOrWait::Answer(compared) => compared,
         AnswerOrWait::Waits(on) => return Ok(Taken::Waits { held, on }),
     };
+    part_taken_as(
+        check,
+        node,
+        asked,
+        (address, held, position),
+        compared,
+        moves,
+    )
+}
+
+/// As `part_taken`, the part already compared (`part_compared`).
+pub(crate) fn part_taken_as(
+    check: &mut Tokens<'_, '_>,
+    node: Node,
+    asked: &Asked,
+    (address, held, position): (Option<Value>, Held, usize),
+    compared: Parts,
+    moves: bool,
+) -> Stopping<Taken> {
+    let wanted = asked.arguments[position];
+    let has = argument_of(check, held.type_, position)?;
     let below = match compared {
         Parts::Holds => return Ok(Taken::Held(held)),
         Parts::Short => return Err(part_short(check, node, asked, address, &held, position)),
@@ -360,7 +379,7 @@ pub(crate) enum Taken {
 
 /// The part a request asks compared with the part a token holds, by the
 /// two decided goals of `part_taken`, which writes nothing.
-enum Parts {
+pub(crate) enum Parts {
     /// The token holds the part asked as it stands, or the part asked is
     /// open.
     Holds,
@@ -377,7 +396,7 @@ enum Parts {
 /// part held, then below it, asked aside: equal first, since a branch
 /// that contradicts proves both, and leaves nothing, as the paths around
 /// it do. A budget passed is LUS9002.
-fn part_compared(
+pub(crate) fn part_compared(
     check: &mut Tokens<'_, '_>,
     node: Node,
     asked: &Asked,

@@ -1,0 +1,25 @@
+//~ RULE tokens.md#the-search-for-tokens/the-search
+//~ RULE tokens.md#the-search-for-tokens/what-a-request-takes
+// tokens.md, What a request takes: a request takes its part of a held
+// token whose part holds it. Two halves held, each answers a request for
+// a half: two answers, LUS4020 (The search), and the call names the one
+// it means. They are joined only where more is asked than one has: a
+// request for the whole takes both.
+(Name) = std.logical;
+(Stake) = std.invariant;
+
+external hold_half: function (name: Name, stake: Stake(name, 1/2) = _);
+external hold_whole: function (name: Name, stake: Stake(name, 1) = _);
+
+a_half = function (name: Name, a: Stake(name, 1/2), b: Stake(name, 1/2)) {
+    hold_half(name = name); //~ ERROR LUS4020
+};
+
+a_half_named = function (name: Name, a: Stake(name, 1/2), b: Stake(name, 1/2)) -> (stake: Stake(name, 1/2)) {
+    hold_half(name = name, stake = a);
+    (stake = b)
+};
+
+the_whole = function (name: Name, a: Stake(name, 1/2), b: Stake(name, 1/2)) {
+    hold_whole(name = name);
+};
