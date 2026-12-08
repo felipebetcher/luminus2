@@ -1561,30 +1561,23 @@ the finished statement reads it". They are gone since the search's
 driver answers: it reads the log in the order of placement, as the
 count does, where the index read it in the order written
 (`scratchpad/structure/designs/one-account.md`, Account 4.6). On
-`pairs=all`, `matching/` fails 0 meetings, `memory/` 54 and `tokens/`
-8, all older than the certificate. A part walked apart that comes to be
-placed nowhere holds nothing counted, and an answer read from it is
-checked at its point (`luminus_rules_use_count`, `replay.rs`,
-`answers_due`; `tests/matching/an_address_matched_in_each_row.lus`).
+`pairs=all`, `matching/` and `tokens/` fail 0 meetings and `memory/` 38,
+all older than the certificate (`scratchpad/structure/pairs/`). A part
+walked apart that comes to be placed nowhere holds nothing counted, and
+an answer read from it is checked at its point
+(`luminus_rules_use_count`, `replay.rs`, `answers_due`;
+`tests/matching/an_address_matched_in_each_row.lus`).
 
-Those 62 say an error where the program as written has none: LUS4008 56
-(`memory/range_after_the_first_cell_of_a_token.lus` 18,
-`memory/mend_named_by_a_field.lus` 14, `memory/array_cut.lus`,
-`memory/mend_of_a_range_moved_into_a_larger_block.lus` and
-`tokens/a_written_entry_reads_a_binder_a_token_fixes.lus` 8 each, half
-of them `through-loop`) and LUS2002 6
+Those 38 say an error where the program as written has none, each under
+`through-loop`: LUS4008 32 (`memory/range_after_the_first_cell_of_a_token.lus`
+18, `memory/mend_named_by_a_field.lus` 14) and LUS2002 6
 (`memory/mend_named_by_a_field.lus`). They are the same meetings, with
-the same codes, as on `ed180db69`. The LUS4001 6 of `memory/binders.lus`
-left with Account 4.6.
+the same codes, as on `ed180db69`.
 
 The same run says `programs: 880 programs, 2 failed`.
 `examples/lanes.lus` and `examples/tagged.lus` pass the budget `steps`
-with no shortcut, no collection and the smallest stacks.
-`library/array_list.lus` and `examples/lend.lus`, which failed on
-`ed180db69`, pass since `d1522a90c` (Order 1): `wake` queues one
-unknown's steps in the order they waited, so the requests at one token
-are answered in the order written (both fail on the commit before it
-and pass on it).
+with no shortcut, no collection and the smallest stacks; they still do
+under the plain tuning of `tunings=all`, measured on 8 December.
 
 ## The cost of a check with no shortcut
 
@@ -1924,7 +1917,7 @@ side, each concept is a part and a view, and nothing forwards
 (`compiler/architecture.md`, Who runs the rules). What stays:
 
 - The views of typing and of the writer borrow every part of the
-  check, so a function of either reaches all of them: 661 functions
+  check, so a function of either reaches all of them: 663 functions
   take the view of typing and 106 the writer's (the `fn` items of an
   `impl` on the view or with a parameter of its type). Read by the
   parts each body reaches, a fixpoint over the calls on `self`, about
@@ -1939,8 +1932,8 @@ side, each concept is a part and a view, and nothing forwards
   over `ReadsWork`, and the check of a rule over the parts it reads.
 - The walk's own state is parts beside the checker's, each with private
   fields in the module of its concept (`compiler/architecture.md`, the
-  checker). 471 functions still take the walk's root
-  (`luminus_checker`, `walk/root.rs`, `Walking`) and 299 the tokens'
+  checker). 483 functions still take the walk's root
+  (`luminus_checker`, `walk/root.rs`, `Walking`) and 302 the tokens'
   view. What keeps them wide: a function that recurses into the walk
   (`infer`, `check_against` and every function on the way to them); a
   function that hands one of the walk's functions on as a value
@@ -1956,7 +1949,7 @@ side, each concept is a part and a view, and nothing forwards
   set and leave for the faults after them that say no place (`runs.rs`,
   `MayNotEnd` and `taken`; `compiled.rs`, `NoLayout`; `captured.rs`). A
   fault that says its place in every case would leave the replay's place
-  to the events alone. `replay.rs` is 1,768 lines.
+  to the events alone. `replay.rs` is 2,307 lines.
 - The checking of the laws a member states (`luminus_rules_conversion`,
   `arithmetic/stated_laws.rs`, 985 lines) sits above conversion's knot:
   it reads with the reader of numbers and nothing of conversion calls
@@ -1967,6 +1960,16 @@ side, each concept is a part and a view, and nothing forwards
 
 ## What an order of the work still reaches
 
-Nothing refuses a reader of the rules that says "no" of an unknown (104
-marks of `as_it_stands`), or a walk that reads in another sequence than
-the text.
+A reader of the rules that may say "no" of an unknown carries a mark of
+`as_it_stands` with its reason: 50 marks of items (34 of the rules, 16
+of the checker) and 146 of modules. The 33 a program reaches were read
+against the text, and one false "no" was fixed
+(`scratchpad/structure/designs/unrefused.md`, 4). Nothing refuses the
+next one written but the reason its mark must give.
+
+A walk that reads in another sequence than the text is refused for two
+orders, the scrutinee's statement before the rows and the result of a
+call before its entries (`luminus_checker_state`, `events.rs`, read
+under the runner's plain tuning). The other forms whose events the text
+orders have no row: a label or a loop, a binding, a role's body, a
+refutation (`scratchpad/structure/designs/unrefused.md`, 5).
