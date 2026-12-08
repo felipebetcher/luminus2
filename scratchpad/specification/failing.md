@@ -1544,70 +1544,38 @@ their row says, with no fault (`fix/faults-wait`; `array_list`, group
 | `library/array_list.lus` | group 16, and what groups 9 to 11 above say of it |
 | `library/linked_list.lus` | passes |
 
-The certificate checks, in every check, each answer the search's choice
-of a token rested on (`path_spent_for_choice`) against the replay.
-Nothing parts in the programs as written, nor in the meetings a whole
-run makes (1,499 of 107,010). The questions of the index the search
-reads otherwise are not checked: `spent`, `spent_before`,
-`spent_through_field`, `opened_into_names`, `on_the_path` and `bound_at`
-(`luminus_checker_state`, `path_index.rs`). No program shows one of
-them parting from the count.
+The certificate checks, in every check, each answer the search's driver
+gives of what a path spent, opened into names or bound
+(`luminus_rules_use_count`, `paths/questions.rs`) against the replay.
+Nothing parts in the programs as written. Whether an event stands on
+the path (`on_the_path`, `claim_on_the_path`) is not checked: it
+chooses which paths the walk tries, and says nothing the replay reads.
 
 ### Where the certificate parts, in every meeting
 
 The closing run on `97a47a796` (`tunings=all pairs=all`, 32 minutes)
 says `meetings: 793 programs, 108385 checks, 158 failed`. 90 of them
-are one fault, in 15 programs, 6 checks each: LUS9003, "the search
+were one fault, in 15 programs, 6 checks each: LUS9003, "the search
 answered whether this token was spent here otherwise than the count of
-the finished statement reads it". The count is right in each: the
-search's index reads the log in the order it was written, where the
-count reads it in the order of placement
-(`scratchpad/structure/designs/one-account.md`).
+the finished statement reads it". They are gone since the search's
+driver answers: it reads the log in the order of placement, as the
+count does, where the index read it in the order written
+(`scratchpad/structure/designs/one-account.md`, Account 4.6). On
+`pairs=all`, `matching/` fails 0 meetings, `memory/` 54 and `tokens/`
+8, all older than the certificate. A part walked apart that comes to be
+placed nowhere holds nothing counted, and an answer read from it is
+checked at its point (`luminus_rules_use_count`, `replay.rs`,
+`answers_due`; `tests/matching/an_address_matched_in_each_row.lus`).
 
-The run on `ed180db69` said 303 failed, 235 of them this fault. The 145
-that left are all of `memory/variant_cells.lus` (69),
-`matching/match_address.lus` (64), `matching/address_of_no_name.lus` and
-`matching/address_of_a_path.lus` (6 each). `f1db30c30` closed them: 145
-fail on the commit before it and 0 on it. An answer read from a part
-walked apart that comes to be placed nowhere waited for that part to be
-read, which it never was. So it was checked against the uses of a later
-path. Now it is checked at its point (`luminus_rules_use_count`,
-`replay.rs`, `answers_due`;
-`tests/matching/an_address_matched_in_each_row.lus`). No meeting failed
-that passed on `ed180db69`.
-
-| Cause | Checks | Programs |
-|---|---|---|
-| B. A `match` the moves put in front begins in the record of a part and ends in the record it is placed in: the index folds each record alone, closes the inner `match` too early, and reads both rows of the outer one as rows that never return | 84 | `memory/`: `mend_after_a_write_through_a_field`, `fields`, `paths`, `full_of_a_cell_read_off_an_append`, `index_through_a_dependent_field`, `views`, `index_record`, `some_type_cells`, `packed`, `full_variant`; `tokens/`: `search`, `instance_at_a_field`, `opened_not_full`, `a_token_rebuilt_from_its_parts_is_the_one_the_shell_names` |
-| C. The mark of a part walked later is compared with a use by its number in the log, not by where its record is placed | 6 | `tokens/an_address_fixed_later.lus` |
-
-B, from `memory/fields.lus` (`scratchpad/structure/one_account/match_in_front_across_records.lus`):
-
-```lus
-left_of = function (at: Pointer(Pair), value: ghost Pair, held: Access(at, value, part = _)) -> (got: u64, held = _) {
-    match meeting_where() {
-        .Here { match meeting_where() { .Here { (got = at.left) } .There { (got = 0) } } }
-        .There { match meeting_where() { .Here { (got = at.left) } .There { (got = 0) } } }
-    }
-};
-```
-
-LUS9003 at `held = _`: the search says `held` is not spent, the count
-says each row spent it. C is
-`scratchpad/structure/one_account/mark_before_a_use_of_its_record.lus`.
-On `pairs=all`, `matching/` fails 0 meetings, `memory/` 120 and
-`tokens/` 38: B and C, with the older faults below. One program alone,
-in seconds: `cargo test -p luminus_cli --test programs -- pairs=all memory/fields.lus`.
-
-The other 68 failed meetings are older than the certificate and say an
-error where the program as written has none: LUS4008 56
+Those 62 say an error where the program as written has none: LUS4008 56
 (`memory/range_after_the_first_cell_of_a_token.lus` 18,
 `memory/mend_named_by_a_field.lus` 14, `memory/array_cut.lus`,
 `memory/mend_of_a_range_moved_into_a_larger_block.lus` and
 `tokens/a_written_entry_reads_a_binder_a_token_fixes.lus` 8 each, half
-of them `through-loop`), LUS4001 6 (`memory/binders.lus`) and LUS2002 6
+of them `through-loop`) and LUS2002 6
 (`memory/mend_named_by_a_field.lus`). They are the same meetings, with
-the same codes, as on `ed180db69`.
+the same codes, as on `ed180db69`. The LUS4001 6 of `memory/binders.lus`
+left with Account 4.6.
 
 The same run says `programs: 880 programs, 2 failed`.
 `examples/lanes.lus` and `examples/tagged.lus` pass the budget `steps`
@@ -2104,6 +2072,8 @@ LUS3001 (`1 < natural(count)` at line 1111, a hypothesis missing) and
 `tokens/match_address.lus` gives LUS2001 at line 70. Without that
 round trip both pass. Not read: which of the dropped tables carries
 the answer. The final engine makes the same round trip at each run
-(`luminus_rules_use_count`, `replay.rs`, `run_engine`), and the index
-makes it where a binding was logged under another refinement
-(`paths.rs`, `binding_ends_logged`).
+(`luminus_rules_use_count`, `replay.rs`, `run_engine`), and the
+search's driver makes it where it asks again of a binding logged under
+another refinement (`paths.rs`, `binding_ends_logged`). The driver
+reads the other events under the walk's refinements for this reason,
+and a local's own refinement as it read it (`replay/search.rs`).

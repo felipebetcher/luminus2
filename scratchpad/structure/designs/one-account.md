@@ -772,6 +772,52 @@ right in all 514. `memory/fields.lus` and
 `tokens/an_address_fixed_later.lus`, under `pairs=all` with the driver
 alone, fail 0 checks (6 each without it).
 
+### Account 4.6: the questions read the driver, and the index goes
+
+The search's questions are answered by the driver alone
+(`paths/questions.rs`, 331 lines, in place of `paths/index.rs`, 1,613).
+What stays of the index is the answers it keeps for the replay to check.
+Each is taken back where a cut takes the event it was given after, by
+its stamp. The driver answers every question, where it stops short too,
+as it stands. It hands back the question with its answer, so the replay
+asks the same question again. Every answer of what was spent, opened
+into names or bound is checked; whether an event stands on the path is
+not. The account's lines and `ONE_ACCOUNT_44` go. The commit:
+18 files, 474 lines added, 2,189 removed.
+
+`pairs.sh` on the three folders then failed 78 new meetings, in four
+programs. In each the index answered right and the driver wrong, on a
+rewrite the quick run does not make. Two causes, both of the driver,
+each fixed:
+
+| Cause | Programs | Fix |
+|---|---|---|
+| A record walked where its rule asked it, not placed yet, was read at the end of the record it was opened inside as that record is now. The engine places it early, after the event that was last when it opened. A `match` the moves put in front begins in it and ends in that record after it, so the driver read the `match`'s end before its beginning, and ended the outer branch in its place. | `tokens/frozen_by_the_program` 38, `tokens/meetings` 8 | each record keeps that event (`Record.after`), and the driver reads the record after it |
+| The driver reads under the walk's refinements. A local a `match` read later refines was read as its fields before that `match` too, so a use of it filled nothing. | `matching/scrutinee_a_statement` 23, `tokens/tracked_binder_with_open_arguments` 9 | a local is read as refined past the `Refine` the driver read, and to the end of its branch (`Paths::refined_read`) |
+
+167 lines added, 51 removed. The smallest programs are `frozen` and
+`scrutinee_a_statement` rewritten, a `match` of two rows of ten lines
+each. After the fixes, `pairs.sh`: `matching/` the same 0, `tokens/`
+8 (38), `memory/` 54 (120). The 96 that left are the 90 of the 15
+programs and `memory/binders.lus` (6, LUS4001), and none came.
+
+The whole run then failed one meeting, `loops/written_cell.lus`
+rewritten with `reduce-binding-else`, LUS2001 at `again()`. The
+loop's head asks, at the loop's end, whether `access` was spent before
+the token the write binds in the `.Yes` row. A use every row made
+kept the time of the last row's use (`joined_at`, Account 4.5), here
+the `.No` row's, after that binding. In the program as written the
+binding is in the last row, so 4.5 did not show it. A joined use now
+keeps the time of the first row's use, the earliest. That only turns
+"not spent before" into "spent before", so it never makes two tokens
+in hand together. The rules' look reads no binding of a row past a
+`match` of two rows or more, so its verdicts do not move. 7 lines.
+
+Then the whole run: 878 programs, 0 failed; 2,290 meeting checks, 0
+failed. `pairs.sh` the same as above. The quick run: 1,406.81 G
+(+0.19% against the account off before the rebase, which brought two
+programs).
+
 ### The commits, in order
 
 Each leaves `main` passing (the quick run, `pairs.sh` on the folders
