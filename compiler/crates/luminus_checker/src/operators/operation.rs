@@ -80,6 +80,7 @@ use crate::operators::comparisons::comparison;
 use crate::operators::waiting::{Operated, an_operand_waits, code_waits, waits};
 use crate::walk::entries::not_built;
 use crate::walk::root::Walking;
+use crate::walk::steps::{Step, postpone};
 use luminus_abstract_syntax::{Node, Operands, OperationForm, Operator, TypeSource};
 use luminus_checker_asking::instances::{beyond_numbers, is_former, key_of, no_instance};
 use luminus_checker_asking::library::library;
@@ -100,6 +101,7 @@ use luminus_names::operations::{Held, Operation, Relation};
 use luminus_names::role_table::Role;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
+use luminus_rules::HoldsTyping;
 use luminus_rules::ReadsCountKept;
 use luminus_rules::terms::Kind;
 use luminus_rules::{Expected, Numeric, Typed, Value};
@@ -774,7 +776,8 @@ pub(super) fn taken(place: &mut Operand) -> Operand {
 
 /// A word where a `Natural` or an `Integer` is expected is read by
 /// `natural` or `integer`, wherever it stands; none for any other pair
-/// of types. A signed word where a `Natural` is expected is LUS2001.
+/// of types. A signed word where a `Natural` is expected is LUS2001, and
+/// one whose sign waits is read once the sign is fixed.
 pub(crate) fn read_as_number(
     check: &mut Walking<'_>,
     node: Node,
@@ -795,7 +798,21 @@ pub(crate) fn read_as_number(
     let Numeric::Fixed { signed, .. } = check.checker.rules.converting().numeric(found)? else {
         return Ok(Err(typed));
     };
-    let reading = match check.checker.rules.converting().numeric(expected.type_())? {
+    let asked = check.checker.rules.converting().numeric(expected.type_())?;
+    // A word whose sign waits is read where the sign is fixed: unsigned,
+    // it is a `Natural`, and signed, LUS2001.
+    if signed.is_none()
+        && asked == Numeric::Natural
+        && let Some(on) = check.typing().numeric_waits(found)?
+    {
+        let step = Step::Word {
+            node,
+            word: typed,
+            expected,
+        };
+        return postpone(check, step, Some(expected), on, at_node(node)).map(Ok);
+    }
+    let reading = match asked {
         Numeric::Natural if signed != Some(false) => {
             return Err(check.checker.error_found_by(
                 Code::TypeMismatch,

@@ -136,6 +136,14 @@ pub(crate) enum Step<'s> {
         part: Typed,
         expected: Expected,
     },
+    /// A word walked where a `Natural` is expected, whose sign waits: it
+    /// is read as a number once the sign is fixed (`operation.rs`,
+    /// `read_as_number`).
+    Word {
+        node: Node,
+        word: Typed,
+        expected: Expected,
+    },
     /// A call of a loop with no head, a jump, whose join point's result
     /// has a class not found yet (`jumps.rs`, `jumped`): its join point,
     /// written variables and what it carries.
@@ -238,6 +246,7 @@ pub(crate) fn postpone<'s>(
         | Step::Match { node, .. }
         | Step::Check { node, .. }
         | Step::Type { node, .. }
+        | Step::Word { node, .. }
         | Step::Decide { node, .. }
         | Step::Path { node, .. }
         | Step::Operate { node, .. } => Some((
@@ -645,6 +654,7 @@ pub(crate) fn decided(check: &Walking<'_>, kept: u32) -> Option<Chosen> {
         | Step::Decide { .. }
         | Step::Path { .. }
         | Step::Type { .. }
+        | Step::Word { .. }
         | Step::End { .. }
         | Step::Jump { .. }
         | Step::Call { .. }

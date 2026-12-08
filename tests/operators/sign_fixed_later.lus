@@ -1,0 +1,24 @@
+//~ RULE syntax.md#application/unification
+//~ RULE values.md#operators/numbers
+// What reads an unknown not fixed yet waits for it: a word where a
+// `Natural` is expected is read by `natural`, and a signed word there is
+// LUS2001, so a word whose sign the statement after fixes is read once
+// it is fixed.
+external word: ghost function (sign: Sign = _) -> FixedInteger(sign, .Bits64);
+external natural_only: ghost function (n: Natural) -> Unit;
+unsigned_later = ghost function () -> Unit {
+    w = word();
+    u = natural_only(n = w);
+    v: u64 = w;
+    u
+};
+signed_later = ghost function () -> Unit {
+    w = word();
+    u = natural_only(n = w); //~ ERROR LUS2001
+    v: i64 = w;
+    u
+};
+nothing_fixes = ghost function () -> Unit {
+    w = word(); //~ ERROR LUS2002
+    natural_only(n = w)
+};

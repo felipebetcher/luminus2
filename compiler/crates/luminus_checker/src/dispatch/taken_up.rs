@@ -14,8 +14,8 @@ use crate::walk::entries::check_against;
 use crate::walk::root::Walking;
 use crate::walk::steps::{Choice, Step, Taken, drain};
 use luminus_abstract_syntax::{FunctionWritten, LiteralKind, Node, PartWithEnds};
-use luminus_checker_state::checker::Stopping;
-use luminus_checker_tokens::call::checked::checked;
+use luminus_checker_state::checker::{Stopping, node as at_node};
+use luminus_checker_tokens::call::checked::{checked, stand_at};
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_checker_tokens::waits::waiting::TokensStep;
 use luminus_rules::{Expected, Typed};
@@ -135,6 +135,17 @@ impl<'s> Step<'s> {
                 part,
                 expected,
             } => checked(&mut check.tokens(), node, part, expected),
+            Self::Word {
+                node,
+                word,
+                expected,
+            } => match crate::operators::operation::read_as_number(check, node, word, expected)? {
+                Ok(read) => Ok(read),
+                Err(word) => {
+                    stand_at(check.tokens().checker, at_node(node));
+                    checked(&mut check.tokens(), node, word, expected)
+                }
+            },
             Self::Project {
                 value,
                 subject,
