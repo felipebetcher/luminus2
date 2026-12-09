@@ -1,1 +1,0 @@
-loops/a_record_opened_before_a_loop_that_reads_it_whole.lus through-loop sum_half LUS2008 B34 of scratchpad/specification/failing.md: the rewrite wraps the program in a loop of the name of its own, `meeting_loop`, and the inner loop of that name finds no entry for a binder

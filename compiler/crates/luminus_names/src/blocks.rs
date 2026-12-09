@@ -713,12 +713,15 @@ fn walk_with<'s>(
                         body,
                         ..
                     } => {
+                        // The loop's name is in scope in its body alone,
+                        // after its invariants (`language/syntax.md`,
+                        // Definitions).
                         work.push(Work::Leave(hidden.bound.len()));
                         work.push(Work::Expression(body));
+                        work.push(Work::Bind(name));
                         if let Some(invariants) = invariants {
                             work.push(Work::Binders(invariants, None));
                         }
-                        work.push(Work::Bind(name));
                     }
                     Expression::Operation { operands, .. } => {
                         work.extend(operands.map(|(_, operand)| Work::Expression(operand)));

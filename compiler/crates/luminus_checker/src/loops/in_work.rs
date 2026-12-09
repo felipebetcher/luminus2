@@ -1,8 +1,11 @@
-//! A loop in work, found by the name that names it where no local bound
-//! since hides it (`loop_named`), and whether a part calls one.
+//! A loop in work, and what a name names of the join points in work,
+//! loops and functions that call themselves by their label: the
+//! innermost of that name, where no local bound since hides it
+//! (`join_named`); and whether a part calls a loop in work.
 //!
-//! Time: O(the loops in work) to find one by its name.
+//! Time: O(the loops and functions in work) to find one by its name.
 
+use crate::loops::local_recursion::Recursive;
 use crate::walk::root::Walking;
 use crate::writes::places_of;
 use luminus_abstract_syntax::Node;
@@ -46,19 +49,52 @@ pub(crate) fn parent_of(check: &mut Walking<'_>, node: Node) -> Option<Node> {
     parents[node.index()]
 }
 
-/// The loop in work a name names, where no local bound since hides it.
-pub(crate) fn loop_named(check: &Walking<'_>, name: &str) -> Option<usize> {
-    let (of, _) = check
+/// What a name names of the join points in work.
+#[derive(Clone, Copy)]
+pub(crate) enum JoinNamed {
+    /// A loop in work, by the place of its frame.
+    Loop(usize),
+    /// A function written in a body that calls itself, by its label.
+    Label(luminus_rules::Local),
+}
+
+/// The join point in work a name names where the walk stands: the
+/// innermost loop or labelled function of that name, where no local
+/// bound since hides it (`language/syntax.md`, Definitions). Each
+/// binding of a name hides the ones around it, whatever it binds, so
+/// the two kinds are compared by the place of their frames.
+pub(crate) fn join_named(check: &Walking<'_>, name: &str) -> Option<JoinNamed> {
+    let loop_ = check
         .frames
         .iter::<InWork>()
-        .find(|(_, in_work)| in_work.name == name)?;
+        .find(|(_, in_work)| in_work.name == name)
+        .map(|(at, in_work)| (at, in_work.depth, JoinNamed::Loop(at)));
+    let label = check
+        .frames
+        .iter::<Recursive>()
+        .find(|(_, recursive)| recursive.label == Some(name))
+        .map(|(at, recursive)| (at, recursive.depth, JoinNamed::Label(recursive.join)));
+    let (_, depth, named) = match (loop_, label) {
+        (Some(loop_), Some(label)) => std::cmp::max_by_key(loop_, label, |(at, _, _)| *at),
+        (one, other) => one.or(other)?,
+    };
     match check.checker.scope.find_depth(name) {
-        Some(depth) if depth >= check.frames.get::<InWork>(of).depth => None,
-        _ => Some(of),
+        Some(bound) if bound >= depth => None,
+        _ => Some(named),
     }
 }
 
-/// Whether the syntax of a part calls a loop in work around it.
+/// The loop in work a name names (`join_named`).
+pub(crate) fn loop_named(check: &Walking<'_>, name: &str) -> Option<usize> {
+    match join_named(check, name)? {
+        JoinNamed::Loop(of) => Some(of),
+        JoinNamed::Label(_) => None,
+    }
+}
+
+/// Whether the syntax of a part calls a loop in work around it. A loop
+/// is given whole, not its body, so that its own name hides a loop of
+/// that name around it.
 pub(crate) fn calls_a_loop(check: &Walking<'_>, node: Node) -> bool {
     let statement = check.checker.here.statement();
     luminus_names::blocks::walk_from(

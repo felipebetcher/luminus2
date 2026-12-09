@@ -85,8 +85,10 @@ pub(crate) fn loop_<'s>(
     }
     let found_owed = owed.map(|(_, held)| held);
     let entry = entry_invariants(check, node, &written, &invariants, found_owed.as_ref())?;
-    // An invariant's name hides the local of that name around the loop.
+    // An invariant's name hides the local of that name around the loop,
+    // and so does the loop's own name in its body.
     let mut bound = written.clone();
+    bound.push(text);
     let statement = check.checker.here.statement();
     for item in &invariants {
         if let Some((name, _)) = statement.binder(item.node()).bound() {
@@ -135,10 +137,10 @@ pub(crate) fn loop_<'s>(
     // At an end of another part a loop that jumps to a loop around it
     // gives that part's result, as its jumps do; any other is a value
     // there, with a result of its own (`path_end.rs`, `hands_on`).
-    let inherited = ends_at(check, node).filter(|_| calls_a_loop(check, body));
+    let inherited = ends_at(check, node).filter(|_| calls_a_loop(check, node));
     // Anywhere else, one that jumps to a loop around it is the entry of a
     // label (`label`).
-    if inherited.is_none() && calls_a_loop(check, body) {
+    if inherited.is_none() && calls_a_loop(check, node) {
         return label(check, node, expected);
     }
     // Its exits meet as the ends of a `match` do (`meetings.rs`): what

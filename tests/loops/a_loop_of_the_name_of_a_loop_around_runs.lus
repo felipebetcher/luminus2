@@ -1,0 +1,30 @@
+// In the body of an inner loop of the name of the loop around, a call and
+// a `break` are of the inner loop; after it, of the outer one
+// (`language/syntax.md`, Definitions). The sum counts each turn of each.
+//~ RULE syntax.md#definitions
+(Effects, puts) = std.effects;
+(wrapping_sum) = std.fixed_integers;
+
+turns = function (count: u64, small: count < 100) -> u64 {
+    outer: u64 = 0;
+    total: u64 = 0;
+    loop again {
+        .Yes = outer < count else { .No { again.break(total) } };
+        inner: u64 = 0;
+        added: u64 = loop again {
+            .Yes = inner < count else { .No { again.break(inner) } };
+            mutable inner = inner + 1;
+            again()
+        };
+        mutable total = wrapping_sum(a = total, b = added).sum;
+        mutable outer = outer + 1;
+        again()
+    }
+};
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
+    match turns(count = 4, small = _) == 16 {
+        .Yes { puts(text = "each loop counted its own turns"); } //~ PRINTS each loop counted its own turns
+        .No { puts(text = "a name named the other loop"); }
+    }
+};

@@ -22,7 +22,6 @@
 use crate::loops::handed::handed_locals;
 use crate::loops::in_work::{InWork, calls_a_loop};
 use crate::loops::jumps::not_a_jump;
-use crate::loops::local_recursion::Recursive;
 use crate::walk::entries::check_against;
 use crate::walk::root::Walking;
 use crate::writes::{Ends, begin_ends, end_ends, places_of, read_after, type_of, written_locals};
@@ -319,14 +318,10 @@ fn label_signature<'s>(
     Ok(typed?.0)
 }
 
-/// The join point a label names, where no local bound since hides it.
+/// The join point a label names (`join_named`).
 pub(crate) fn label_join(check: &Walking<'_>, name: &str) -> Option<luminus_rules::Local> {
-    let (_, recursive) = check
-        .frames
-        .iter::<Recursive>()
-        .find(|(_, recursive)| recursive.label == Some(name))?;
-    match check.checker.scope.find_depth(name) {
-        Some(depth) if depth >= recursive.depth => None,
-        _ => Some(recursive.join),
+    match crate::loops::in_work::join_named(check, name)? {
+        crate::loops::in_work::JoinNamed::Label(join) => Some(join),
+        crate::loops::in_work::JoinNamed::Loop(_) => None,
     }
 }

@@ -1,0 +1,80 @@
+// A loop may take the name of a loop around it: in its body the name is
+// the inner loop, and after it the outer one again. Each binding of a
+// name hides the ones around it, a loop's as a label's
+// (`language/syntax.md`, Definitions). Each function carries a token
+// through its loops, as the search for tokens finds it.
+//~ RULE syntax.md#definitions
+(Pointer, Access) = std.memory;
+(wrapping_sum) = std.fixed_integers;
+external touch: function (at: Pointer(u64), v: ghost u64 = _, h: Access(at, v) = _) -> (h: Access(at, v));
+
+// Three loops of one name: each `break` leaves the innermost.
+three = function (at: Pointer(u64), h: Access(at, 0)) -> (got: u64, h: Access(at, 0)) {
+    loop again {
+        again.break(loop again {
+            again.break(loop again {
+                touch(at = at);
+                again.break((got = 3, h = _))
+            })
+        })
+    }
+};
+
+// The inner loop bound to a name in the outer one's body, then given.
+bound = function (at: Pointer(u64), h: Access(at, 0)) -> (h: Access(at, 0)) {
+    loop again {
+        again.break({
+            inner: (h: Access(at, 0)) = loop again {
+                touch(at = at);
+                again.break((h = _))
+            };
+            inner
+        })
+    }
+};
+
+// An inner loop of the outer one's name, whose body calls it and breaks
+// it: the call is a turn of the inner loop, the `break` its exit.
+counted = function (at: Pointer(u64), h: Access(at, 0), n: u64, small: n < 100) -> (got: u64, h: Access(at, 0)) {
+    loop again {
+        again.break({
+            i: u64 = 0;
+            loop again {
+                .Yes = i < n else { .No { again.break((got = i, h = _)) } };
+                touch(at = at);
+                mutable i = i + 1;
+                again()
+            }
+        })
+    }
+};
+
+// A function written in the body with the loop's name as its label: in
+// the function's body the name is the label, after it the loop again.
+labelled = function (at: Pointer(u64), h: Access(at, 0), n: u64) -> (got: u64, h: Access(at, 0)) {
+    loop again {
+        count = function again(k: u64) -> u64 {
+            match 0 < k {
+                .No { 0 }
+                .Yes { wrapping_sum(a = again(k = k - 1), b = 1).sum }
+            }
+        };
+        touch(at = at);
+        again.break((got = count(k = n), h = _))
+    }
+};
+
+// The outer loop called after an inner loop of its name ended: the name
+// is the outer loop's there.
+after_the_inner = function (at: Pointer(u64), h: Access(at, 0), n: u64, small: n < 100) -> (got: u64, h: Access(at, 0)) {
+    i: u64 = 0;
+    loop again {
+        .Yes = i < n else { .No { again.break((got = i, h = _)) } };
+        loop again {
+            again.break()
+        };
+        touch(at = at);
+        mutable i = i + 1;
+        again()
+    }
+};

@@ -438,7 +438,7 @@ fn hands_on(check: &Walking<'_>, value: Node) -> bool {
         .part_with_ends()
     {
         Some(PartWithEnds::Block { .. } | PartWithEnds::Match { .. }) => true,
-        Some(PartWithEnds::Loop { body, .. }) => crate::loops::in_work::calls_a_loop(check, body),
+        Some(PartWithEnds::Loop { .. }) => crate::loops::in_work::calls_a_loop(check, value),
         None => false,
     }
 }
