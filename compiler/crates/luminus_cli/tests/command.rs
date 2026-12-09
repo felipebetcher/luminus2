@@ -412,6 +412,25 @@ fn build_checks_its_file_as_the_root_of_a_build() {
 }
 
 #[test]
+fn check_reads_no_file_as_the_root_of_a_build() {
+    // The root module is the file named to `build` or `run`
+    // (`language/compilation.md`, Symbols), and `main` is that of the
+    // root module (`language/library.md`, `main`). A file named to
+    // `check` is a module: its `main` is a function entered under its
+    // own binders, and a call there that asks the `Mask` or the
+    // `Obligations` of the first thread finds none. As the root of a
+    // build the same file checks.
+    let program = "concurrency/main_holds.lus";
+    let (status, written) = check(&[], program);
+    assert_eq!(status, 1, "{written}");
+    assert_eq!(written.matches("error[").count(), 1, "{written}");
+    assert!(written.contains("error[LUS4018]"), "{written}");
+    assert!(written.contains("main_holds.lus:16:5"), "{written}");
+    let (_, written) = run(&["dump", "code"], &[], program);
+    assert_eq!(written.matches("error[").count(), 0, "{written}");
+}
+
+#[test]
 fn build_takes_one_file_and_no_fix() {
     let program = "../examples/hello.lus";
     let (status, written) = run(&["build"], &["--fix"], program);
