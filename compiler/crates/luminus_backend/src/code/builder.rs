@@ -898,8 +898,13 @@ impl BlockWriter<'_, '_> {
     }
 
     /// A jump on the number of `value`: to the block of its case, else to
-    /// `default`.
-    pub(crate) fn switch(self, value: Id<Value>, cases: &[(u64, Id<Block>)], default: Id<Block>) {
+    /// `default`; with none, the cases are every number `value` holds.
+    pub(crate) fn switch(
+        self,
+        value: Id<Value>,
+        cases: &[(u64, Id<Block>)],
+        default: Option<Id<Block>>,
+    ) {
         let start = word(self.builder.cases.len());
         self.builder.cases.extend_from_slice(cases);
         let cases = Cases {

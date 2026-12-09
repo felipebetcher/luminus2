@@ -284,7 +284,7 @@ turns off.
 | field offset in bounds | a field step of a cell | `getelementptr inbounds` | the field is inside the cell its token holds |
 | the scalar's values | the niche of its layout leaf: a tag, a `Pointer`, a field bounded by ghost facts | `!range` on a load, `range(...)` on a parameter, `nonnull` | a load at a type reads a value of that type: the token says the content is one |
 | defined | every leaf but a `Byte` and a shared slot some constructor leaves out | `noundef` | a value that runs is initialized; a byte may not be (`freeze`) |
-| a constructor that cannot be built | rule 5, at the copy | a switch with no default, `unreachable` | the rules proved the path empty |
+| the tag holds a constructor's number | a match of the tag shape: every constructor has a case, or cannot be built (rule 5) | a switch with no default, `unreachable` | the rules laid the tag as the numbers of the constructors, and proved a path of no case empty |
 | makes progress | `Termination` of the member, not `unbounded` | `mustprogress` | checked per definition |
 | returns | that, and every call it makes returns: a copy that does, or a row known to return; no C call, and not `exit` | `willreturn` | a C function may loop or end the process; found bottom-up over the cycles, once |
 | does not unwind | the language has no unwinding | `nounwind` | as clang writes it on every C function |

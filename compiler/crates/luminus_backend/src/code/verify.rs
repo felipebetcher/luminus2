@@ -1087,9 +1087,10 @@ impl Verifier<'_> {
                     )?;
                 }
                 self.check(
-                    self.body.block(default).parameters().is_empty(),
+                    default.is_some_and(|default| self.body.block(default).parameters().is_empty())
+                        || default.is_none() && cases.length > 0,
                     Check::Types,
-                    "a default to a block of parameters",
+                    "a default to a block of parameters, or a switch that goes nowhere",
                 )
             }
             End::Return(values) => self.given(self.operands(values), signature.results(), at),

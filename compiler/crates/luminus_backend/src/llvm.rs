@@ -10,9 +10,9 @@
 //! are used. A function gives several results as a literal struct, built
 //! with `insertvalue` and read with `extractvalue`. Every function of the
 //! program but an entry is `internal`, `fastcc` or, in a cycle, `tailcc`,
-//! whose tail calls are `musttail`. The facts are written through one
-//! function, `Facts::text` (`facts.rs`), which `--no-attributes` turns
-//! off.
+//! whose tail calls are `musttail`. The facts are written through `Facts`
+//! (`facts.rs`), which `--no-attributes` turns off: their text, and the
+//! default no path reaches of a switch of every case.
 //!
 //! A C symbol is declared once by its name, at the crossing of its C
 //! type on the target (`c_abi.rs`). A call of one, or through a code
@@ -1219,6 +1219,7 @@ impl Writer<'_> {
                     | MachineType::Condition => Width::Bits8,
                 };
                 let text = type_text(self.body.machine_type(value));
+                let last = self.body.cases(cases).last().map(|&(_, to)| to.index());
                 let cases: Vec<String> = self
                     .body
                     .cases(cases)
@@ -1227,11 +1228,14 @@ impl Writer<'_> {
                         format!("{text} {}, label %b{}", literal(number, width), to.index())
                     })
                     .collect();
+                let (default, unreached) = match default {
+                    Some(default) => (format!("b{}", default.index()), String::new()),
+                    None => self.facts.every_case(block, last.unwrap_or(block)),
+                };
                 let _ = writeln!(
                     self.out,
-                    "  switch {}, label %b{} [ {} ]",
+                    "  switch {}, label %{default} [ {} ]{unreached}",
                     self.typed(value),
-                    default.index(),
                     cases.join(" ")
                 );
             }

@@ -666,7 +666,7 @@ pub(super) fn store(
                     }
                 }
             }
-            writer.switch(switched.value, &cases, default);
+            writer.switch(switched.value, &cases, Some(default));
             for (constructor, reserved) in blocks {
                 let found = &constructors[constructor];
                 let record: Vec<Id<Value>> = found.slots.iter().map(|&slot| leaves[slot]).collect();

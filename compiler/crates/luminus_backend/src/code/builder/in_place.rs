@@ -259,7 +259,7 @@ impl FunctionBuilder<'_> {
                                 start,
                                 length: switched.length,
                             },
-                            default: copied[number][default.index()],
+                            default: default.map(|default| copied[number][default.index()]),
                         }
                     }
                     (End::Return(returned), Some(Ending::Arm(bits))) => End::Jump(Target {

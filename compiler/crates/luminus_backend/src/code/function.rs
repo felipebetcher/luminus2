@@ -109,11 +109,14 @@ pub(crate) enum End {
     Jump(Target),
     /// A jump on the number of an integer: to the block of its case, else
     /// to `default`. No target takes an argument, so a block reached from
-    /// two cases needs no join of values.
+    /// two cases needs no join of values. With no default, the cases are
+    /// every number the value holds: a match of every constructor of a
+    /// tag, which the rules laid as those numbers (`code_form.md`, 3, The
+    /// facts).
     Switch {
         value: Id<Value>,
         cases: Cases,
-        default: Id<Block>,
+        default: Option<Id<Block>>,
     },
     /// The two targets are different blocks.
     Branch {
@@ -935,7 +938,7 @@ impl Body {
             End::Branch {
                 then, otherwise, ..
             } => (Some(then.block), Some(otherwise.block), &[][..]),
-            End::Switch { cases, default, .. } => (Some(default), None, self.cases(cases)),
+            End::Switch { cases, default, .. } => (default, None, self.cases(cases)),
             End::Return(_) | End::TailCall { .. } | End::Unreachable => (None, None, &[][..]),
         };
         first

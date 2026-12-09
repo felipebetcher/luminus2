@@ -44,6 +44,22 @@ pub(super) enum Fact {
 }
 
 impl Facts {
+    /// The default of a switch at the end of the block `block`, whose
+    /// cases are every number its value holds (`End::Switch`): a block
+    /// no path reaches, so that LLVM knows the numbers the value holds;
+    /// where the facts are not written, the block `last` of its last
+    /// case. The label, and the text of the block it adds, which follows
+    /// the switch.
+    pub(super) fn every_case(self, block: usize, last: usize) -> (String, String) {
+        match self {
+            Self::Written => (
+                format!("none{block}"),
+                format!("\nnone{block}:\n  unreachable"),
+            ),
+            Self::Unwritten => (format!("b{last}"), String::new()),
+        }
+    }
+
     /// The text of a fact, each name with a space before it; none where
     /// the facts are not written.
     pub(super) fn text(self, fact: Fact) -> String {

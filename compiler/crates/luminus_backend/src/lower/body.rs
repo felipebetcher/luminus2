@@ -1186,24 +1186,21 @@ impl<'a, 'program> Walk<'a, 'program> {
             block_of[arm] = Some(reserved.block());
             blocks[arm] = Some(reserved);
         }
-        // The default: the arm of the niche's held constructor, else the
-        // arm of the last constructor.
-        let default_constructor = match kind {
-            Kind::Niche { held, .. } if arm_of.get(held).copied().flatten().is_some() => held,
-            Kind::Tagged | Kind::Niche { .. } | Kind::Untagged => arm_of
-                .iter()
-                .rposition(Option::is_some)
-                .ok_or(NotLowered::Fault("a match of no arm"))?,
+        // The default: the arm of the niche's held constructor, which is
+        // every number but the others'. A tag holds the number of a
+        // constructor and no other, and a constructor with no arm cannot
+        // be built (`theory.md`, Rules, rule 5): there the cases are all.
+        let default = match kind {
+            Kind::Niche { held, .. } => arm_of[held].and_then(|arm| block_of[arm]),
+            Kind::Tagged | Kind::Untagged => None,
         };
-        let default_arm = arm_of[default_constructor].ok_or(NotLowered::Fault("no default arm"))?;
-        let default = block_of[default_arm].ok_or(NotLowered::Fault("no default block"))?;
         let mut cases = Vec::new();
         for (constructor, arm) in arm_of.iter().enumerate() {
             let Some(arm) = arm else { continue };
             let Some(block) = block_of[*arm] else {
                 continue;
             };
-            if block == default || numbers[constructor] == u128::MAX {
+            if default == Some(block) || numbers[constructor] == u128::MAX {
                 continue;
             }
             cases.push((number_bits(numbers[constructor], machine_type)?, block));

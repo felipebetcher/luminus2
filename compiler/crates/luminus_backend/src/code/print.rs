@@ -635,7 +635,10 @@ fn write_end(program: &Program, body: &Body, end: End, out: &mut String) -> fmt:
             for &(number, block) in body.cases(cases) {
                 write!(out, " {number}: b{}", block.index())?;
             }
-            write!(out, " ], default b{}", default.index())
+            match default {
+                Some(default) => write!(out, " ], default b{}", default.index()),
+                None => write!(out, " ]"),
+            }
         }
         End::Return(values) => {
             write!(out, "return ")?;
