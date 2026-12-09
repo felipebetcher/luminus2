@@ -529,7 +529,10 @@ impl Scalars<'_> {
             | Operation::Offset { .. }
             | Operation::Element { .. }
             | Operation::Step { .. }
-            | Operation::Slot { .. } => return,
+            | Operation::Slot { .. }
+            | Operation::StackSave
+            | Operation::StackCells { .. }
+            | Operation::StackRestore { .. } => return,
         };
         let _ = writeln!(self.out, "  %v{result} = {line}");
     }

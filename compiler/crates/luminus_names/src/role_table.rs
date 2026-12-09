@@ -517,7 +517,8 @@ roles! {
     // (`language/library.md`, The stack): the cell of a local with an
     // address of an array, made empty, whose element type is chosen where
     // the program is compiled.
-    Alloca = "alloca": "function (T: linear Type, count: FixedInteger(.Unsigned, .Bits64)) -> (at: Pointer(Array(T, natural(count))), access: Access(at, .Uninitialized), mark: Frame(at))",
+    Alloca = "alloca": "function (T: linear Type, count: FixedInteger(.Unsigned, .Bits64)) -> (at: Pointer(Array(T, natural(count))), access: Access(at, .Uninitialized), mark: Frame(at))"
+        row(Row::Alloca),
     Held = "held" known(Known::Held),
     EndCell = "end_cell" known(Known::EndCell),
     Text = "Text": "free Type",

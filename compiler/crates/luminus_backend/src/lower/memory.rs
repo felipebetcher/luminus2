@@ -60,6 +60,10 @@ pub(super) enum Access {
     WriteAt,
     /// A cell of the frame: `cell`.
     Cell,
+    /// `count` cells on the stack, made where it runs: `alloca`. The walk
+    /// saves the stack pointer where the block that binds it begins
+    /// (`body.rs`).
+    Stack,
     /// The address of the cell at an index: `index`; of a range: `slice`.
     Index,
     /// The address of the allocation of an address at another number:
@@ -95,7 +99,7 @@ pub(super) enum Access {
 }
 
 /// The row of each access.
-const ROWS: [(Row, Access); 25] = [
+const ROWS: [(Row, Access); 26] = [
     (Row::Read, Access::Read),
     (Row::MoveOut, Access::Read),
     (Row::Write, Access::Write),
@@ -103,6 +107,7 @@ const ROWS: [(Row, Access); 25] = [
     (Row::MoveOutAt, Access::ReadAt),
     (Row::WriteAt, Access::WriteAt),
     (Row::Cell, Access::Cell),
+    (Row::Alloca, Access::Stack),
     (Row::Index, Access::Index),
     (Row::Slice, Access::Index),
     (Row::WithAddress, Access::WithAddress),
@@ -160,6 +165,7 @@ impl Access {
             | Self::ReadAt
             | Self::WriteAt
             | Self::Cell
+            | Self::Stack
             | Self::Index
             | Self::WithAddress
             | Self::Retype
@@ -232,6 +238,7 @@ pub(super) fn access(
             return Ok((writer.pause(), vec![address]));
         }
         Access::Cell
+        | Access::Stack
         | Access::WithAddress
         | Access::Allocate { .. }
         | Access::Resize
@@ -240,6 +247,10 @@ pub(super) fn access(
             let mut writer = builder.resume(paused);
             let results = match access {
                 Access::Cell => vec![writer.slot(size, align_word(align)?)],
+                Access::Stack => {
+                    let bytes = bytes_asked(&mut writer, operand(0)?, size)?;
+                    vec![writer.stack_cells(bytes, align_word(align)?)]
+                }
                 Access::WithAddress => {
                     // A byte offset by the difference of the numbers.
                     let at = operand(0)?;
@@ -346,6 +357,7 @@ pub(super) fn access(
         }
         Access::Index => Ok((paused, vec![place.address])),
         Access::Cell
+        | Access::Stack
         | Access::Retype
         | Access::WithAddress
         | Access::Allocate { .. }

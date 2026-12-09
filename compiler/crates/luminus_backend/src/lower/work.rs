@@ -41,6 +41,9 @@ pub(super) struct Point {
     /// The block its construct began in.
     pub(super) dominator: Id<Block>,
     pub(super) parameters: Vec<MachineType>,
+    /// How many scopes were open where it was made: a jump to it
+    /// restores the stack pointer of the scopes past those.
+    pub(super) depth: usize,
     /// Reserved at the first jump to it, taken when it opens.
     pub(super) reserved: Option<crate::code::Reserved>,
     pub(super) block: Option<Id<Block>>,
@@ -56,6 +59,9 @@ pub(super) enum Target {
         body: Id<Node>,
         head: Option<Id<Block>>,
         turn: Option<Id<Block>>,
+        /// How many scopes were open where the loop is bound: a turn
+        /// restores the stack pointer of those its body opened.
+        depth: usize,
     },
     /// A label: its parameters and its join point.
     Label { point: usize },
@@ -86,6 +92,11 @@ pub(super) struct Scrutinee {
 /// Work waiting on the stack.
 pub(super) enum Work {
     Lower(Id<Node>, Expect, Exit),
+    /// A block begins whose cells of the stack end with it
+    /// (`language/library.md`, The stack); and it ends. Each runs on a
+    /// path that has ended too, so the scopes stay nested as the blocks.
+    OpenScope,
+    CloseScope,
     /// A statement of a sequence whose value goes to the exit, expected so.
     Statement(Id<Node>, Expect, Exit),
     /// Give the last value made to the exit.

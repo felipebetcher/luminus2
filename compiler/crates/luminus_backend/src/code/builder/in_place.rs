@@ -111,7 +111,13 @@ impl FunctionBuilder<'_> {
                     if let Operation::Constant { bits, .. } = instruction.operation {
                         constants[instruction.results.first as usize] = Some(bits);
                     }
-                    if matches!(instruction.operation, Operation::Slot { .. }) {
+                    // A cell of the frame is made once on entry, and one
+                    // of the stack is freed by the callee's return: put in
+                    // place, neither would be.
+                    if matches!(
+                        instruction.operation,
+                        Operation::Slot { .. } | Operation::StackCells { .. }
+                    ) {
                         return None;
                     }
                 }

@@ -73,6 +73,9 @@ pub(super) fn write(
             operand(bytes)
         ),
         Operation::Slot { .. }
+        | Operation::StackSave
+        | Operation::StackCells { .. }
+        | Operation::StackRestore { .. }
         | Operation::Constant { .. }
         | Operation::DataAddress(_)
         | Operation::Undefined(_)

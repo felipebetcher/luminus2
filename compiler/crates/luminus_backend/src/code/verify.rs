@@ -924,6 +924,20 @@ impl Verifier<'_> {
                 self.alignment(align)?;
                 self.results(results, &[MachineType::Address])
             }
+            Operation::StackSave => self.results(results, &[MachineType::Address]),
+            Operation::StackCells { bytes, align } => {
+                self.alignment(align)?;
+                self.check(
+                    self.integer(bytes, at)? == MachineType::Integer(Width::Bits64),
+                    Check::Types,
+                    "cells of the stack of a count that is no word",
+                )?;
+                self.results(results, &[MachineType::Address])
+            }
+            Operation::StackRestore { saved } => {
+                self.address(saved, at)?;
+                self.results(results, &[])
+            }
             Operation::FloatOfFloat { operand, to } => {
                 let from = self.float(operand, at)?;
                 self.check(

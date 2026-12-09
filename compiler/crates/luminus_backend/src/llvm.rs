@@ -618,7 +618,10 @@ impl Writer<'_> {
                     | Operation::Offset { .. }
                     | Operation::Element { .. }
                     | Operation::Step { .. }
-                    | Operation::Slot { .. } => None,
+                    | Operation::Slot { .. }
+                    | Operation::StackSave
+                    | Operation::StackCells { .. }
+                    | Operation::StackRestore { .. } => None,
                 };
             }
         }
@@ -814,6 +817,29 @@ impl Writer<'_> {
                 let _ = writeln!(
                     self.slots,
                     "  %v{result} = alloca [{size} x i8], align {align}"
+                );
+            }
+            Operation::StackSave => {
+                let result = results.get(0).map_or(0, Id::index);
+                self.intrinsics
+                    .insert("declare ptr @llvm.stacksave.p0()".to_owned());
+                let _ = writeln!(self.out, "  %v{result} = call ptr @llvm.stacksave.p0()");
+            }
+            Operation::StackCells { bytes, align } => {
+                let result = results.get(0).map_or(0, Id::index);
+                let _ = writeln!(
+                    self.out,
+                    "  %v{result} = alloca i8, i64 {}, align {align}",
+                    self.operand(bytes)
+                );
+            }
+            Operation::StackRestore { saved } => {
+                self.intrinsics
+                    .insert("declare void @llvm.stackrestore.p0(ptr)".to_owned());
+                let _ = writeln!(
+                    self.out,
+                    "  call void @llvm.stackrestore.p0(ptr {})",
+                    self.operand(saved)
                 );
             }
         }

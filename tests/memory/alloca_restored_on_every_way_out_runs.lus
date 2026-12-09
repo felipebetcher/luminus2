@@ -1,0 +1,41 @@
+// The cells of `alloca` end at the `}` of their block: at each turn of the
+// loop whose body holds them, and where a path leaves the block, here a
+// `break` from inside an arm that made cells too. Each turn's cells hold
+// what it wrote.
+//~ RULE library.md#the-stack
+(Effects, puts) = std.effects;
+(alloca) = std.memory;
+(wrapping_sum) = std.fixed_integers;
+
+turns = function (n: u64) -> u64 {
+    i: u64 = 0;
+    total: u64 = 0;
+    found: u64 = loop l {
+        .Yes = i < n else { .No { l.break(total) } };
+        buffer = alloca(T = u64, count = 1024);
+        mutable buffer[1023] = i;
+        mutable total = wrapping_sum(a = total, b = buffer[1023]).sum;
+        match i + 1 == n {
+            .Yes {
+                last = alloca(T = u64, count = 512);
+                mutable last[0] = total;
+                l.break(last[0])
+            }
+            .No {
+                mutable i = i + 1;
+                l()
+            }
+        }
+    };
+    wrapping_sum(a = found, b = 1).sum
+};
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
+    inputs: Array(u64, 1) = [100000];
+    total = turns(n = inputs[0]);
+    // 0 + 1 + ... + 99,999, and 1
+    match total == 4999950001 {
+        .Yes { puts(text = "restored"); } //~ PRINTS restored
+        .No { puts(text = "wrong total"); }
+    };
+};

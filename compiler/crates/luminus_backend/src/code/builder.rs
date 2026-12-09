@@ -765,6 +765,21 @@ impl BlockWriter<'_, '_> {
         self.one(Operation::Slot { size, align }, MachineType::Address)
     }
 
+    /// The stack pointer (`Operation::StackSave`).
+    pub(crate) fn stack_save(&mut self) -> Id<Value> {
+        self.one(Operation::StackSave, MachineType::Address)
+    }
+
+    /// Cells of the stack (`Operation::StackCells`).
+    pub(crate) fn stack_cells(&mut self, bytes: Id<Value>, align: u32) -> Id<Value> {
+        self.one(Operation::StackCells { bytes, align }, MachineType::Address)
+    }
+
+    /// The stack pointer set back (`Operation::StackRestore`).
+    pub(crate) fn stack_restore(&mut self, saved: Id<Value>) {
+        self.write(Operation::StackRestore { saved }, &[]);
+    }
+
     /// A fence (`Operation::Fence`).
     pub fn fence(&mut self, order: Order) {
         self.write(Operation::Fence(order), &[]);

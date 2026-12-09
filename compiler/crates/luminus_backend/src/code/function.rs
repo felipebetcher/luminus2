@@ -552,6 +552,17 @@ pub(crate) enum Operation {
     /// The address of a cell of the frame of `size` bytes, which `align`
     /// divides: one cell, made once on entry, whatever path reaches it.
     Slot { size: u64, align: u32 },
+    /// The stack pointer, which `StackRestore` takes back: where a block
+    /// that holds a cell of the stack begins (`language/library.md`, The
+    /// stack).
+    StackSave,
+    /// The address of `bytes` bytes of the stack, which `align` divides,
+    /// made where it runs and kept until the stack pointer is restored
+    /// to one saved before it: `alloca`.
+    StackCells { bytes: Id<Value>, align: u32 },
+    /// The stack pointer set back to `saved`, which a `StackSave` gave:
+    /// every cell of the stack made since is gone.
+    StackRestore { saved: Id<Value> },
 }
 
 /// What a copy of an instruction into another body gives each value and
@@ -572,7 +583,15 @@ impl Operation {
             | Self::Undefined(_)
             | Self::FunctionAddress(_)
             | Self::Fence(_)
-            | Self::Slot { .. } => self,
+            | Self::Slot { .. }
+            | Self::StackSave => self,
+            Self::StackCells { bytes, align } => Self::StackCells {
+                bytes: into.value(bytes),
+                align,
+            },
+            Self::StackRestore { saved } => Self::StackRestore {
+                saved: into.value(saved),
+            },
             Self::Choose {
                 condition,
                 chosen,

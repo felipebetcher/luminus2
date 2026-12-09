@@ -613,6 +613,7 @@ pub(super) fn instruction(
             | Row::Outer
             | Row::SizeWord
             | Row::AlignWord
+            | Row::Alloca
             | Row::Allocate
             | Row::AllocateArray
             | Row::ResizeArray

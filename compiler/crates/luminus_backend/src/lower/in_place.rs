@@ -1,6 +1,7 @@
 //! A `match` of a call's result where the call returns, continued in
-//! place (`scratchpad/backend/code_form.md`, 3, item 1): the walk's half,
-//! and the arms of a `match` as every walk of one reads them.
+//! place (`scratchpad/backend/code_form.md`, 3, item 1): the walk's half;
+//! and the arms of a `match` as every walk of one reads them, and the
+//! switch that goes to them.
 //!
 //! The code form copies the callee to the call and plans how each return
 //! ends (`code/builder/in_place.rs`); here each arm a return reaches is
@@ -15,16 +16,33 @@
 
 use crate::code::declarations::Function;
 use crate::code::function::{Block, Value};
-use crate::code::{FunctionBuilder, InPlace, MachineType, Paused, Reserved};
+use crate::code::{BlockWriter, FunctionBuilder, InPlace, MachineType, Paused, Reserved};
 use crate::lower::built::number_bits;
 use crate::lower::laid::{Kind, Laid, Laids, Shaped};
-use crate::lower::not_lowered::NotLowered;
-use luminus_copies::{List, Node};
+use crate::lower::not_lowered::{Form, NotLowered, waits};
+use luminus_copies::{Copies, List, Node};
 use luminus_structures::Id;
 
 /// An arm as a walk takes it apart: its constructor, none for every
 /// other, its fields and its body, none for the rest of the sequence.
 pub(super) type WrittenArm = (Option<u32>, List, Option<Id<Node>>);
+
+/// The arms of a `match`, as written.
+pub(super) fn arms(copies: &Copies, arms: List) -> Result<Vec<WrittenArm>, NotLowered> {
+    let mut written = Vec::new();
+    for &arm in copies.items(arms) {
+        let Node::Arm {
+            constructor,
+            fields,
+            body,
+        } = copies.read(arm)
+        else {
+            return Err(NotLowered::Fault("a match of no arm"));
+        };
+        written.push((constructor, fields, Some(body)));
+    }
+    Ok(written)
+}
 
 /// The arm each constructor of `count` takes: its own, else the arm of
 /// every other.
@@ -60,6 +78,59 @@ pub(super) fn numbers(kind: Kind, count: usize) -> Option<(usize, Vec<u128>)> {
         )),
         Kind::Untagged => None,
     }
+}
+
+/// Ends the block of `writer` with the switch of a match on a variant of
+/// `kind` whose leaves are `leaves`, each constructor to the arm
+/// `arm_of` gives it: the block reserved for each of the `arms` taken.
+/// The default is the arm of the niche's held constructor, which holds
+/// every number but the others'. A tag holds the number of a constructor
+/// and no other, and a constructor with no arm cannot be built
+/// (`theory.md`, Rules, rule 5): there the cases are all, with no default.
+pub(super) fn switch(
+    mut writer: BlockWriter<'_, '_>,
+    leaves: &[Id<Value>],
+    kind: Kind,
+    arm_of: &[Option<usize>],
+    arms: usize,
+) -> Result<Vec<Option<Reserved>>, NotLowered> {
+    let (leaf, numbers) = numbers(kind, arm_of.len()).ok_or(waits(Form::UntaggedMatch))?;
+    let value = leaves
+        .get(leaf)
+        .copied()
+        .ok_or(NotLowered::Fault("a variant with no leaf to read"))?;
+    // A niche at an address is read as its number.
+    let value = if writer.machine_type(value) == MachineType::Address {
+        writer.number_of_address(value)
+    } else {
+        value
+    };
+    let machine_type = writer.machine_type(value);
+    let mut taken = vec![false; arms];
+    for &arm in arm_of.iter().flatten() {
+        taken[arm] = true;
+    }
+    let reserved: Vec<Option<Reserved>> = taken
+        .iter()
+        .map(|&taken| taken.then(|| writer.reserve(&[])))
+        .collect();
+    let block_of = |arm: usize| reserved[arm].as_ref().map(Reserved::block);
+    let default = match kind {
+        Kind::Niche { held, .. } => arm_of[held].and_then(block_of),
+        Kind::Tagged | Kind::Untagged => None,
+    };
+    let mut cases = Vec::new();
+    for (constructor, arm) in arm_of.iter().enumerate() {
+        let Some(block) = arm.and_then(block_of) else {
+            continue;
+        };
+        if default == Some(block) || numbers[constructor] == u128::MAX {
+            continue;
+        }
+        cases.push((number_bits(numbers[constructor], machine_type)?, block));
+    }
+    writer.switch(value, &cases, default);
+    Ok(reserved)
 }
 
 /// A call matched in place, planned: the code form's plan, the arm of

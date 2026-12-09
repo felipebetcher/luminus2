@@ -27,9 +27,18 @@
 //! path of the entry that ends in no such jump gives the sequence's
 //! value, as one that leaves the loop does.
 //!
+//! **The stack** (`language/library.md`, The stack): a sequence, an
+//! arm's body, a loop's body and the function's body are each a scope.
+//! The first cell of `alloca` in a scope saves the stack pointer before
+//! it, and every way out of the scope sets it back: its end, a turn of a
+//! loop bound outside it, a jump to a join point made outside it, a
+//! return, so that a call before it is no tail call. The copies write no
+//! end of a scope: it is where the walk leaves the node.
+//!
 //! **A match** reads the tag, or the leaf of the niche, and jumps: a
-//! switch, the cases of the constructors of one arm going to its block,
-//! and the default to the last arm. Fields are bound from the leaves of
+//! switch, the cases of the constructors of one arm going to its block;
+//! with no default where every constructor has one, the tag holding no
+//! other number. Fields are bound from the leaves of
 //! the scrutinee, which every arm reads in scope; a projection is no
 //! instruction. A match of a call's result where the call returns
 //! continues in the callee's ends where it can, with no tag and no switch
@@ -49,12 +58,12 @@
 
 use crate::code::Paused;
 use crate::code::declarations::Symbol;
-use crate::code::function::{Block, Value};
+use crate::code::function::Value;
 use crate::code::{BlockWriter, FunctionBuilder, MachineType, NoWrap, Width};
-use crate::lower::built::{Built, Given, bits, given_leaves, number_bits, number_of};
+use crate::lower::built::{Built, Given, bits, given_leaves, number_of};
 use crate::lower::calls;
-use crate::lower::in_place::{self, WrittenArm, arm_of, numbers};
-use crate::lower::laid::{Kind, Laid, Laids, Shaped};
+use crate::lower::in_place::{self, WrittenArm, arm_of};
+use crate::lower::laid::{Laid, Laids, Shaped};
 use crate::lower::memory::{self, Access, Cell};
 use crate::lower::not_lowered::{Form, NotLowered, waits};
 use crate::lower::rows;
@@ -86,6 +95,9 @@ pub(super) struct Walk<'a, 'program> {
     work: Vec<Work>,
     points: Vec<Point>,
     targets: Map<Id<Node>, Target>,
+    /// The stack pointer saved in each block open, from the outermost:
+    /// none where no cell of the stack was made in it yet.
+    scopes: Vec<Option<Id<Value>>>,
 }
 
 impl<'a, 'program> Walk<'a, 'program> {
@@ -114,6 +126,7 @@ impl<'a, 'program> Walk<'a, 'program> {
             work: Vec::new(),
             points: Vec::new(),
             targets: Map::default(),
+            scopes: Vec::new(),
         };
         let writer = walk.builder.open(entry);
         let parameters = writer.parameters();
@@ -168,9 +181,15 @@ impl<'a, 'program> Walk<'a, 'program> {
         } else {
             Exit::Push
         };
-        self.work.push(Work::Lower(body, expect, exit));
+        self.scoped(body, expect, exit);
         while let Some(next) = self.work.pop() {
-            let opens = matches!(next, Work::Open { .. } | Work::Arm { block: Some(_), .. });
+            let opens = matches!(
+                next,
+                Work::Open { .. }
+                    | Work::Arm { block: Some(_), .. }
+                    | Work::OpenScope
+                    | Work::CloseScope
+            );
             if self.current.is_none() && !opens {
                 continue;
             }
@@ -235,6 +254,20 @@ impl<'a, 'program> Walk<'a, 'program> {
     fn step(&mut self, next: Work) -> Result<(), NotLowered> {
         match next {
             Work::Lower(node, expect, exit) => self.lower(node, expect, exit),
+            Work::OpenScope => {
+                self.scopes.push(None);
+                Ok(())
+            }
+            Work::CloseScope => {
+                let saved = self
+                    .scopes
+                    .pop()
+                    .ok_or(NotLowered::Fault("a scope closed that is not open"))?;
+                if let (Some(saved), Some(_)) = (saved, &self.current) {
+                    self.write(|writer| writer.stack_restore(saved))?;
+                }
+                Ok(())
+            }
             Work::Statement(node, expect, exit) => self.statement(node, expect, exit),
             Work::Exit(exit) => {
                 let made = self.take_one()?;
@@ -414,6 +447,19 @@ impl<'a, 'program> Walk<'a, 'program> {
         laid: Option<Id<Laid>>,
     ) -> Result<(), NotLowered> {
         let given = leaves(self.take(arguments)?);
+        // The first cell of the stack of a block saves the stack pointer
+        // there, which every way out of the block restores.
+        if matches!(access, Access::Stack) {
+            let scope = self
+                .scopes
+                .len()
+                .checked_sub(1)
+                .ok_or(NotLowered::Fault("a cell of the stack in no block"))?;
+            if self.scopes[scope].is_none() {
+                let saved = self.write(|writer| writer.stack_save())?;
+                self.scopes[scope] = Some(saved);
+            }
+        }
         let paused = self
             .current
             .take()
@@ -448,6 +494,10 @@ impl<'a, 'program> Walk<'a, 'program> {
                 Ok(())
             }
             Exit::Return => {
+                // The cells of the stack end before the function gives its
+                // value, so a call before them is no tail call: the callee
+                // may read them.
+                self.restore_to(0)?;
                 let writer = self.writer()?;
                 writer.give(&made.leaves);
                 Ok(())
@@ -458,6 +508,12 @@ impl<'a, 'program> Walk<'a, 'program> {
 
     /// A jump to a join point, which reserves it the first time.
     fn jump_to_point(&mut self, point: usize, given: &[Id<Value>]) -> Result<(), NotLowered> {
+        let depth = self
+            .points
+            .get(point)
+            .ok_or(NotLowered::Fault("a join point not made"))?
+            .depth;
+        self.restore_to(depth)?;
         let found = self
             .points
             .get_mut(point)
@@ -486,15 +542,12 @@ impl<'a, 'program> Walk<'a, 'program> {
 
     /// A new join point under the open block.
     fn point(&mut self, parameters: Vec<MachineType>) -> Result<usize, NotLowered> {
-        let paused = self
-            .current
-            .take()
-            .ok_or(NotLowered::Fault("a join point where no path goes"))?;
-        let writer = self.builder.resume(paused);
+        let writer = self.writer()?;
         let dominator = writer.block();
         self.current = Some(writer.pause());
         self.points.push(Point {
             dominator,
+            depth: self.scopes.len(),
             parameters,
             reserved: None,
             block: None,
@@ -523,15 +576,17 @@ impl<'a, 'program> Walk<'a, 'program> {
                         Node::Take { .. } | Node::Label { .. }
                     )
                 });
-                let exit = if exit == Exit::Push && takes {
-                    self.merge(expect)?
+                let exit = if takes {
+                    self.merge(expect, exit)?
                 } else {
                     exit
                 };
+                self.work.push(Work::CloseScope);
                 self.work.push(Work::Lower(result, expect, exit));
                 for &statement in statements.iter().rev() {
                     self.work.push(Work::Statement(statement, expect, exit));
                 }
+                self.work.push(Work::OpenScope);
                 return Ok(());
             }
             Node::Match { scrutinee, arms } => {
@@ -730,9 +785,13 @@ impl<'a, 'program> Walk<'a, 'program> {
         Ok(())
     }
 
-    /// A merge of the arms of a construct whose value goes onto the
-    /// stack: its exit, and the work that opens it after the construct.
-    fn merge(&mut self, expect: Expect) -> Result<Exit, NotLowered> {
+    /// Where the arms of a construct go on: an exit that pushes the value
+    /// becomes a merge after the construct, whose work opens it there;
+    /// any other exit stays.
+    fn merge(&mut self, expect: Expect, exit: Exit) -> Result<Exit, NotLowered> {
+        if exit != Exit::Push {
+            return Ok(exit);
+        }
         let point = self.point(self.leaves_of(expect))?;
         let laid = match expect {
             Expect::Laid(laid) => Some(laid),
@@ -772,6 +831,7 @@ impl<'a, 'program> Walk<'a, 'program> {
                         body,
                         head: None,
                         turn: None,
+                        depth: self.scopes.len(),
                     },
                 );
             }
@@ -1013,7 +1073,7 @@ impl<'a, 'program> Walk<'a, 'program> {
             return Ok(());
         }
         let scrutinee = self.scrutinee()?;
-        let written = self.arms(arms)?;
+        let written = in_place::arms(self.around.copies, arms)?;
         self.cases(&scrutinee, written, expect, exit)
     }
 
@@ -1030,17 +1090,13 @@ impl<'a, 'program> Walk<'a, 'program> {
         let Some(laid) = laid else {
             return Ok(false);
         };
-        let arms = self.arms(matched.arms)?;
+        let arms = in_place::arms(self.around.copies, matched.arms)?;
         let Some(planned) = in_place::plan(&self.builder, self.laids, (function, laid), &arms)?
         else {
             return Ok(false);
         };
         // Where the arms go on: the stack's value meets after them.
-        let exit = if matched.exit == Exit::Push {
-            self.merge(matched.expect)?
-        } else {
-            matched.exit
-        };
+        let exit = self.merge(matched.expect, matched.exit)?;
         let paused = self
             .current
             .take()
@@ -1065,25 +1121,6 @@ impl<'a, 'program> Walk<'a, 'program> {
         Ok(true)
     }
 
-    /// The arms of a `match`: each its constructor, none for every
-    /// other, its fields and its body.
-    fn arms(&self, arms: List) -> Result<Vec<WrittenArm>, NotLowered> {
-        let copies = self.around.copies;
-        let mut written = Vec::new();
-        for &arm in copies.items(arms) {
-            let Node::Arm {
-                constructor,
-                fields,
-                body,
-            } = copies.read(arm)
-            else {
-                return Err(NotLowered::Fault("a match of no arm"));
-            };
-            written.push((constructor, fields, Some(body)));
-        }
-        Ok(written)
-    }
-
     /// A case taken apart in a sequence: the rest of the sequence on the
     /// path of `constructor`, and each arm of `others` to the sequence's
     /// exit.
@@ -1095,20 +1132,9 @@ impl<'a, 'program> Walk<'a, 'program> {
         expect: Expect,
         exit: Exit,
     ) -> Result<(), NotLowered> {
-        let copies = self.around.copies;
         let scrutinee = self.scrutinee()?;
         let mut written = vec![(Some(constructor), fields, None)];
-        for &arm in copies.items(others) {
-            let Node::Arm {
-                constructor,
-                fields,
-                body,
-            } = copies.read(arm)
-            else {
-                return Err(NotLowered::Fault("a case taken apart with no arm"));
-            };
-            written.push((constructor, fields, Some(body)));
-        }
+        written.extend(in_place::arms(self.around.copies, others)?);
         self.cases(&scrutinee, written, expect, exit)
     }
 
@@ -1141,78 +1167,37 @@ impl<'a, 'program> Walk<'a, 'program> {
             }
         };
         let arm_of = arm_of(&arms, count);
-        let mut taken: Vec<usize> = arm_of.iter().flatten().copied().collect();
-        taken.sort_unstable();
-        taken.dedup();
         let height = self.made.len();
-        let body_of = |arm: &(Option<u32>, List, Option<Id<Node>>), exit| {
-            arm.2.map(|body| (body, expect, exit))
+        let work_of = |block, arm: &WrittenArm, exit| Work::Arm {
+            block,
+            scrutinee: scrutinee.clone(),
+            constructor: arm.0,
+            fields: arm.1,
+            body: arm.2.map(|body| (body, expect, exit)),
+            height,
         };
-        if let [one] = taken[..] {
-            self.work.push(Work::Arm {
-                block: None,
-                scrutinee: scrutinee.clone(),
-                constructor: arms[one].0,
-                fields: arms[one].1,
-                body: body_of(&arms[one], exit),
-                height,
-            });
+        let mut taken = arm_of.iter().flatten();
+        let first = taken.next().copied();
+        if let Some(one) = first.filter(|&one| taken.all(|&arm| arm == one)) {
+            self.work.push(work_of(None, &arms[one], exit));
             return Ok(());
         }
         let Some(kind) = kind else {
             return Err(NotLowered::Fault("a record taken apart by several arms"));
         };
-        let (leaf, numbers) = numbers(kind, count).ok_or(waits(Form::UntaggedMatch))?;
-        let value = scrutinee
-            .leaves
-            .get(leaf)
-            .copied()
-            .ok_or(NotLowered::Fault("a variant with no leaf to read"))?;
         // Where the arms go on: the stack's value meets after them.
-        let exit = if exit == Exit::Push {
-            self.merge(expect)?
-        } else {
-            exit
-        };
+        let exit = self.merge(expect, exit)?;
         let paused = self
             .current
             .take()
             .ok_or(NotLowered::Fault("a match where no path goes"))?;
-        let mut writer = self.builder.resume(paused);
-        // A niche at an address is read as its number.
-        let value = if writer.machine_type(value) == MachineType::Address {
-            writer.number_of_address(value)
-        } else {
-            value
-        };
-        let machine_type = writer.machine_type(value);
-        let mut blocks: Vec<Option<crate::code::Reserved>> = arms.iter().map(|_| None).collect();
-        let mut block_of: Vec<Option<Id<Block>>> = vec![None; arms.len()];
-        for &arm in &taken {
-            let reserved = writer.reserve(&[]);
-            block_of[arm] = Some(reserved.block());
-            blocks[arm] = Some(reserved);
-        }
-        // The default: the arm of the niche's held constructor, which is
-        // every number but the others'. A tag holds the number of a
-        // constructor and no other, and a constructor with no arm cannot
-        // be built (`theory.md`, Rules, rule 5): there the cases are all.
-        let default = match kind {
-            Kind::Niche { held, .. } => arm_of[held].and_then(|arm| block_of[arm]),
-            Kind::Tagged | Kind::Untagged => None,
-        };
-        let mut cases = Vec::new();
-        for (constructor, arm) in arm_of.iter().enumerate() {
-            let Some(arm) = arm else { continue };
-            let Some(block) = block_of[*arm] else {
-                continue;
-            };
-            if default == Some(block) || numbers[constructor] == u128::MAX {
-                continue;
-            }
-            cases.push((number_bits(numbers[constructor], machine_type)?, block));
-        }
-        writer.switch(value, &cases, default);
+        let mut blocks = in_place::switch(
+            self.builder.resume(paused),
+            &scrutinee.leaves,
+            kind,
+            &arm_of,
+            arms.len(),
+        )?;
         // The arm of no body goes on with the rest of the sequence, under
         // this work: it opens after every other arm has ended.
         let order = (0..arms.len())
@@ -1223,18 +1208,9 @@ impl<'a, 'program> Walk<'a, 'program> {
                     .filter(|&place| arms[place].2.is_some()),
             );
         for place in order {
-            let arm = &arms[place];
-            let Some(block) = blocks[place].take() else {
-                continue;
-            };
-            self.work.push(Work::Arm {
-                block: Some(block),
-                scrutinee: scrutinee.clone(),
-                constructor: arm.0,
-                fields: arm.1,
-                body: body_of(arm, exit),
-                height,
-            });
+            if let Some(block) = blocks[place].take() {
+                self.work.push(work_of(Some(block), &arms[place], exit));
+            }
         }
         Ok(())
     }
@@ -1261,7 +1237,32 @@ impl<'a, 'program> Walk<'a, 'program> {
             self.bind_fields(scrutinee, constructor as usize, fields)?;
         }
         if let Some((body, expect, exit)) = body {
-            self.work.push(Work::Lower(body, expect, exit));
+            self.scoped(body, expect, exit);
+        }
+        Ok(())
+    }
+
+    /// Lowers `node` as a block of its own, whose cells of the stack end
+    /// with it.
+    fn scoped(&mut self, node: Id<Node>, expect: Expect, exit: Exit) {
+        self.work.push(Work::CloseScope);
+        self.work.push(Work::Lower(node, expect, exit));
+        self.work.push(Work::OpenScope);
+    }
+
+    /// Sets the stack pointer back where the scopes past the first
+    /// `depth` began, where any of them made a cell of the stack: before
+    /// a jump out of them.
+    fn restore_to(&mut self, depth: usize) -> Result<(), NotLowered> {
+        let saved = self
+            .scopes
+            .get(depth..)
+            .unwrap_or_default()
+            .iter()
+            .flatten()
+            .next();
+        if let Some(&saved) = saved {
+            self.write(|writer| writer.stack_restore(saved))?;
         }
         Ok(())
     }
@@ -1356,29 +1357,26 @@ impl<'a, 'program> Walk<'a, 'program> {
     ) -> Result<(), NotLowered> {
         let given = leaves(self.take(count)?);
         match self.targets.get_mut(&target) {
-            Some(Target::Join {
+            Some(&mut Target::Join {
                 head: Some(_),
                 turn: Some(turn),
+                depth,
                 ..
             }) => {
-                let turn = *turn;
+                self.restore_to(depth)?;
                 let writer = self.writer()?;
                 writer.jump(turn, &given);
                 Ok(())
             }
-            Some(Target::Join {
+            Some(&mut Target::Join {
                 head: Some(head),
-                turn,
+                depth,
                 ..
             }) => {
                 // The first turn: the one end of every turn, under the
                 // head, which goes to the head (`code_form.md`, 3, item 2).
-                let head = *head;
-                let paused = self
-                    .current
-                    .take()
-                    .ok_or(NotLowered::Fault("a turn where no path goes"))?;
-                let writer = self.builder.resume(paused);
+                self.restore_to(depth)?;
+                let writer = self.writer()?;
                 let types: Vec<MachineType> = given
                     .iter()
                     .map(|&leaf| writer.machine_type(leaf))
@@ -1386,7 +1384,9 @@ impl<'a, 'program> Walk<'a, 'program> {
                 let paused = writer.pause();
                 let reserved = self.builder.reserve_under(head, &types);
                 let block = reserved.block();
-                *turn = Some(block);
+                if let Some(Target::Join { turn, .. }) = self.targets.get_mut(&target) {
+                    *turn = Some(block);
+                }
                 self.builder.resume(paused).jump(block, &given);
                 let writer = self.builder.open(reserved);
                 let values: Vec<Id<Value>> = writer.parameters().iter().collect();
@@ -1417,7 +1417,7 @@ impl<'a, 'program> Walk<'a, 'program> {
                 let values = writer.parameters();
                 self.current = Some(writer.pause());
                 self.bind_parameters(parameters, &values.iter().collect::<Vec<_>>())?;
-                self.work.push(Work::Lower(body, expect, exit));
+                self.scoped(body, expect, exit);
                 Ok(())
             }
             Some(Target::Label { point }) => {

@@ -561,6 +561,11 @@ fn write_operation(
             write!(out, "element v{} v{} {size}", base.index(), index.index())
         }
         Operation::Slot { size, align } => write!(out, "slot {size} align {align}"),
+        Operation::StackSave => write!(out, "stack save"),
+        Operation::StackCells { bytes, align } => {
+            write!(out, "stack cells v{} align {align}", bytes.index())
+        }
+        Operation::StackRestore { saved } => write!(out, "stack restore v{}", saved.index()),
         Operation::Step { base, bytes } => {
             write!(out, "step v{} by v{}", base.index(), bytes.index())
         }

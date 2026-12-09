@@ -155,6 +155,9 @@ pub enum Row {
     MoveOutAt,
     WriteAt,
     Cell,
+    /// The cell of a local of an array whose length is known when the
+    /// program runs, on the stack: `alloca`.
+    Alloca,
     Index,
     /// The address of a range of an array, an addition like `Index`; the
     /// address at another number of the allocation of an address; and an

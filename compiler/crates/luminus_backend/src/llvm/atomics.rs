@@ -198,6 +198,9 @@ pub(super) fn write(
         | Operation::Offset { .. }
         | Operation::Element { .. }
         | Operation::Step { .. }
-        | Operation::Slot { .. } => Ok(()),
+        | Operation::Slot { .. }
+        | Operation::StackSave
+        | Operation::StackCells { .. }
+        | Operation::StackRestore { .. } => Ok(()),
     };
 }

@@ -501,6 +501,33 @@ fn no_attributes_writes_none_of_the_facts() {
 }
 
 #[test]
+fn every_way_out_of_a_block_of_alloca_restores_the_stack() {
+    let text = temporary("alloca_restored.ll");
+    let path = text.display().to_string();
+    let (status, written) = run(
+        &["build"],
+        &["--emit-ir", "-o", path.as_str()],
+        "../tests/memory/alloca_restored_on_every_way_out_runs.lus",
+    );
+    assert_eq!(status, 0, "{written}");
+    let ir = std::fs::read_to_string(&text).expect("the text is written");
+    // The turn and the `break` each leave the loop's body: each sets the
+    // stack pointer back, then jumps. The program runs either way, since
+    // LLVM may drop cells nothing reads, so the text is what shows it.
+    let lines: Vec<&str> = ir.lines().collect();
+    let restored: Vec<&str> = lines
+        .windows(2)
+        .filter(|pair| pair[0].contains("call void @llvm.stackrestore.p0"))
+        .map(|pair| pair[1])
+        .collect();
+    assert_eq!(restored.len(), 2, "{ir}");
+    assert!(
+        restored.iter().all(|next| next.starts_with("  br label")),
+        "{ir}"
+    );
+}
+
+#[test]
 fn run_prints_what_the_program_prints_and_gives_its_status() {
     if luminus_target::Target::host().is_none() {
         return;
