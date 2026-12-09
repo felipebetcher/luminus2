@@ -208,6 +208,14 @@ impl<'s> Converting<'_, 's> {
         self.machine.opened_local(local)
     }
 
+    /// The variables the refinements in force define, the innermost
+    /// first: the value `local_value` gives each holds on this path
+    /// alone. O(the refinements in force).
+    #[must_use]
+    pub fn refined_variables(&self) -> Vec<Local> {
+        self.machine.region().refined_under(None)
+    }
+
     /// What each binder of a telescope, given or not, writes beside its
     /// type, in order: what whoever reads the entries of a call arranges
     /// them by. O(the binders).

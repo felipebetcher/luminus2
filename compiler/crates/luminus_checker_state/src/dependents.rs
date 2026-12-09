@@ -1,5 +1,7 @@
 //! The locals of the scope by the locals their types, and their values,
-//! name: two indices of the scope, each entered when first asked for.
+//! name: two indices of the scope, each entered when first asked for,
+//! and the variables a refinement in force gives a value, read where
+//! asked.
 //!
 //! Time and space: as `Dependents` states.
 
@@ -20,6 +22,13 @@ use luminus_structures::Map;
 /// stood, and a dependent whose binder left the scope is dropped where it
 /// is met. The values are entered only for a question that reads them.
 ///
+/// A variable has no value, but a refinement in force gives it one on
+/// the path it holds on, as a `match` on it or a statement that opens it
+/// into names does (`luminus_values`, `Readings::refine`), and takes it
+/// back where it ends: what such a value names is no entry of the index,
+/// which would outlive the path, and is read of the refinements in force
+/// at each question (`refined`).
+///
 /// A type or a value that holds an unknown with no solution yet may come
 /// to name more than it names as it is entered: its local is kept apart
 /// (`ByLocalNamed::open`) and asked of the local at each question until what it
@@ -32,7 +41,8 @@ use luminus_structures::Map;
 ///
 /// Time: O(the types, or values, of the binders that entered the scope
 /// since the last question) to enter, then O(the dependents of one local,
-/// and the locals kept apart) for a question. Space: one entry for each
+/// the locals kept apart, and, for the values, the refinements in force)
+/// for a question. Space: one entry for each
 /// local a type or a value of the scope names, and one for each local
 /// kept apart.
 #[derive(Default)]
@@ -98,6 +108,7 @@ pub fn dependents_of(
     asked(check, Read::Type, (local, named), &mut found)?;
     if through == Through::TypeOrValue {
         asked(check, Read::Value, (local, named), &mut found)?;
+        refined(check, (local, named), &mut found)?;
     }
     found.sort_by_key(|&(position, _)| position);
     found.dedup();
@@ -169,7 +180,35 @@ fn asked(
     Ok(())
 }
 
-/// Enters the binders of the scope past those the index entered.
+/// The variables a refinement in force gives a value that names `local`
+/// as `named` counts, each with its place in the scope, added to `found`.
+/// O(the refinements in force, and the values they give).
+fn refined(
+    check: &mut Checker<'_>,
+    (local, named): (luminus_rules::Local, Named),
+    found: &mut Vec<(usize, luminus_rules::Local)>,
+) -> Stopping<()> {
+    for variable in check.rules.converting().refined_variables() {
+        let Some(position) = check.scope.bound_at(variable) else {
+            continue;
+        };
+        let Some(value) = check.rules.converting().local_value(variable) else {
+            continue;
+        };
+        let names = match named {
+            Named::OrMayCome => check.rules.converting().names_local(value, local)?,
+            Named::AsItStands => check.rules.counting().locals_named(value)?.contains(&local),
+        };
+        if names {
+            found.push((position, variable));
+        }
+    }
+    Ok(())
+}
+
+/// Enters the binders of the scope past those the index entered. A
+/// variable a refinement in force gives a value is entered as the
+/// variable it is (`refined`).
 fn enter(check: &mut Checker<'_>, read: Read) -> Stopping<()> {
     let indexed = match read {
         Read::Type => &check.dependents.types.indexed,
@@ -177,6 +216,10 @@ fn enter(check: &mut Checker<'_>, read: Read) -> Stopping<()> {
     };
     let kept = check.scope.indexed_standing(indexed, |&binder| binder);
     index(check, read).indexed.truncate(kept);
+    let refined = match read {
+        Read::Type => Vec::new(),
+        Read::Value => check.rules.converting().refined_variables(),
+    };
     for position in kept..check.scope.entries().len() {
         let entry = &check.scope.entries()[position];
         let (local, binder) = (entry.local, entry.binder);
@@ -186,6 +229,9 @@ fn enter(check: &mut Checker<'_>, read: Read) -> Stopping<()> {
             binder,
             local,
         };
+        if refined.contains(&local) {
+            continue;
+        }
         let Some(value) = of(&mut check.rules, read, local) else {
             continue;
         };

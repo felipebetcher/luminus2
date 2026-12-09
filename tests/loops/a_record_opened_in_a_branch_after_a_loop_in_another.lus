@@ -1,0 +1,32 @@
+//~ RULE values.md#loop/tokens
+//~ RULE syntax.md#match/refinement
+// A record opened into names in one branch of a `match`, after a loop
+// in another branch: the opening gives the record its fields on the
+// path of its branch alone, and the loop of that branch carries the
+// record whole, its token with it, as in the first branch.
+(Pointer, Access) = std.memory;
+
+Half = (
+    values: Pointer(Array(u64, 4)),
+    items: List(u64) = _,
+    long: length(items) == 4 = _,
+    read: Access(values, items) = _,
+);
+
+Side = free type { Left, Right };
+
+sum_half = function (state: Half, side: Side) -> (total: u64, state: Half) {
+    match side {
+        .Left {
+            loop left {
+                left.break((total = 0, state = state))
+            }
+        }
+        .Right {
+            (values) = state;
+            loop right {
+                right.break((total = 1, state = state))
+            }
+        }
+    }
+};

@@ -16,8 +16,8 @@ would touch, a guess from the reading, not a fix tried.
 
 | # | What | Today | Cause | Size | Difficulty | Matters for |
 |---|---|---|---|---|---|---|
-| B29 | A loop whose body takes no token, after a record opened into names that is read whole after the loop | LUS4001 twice, at the loop and at the record | read: the loop hands every token of the scope (`loops/handed.rs`, `handed_locals`), and one no path takes comes back with no name | `handed.rs`, the loop's meeting | needs a design | 4 rewrites of `loops/a_record_opened_before_a_loop_that_reads_it_whole.lus` (`under-default`, `under-waiting-match`, `binding-with-else`, `through-loop`), held in no list |
-| B34 | A loop inside a loop that names it as the outer one is named, a token carried | LUS4018 at the inner loop, "no token in scope answers `Access(p, _(_))`" | probed: with another label it passes, and the name of the value bound does not matter; not read | unknown | needs reading | the rewrite `through-loop` of any program whose own loop is named `meeting_loop` |
+| B29 | A loop whose body takes no token, after a record opened into names that is read whole after the loop | LUS4001 twice, at the loop and at the record | read: the loop hands every token of the scope (`loops/handed.rs`, `handed_locals`), the entry spends each, and one no path takes comes back with no name | the count of a join point (`luminus_rules_use_count`), the meeting of a loop's exits, `handed.rs` | designed in the entry, several pieces | neither |
+| B34 | A loop inside a loop that names it as the outer one is named, a token carried | LUS4018 at the inner loop, "no token in scope answers `Access(p, _(_))`" | probed: with another label it passes, and the name of the value bound does not matter; not read | unknown | needs reading | the rewrite `through-loop` of any program whose own loop is named `meeting_loop`, as `loops/a_record_opened_before_a_loop_that_reads_it_whole.lus` (`tests/meetings/waits.txt`) |
 | B35 | An `else` branch that ends a block of the heap, in a function with no `Heap` | LUS9003 at the branch ("reads what is not known yet") where LUS4018 is due | not read: with the `Heap` taken and given back the function checks | unknown | not read | neither |
 | B37 | A read of a cell in an inner loop whose branch jumps to the outer loop, the accesses carried by both | LUS9003 at the read: "the search's reading of the path and the count's parted" | probed, not reduced: two smaller programs of the same shape check | unknown | not read | `bench/fannkuch.lus`, written with the jump after the inner loop |
 | B38 | The tokens of `main` under `luminus check` | LUS4018 at the first call that asks the `Mask` or the `Obligations` of `main` | probed: `build` and the runner give them; `check` does not | the command `check` | not read | `tests/concurrency/main_holds.lus` fails under `check` |
@@ -137,12 +137,44 @@ it") and at `state` ("used here again"). values.md, `loop`, Tokens: a
 value used once "that the body uses and does not write enters the loop",
 and the tokens a loop takes come back after it with no name. The body
 here uses nothing, so nothing enters, and `state` is whole after the
-loop. The compiler hands each token of the scope, since a request of the
-body may take one where no name reads it (`handed_locals`, `tokens`), and
-gives it back after the loop as a new local, so the path `read` of
-`state` is spent. The design: a token no path of the loop takes is the
-binder at every call and exit, and after the loop the local it was, as
-a value that crosses a meeting unchanged is shared.
+loop.
+
+The compiler cannot tell before the body is walked which tokens a
+request takes, since the search finds them, so it hands each token of
+the scope (`handed_locals`, `tokens`) and the entry spends each. One no
+path takes comes back as a field of the loop's result with no name, and
+`state`, opened into names, still names the token the entry spent. No
+binding after the loop makes it the local it was: the count spent it at
+the entry. A token can be the local it was after the loop only if the
+join point does not take it at its entry.
+
+The design: a binder of a join point that its function uses only as the
+argument at its own place of a call of that join point, or of a join
+point inside it whose binder is the same, is framed. The count reads the
+argument at the entry as no use and lets an exit leave the binder
+unused, and the meeting of the loop's exits does not carry it, as a
+`match` leaves an outside token every end left as it was
+(`decision.rs`). After the loop the outside token is unspent: the local
+it was, a path of `state` included. The rules decide it once the
+function is written, from the uses the count logged of the binder, inner
+join points first; the meeting asks it where it is decided, after the
+body and before the entry. Cost: O(the uses of each binder in the log),
+once at the end of each join point. This is the usage environment of a
+recursive `let` in Linear Core (Mesquita and Toninho, "Lazy Linearity
+for a Core Functional Language", POPL 2026, sections 3.3 and 3.5): what
+its body uses, found from the body; what is not in it stays available
+unchanged. Viper's Silicon frames what the loop's invariant does not
+take the same way (`Executor.scala`, the loop head: the leftover heap is
+kept aside and given back after); Prusti and Creusot find it by a pass
+over places named before the check, which a search does not allow here.
+
+The pieces: the count, a binder only handed on, decided at the end of
+its join point, and the entry and the exits read by it; the meeting of a
+loop, a framed binder crosses no exit; a label inside a loop, whose
+binder is framed where the loop's is. Whether `held_by_one_carried`
+then goes depends on the search inside the body, which may take the
+binder beside a carried value in place of its path; it stays until that
+is read.
 
 ```
 (Pointer, Access) = std.memory;
