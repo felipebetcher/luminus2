@@ -17,6 +17,22 @@ use luminus_names::names::Place;
 use luminus_names::role_table::Role;
 use luminus_rules::terms::{Known, Member};
 
+/// That the body of a member declared ahead was walked, its value or its
+/// constructors: what its role reads of them is read after they are
+/// given (`language/syntax.md`, Attributes), so the role owed of the
+/// definition (`RoleOwed::Defined`) holds one. Made where the body ends
+/// (`definition.rs`, `define_ahead`; `types.rs`, `type_definition`), and
+/// nowhere else.
+#[derive(Clone, Copy)]
+pub(crate) struct Given(());
+
+impl Given {
+    /// The body is walked. Called at the end of the walk of a body alone.
+    pub(super) fn body_walked() -> Self {
+        Self(())
+    }
+}
+
 /// What a statement owes of a role where it ends (`role_owed`): a
 /// declaration plays it from its statement on, and what the role reads
 /// of a body or of constructors is read where they are given
@@ -30,8 +46,8 @@ pub(crate) enum RoleOwed {
     Declared(Role, Node),
     /// The definition of a forward declaration that plays it: what it
     /// reads of the body and of the constructors, said at the attribute
-    /// of the declaration.
-    Defined(Role, Place),
+    /// of the declaration, once they are given.
+    Defined(Role, Place, Given),
 }
 
 /// The definition of a forward declaration whose attribute names a role
@@ -41,9 +57,10 @@ pub(super) fn defined_ahead(
     statement_owed: &mut crate::statement_end::members_owed::StatementOwed,
     ahead: luminus_checker_state::attributes::Ahead,
     member: Member,
+    given: Given,
 ) {
     if let Some((role, at)) = ahead.role {
-        statement_owed.role(RoleOwed::Defined(role, at), member);
+        statement_owed.role(RoleOwed::Defined(role, at, given), member);
     }
 }
 
@@ -58,7 +75,7 @@ pub(crate) fn role_owed(check: &mut Walking<'_>, owed: RoleOwed, member: Member)
             check.checker.members.role_declared(role, member);
             Ok(())
         }
-        RoleOwed::Defined(role, at) => {
+        RoleOwed::Defined(role, at, _given) => {
             let known = known_of(&mut check.checker, role, at)?;
             role_known(check.checker(), role, member, known, at)?;
             if let Err(stop) =

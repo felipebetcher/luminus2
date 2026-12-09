@@ -852,9 +852,29 @@ only for the orders written in its table.
 
 The structure: an order inside one form is a type. The event that comes
 first gives a value that only it makes, and the event after takes it.
-`meeting_read(ends: EndsRead)`, `bind_names(value: ValueWalked)`,
-`checked(given: Given)` and `logged(ended: RefutationEnded)` cannot be
-called out of turn, and they cost nothing at run time. The table of
-`events.rs` stays for the orders across crates, the result a call meets
-(`luminus_checker_tokens`) and its entries (`luminus_checker`), where no
-value is handed from one to the other.
+The table of `events.rs` stays for the orders across crates, the result
+a call meets (`luminus_checker_tokens`) and its entries
+(`luminus_checker`), where no value is handed from one to the other.
+
+- A role's body: built. The role owed of a definition declared ahead
+  (`roles.rs`, `RoleOwed::Defined`) holds a `Given`, which the end of
+  the walk of the body alone makes (`definition.rs`, `define_ahead`;
+  `types.rs`, `type_definition`).
+- A binding: its value is a type already. The name is bound from the
+  `Typed` its walk gave (`binding.rs`, `bind_with`), which only the
+  rules make. The names a part writes, in binding order, are the loops'
+  (`writes.rs`, `written_locals`).
+- A label's ends before its meeting (`EndsRead`) and a refutation ended
+  before it is logged (`RefutationEnded`) are in the meetings, which
+  another session holds.
+
+**The door of three answers is not built**, for a reason of the design.
+A "no" with no witness cannot be written only where the "no" is a value
+that one function makes. A reader answers a `bool` or an `Option`, and
+`Waits(_) => false` is as easy to write as `Unknown(_) => false` is now:
+no type refuses an arm that drops what it matched. Where the "no" is a
+value of its own, its maker already reads the unknowns met, as
+`different_after` makes "apart" and `Failure::refuted` a refutation. So
+the witness belongs to the maker of each kind of "no", reader by reader,
+and the door itself stays a table the tidy reads. Which kinds of "no" the
+nine argued marks give was not read.

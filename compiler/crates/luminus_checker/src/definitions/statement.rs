@@ -497,19 +497,23 @@ fn form<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping<()> 
                         return Err(stop);
                     }
                     let outcome = define_ahead(check, (member, before.class_refused), value, first)
-                        .and_then(|declared| {
+                        .and_then(|(declared, given)| {
                             luminus_checker_state::attributes::placed(
                                 &mut check.checker,
                                 &attributes,
                                 &declared,
-                            )
+                            )?;
+                            Ok(given)
                         });
-                    if let Err(stop) = outcome {
-                        // It keeps its declared type, and is assumed.
-                        failed_named(&mut check.checker, exports, written, member);
-                        return Err(stop);
-                    }
-                    defined_ahead(&mut check.statement_owed, before, member);
+                    let given = match outcome {
+                        Ok(given) => given,
+                        Err(stop) => {
+                            // It keeps its declared type, and is assumed.
+                            failed_named(&mut check.checker, exports, written, member);
+                            return Err(stop);
+                        }
+                    };
+                    defined_ahead(&mut check.statement_owed, before, member, given);
                     return Ok(());
                 }
                 // A `type` declared ahead is the member its declaration
@@ -546,17 +550,20 @@ fn form<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping<()> 
                         (Some(member), Some((declared, at))),
                     )
                 });
-                if let Err(stop) = outcome {
-                    failed_named(&mut check.checker, exports, written, member);
-                    return untyped(
-                        &mut check.checker,
-                        &mut check.block_owed,
-                        written,
-                        Err(stop),
-                    );
-                }
-                defined_ahead(&mut check.statement_owed, before, member);
-                return untyped(&mut check.checker, &mut check.block_owed, written, outcome);
+                let given = match outcome {
+                    Ok(given) => given,
+                    Err(stop) => {
+                        failed_named(&mut check.checker, exports, written, member);
+                        return untyped(
+                            &mut check.checker,
+                            &mut check.block_owed,
+                            written,
+                            Err(stop),
+                        );
+                    }
+                };
+                defined_ahead(&mut check.statement_owed, before, member, given);
+                return untyped(&mut check.checker, &mut check.block_owed, written, Ok(()));
             }
             let written = new_name(&mut check.checker, name)?;
             if is_type {
@@ -585,7 +592,7 @@ fn form<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping<()> 
                     )
                 });
                 let member = check.checker.scope.self_type();
-                let outcome = outcome.and_then(|()| match (&attributes.log, member) {
+                let outcome = outcome.and_then(|_given| match (&attributes.log, member) {
                     (Some((node, logs)), Some(member)) => {
                         let type_ = luminus_checker_asking::log_entries::former_type(
                             &mut check.asking(),

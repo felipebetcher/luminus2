@@ -166,13 +166,14 @@ pub(super) fn declaration_converts(
     })
 }
 
-/// The body of a member declared ahead, against its declared type.
+/// The body of a member declared ahead, against its declared type, and
+/// that it is given.
 pub(super) fn define_ahead(
     check: &mut Walking<'_>,
     (member, class_refused): (Member, bool),
     value: Node,
     first: usize,
-) -> Stopping<luminus_rules::Declared> {
+) -> Stopping<(luminus_rules::Declared, crate::definitions::roles::Given)> {
     let Some(type_) = check
         .checker
         .rules
@@ -191,7 +192,8 @@ pub(super) fn define_ahead(
     if class_refused {
         return Err(Stop::Reported);
     }
-    top_level_class(check.checker(), type_, false, None, value)
+    let declared = top_level_class(check.checker(), type_, false, None, value)?;
+    Ok((declared, crate::definitions::roles::Given::body_walked()))
 }
 
 fn body(check: &mut Walking<'_>, member: Member, value: Node, first: usize) -> Stopping<()> {

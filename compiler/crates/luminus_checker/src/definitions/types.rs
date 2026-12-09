@@ -46,7 +46,8 @@ use luminus_structures::TrailedMap;
 /// definition writes, and `declared` that type, with where it is
 /// written: the class of its sort is the class of a `type` that writes
 /// none, and the former stands at it, which the rule reads of the
-/// member (`Check::declare_former`).
+/// member (`Check::declare_former`). The answer says its constructors are
+/// given.
 pub(super) fn type_definition(
     check: &mut Walking<'_>,
     (name, class, node, tag): (
@@ -58,7 +59,7 @@ pub(super) fn type_definition(
     first: usize,
     constructors: &mut Vec<Constructor>,
     (ahead, declared): (Option<Member>, Option<(Value, At)>),
-) -> Stopping<()> {
+) -> Stopping<crate::definitions::roles::Given> {
     let class = match (class, declared) {
         (None, Some((type_, at))) => check
             .typing()
@@ -80,7 +81,7 @@ pub(super) fn type_definition(
     if let Some((width, at)) = tag {
         let bytes = width.bytes();
         let Some(former) = check.checker.scope.self_type() else {
-            return Ok(());
+            return Ok(crate::definitions::roles::Given::body_walked());
         };
         let last = constructors.len().saturating_sub(1) as u64;
         let held = u32::from(bytes) * 8 >= 64 || last >> (u32::from(bytes) * 8) == 0;
@@ -96,7 +97,7 @@ pub(super) fn type_definition(
             ));
         }
     }
-    Ok(())
+    Ok(crate::definitions::roles::Given::body_walked())
 }
 
 /// A `type` whose first parameters stand for the locals of a body it
