@@ -15,8 +15,9 @@
 //! the program, the module's and those of the modules below it
 //! (`luminus_names`, `Below::cells`), with the content it starts with,
 //! are binders of `main` with no name, after its `effects` (`entered`):
-//! nothing makes them, so none can be made twice. A declaration of
-//! `main` ahead writes the type of `main`, which is given them too. The rules decide which binders the type of `main` may have
+//! nothing makes them, so none can be made twice. A type the statement
+//! declares for `main` is the type of `main`, and is given them too,
+//! written back from its value. The rules decide which binders the type of `main` may have
 //! (`Check::main_fits`); the checker proposes those the run plays. At
 //! each exit of the body, a path that leaves it, the checker asks the
 //! search for each token `main` may leave, the `Mask` at `.Top`, the
@@ -38,7 +39,6 @@
 use crate::calls::written::call_written;
 use crate::walk::root::Walking;
 use luminus_abstract_syntax::{FunctionWritten, Name, Node};
-use luminus_checker_asking::function_drivers::Item;
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
@@ -207,39 +207,25 @@ pub(crate) fn starts_here(
 }
 
 /// Whether a function of the source is the whole value of `main` of the
-/// root module of a build, as the statement in work writes it, or the
-/// type a declaration of `main` ahead writes: either is the type of
-/// `main`, and is given the same binders.
-fn is_main_function(check: &Walking<'_>, function: Node) -> bool {
+/// root module of a build, as the statement in work writes it.
+pub(crate) fn is_main_function(check: &Walking<'_>, function: Node) -> bool {
     let main = check.checker.main_of_build();
     main.and_then(|main| main.value()) == Some(function)
-        || check.checker.main_declared_ahead() == Some(function)
 }
 
-/// What the body of `main` is entered under, after the binders its
-/// function writes: a binder with no name of each type, in the order the
-/// rules read them (`Check::main_fits`). None for any other function;
-/// LUS1004 where the run plays a role the entry reads not. O(the
-/// declared values of the module).
+/// The types of the binders the body of `main` is entered under, after
+/// its `effects`, in the order the rules read them (`Check::main_fits`),
+/// read at `node`: the function of `main` (`is_main_function`) or the type
+/// a statement declares for it (`main_declared_type`), whose type `fits`
+/// says is one of the three. None where it is not; LUS1004 where the run
+/// plays a role the entry reads not. O(the declared values of the
+/// module).
 pub(crate) fn entered<'s>(
     check: &mut Walking<'s>,
-    function: Node,
-    written: impl FnOnce(&mut Walking<'s>) -> Stopping<luminus_rules::Typed>,
-) -> Stopping<Vec<Item>> {
-    if !is_main_function(check, function) {
-        return Ok(Vec::new());
-    }
-    // A `main` of none of the three types is entered under nothing: its
-    // signature as written is read apart and given up, and the rules say
-    // whether it is one of them.
-    let fits = luminus_checker_state::checker::attempt(check, |check| {
-        let typed = written(check)?;
-        let type_ = check.typing().value(&typed)?;
-        check.typing().given_up(typed);
-        let fits = check.typing().main_fits(type_).refused_as_none()?.is_some();
-        Ok(Tried::<(), bool>::GivenUp(fits))
-    })?;
-    if !matches!(fits, Tried::GivenUp(true)) {
+    node: Node,
+    fits: impl FnOnce(&mut Walking<'s>) -> Stopping<bool>,
+) -> Stopping<Vec<Value>> {
+    if !fits(check)? {
         return Ok(Vec::new());
     }
     // The `Mask` and the `Obligations` of the first thread are in scope
@@ -256,13 +242,13 @@ pub(crate) fn entered<'s>(
     ] {
         check
             .checker
-            .needed(role, luminus_checker_state::checker::node(function), form)?;
+            .needed(role, luminus_checker_state::checker::node(node), form)?;
     }
     let addresses = declared_addresses(check)?;
     if !addresses.is_empty() {
         check.checker.needed(
             Role::Device,
-            luminus_checker_state::checker::node(function),
+            luminus_checker_state::checker::node(node),
             form,
         )?;
     }
@@ -270,26 +256,26 @@ pub(crate) fn entered<'s>(
     if !cells.is_empty() {
         check.checker.needed(
             Role::Access,
-            luminus_checker_state::checker::node(function),
+            luminus_checker_state::checker::node(node),
             form,
         )?;
     }
     let mut items = Vec::new();
-    let Some(mask) = mask_at_top(&mut check.asking(), function)? else {
+    let Some(mask) = mask_at_top(&mut check.asking(), node)? else {
         return Ok(items);
     };
-    items.push(Item::Stated(function, mask));
-    if let Some(owed) = obligations(&mut check.asking(), function, true)? {
-        items.push(Item::Stated(function, owed));
+    items.push(mask);
+    if let Some(owed) = obligations(&mut check.asking(), node, true)? {
+        items.push(owed);
     }
     for address in addresses {
-        if let Some(device) = whole_device(check, function, address)? {
-            items.push(Item::Stated(function, device));
+        if let Some(device) = whole_device(check, node, address)? {
+            items.push(device);
         }
     }
     for cell in cells {
-        if let Some(access) = cell_access(check, function, cell, Open::Starts)? {
-            items.push(Item::Stated(function, access));
+        if let Some(access) = cell_access(check, node, cell, Open::Starts)? {
+            items.push(access);
         }
     }
     Ok(items)

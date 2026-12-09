@@ -25,7 +25,9 @@ use luminus_abstract_syntax::{FunctionWritten, Name, Node, Statement};
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::CheckAsked;
-use luminus_checker_state::checker::{Stop, Stopping, name as at_name, node as at_node};
+use luminus_checker_state::checker::{
+    Reading as _, Stop, Stopping, name as at_name, node as at_node,
+};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_tokens::call::checked::{checked, stand_at, unknown_type};
 use luminus_checker_tokens::view::HoldsTokens;
@@ -102,6 +104,26 @@ pub(super) fn declared(
         }
         TypeEnds::BeforeItsValue => unsettled.end(check)?,
     }
+    // The type of `main` is given the binders its body is entered under,
+    // however it is written: the rule of a declared type takes it written
+    // back with them in place of the type as walked (`root_module.rs`).
+    let entered = match check.checker.main_declared_type() == Some(node) {
+        true => crate::definitions::root_module::entered(check, node, |check| {
+            Ok(check.typing().main_fits(type_).refused_as_none()?.is_some())
+        })?,
+        false => Vec::new(),
+    };
+    if entered.is_empty() {
+        return Ok((typed, type_));
+    }
+    let typed = declared_driven(check, |check| {
+        Ok(check
+            .checker
+            .rules
+            .writing()
+            .written_entered(type_, &entered)?)
+    })?;
+    let type_ = check.typing().value(&typed)?;
     Ok((typed, type_))
 }
 

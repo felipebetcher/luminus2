@@ -1,0 +1,16 @@
+//~ BUILD
+// library.md, main: the tokens of the first thread are binders of `main`
+// after its `effects`. A declaration ahead states the type of `main`
+// however it writes it, here by the name of a function type, and that
+// type is given them as the function is, so the two are one type.
+(Event, Effects) = std.effects;
+(ThreadId, Mask, Bound) = std.invariant;
+masked = function (thread: ThreadId = _, mask: Mask(thread, .Top) = _) -> (mask) {
+    (mask = mask)
+};
+Entry = function (effects: Effects(.Nil)) -> (effects: Effects(_));
+main: Entry;
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_)) { //~ RULE library.md#main
+    masked();
+    (effects = effects)
+};

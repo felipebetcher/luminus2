@@ -600,7 +600,51 @@ pub fn quote_over_locals<'s>(
         unsited: false,
     };
     let depth = Quote::builder(check).depth();
-    let term = state.binders_after(check, type_, Binders::FunctionType, closed);
+    let term = state.binders_after(check, type_, Binders::FunctionType, closed, &[]);
+    if term.is_err() {
+        Quote::builder(check).abandon(depth);
+    }
+    term
+}
+
+/// Writes a function type in the scope as it is now, with a binder of
+/// no name after its first for each of `entered`, in order, a type of
+/// the scope: the type of `main` with the binders its body is entered
+/// under (`main_type.rs`), where the type is a value and not a function
+/// type written in place. O(the types and the function type as terms).
+///
+/// # Errors
+///
+/// What writing the type refuses: an unknown not solved.
+pub fn quote_entered<'s>(
+    check: &mut Typing<'_, 's>,
+    type_: Value,
+    entered: &[Value],
+) -> Result<Term, Escape> {
+    let mut state = Quote {
+        target: Target::Here,
+        hidden: Vec::new(),
+        read: None,
+        bound: Vec::new(),
+        naming: 0,
+        named: Vec::new(),
+        abstracted: None,
+        occurred: false,
+        defines: false,
+        in_place: false,
+        escaped: Set::default(),
+        through: Map::default(),
+        unfolding: 0,
+        restricts: Restricts::Deeper,
+        settled: false,
+        lifted: None,
+        running: 0,
+        unsited: false,
+    };
+    // A type given by a name is read at the function type it is.
+    let type_ = check.converting().settled_head(type_)?.value();
+    let depth = Quote::builder(check).depth();
+    let term = state.binders_after(check, type_, Binders::FunctionType, &[], entered);
     if term.is_err() {
         Quote::builder(check).abandon(depth);
     }
@@ -976,22 +1020,26 @@ impl Quote {
         value: Value,
         of: Binders,
     ) -> Result<Term, Escape> {
-        self.binders_after(check, value, of, &[])
+        self.binders_after(check, value, of, &[], &[])
     }
 
     /// The binders of a value, after a binder for each local of `closed`,
     /// whose type is the local's written over the binders before it:
-    /// the value written over those locals (`quote_over_locals`).
+    /// the value written over those locals (`quote_over_locals`); and
+    /// after its first, a binder of no name of each type of `entered`
+    /// (`quote_entered`).
     fn binders_after<'s>(
         &mut self,
         check: &mut Typing<'_, 's>,
         value: Value,
         of: Binders,
         closed: &[ClosedBinder],
+        entered: &[Value],
     ) -> Result<Term, Escape> {
         let mut telescope = check.open(value)?;
         let bound = self.bound.len();
-        let mut binders = Vec::with_capacity(closed.len() + telescope.count() as usize);
+        let mut binders =
+            Vec::with_capacity(closed.len() + entered.len() + telescope.count() as usize);
         for closed in closed {
             let type_ = check.local_type(closed.local);
             let type_ = self.value(check, type_)?;
@@ -1009,7 +1057,10 @@ impl Quote {
                 },
             ));
         }
-        for _ in 0..telescope.count() {
+        for position in 0..telescope.count() {
+            if position == 1 {
+                self.entered(check, entered, &mut binders)?;
+            }
             let shape = check.binder_shape(&telescope)?;
             let type_ = check.converting().parameter(&telescope)?;
             let type_ = self.value(check, type_)?;
@@ -1033,6 +1084,9 @@ impl Quote {
                     default,
                 },
             ));
+        }
+        if telescope.count() < 2 {
+            self.entered(check, entered, &mut binders)?;
         }
         let inside = match of {
             Binders::FunctionType => {
@@ -1062,6 +1116,31 @@ impl Quote {
             (Binders::Function, Some(body)) => builder.function(kind, &binders, body),
             _ => builder.tuple_type(&binders).term(),
         })
+    }
+
+    /// A binder of no name of each type of `entered`, after those of
+    /// `binders`: nothing names them (`quote_entered`).
+    fn entered<'s>(
+        &mut self,
+        check: &mut Typing<'_, 's>,
+        entered: &[Value],
+        binders: &mut Vec<(luminus_terms::Variable, Binder)>,
+    ) -> Result<(), Escape> {
+        for &type_ in entered {
+            let type_ = self.value(check, type_)?;
+            let variable = Self::builder(check).bind();
+            binders.push((
+                variable,
+                Binder {
+                    type_,
+                    name: None,
+                    mark: None,
+                    constant: false,
+                    default: Default::Written,
+                },
+            ));
+        }
+        Ok(())
     }
 
     /// The function of a binder for each of `variables` whose body is the

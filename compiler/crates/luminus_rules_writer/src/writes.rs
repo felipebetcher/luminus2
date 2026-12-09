@@ -49,8 +49,8 @@ use luminus_rules_typing::in_attempt::InAttempt;
 use luminus_rules_typing::kernel::scope::Sequence;
 use luminus_rules_typing::layer::commit_if_ok;
 use luminus_rules_typing::quote::{
-    ClosedBinder, Escape, LiftedProofs, Renaming, Target, quote, quote_closed, quote_over_locals,
-    quote_renamed, quote_within,
+    ClosedBinder, Escape, LiftedProofs, Renaming, Target, quote, quote_closed, quote_entered,
+    quote_over_locals, quote_renamed, quote_within,
 };
 use luminus_rules_typing::termination::bodies::AwaitedSignature;
 use luminus_rules_typing::typed::{Expected, Typed};
@@ -748,6 +748,21 @@ impl<'s> Writing<'_, 's> {
     ) -> Result<Typed, Refusal> {
         let term = quote_over_locals(&mut self.typing(), type_, closed).map_err(Refusal::from)?;
         self.written_read_back(term, ReadAs::Signature(signature))
+    }
+
+    /// A function type written back with a binder of no name after its
+    /// first for each type of `entered`, and typed by the rules over the
+    /// term written, as `written_typed` is: the type of `main` a
+    /// statement declares, with the binders its body is entered under
+    /// (`quote_entered`). O(the term written).
+    ///
+    /// # Errors
+    ///
+    /// `Stuck` where the type holds an unknown not solved, and what the
+    /// rules refuse of the term written.
+    pub fn written_entered(&mut self, type_: Value, entered: &[Value]) -> Result<Typed, Refusal> {
+        let term = quote_entered(&mut self.typing(), type_, entered).map_err(Refusal::from)?;
+        self.written_read_back(term, ReadAs::Inferred)
     }
 
     /// The rule of a part given where the rules infer, as the function of

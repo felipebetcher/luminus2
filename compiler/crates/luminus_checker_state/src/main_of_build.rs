@@ -4,8 +4,8 @@
 //! checker that treats `main` apart, its type, a mention of it, the
 //! binders its body is entered under and what it leaves, reads it here
 //! (`luminus_checker`, `root_module.rs`), so it is decided once. A
-//! declaration ahead, `main: T;`, states the type of `main`
-//! (`main_declared_ahead`).
+//! type the statement declares, `main: T;` or `main: T = ...`, states
+//! the type of `main` (`main_declared_type`).
 //!
 //! Time: O(1), a comparison of the name.
 
@@ -79,17 +79,22 @@ impl<C> Checker<'_, C> {
             .then_some(MainOfBuild { name, value })
     }
 
-    /// The type of `main` of a build that the statement in work declares
-    /// ahead, `main: T;`, where it declares it: the type of `main`, which
-    /// is given the binders its body is entered under as the type its
-    /// function writes is. O(1).
+    /// The type the statement in work declares for `main` of a build,
+    /// where it declares one: ahead, `main: T;`, or before its value,
+    /// `main: T = ...`. It is the type of `main`, which is given the
+    /// binders its body is entered under. O(1).
     #[must_use]
-    pub fn main_declared_ahead(&self) -> Option<Node> {
+    pub fn main_declared_type(&self) -> Option<Node> {
         let statement = self.here.statement();
         let (name, declared_type) = match statement.statement(statement.root()).declaring() {
             Some(Declaring::Declaration {
                 name,
                 declared_type,
+            }) => (name, declared_type),
+            Some(Declaring::Definition {
+                name,
+                declared_type: Some(declared_type),
+                ..
             }) => (name, declared_type),
             Some(Declaring::Definition { .. } | Declaring::External { .. }) | None => return None,
         };

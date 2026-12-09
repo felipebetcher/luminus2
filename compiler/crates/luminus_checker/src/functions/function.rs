@@ -39,7 +39,9 @@ use luminus_abstract_syntax::{Children, FunctionWritten, Node, Pattern};
 use luminus_checker_asking::function_drivers::{Item, argument_holes, driven, of_signature};
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_report::blame::{blame, text};
-use luminus_checker_state::checker::{Reading as _, Refused, Stop, Stopping, node as at_node};
+use luminus_checker_state::checker::{
+    Reading as _, Refused, Stop, Stopping, Tried, node as at_node,
+};
 use luminus_checker_state::waited::{AnswerOrWait, Waited};
 use luminus_checker_tokens::call::checked::stand_at;
 use luminus_checker_tokens::view::HoldsTokens;
@@ -365,12 +367,23 @@ fn signature_walked(
     let mut binders = of_signature(&check.checker, &binders);
     // The body of `main` of one of its types is entered under what the
     // first thread holds (`root_module.rs`).
-    let written = binders.clone();
-    binders.extend(crate::definitions::root_module::entered(
-        check,
-        node,
-        |check| written_signature(check, stated, None, &written, (node, result)),
-    )?);
+    if crate::definitions::root_module::is_main_function(check, node) {
+        let written = binders.clone();
+        let entered = crate::definitions::root_module::entered(check, node, |check| {
+            // A `main` of none of the three types is entered under
+            // nothing: its signature as written is read apart and given
+            // up, and the rules say whether it is one of them.
+            let fits = luminus_checker_state::checker::attempt(check, |check| {
+                let typed = written_signature(check, stated, None, &written, (node, result))?;
+                let type_ = check.typing().value(&typed)?;
+                check.typing().given_up(typed);
+                let fits = check.typing().main_fits(type_).refused_as_none()?.is_some();
+                Ok(Tried::<(), bool>::GivenUp(fits))
+            })?;
+            Ok(matches!(fits, Tried::GivenUp(true)))
+        })?;
+        binders.extend(entered.into_iter().map(|type_| Item::Stated(node, type_)));
+    }
     let signature = written_signature(check, stated, awaited, &binders, (node, result))?;
     Ok((signature, binders))
 }
