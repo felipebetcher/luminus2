@@ -50,6 +50,11 @@ pub struct TokensKept<'s> {
     /// The tokens requests that wait will take, in the order claimed
     /// (`waiting.rs`).
     claims: Vec<Claim>,
+    /// The placeholders of the walks taken up and in work, the outermost
+    /// first: the claim of a walk holds outside it, never inside
+    /// (`waiting.rs`, `walked`). Put back on every path out by the one
+    /// function that sets it, so an attempt has nothing of it to mark.
+    walks_in_work: Vec<Unknown>,
     /// The parts in work of the search for tokens around the walk
     /// (`luminus_checker_state`, `context.rs`).
     pub(crate) frames: Context<'s, TokenFrame<'s>>,
@@ -172,6 +177,7 @@ impl<'s> TokensKept<'s> {
             logs: Logs::default(),
             kept: Vec::new(),
             claims: Vec::new(),
+            walks_in_work: Vec::new(),
             frames: Context::default(),
             search_above,
         }
@@ -293,6 +299,17 @@ impl<'s> TokensKept<'s> {
         &self.claims
     }
 
+    /// Whether the walk that fills `placeholder` is taken up and in work.
+    pub(crate) fn in_its_walk(&self, placeholder: Unknown) -> bool {
+        self.walks_in_work.contains(&placeholder)
+    }
+
+    /// The walks taken up and in work, to push and pop (`waiting.rs`,
+    /// `walked`).
+    pub(crate) fn walks_in_work(&mut self) -> &mut Vec<Unknown> {
+        &mut self.walks_in_work
+    }
+
     /// Keeps a step that waits; its index. O(1).
     pub(crate) fn keep_step(&mut self, postponed: Postponed<TokensStep>) -> u32 {
         self.kept.push(Some(postponed));
@@ -354,6 +371,8 @@ impl<'s> Part for TokensKept<'s> {
             kept,
             claims,
             frames,
+            // Put back by the one function that sets it.
+            walks_in_work: _,
             // Set where the part is made, and never changed.
             search_above: _,
         } = self;

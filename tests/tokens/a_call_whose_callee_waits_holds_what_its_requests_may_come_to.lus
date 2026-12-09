@@ -1,0 +1,44 @@
+// A call whose callee's type is not known yet holds whatever its requests
+// may come to: a later request presses it, and waits where the type is
+// still not fixed, so the requests at one token are answered in the order
+// they are written (tokens.md, A request that waits). `g`'s type is fixed
+// by `seen`, after the request of `take` is written.
+//~ RULE tokens.md#the-search-for-tokens/a-request-that-waits
+external F: function (n: Natural) -> free Type;
+external Tok: function (T: Type) -> tracked Type;
+Tag = type (n: Natural) { Make };
+Runner = tracked function (t: Tok(F(1)) = _) -> Unit;
+Pick = function (n: Natural) -> Type { match n { .Zero { Unit } .Successor(p) { Runner } } };
+external make: function (n: Natural) -> (f: Pick(n), tag: Tag(n));
+external seen: function (n: Natural, tag: Tag(n));
+external take: tracked function (n: Natural = _, t: Tok(F(n)) = _) -> Unit;
+external tick: tracked function () -> Unit;
+
+// `g()` takes `a`, written first, and `take()` then finds `b` alone.
+in_order = tracked function (a: Tok(F(1)), b: Tok(F(2))) -> (x: u8) {
+    (f = g, tag = t) = make(n = _);
+    g();
+    take();
+    seen(n = 1, tag = t);
+    (x = 0)
+};
+
+// `g()` takes `a`, and `take` finds none.
+only = tracked function (a: Tok(F(1))) -> (x: u8) {
+    (f = g, tag = t) = make(n = _);
+    g();
+    take(n = 1); //~ ERROR LUS4018
+    seen(n = 1, tag = t);
+    (x = 0)
+};
+
+// A statement written after the call and before its type is fixed raises
+// what it raises in its own statement: the call, taken up, stands where
+// it was written.
+between = tracked function (a: Tok(F(1))) -> (x: u8) {
+    (f = g, tag = t) = make(n = _);
+    g();
+    tick();
+    seen(n = 1, tag = t);
+    (x = 0)
+};

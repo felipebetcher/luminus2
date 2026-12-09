@@ -39,9 +39,13 @@
 //! what the answer read, which stands where it comes to be placed; where
 //! it comes to be placed nowhere, it holds nothing counted, and the
 //! answer is read at its point as if the part were empty. The replay
-//! reads the slot asked when it gets there, counting only the uses logged
-//! by that stamp, and says a difference as a fault of the compiler
-//! (`replay.rs`, `certify`). Whether an event stands on the path is not
+//! reads the slot asked when it gets there, counting the uses that stand
+//! before the point in the order the finished statement places its parts,
+//! whatever was walked first: a part walked later is placed at its mark.
+//! An answer that read a part walked apart and placed after its point
+//! counts too what that part held at the stamp. A difference is a fault
+//! of the compiler (`replay.rs`, `certify`), so a kept answer cannot
+//! depend on the order of the work. Whether an event stands on the path is not
 //! kept: it chooses which paths the walk tries, and says nothing the
 //! replay reads. An answer stands while the event it was given after
 //! does: a checkpoint taken back cuts the log, and the answers past the

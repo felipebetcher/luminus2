@@ -280,12 +280,22 @@ pub(crate) fn postpone<'s>(
         | Step::Jump { .. }
         | Step::End { .. } => None,
     };
+    let call = matches!(step, Step::Call { .. });
     let (typed, postponed) = luminus_checker_tokens::waits::waiting::postponed(
         &mut check.tokens(),
         (step, in_front),
         type_,
         at,
     )?;
+    // A call whose callee's type waits holds whatever its requests may
+    // come to, until it is walked.
+    if call {
+        luminus_checker_tokens::waits::waiting::claim_of_a_call(
+            &mut check.tokens(),
+            &postponed,
+            on,
+        );
+    }
     let place = check.checker.here.place(at);
     let index = check.kept.keep_walk(postponed);
     luminus_checker_state::checker::unknowns(&mut check.checker)
@@ -459,21 +469,28 @@ fn take_up_alone<'s>(check: &mut Walking<'s>, kept: u32, chosen: Option<Choice>)
     let mut term_given = None;
     let resumed = luminus_checker_state::checker::where_entry_stands(check, there, |check| {
         let stands_at = walk.later.stands_at();
-        luminus_rules::Typing::resumed(check, walk.later, walk.step, |check, step| {
-            // Moves, and the tokens a call of a loop is given, are found
-            // where their request stood: the search reads the path to
-            // there, not to where the body of the loop ended.
-            let where_requested = matches!(
-                step,
-                Taken::Tokens(TokensStep::Moves(_))
-                    | Taken::Walk(Step::Turn { .. } | Step::Jump { .. })
-            );
-            let take_up = |check: &mut Walking<'s>| {
-                in_its_place(check, (step, chosen), place, &mut term_given)
-                    .map(|typed| check.typing().taken_up(typed))
-            };
-            let standing = luminus_checker_state::path_index::StandingAt(stands_at);
-            luminus_structures::setting::with(check, where_requested.then_some(standing), take_up)
+        let placeholder = walk.placeholder;
+        luminus_checker_tokens::waits::waiting::walked(check, placeholder, |check| {
+            luminus_rules::Typing::resumed(check, walk.later, walk.step, |check, step| {
+                // Moves, and the tokens a call of a loop is given, are found
+                // where their request stood: the search reads the path to
+                // there, not to where the body of the loop ended.
+                let where_requested = matches!(
+                    step,
+                    Taken::Tokens(TokensStep::Moves(_))
+                        | Taken::Walk(Step::Turn { .. } | Step::Jump { .. })
+                );
+                let take_up = |check: &mut Walking<'s>| {
+                    in_its_place(check, (step, chosen), place, &mut term_given)
+                        .map(|typed| check.typing().taken_up(typed))
+                };
+                let standing = luminus_checker_state::path_index::StandingAt(stands_at);
+                luminus_structures::setting::with(
+                    check,
+                    where_requested.then_some(standing),
+                    take_up,
+                )
+            })
         })
     });
     let (outcome, gave) = match resumed.and_then(|resumed| resumed) {

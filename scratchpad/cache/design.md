@@ -242,7 +242,7 @@ grain.
      the rest;
    - the old compiler measured that keeping holes cost more than
      deciding them;
-   - B2, B9, F6 and G3 make an answer finer than a whole check follow
+   - B2, B9 and G3 make an answer finer than a whole check follow
      the order of the work.
 
    Repeats inside one run are a memo of the process, not of the store.
@@ -274,7 +274,7 @@ The 14 modules that every run loads (the modules of roles, and
 edit of any of them redoes 62% to 100%.
 
 Why not finer than a block: the repeats are cheap, and a finer answer
-follows the order of the work (B2, B9, F6, G3, below). Why not only
+follows the order of the work (B2, B9, G3, below). Why not only
 modules: the cost would follow the module around an edit, not the
 edit. Move 3 is worth building if library work keeps the edit-check
 loop on modules of the base.
@@ -605,7 +605,7 @@ It is not, by E1 and E2. That is the second reason nothing finer is
 proposed. Once E1 is fixed, the tuning can leave the key, but the runs
 that compare tunings still read no store.
 
-**B2, B9, F6, G3.**
+**B2, B9, G3.**
 
 - **What a kept answer may read:** its key alone. That is the text of
   its module or block, what that reaches (frozen, by identity), the
@@ -617,11 +617,10 @@ that compare tunings still read no store.
     depends on what filled it;
   - an address, a thread, a time.
 
-All four entries are orders inside one check:
+All three entries are orders inside one check:
 
 - B2: when `S` is solved;
 - B9: a term with two values, by when it was evaluated;
-- F6: the order of the path index;
 - G3: 50 readers that may say "no" of an unknown.
 
 A whole check runs them in the one order it always runs, so a record of

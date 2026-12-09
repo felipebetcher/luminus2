@@ -1128,8 +1128,9 @@ pub(crate) struct Engine {
     /// placed after their point (`Answer::walked_apart`).
     // tidy(table): no answer: the records one replay of a log read to their end
     read: Set<u32>,
+    /// Each with the record of its point.
     // tidy(table): no answer: the answers that wait for a part walked apart to be read, by the part
-    walked_apart: Map<u32, Vec<Answer>>,
+    walked_apart: Map<u32, Vec<(u32, Answer)>>,
 }
 
 impl Engine {
@@ -1292,7 +1293,7 @@ impl<'s> Counting<'_, 's> {
                 }
                 engine.read.insert(engine.record);
                 if let Some(answers) = engine.walked_apart.remove(&engine.record) {
-                    self.count.certify(&engine.replay, answers);
+                    self.count.certify_walked_apart(&engine.replay, answers);
                 }
                 match engine.returns.pop() {
                     Some((record, last, owed)) => {
@@ -1301,12 +1302,12 @@ impl<'s> Counting<'_, 's> {
                     None => {
                         // A part walked apart that no record read: its
                         // answers are read where the member ends.
-                        let left: Vec<Answer> = engine
+                        let left: Vec<(u32, Answer)> = engine
                             .walked_apart
                             .drain()
                             .flat_map(|(_, answers)| answers)
                             .collect();
-                        self.count.certify(&engine.replay, left);
+                        self.count.certify_walked_apart(&engine.replay, left);
                         break;
                     }
                 }
@@ -1335,7 +1336,7 @@ impl<'s> Counting<'_, 's> {
             if let Event::Part { record, erased } = events[index] {
                 if !engine.owed_only {
                     let answers = self.count.answers_at(Point::Marked(at));
-                    self.count.certify(&engine.replay, answers);
+                    self.count.certify(&engine.replay, engine.record, answers);
                 }
                 engine.returns.push((engine.record, at, engine.owed_only));
                 engine.record = record;
@@ -2183,65 +2184,73 @@ impl CountKept {
         });
         for answer in waiting {
             if let Some(part) = answer.walked_apart {
-                engine.walked_apart.entry(part).or_default().push(answer);
+                engine
+                    .walked_apart
+                    .entry(part)
+                    .or_default()
+                    .push((record, answer));
             }
         }
-        self.certify(&engine.replay, now);
+        self.certify(&engine.replay, record, now);
     }
 
-    /// Checks the answers the search's driver gave, at their point: at a
-    /// `Part` that marks a part walked later, before what it places, or
-    /// where the record being written stood (`Point`). The slot asked is
-    /// read as the count of uses holds it there, of the uses logged when
-    /// the answer was asked. Where the two differ, the search and the
+    /// Checks the answers the search's driver gave, at their point in
+    /// `record`: at a `Part` that marks a part walked later, before what
+    /// it places, or where the record being written stood (`Point`). The
+    /// slot asked is read as the count of uses holds it there, of the uses
+    /// that stand before the point in the finished statement
+    /// (`stood_when_asked`). Where the two differ, the search and the
     /// count parted: a fault of the compiler, said where it begins.
     /// O(the answers, each as `Uses::spent_by`).
-    fn certify(&mut self, replay: &Replay, answers: Vec<Answer>) {
+    fn certify(&mut self, replay: &Replay, record: u32, answers: Vec<Answer>) {
         for answer in answers {
-            let stamps = self.stamps();
-            let logged = |event: u32| {
-                stamps
-                    .get(event as usize)
-                    .is_none_or(|&stamp| stamp <= answer.stamp)
-            };
-            let (uses, paths) = (&replay.uses, &replay.paths);
-            // What the count reads of what was asked, at its point.
-            let read = match answer.asked {
-                Asked::Spent { whole, before, .. } => {
-                    // A local the replay has not bound yet is bound after
-                    // the point: every use on the path to it stands before.
-                    let before = before.and_then(|before| uses.born(paths, before));
-                    Asked::Spent {
-                        whole,
-                        before: None,
-                        spent: uses.spent_by(
-                            paths,
-                            (answer.local, &answer.path),
-                            (whole, before),
-                            logged,
-                        ),
-                    }
-                }
-                Asked::Bound(_) => Asked::Bound(paths.of_local.contains_key(&answer.local)),
-            };
-            let used = answer.asked;
-            if !used.agrees(read) {
-                let spent_of = |asked: Asked| match asked {
-                    Asked::Spent { spent, .. } => spent,
-                    Asked::Bound(_) => None,
-                };
-                let (spent, found) = (spent_of(used), spent_of(read));
-                self.faults_mut().push(crate::faults::Fault {
-                    kind: FaultKind::PathsParted,
-                    local: Some(answer.local),
-                    path: answer.path,
-                    place: spent.or(found).unwrap_or(replay.blamed),
-                    other: found.or(spent),
-                    stuck: None,
-                    type_: None,
-                    found: None,
-                });
+            let stamp = answer.stamp;
+            let stood = |event: u32| self.stood_when_asked(event, (record, stamp));
+            if let Some(fault) = parted(replay, answer, stood) {
+                self.faults_mut().push(fault);
             }
+        }
+    }
+
+    /// Whether a use the replay read by an answer's point, in `record`,
+    /// stands before it in the finished statement, the answer asked at
+    /// `stamp`. The replay reads through the parts the record places
+    /// before its first event logged after the answer: a part walked
+    /// later whose mark the record held when the answer was asked stands
+    /// at that mark, and all it comes to hold, whatever was walked first,
+    /// stands before the point; of a part placed after the answer, which
+    /// the path read through, the uses logged by then. O(the parts the use
+    /// is nested in).
+    fn stood_when_asked(&self, event: u32, (record, stamp): (u32, u32)) -> bool {
+        let (stamps, owner) = (self.stamps(), self.owner());
+        let logged = |event: u32| {
+            stamps
+                .get(event as usize)
+                .is_none_or(|&logged| logged <= stamp)
+        };
+        if logged(event) {
+            return true;
+        }
+        let mut inside = owner.get(event as usize).copied();
+        while let Some(part) = inside.filter(|&part| part != record) {
+            let Some(mark) = self.placed_at(part) else {
+                return false;
+            };
+            match owner.get(mark as usize).copied() {
+                Some(around) if around == record => return logged(mark),
+                around => inside = around,
+            }
+        }
+        false
+    }
+
+    /// As `certify`, the answers that read a part walked apart and placed
+    /// after their point, once that part is read, each with the record of
+    /// its point (`Answer::walked_apart`). O(the answers, each as
+    /// `Uses::spent_by`).
+    fn certify_walked_apart(&mut self, replay: &Replay, answers: Vec<(u32, Answer)>) {
+        for (record, answer) in answers {
+            self.certify(replay, record, vec![answer]);
         }
     }
 
@@ -2319,4 +2328,48 @@ impl<'s> ReplayForRules<'s> for Counting<'_, 's> {
             outcome => outcome.map(|()| faults),
         }
     }
+}
+
+/// The fault where the search's driver and the count part on one answer
+/// (`CountKept::certify`): the slot asked read of the uses `stood` takes
+/// by their event. O(as `Uses::spent_by`).
+fn parted(
+    replay: &Replay,
+    answer: Answer,
+    stood: impl Fn(u32) -> bool,
+) -> Option<crate::faults::Fault> {
+    let (uses, paths) = (&replay.uses, &replay.paths);
+    // What the count reads of what was asked, at its point.
+    let read = match answer.asked {
+        Asked::Spent { whole, before, .. } => {
+            // A local the replay has not bound yet is bound after
+            // the point: every use on the path to it stands before.
+            let before = before.and_then(|before| uses.born(paths, before));
+            Asked::Spent {
+                whole,
+                before: None,
+                spent: uses.spent_by(paths, (answer.local, &answer.path), (whole, before), stood),
+            }
+        }
+        Asked::Bound(_) => Asked::Bound(paths.of_local.contains_key(&answer.local)),
+    };
+    let used = answer.asked;
+    if !used.agrees(read) {
+        let spent_of = |asked: Asked| match asked {
+            Asked::Spent { spent, .. } => spent,
+            Asked::Bound(_) => None,
+        };
+        let (spent, found) = (spent_of(used), spent_of(read));
+        return Some(crate::faults::Fault {
+            kind: FaultKind::PathsParted,
+            local: Some(answer.local),
+            path: answer.path,
+            place: spent.or(found).unwrap_or(replay.blamed),
+            other: found.or(spent),
+            stuck: None,
+            type_: None,
+            found: None,
+        });
+    }
+    None
 }

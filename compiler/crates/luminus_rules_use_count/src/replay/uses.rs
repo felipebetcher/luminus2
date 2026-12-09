@@ -513,9 +513,9 @@ impl Uses {
     }
 
     /// Where the slot of a local at a path, a whole above it or a part
-    /// below it, is filled on the path to here by a use `logged` says
-    /// was logged when an answer was asked: the replay's reading of what
-    /// the search's driver answered here (`paths/questions.rs`, `Answer`).
+    /// below it, is filled on the path to here by a use `stood` takes by
+    /// its event: the replay's reading of what the search's
+    /// driver answered here (`paths/questions.rs`, `Answer`).
     /// O(the nodes above and under it).
     // tidy(ends): the slots of a local, a tree, as in `earliest_use`
     pub(super) fn spent_by(
@@ -523,12 +523,12 @@ impl Uses {
         paths: &Paths,
         (local, path): (Local, &[u32]),
         (whole, before): (bool, Option<u32>),
-        logged: impl Fn(u32) -> bool,
+        stood: impl Fn(u32) -> bool,
     ) -> Option<Spot> {
         let filled = |node: Slot| {
             let entry = &self.nodes[node];
             entry.used.filter(|_| {
-                logged(entry.used_event) && before.is_none_or(|tick| entry.used_at < tick)
+                stood(entry.used_event) && before.is_none_or(|tick| entry.used_at < tick)
             })
         };
         let binder = *paths.of_local.get(&local)?;

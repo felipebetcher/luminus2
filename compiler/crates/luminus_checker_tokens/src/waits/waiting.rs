@@ -260,7 +260,7 @@ fn kept_and_claimed(
     let kept = keep_moves(check, (statement, first), moves, on, at)?;
     check.tokens.claim(Claim {
         token,
-        type_: claimed_type,
+        type_: Some(claimed_type),
         at: kept.mark,
         until: kept.until,
         on,
@@ -344,7 +344,7 @@ pub(crate) fn deferred_here(
     keep(check, postponed, on, at);
     check.tokens.claim(Claim {
         token: Some(held.clone()),
-        type_: held.type_,
+        type_: Some(held.type_),
         at: mark,
         until,
         on,
@@ -639,13 +639,14 @@ fn tuple_type_of(check: &mut Tokens<'_, '_>, types: &[Value]) -> Stopping<Expect
 }
 
 /// The claims that hold where the search stands: open, their mark on the
-/// path.
+/// path, and not of a walk in work around the search (`walked`).
 fn holding(check: &mut Tokens<'_, '_>) -> Vec<Claim> {
     let claims = check.tokens.claims().to_vec();
     claims
         .into_iter()
         .filter(|claim| {
-            !check.checker.rules.entry_given_up(claim.until)
+            !check.tokens.in_its_walk(claim.until)
+                && !check.checker.rules.entry_given_up(claim.until)
                 && check.checker.rules.writer().solution(claim.until).is_none()
                 && claim.at.is_none_or(|at| {
                     luminus_checker_state::path_index::on_the_path(check.checker, at)
@@ -751,21 +752,19 @@ pub fn claim_holds_in(check: &mut Tokens<'_, '_>, local: Local, path: &[u32]) ->
 /// The claim a request waits on: the latest that holds here on what may
 /// be a token of its former, at an address not proved apart from the one
 /// asked; with the token claimed, where one is. A claim whose type has no
-/// head yet may come to any former.
+/// head yet may come to any former, and so may the claim of a call whose
+/// callee's type is not known (`claim_of_a_call`).
 pub(crate) fn blocking(
     check: &mut Tokens<'_, '_>,
     node: Node,
     asked: &Asked,
 ) -> Stopping<Option<(Unknown, Option<Held>)>> {
     for claim in holding(check).into_iter().rev() {
-        let Some(theirs) = read(&mut check.asking(), claim.type_)? else {
-            if check
-                .checker
-                .rules
-                .converting()
-                .waits_on(claim.type_)?
-                .is_some()
-            {
+        let Some(type_) = claim.type_ else {
+            return Ok(Some((claim.until, claim.token)));
+        };
+        let Some(theirs) = read(&mut check.asking(), type_)? else {
+            if check.checker.rules.converting().waits_on(type_)?.is_some() {
                 return Ok(Some((claim.until, claim.token)));
             }
             continue;
@@ -861,7 +860,7 @@ pub(crate) fn claimed_by_type(
     }
     check.tokens.claim(Claim {
         token: None,
-        type_,
+        type_: Some(type_),
         at: later.stands_at(),
         until: request,
         on,
@@ -870,6 +869,42 @@ pub(crate) fn claimed_by_type(
         left_from: None,
     });
     Ok(())
+}
+
+/// A call whose callee's type is not known yet holds whatever its
+/// requests may come to (`language/tokens.md`, A request that waits): it
+/// claims from where it stands, its mark, until it is walked and gives
+/// the term its placeholder stands for. A later request on the path
+/// presses it, and waits on `on`, what the callee's type waits on, where
+/// that is still not fixed, and else on the call's walk; so the requests
+/// at one token are answered in the order they are written, whatever
+/// order the work takes them in. O(1).
+pub fn claim_of_a_call<S>(check: &mut Tokens<'_, '_>, postponed: &Postponed<S>, on: Unknown) {
+    check.tokens.claim(Claim {
+        token: None,
+        type_: None,
+        at: postponed.later.stands_at(),
+        until: postponed.placeholder,
+        on,
+        then: Vec::new(),
+        reserved: false,
+        left_from: None,
+    });
+}
+
+/// Takes up the walk that fills `placeholder`, the driver's `walk`: what
+/// it claimed holds outside it and not inside, where its own requests are
+/// asked. The one setter of the walks in work, put back on every path out.
+/// O(1) beside `walk`.
+pub fn walked<'s, L: crate::view::HoldsTokens<'s>, T>(
+    check: &mut L,
+    placeholder: Unknown,
+    walk: impl FnOnce(&mut L) -> T,
+) -> T {
+    check.tokens().tokens.walks_in_work().push(placeholder);
+    let answer = walk(check);
+    check.tokens().tokens.walks_in_work().pop();
+    answer
 }
 
 /// What a reading of what the path to here leaves, or of what a claim
@@ -1256,15 +1291,19 @@ struct MovesKept {
     mark: Option<u32>,
 }
 
-/// What a request that waits will take (`waiting.rs`): the token
-/// it chose, where it chose one, and the type of what it may take, which
-/// is that token's, or the request's own where its type waits; where its
-/// moves stand, the event of the mark of their part; and the unknown they
-/// fill, open while the claim holds.
+/// What a part walked later will take: of a request that waits
+/// (`waiting.rs`), the token it chose, where it chose one, and the type
+/// of what it may take, which is that token's, or the request's own where
+/// its type waits; of a call whose callee's type is not known yet, no
+/// type, whatever its requests may come to (`claim_of_a_call`). Where its
+/// moves or its walk stand, the event of the mark of their part; and the
+/// unknown they fill, open while the claim holds.
 #[derive(Clone)]
 pub(crate) struct Claim {
     token: Option<Held>,
-    type_: Value,
+    /// None for a call whose callee's type is not known: it may take
+    /// what any request may.
+    type_: Option<Value>,
     at: Option<u32>,
     until: Unknown,
     /// What the request waits on, whose solution takes it up.

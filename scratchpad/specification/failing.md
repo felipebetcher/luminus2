@@ -39,7 +39,6 @@ would touch, a guess from the reading, not a fix tried.
 | F2 | X: writers that announced the subject after the part | no program, before the fix or after | read | done | fixed at each writer | neither |
 | F3 | D: a call judged at its site that names a binder the goal opens | no program | read | unknown | needs a design | neither |
 | F5 | `merged` reads `natural_sum` as offered | no program | read | small | a run without the role grows unbounded first | neither |
-| F6 | A request written after a call whose callee waits | LUS4020 where the text accepts; LUS9003 where it says LUS4018 | read and probed: a step that waits claims nothing, so a later search reads none of its uses (`path_index.rs`) | `waiting.rs`, `steps.rs`, the replay's `certify` | designed in the entry | a cache: the order of the log |
 | G1 | The marks of an attempt still written by hand | no program fails | read and measured: the two copies restore nothing in the quick run | `luminus_structures`, `kept.rs`, the walks, `ends.rs` | designed in the entry: stacks of work as brackets, `ConversionKept` by `parts!`, `Judged` a closure | neither |
 | G2 | The layers of the rules after the ports | no program fails | read | unknown | needs a design | neither |
 | G3 | What an order of the work still reaches | no program fails | read: no program found; nothing refuses the next reader or the next order | the door `as_it_stands`, `Readings`, the walk of 4 forms | designed in the entry | a cache: an answer read "no" of an unknown |
@@ -516,100 +515,6 @@ ends = function (word: u32, k: Natural, sized: Sized(add(k, 2)), done: List(Even
     puts(text = "done");
 };
 ```
-
-### F6. A request written after a call whose callee waits
-
-A call whose callee's type waits on an unknown is a step that waits
-(`steps.rs`, `postpone`). It is taken up where it stands once the
-unknown is fixed, and its requests are searched at its mark
-(`path_index.rs`, `StandingAt`). It claims nothing until then: a claim
-is made by a request that waits (`waiting.rs`, `kept_and_claimed`), and
-this call has no request yet. So a later request reads none of the uses
-the call will make, and takes a token the call will take. When the call
-is taken up, the later use stands after its mark, and the call takes
-the token again. The text answers in the order written: "So the
-requests at one token are answered in the order they are written"
-(tokens.md, A request that waits). The answer follows the order of the
-work.
-
-```
-external F: function (n: Natural) -> free Type;
-external Tok: function (T: Type) -> tracked Type;
-Tag = type (n: Natural) { Make };
-Runner = tracked function (t: Tok(F(1)) = _) -> Unit;
-Pick = function (n: Natural) -> Type { match n { .Zero { Unit } .Successor(p) { Runner } } };
-external make: function (n: Natural) -> (f: Pick(n), tag: Tag(n));
-external seen: function (n: Natural, tag: Tag(n));
-external take: tracked function (n: Natural = _, t: Tok(F(n)) = _) -> Unit;
-in_order = tracked function (a: Tok(F(1)), b: Tok(F(2))) -> (x: u8) {
-    (f = g, tag = t) = make(n = _);
-    g();                    // takes `a` once `seen` fixes `?n`
-    take();                 // LUS4020 of `a` and `b`; `b` alone in the text
-    seen(n = 1, tag = t);
-    (x = 0)
-};
-only = tracked function (a: Tok(F(1))) -> (x: u8) {
-    (f = g, tag = t) = make(n = _);
-    g();                    // LUS9003, NewValueInsideExpression
-    take(n = 1);            // LUS4018 in the text, as with `n = 1` above
-    seen(n = 1, tag = t);
-    (x = 0)
-};
-```
-
-With `make(n = 1)` both say what the text says. `g()` alone, with no
-request after it, is accepted.
-
-**Why the replay does not catch it.** An answer of the index is checked
-at the stamp it was given at, counting the uses logged by then
-(`paths/questions.rs`, The certificate). That is the order of the work
-again: the call's uses were logged after the stamp. In `only` the
-double use reaches the rules, which refuse the term the call writes.
-
-**The structure.** A part walked later stands in the order of the text
-from its mark, so a mark is made only with a claim. `Later` is made by
-the function that claims for it, and a step that waits claims whatever
-its requests may come to, as a request whose type is not known does.
-The claim ends when the part is walked: `Later` is taken by value by the
-walk that ends it (`Check::later` and its walk), so a mark with no claim
-cannot be written. A later request that the claim could answer presses
-it, and waits where it still holds (`claims_wait`, `pressed`), as it does
-for a request today. The certificate is read in placement order: the
-replay counts the uses that stand before the answer's point in the
-finished statement, and a difference is the fault at the request that
-asked. Then a kept answer of the index cannot depend on what was walked
-first. The text now answers it (tokens.md, A request that waits).
-
-**Built, and stopped by the rules.** The claim of a call whose callee's
-type is not known, taken back as its walk is taken up, and the
-claim not held inside its own walk, give `in_order` its `b` alone. But
-the walk of the call taken up after a later statement fails, with no
-request at all:
-
-```
-external F: function (n: Natural) -> free Type;
-external Tok: function (T: Type) -> tracked Type;
-Tag = type (n: Natural) { Make };
-Runner = tracked function (t: Tok(F(1)) = _) -> Unit;
-Pick = function (n: Natural) -> Type { match n { .Zero { Unit } .Successor(p) { Runner } } };
-external make: function (n: Natural) -> (f: Pick(n), tag: Tag(n));
-external seen: function (n: Natural, tag: Tag(n));
-external tick: tracked function () -> Unit;
-v3 = tracked function (a: Tok(F(1))) -> (x: u8) {
-    (f = g, tag = t) = make(n = _);
-    g();
-    tick();
-    seen(n = 1, tag = t);
-    (x = 0)
-};
-```
-
-is LUS9003, `NewValueInsideExpression`, at `g();`. The walk taken up
-(`luminus_rules_typing`, `brackets.rs`, `resume_begins`) does not bring
-the count's number of new values back to its mark, so `names_its_value`
-(`luminus_rules_use_count`, `log/rules.rs`) compares the subject's
-number, 0, with the 1 that `tick();` raised. The claim is on the local
-branch `f6-wip` of the session that built it, not on `main`.
 
 ## Costs and budgets
 
