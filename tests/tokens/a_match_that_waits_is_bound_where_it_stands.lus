@@ -1,0 +1,119 @@
+// A `match` that uses a token is bound in front of its statement, in the
+// sequence the statement stands in (`language/syntax.md`, Blocks). Here
+// its walk waits on the index of the token's type, which the loop
+// decides once its body is walked: it is taken up after the walk went
+// past it, and it is bound where it stood, under the pattern that named
+// `p`, which its value reads.
+Is = tracked type (o: Option(u64)) {
+    Empty: Self(.None),
+    Held(p: ghost u64 = _): Self(.Some(value = p)),
+};
+
+// In a loop inside a loop, after a binding by a pattern.
+first = function (o: Option(u64), is: Is(o)) -> (value: u64, is: Is(o)) { //~ RULE syntax.md#blocks/a-call-that-is-no-term
+    outer: (value: u64, is: Is(o)) = loop outer_loop {
+        outer_loop.break({
+            given: (value: u64, is: Is(o)) = loop turn {
+                turn.break({
+                    .Some(value = p) = o else { .None { (value = 0, is) } };
+                    match is { .Held {
+                        (value = p, is = .Held(p = p))
+                    } }
+                })
+            };
+            given
+        })
+    };
+    outer
+};
+
+// In a branch of a `match` in a loop inside a loop.
+branch = function (o: Option(u64), is: Is(o)) -> (value: u64, is: Is(o)) { //~ RULE syntax.md#match/refinement
+    outer: (value: u64, is: Is(o)) = loop outer_loop {
+        outer_loop.break({
+            given: (value: u64, is: Is(o)) = loop turn {
+                turn.break(match o {
+                    .None { (value = 0, is) }
+                    .Some(value = p) {
+                        match is { .Held {
+                            (value = p, is = .Held(p = p))
+                        } }
+                    }
+                })
+            };
+            given
+        })
+    };
+    outer
+};
+
+// In three loops.
+three = function (o: Option(u64), is: Is(o)) -> (value: u64, is: Is(o)) {
+    outer: (value: u64, is: Is(o)) = loop outer_loop {
+        outer_loop.break({
+            middle: (value: u64, is: Is(o)) = loop middle_loop {
+                middle_loop.break({
+                    given: (value: u64, is: Is(o)) = loop turn {
+                        turn.break({
+                            .Some(value = p) = o else { .None { (value = 0, is) } };
+                            match is { .Held {
+                                (value = p, is = .Held(p = p))
+                            } }
+                        })
+                    };
+                    given
+                })
+            };
+            middle
+        })
+    };
+    outer
+};
+
+// In a block in place of the inner loop.
+block = function (o: Option(u64), is: Is(o)) -> (value: u64, is: Is(o)) {
+    outer: (value: u64, is: Is(o)) = loop outer_loop {
+        outer_loop.break({
+            given: (value: u64, is: Is(o)) = {
+                .Some(value = p) = o else { .None { (value = 0, is) } };
+                match is { .Held {
+                    (value = p, is = .Held(p = p))
+                } }
+            };
+            given
+        })
+    };
+    outer
+};
+
+// In a `match` in place of the inner loop.
+matched = function (o: Option(u64), is: Is(o)) -> (value: u64, is: Is(o)) {
+    outer: (value: u64, is: Is(o)) = loop outer_loop {
+        outer_loop.break(match o {
+            .None { (value = 0, is) }
+            .Some(value = p) {
+                match is { .Held {
+                    (value = p, is = .Held(p = p))
+                } }
+            }
+        })
+    };
+    outer
+};
+
+// The token taken apart by a binding in place of the `match`.
+bound = function (o: Option(u64), is: Is(o)) -> (value: u64, is: Is(o)) {
+    outer: (value: u64, is: Is(o)) = loop outer_loop {
+        outer_loop.break({
+            given: (value: u64, is: Is(o)) = loop turn {
+                turn.break({
+                    .Some(value = p) = o else { .None { (value = 0, is) } };
+                    .Held = is;
+                    (value = p, is = .Held(p = p))
+                })
+            };
+            given
+        })
+    };
+    outer
+};

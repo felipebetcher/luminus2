@@ -66,7 +66,8 @@ pub enum Wrong {
     ///   filled (`Check::fill_unknown`), a type given a function
     ///   (`Check::function_of`), a statement written in front
     ///   (`scope.rs`, `statement_term`), a statement reserved in front
-    ///   settled (`Check::settle_reserved`);
+    ///   settled (`Check::settle_reserved`), a binding set aside
+    ///   (`Check::decide_late`);
     /// - with the events of a walk apart not placed, to fill an unknown
     ///   (`Check::fill_unknown`);
     /// - taken elsewhere than where the replay placed it early, or given

@@ -345,7 +345,13 @@ pub(crate) fn settle(
         .rules
         .writing()
         .settle_reserved(reservation.reserved, (gave, term_given))?;
-    decided_late(&mut check.asking(), local)?;
+    // The binding stands in the sequence it was reserved in, under the
+    // refinement in force there, and not where the walk taken up left
+    // the writer: what is set aside of its value is set aside there.
+    let there = (unknown, luminus_checker_state::checker::Parts::Kept);
+    luminus_checker_state::checker::where_entry_stands(check, there, |check| {
+        decided_late(&mut check.asking(), local)
+    })??;
     check.tokens.reservation_closed(unknown);
     if !check.tokens.sequence_ended(reservation.serial) && verdict != Verdict::Term {
         check.tokens.held_late(reservation.serial, held);

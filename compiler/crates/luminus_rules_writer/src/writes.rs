@@ -1148,11 +1148,14 @@ impl<'s> Writing<'_, 's> {
     /// as a term until it is decided one: a value that runs a call that is
     /// no term has no term (`language/syntax.md`, Blocks), and a term
     /// written of it now would be owed it where its parts wait. None for
-    /// a binding that leans on nothing. O(1).
+    /// a binding that leans on nothing. O(the frames walked to the
+    /// binding's binder).
     ///
     /// # Errors
     ///
-    /// What evaluating the mention of the unknown refuses.
+    /// `Misplaced` where the writer does not stand where the binding
+    /// stands, its binder the innermost open; what evaluating the mention
+    /// of the unknown refuses.
     pub fn decide_late(&mut self, local: Local) -> Result<Option<Late>, Refusal> {
         let node = self.machine.region()[local];
         let Some(value) = node.value() else {
@@ -1161,9 +1164,12 @@ impl<'s> Writing<'_, 's> {
         let Some(members) = self.typing.take_leaned(local) else {
             return Ok(None);
         };
-        // The name, of the scope inside it, where the unknown stands.
-        let builder = &mut self.writer.builder;
-        let name = builder.at(builder.depth().innermost().expect("a binder is open"));
+        // The name, of the scope inside it, where the unknown stands: the
+        // writer stands where the binding stands, its binder the innermost.
+        let binder = self.writer.builder.depth().innermost();
+        let binder =
+            binder.filter(|binder| self.typing().local_level(local, None) == Some(*binder));
+        let name = self.writer.builder.at(binder.ok_or(Wrong::Misplaced)?);
         let (unknown, mention) = self.typing().unknown_here(node.type_())?;
         let environment = self.writer.environment_now();
         let read = self.working().evaluate(mention, environment)?;

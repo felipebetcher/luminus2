@@ -1,2 +1,8 @@
-FAILED tokens/a_token_refined_by_a_pattern_in_the_body.lus reduce-binding-pattern+through-loop
-FAILED tokens/a_token_refined_by_a_pattern_in_the_body.lus through-loop+reduce-binding-pattern
+FAILED tokens/a_match_that_waits_is_bound_where_it_stands.lus under-waiting-match+under-default
+FAILED tokens/a_match_that_waits_is_bound_where_it_stands.lus under-waiting-match+rows-behind-name
+FAILED tokens/a_match_that_waits_is_bound_where_it_stands.lus under-waiting-match+binding-with-else
+FAILED tokens/a_match_that_waits_is_bound_where_it_stands.lus under-default+under-waiting-match
+FAILED tokens/a_match_that_waits_is_bound_where_it_stands.lus under-default+binding-with-else
+FAILED tokens/a_match_that_waits_is_bound_where_it_stands.lus under-default+rows-behind-name
+FAILED tokens/a_match_that_waits_is_bound_where_it_stands.lus binding-with-else+under-default
+FAILED tokens/a_match_that_waits_is_bound_where_it_stands.lus binding-with-else+under-waiting-match
