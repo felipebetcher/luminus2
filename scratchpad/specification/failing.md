@@ -25,6 +25,7 @@ would touch, a guess from the reading, not a fix tried.
 | B25 | A `match` on a value in the program whose value is only tokens, a branch of which calls a function that runs | LUS4003 at the scrutinee | probed: the count reads the scrutinee as the tracked flow of the `match`'s value holds it, `Ghost`, and a call that runs in a branch then needs a tag (`runs.rs`, `taken`, `called`) | `luminus_rules_use_count`, `replay/runs.rs` and `subject_held` | needs reading | neither |
 | B26 | A loop bound at a declared type that names a written variable | LUS2001 at the loop: expected `(zero: Equal(count✝, 0))`, found `(zero: Equal(count, 0))` | probed: the declared type is read before the loop, `count` there the value bound before it, and the loop's value at its exit's | unknown | a reading of the text to settle first (in the entry) | `bench/` binds a loop's count through a typed tuple of its result |
 | B27 | A function that calls itself, a binder that runs left out with `= _`, and a token that names it | LUS9003 "a definition walked again with a fuel is refused where its first walk was not", twice, beside LUS2022 and LUS2008 | not read: the walk of the cycle with a fuel refuses what its first walk did not | unknown | needs reading | neither: the program is wrong, and only the fault is extra |
+| B28 | A ghost binder left out that nothing fixes, then a `match` on the call's value that the checker computes | LUS9003 "the hypotheses a decided goal used do not decide it alone" at the arm the value does not take | probed: with the binder given it passes | unknown | needs reading | neither |
 | B3 | R: a record opened into names before a loop that reads it whole | LUS4018, the same | read: `loops/handed.rs`, `handed_locals` | 2 files, about 100 lines | needs a design | neither |
 | B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | decided equality built (a call cast along a position its result reads); the search not: the type asked holds the content at the other count, and a cut piece's content escapes from the proof of the whole type | `address.rs`, `sliced.rs`, `proof_casts.rs` | needs a design of the search's cast (in the entry) | neither |
 | B9 | A turn that ticks a log of the program's own monoid, then `spend` | LUS2001, the same | read in part: `log_entries.rs`, `as_join` | 2 or 3 files, unknown | needs a design | a cache: one term, two values by when it was evaluated |
@@ -373,6 +374,30 @@ down = function (n: u64, at: Pointer(u64), seen: u64 = _, access: Access(at, .In
         .Yes { (got = 0) }
         .No { self(n = n - 1, at = at) }       // LUS2008, LUS9003
     }
+};
+```
+
+### B28. A ghost binder nothing fixes, and an arm a computed value does not take
+
+`bound` is left out and nothing fixes it. `n` is computed to 42, so the
+arm `.No` is one no value reaches. The compiler reports LUS9003 there,
+"the hypotheses a decided goal used do not decide it alone", where it
+should accept the program or say LUS2002 of `bound`. With `bound = 0`
+written, it passes; with `match n == 41`, the fault moves to `.Yes`.
+
+```
+(Effects, puts) = std.effects;
+
+same = function (x: u64, bound: ghost u64 = _) -> u64 {
+    x
+};
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
+    n = same(x = 42);
+    match n == 42 {
+        .Yes { puts(text = "42"); }
+        .No { puts(text = "wrong"); }          // LUS9003
+    };
 };
 ```
 
