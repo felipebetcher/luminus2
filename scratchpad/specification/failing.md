@@ -16,7 +16,7 @@ would touch, a guess from the reading, not a fix tried.
 
 | # | What | Today | Cause | Size | Difficulty | Matters for |
 |---|---|---|---|---|---|---|
-| B29 | A loop whose body takes no token, after a record opened into names that is read whole after the loop | LUS4001 twice, at the loop and at the record | read: the loop hands every token of the scope (`loops/handed.rs`, `handed_locals`), and one no path takes comes back with no name | `handed.rs`, the loop's meeting | needs a design | neither |
+| B29 | A loop whose body takes no token, after a record opened into names that is read whole after the loop | LUS4001 twice, at the loop and at the record | read: the loop hands every token of the scope (`loops/handed.rs`, `handed_locals`), and one no path takes comes back with no name | `handed.rs`, the loop's meeting | needs a design | 4 rewrites of `loops/a_record_opened_before_a_loop_that_reads_it_whole.lus` (`under-default`, `under-waiting-match`, `binding-with-else`, `through-loop`), held in no list |
 | B34 | A loop inside a loop that names it as the outer one is named, a token carried | LUS4018 at the inner loop, "no token in scope answers `Access(p, _(_))`" | probed: with another label it passes, and the name of the value bound does not matter; not read | unknown | needs reading | the rewrite `through-loop` of any program whose own loop is named `meeting_loop` |
 | B35 | An `else` branch that ends a block of the heap, in a function with no `Heap` | LUS9003 at the branch ("reads what is not known yet") where LUS4018 is due | not read: with the `Heap` taken and given back the function checks | unknown | not read | neither |
 | B37 | A read of a cell in an inner loop whose branch jumps to the outer loop, the accesses carried by both | LUS9003 at the read: "the search's reading of the path and the count's parted" | probed, not reduced: two smaller programs of the same shape check | unknown | not read | `bench/fannkuch.lus`, written with the jump after the inner loop |
@@ -32,6 +32,7 @@ would touch, a guess from the reading, not a fix tried.
 | E6 | Two halves of a block whose count computes to a number, cut by `slice` | LUS9002 at 65,536 nodes in `bench/jump.lus` written with halves: 566G, 5.5 GB | probed: `product(k, x)` of the closed count by an operand that waits is unfolded by its definition, `k` levels; the products, sums and orders unfolded grow about 12,000 a node | `luminus_values`, `numbers.rs` and the machine; the reading of a product by the arithmetic | needs a design: a product of a closed number by a value that waits read by its head, never unfolded | `bench/jump.lus`, written in four blocks around it |
 | F2 | X: writers that announced the subject after the part | no program, before the fix or after | read | done | fixed at each writer | neither |
 | F5 | `merged` reads `natural_sum` as offered | no program | read | small | a run without the role grows unbounded first | neither |
+| F7 | A meeting decided before its ends, all of which turn out refuted, gives no `Empty` | no program | by report | `decided_early.rs`, `decision.rs` | not read | neither |
 | G1 | The marks of an attempt still written by hand | no program fails | read and measured: the two copies restore nothing in the quick run | `luminus_structures`, `kept.rs`, the walks, `ends.rs` | designed in the entry: stacks of work as brackets, `ConversionKept` by `parts!`, `Judged` a closure | neither |
 | G2 | The layers of the rules after the ports | no program fails | read | unknown | needs a design | neither |
 | G3 | What an order of the work still reaches | no program fails | read: no program found; nothing refuses the next reader or the next order | the door `as_it_stands`, `Readings`, the walk of 4 forms | designed in the entry | a cache: an answer read "no" of an unknown |
@@ -597,6 +598,52 @@ size = 2 * count;
 (piece = next) = memory.slice(at = links_of, from = 0, count);
 (piece = next2) = memory.slice(at = links_of, from = count, count);
 ```
+
+## With no program
+
+Each was tried once and no program reaches it.
+
+- F2. The writers of a field and of a call (`checked.rs`,
+  `field_written`; `called.rs`, `call_written`) take the part as a
+  function, which they run after they announce the subject, as the
+  walk does and as `moved_through` did
+  (`tokens/moves_in_a_tracked_function.lus`). A writer of a field
+  that reads its field in the part's type is `field_found_written`.
+  The callers that still give a part written before are a member
+  (`names.rs`), a role mentioned before holes are fitted, the bytes of
+  a string (`literals.rs`) and a result bound in front
+  (`operation.rs`): none is a local held `ghost`. Tried, before the fix
+  and after, with the same answers: a call of a field of a record in a
+  tracked function, and `mutable p.a = 5` and `mutable n.inner.b = 7`
+  there, which read the other fields along the path (`records.rs`,
+  `read_along`). No program reaches the shape.
+- F5. `merged` (`addresses.rs`) takes `natural_sum` as offered: where the
+  run plays none, two offsets stay two steps, where the law of two offsets
+  needs the role. To say LUS1004 it needs a place, and it reads an
+  address with no node in hand: its 25 callers, through
+  `addresses::read` and `read_again`, are moves of `luminus_checker_tokens`,
+  two of them in `waiting.rs`. A cut already says LUS1004 at its node
+  where no `natural_sum` is played (`sliced.rs`, `range_end`), so an
+  offset of an offset reaches `merged` only where a program writes the
+  offsets itself. Tried: a `std` with only `natural_sum` taken out, as
+  `without_role` (`command.rs`) makes one, and `x: u8 = 1;` over it. It
+  is accepted, after 720G instructions: with no role a sum is read by
+  its definition, one `.Successor` at a time, a turn of the reader's
+  loop for each (`polynomials.rs`, `read_layered`). The other reads are closed: the fuel, a
+  proof of bytes, the contradiction, a default branch's hypothesis and
+  the entry of `main` say LUS1004 (`command.rs`, `a_measure_needs_the_fuel`
+  and the three after it). `ToBytes` and `Full` are read by the head of
+  the goal itself, so a run that plays neither has no such goal.
+- F7. A meeting decided before its ends are walked (`decided_early.rs`,
+  `EndsWalked::SoFar`) gives no `Empty`, since a path walked after may
+  be reached (tokens.md, Where the hypotheses contradict). Where every
+  end then turns out refuted, and the contradiction comes from those
+  ends alone and not from the scope around, what follows the meeting
+  does not stand where the hypotheses contradict, and a program the
+  text accepts there would be refused. By the report of `dd7542960`;
+  no program was written.
+
+## The structure, where no program fails
 
 ### G1. The marks of an attempt still written by hand
 
