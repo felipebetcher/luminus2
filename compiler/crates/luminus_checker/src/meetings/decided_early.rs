@@ -9,7 +9,7 @@
 //!
 //! Time: O(1) beside deciding the meeting with what was walked.
 
-use crate::meetings::decision::decide;
+use crate::meetings::decision::{EndsWalked, decide};
 use crate::meetings::meeting::Change;
 use crate::walk::root::Walking;
 use luminus_abstract_syntax::Node;
@@ -81,16 +81,10 @@ pub(crate) fn decided_where_read(
     node: Node,
     meeting: usize,
 ) -> Stopping<bool> {
-    check.meetings.change(meeting, |at| {
-        (
-            (),
-            Change::ReadEarly(std::mem::replace(&mut at.read_early, true)),
-        )
-    });
     if check.meetings[meeting].crossing.is_none() {
         decided_first(check, node, meeting)?;
     }
-    decide(check, node, meeting)
+    decide(check, node, meeting, EndsWalked::SoFar)
 }
 
 /// A meeting decided before its ends, with nothing crossing, where no end
@@ -111,7 +105,7 @@ fn decided_first(check: &mut Walking<'_>, node: Node, meeting: usize) -> Stoppin
     check.meetings.change(meeting, |at| {
         ((), Change::Crossing(at.crossing.replace(Vec::new())))
     });
-    decide(check, node, meeting).map(|_| ())
+    decide(check, node, meeting, EndsWalked::SoFar).map(|_| ())
 }
 
 /// Where the rows read the type expected of a `match`, or of a binding

@@ -6,9 +6,8 @@ program below was run there, with
 meetings with the net, `pairs=all`. Git keeps what was closed.
 
 The quick run passes: `programs: 921 programs, 0 failed, 0 owed`. `OWED`
-is empty. What fails is in three places: the closing run (B42),
-`tests/meetings/waits.txt` (B40), and the small programs below, which
-no test holds.
+is empty. What fails is in two places: `tests/meetings/waits.txt`
+(B40), and the small programs below, which no test holds.
 
 "Read" means the function named was read and the claim follows from it.
 "Probed" means small programs were run to narrow it. "Not read" means
@@ -24,7 +23,6 @@ would touch, a guess from the reading, not a fix tried.
 | B38 | The tokens of `main` under `luminus check` | LUS4018 at the first call that asks the `Mask` or the `Obligations` of `main` | probed: `build` and the runner give them; `check` does not | the command `check` | not read | `tests/concurrency/main_holds.lus` fails under `check` |
 | B40 | `spawn` of a state bound to a value made in a block or a `match` | LUS4018 at the `spawn`: "no token in scope answers `_`: none of its former is in scope", the token gone to the value the block ends in | probed: with the state a literal bound directly it runs; the same with a `u64` state, so no layout is in it; not read | unknown | not read | 2 meetings of `tests/concurrency/a_held_state_crosses_to_a_thread.lus`, `bound-local` and `under-match` (`tests/meetings/waits.txt`) |
 | B41 | An end of a part that writes a local, after a write of it, where a type is declared for the part's value | LUS3001 or LUS2001 at the end: its value is asked over the local as the part began, or as the loop's head binds it (`count✝`) | read: `path_end.rs`, `leave`, and `meetings/meeting.rs`, `value_asked`, ask the value at `Ends::value`, which no end reads again over the current values | the ends of a part, `writes.rs` | needs a design, and the text for a block and a `match` (in the entry) | the neighbours of `loops/a_declared_value_of_a_loop_that_leaves_an_outer_one.lus`: three loops deep, a block or a `match` that leaves an outer loop |
-| B42 | A `match` on a refined token in a loop, the loop in the `_` branch of a `match` after an `else` binding, both on an outside value | LUS2009 at the tuple the inner `match` ends in: "no binder is named `is`" | probed: the loop alone, under the `match` alone or under the `else` alone checks; three copies of the loop under nested `match`es fail at the third; before the fix of B33 (`40cffb81b`) each shape stopped earlier, at LUS2014; not read | unknown | not read | 8 meetings of `tokens/a_match_that_waits_is_bound_where_it_stands.lus`, pairs of `under-default`, `under-waiting-match`, `binding-with-else` and `rows-behind-name` |
 | B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | decided equality built (a call cast along a position its result reads); the search not: the type asked holds the content at the other count, and a cut piece's content escapes from the proof of the whole type | `address.rs`, `sliced.rs`, `proof_casts.rs` | needs a design of the search's cast (in the entry) | neither |
 | C7 | A request in a loop's body that asks the index at a log as it was at the entry, where a call of the loop adds to the log | LUS2001 at the call that adds | read: the end of the request's statement keeps the part (`kept_where_requests_wait`); a request left to wait leaves a token of no type, and the next request finds none (probed) | `waiting.rs`, `heads.rs` | needs a design | neither |
 | E1 | What the plain tuning holds on `examples/lanes.lus` and `examples/tagged.lus` | not compared: a budget passed under a tuning is no answer, and the run names the definitions (4 under the plain tuning, 9 where binary answers by its definition) | measured: about 20 bytes resident a step under the plain tuning; two defects in the entry | `machine.rs`, `opening.rs`, the region's tables | two defects, not fixed | a cache: answers written that nothing reads |
@@ -67,44 +65,6 @@ the end of the block. With `state: u64 = 5;` it runs and exits 5. The
 text gives a block the value of its last expression and keeps no token
 of a local past it (syntax.md, Blocks): nothing `spawn` asks is in
 `made` alone. Not read further.
-
-### B42. A refined token's loop in a default branch after an `else`
-
-syntax.md, `match`, Refinement, and values.md, `loop`, Tokens, as for
-`tokens/a_match_that_waits_is_bound_where_it_stands.lus`, whose
-functions check as written. Under the rewrites that put a body in the
-`_` branch of a `match` on an outside value, after an `else` binding on
-one, the tuple the inner `match` ends in is refused: no binder of the
-type it is checked against is named `is`, though the type declared for
-`given` names one. The same loop in a `.There` branch checks.
-
-```lus
-Is = tracked type (o: Option(u64)) {
-    Empty: Self(.None),
-    Held(p: ghost u64 = _): Self(.Some(value = p)),
-};
-Meeting = free type { Here, There };
-external meeting_where: function () -> Meeting;
-
-first = function (o: Option(u64), is: Is(o)) -> (value: u64, is: Is(o)) {
-    .Here = meeting_where() else { .There { (value = 0, is) } };
-    match meeting_where() {
-        .Here { (value = 0, is) }
-        _ {
-            outer: (value: u64, is: Is(o)) = loop outer_loop {
-                outer_loop.break({
-                    given: (value: u64, is: Is(o)) = {
-                        .Some(value = p) = o else { .None { (value = 0, is) } };
-                        match is { .Held { (value = p, is = .Held(p = p)) } }   // LUS2009
-                    };
-                    given
-                })
-            };
-            outer
-        }
-    }
-};
-```
 
 ### B6. A range that ends where the token ends only by arithmetic
 

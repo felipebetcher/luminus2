@@ -1,0 +1,139 @@
+// A meeting no path of which a value reaches gives a value of `Empty`
+// beside its value (`language/tokens.md`, Where the hypotheses
+// contradict). A `match` that waits decides the meeting it ends before
+// its own ends are walked: over the paths walked so far, which here are
+// all refuted, the meeting is not known to be reached by no value, since
+// a path walked after may be reached. So it gives its value alone, and the
+// `match` taken up is checked at that value.
+//
+// After the `else`, `side()` is `.Left`, so the branch the loop
+// stands in contradicts: its `.None` path is refuted where `is` is at
+// stake, and the `match is` waits on the index the loop decides.
+Is = tracked type (o: Option(u64)) {
+    Empty: Self(.None),
+    Held(p: ghost u64 = _): Self(.Some(value = p)),
+};
+
+Side = free type { Left, Right };
+
+external side: function () -> Side;
+
+// In the `_` branch, after the `else`, one loop.
+first = function (o: Option(u64), is: Is(o)) -> (value: u64, is: Is(o)) { //~ RULE tokens.md#the-search-for-tokens/where-the-hypotheses-contradict
+    .Left = side() else { .Right { (value = 0, is) } };
+    match side() {
+        .Left { (value = 0, is) }
+        _ {
+            outer: (value: u64, is: Is(o)) = loop outer_loop {
+                outer_loop.break({
+                    given: (value: u64, is: Is(o)) = {
+                        .Some(value = p) = o else { .None { (value = 0, is) } };
+                        match is { .Held { (value = p, is = .Held(p = p)) } }
+                    };
+                    given
+                })
+            };
+            outer
+        }
+    }
+};
+
+// Two loops.
+two = function (o: Option(u64), is: Is(o)) -> (value: u64, is: Is(o)) {
+    .Left = side() else { .Right { (value = 0, is) } };
+    match side() {
+        .Left { (value = 0, is) }
+        _ {
+            outer: (value: u64, is: Is(o)) = loop outer_loop {
+                outer_loop.break({
+                    middle: (value: u64, is: Is(o)) = loop middle_loop {
+                        middle_loop.break({
+                            given: (value: u64, is: Is(o)) = {
+                                .Some(value = p) = o else { .None { (value = 0, is) } };
+                                match is { .Held { (value = p, is = .Held(p = p)) } }
+                            };
+                            given
+                        })
+                    };
+                    middle
+                })
+            };
+            outer
+        }
+    }
+};
+
+// No loop.
+none = function (o: Option(u64), is: Is(o)) -> (value: u64, is: Is(o)) {
+    .Left = side() else { .Right { (value = 0, is) } };
+    match side() {
+        .Left { (value = 0, is) }
+        _ {
+            given: (value: u64, is: Is(o)) = {
+                .Some(value = p) = o else { .None { (value = 0, is) } };
+                match is { .Held { (value = p, is = .Held(p = p)) } }
+            };
+            given
+        }
+    }
+};
+
+// A named branch after the `else`.
+named = function (o: Option(u64), is: Is(o)) -> (value: u64, is: Is(o)) {
+    .Left = side() else { .Right { (value = 0, is) } };
+    match side() {
+        .Left { (value = 0, is) }
+        .Right {
+            outer: (value: u64, is: Is(o)) = loop outer_loop {
+                outer_loop.break({
+                    given: (value: u64, is: Is(o)) = {
+                        .Some(value = p) = o else { .None { (value = 0, is) } };
+                        match is { .Held { (value = p, is = .Held(p = p)) } }
+                    };
+                    given
+                })
+            };
+            outer
+        }
+    }
+};
+
+// The `_` branch with no `else` before it, where nothing contradicts.
+reached = function (o: Option(u64), is: Is(o)) -> (value: u64, is: Is(o)) {
+    match side() {
+        .Left { (value = 0, is) }
+        _ {
+            outer: (value: u64, is: Is(o)) = loop outer_loop {
+                outer_loop.break({
+                    given: (value: u64, is: Is(o)) = {
+                        .Some(value = p) = o else { .None { (value = 0, is) } };
+                        match is { .Held { (value = p, is = .Held(p = p)) } }
+                    };
+                    given
+                })
+            };
+            outer
+        }
+    }
+};
+
+// The token taken apart by a binding in place of the `match`.
+bound = function (o: Option(u64), is: Is(o)) -> (value: u64, is: Is(o)) {
+    .Left = side() else { .Right { (value = 0, is) } };
+    match side() {
+        .Left { (value = 0, is) }
+        _ {
+            outer: (value: u64, is: Is(o)) = loop outer_loop {
+                outer_loop.break({
+                    given: (value: u64, is: Is(o)) = {
+                        .Some(value = p) = o else { .None { (value = 0, is) } };
+                        .Held = is;
+                        (value = p, is = .Held(p = p))
+                    };
+                    given
+                })
+            };
+            outer
+        }
+    }
+};

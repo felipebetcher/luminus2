@@ -21,7 +21,9 @@
 //! parts, an erased `Empty`, so what follows it holds a value of a type no
 //! constructor of which can be built, which the search and every later
 //! end read in one lookup (`language/tokens.md`, Where the hypotheses
-//! contradict). An end unreached by rule 5 or a constructor that does not
+//! contradict). One decided before every end is walked
+//! (`decided_early.rs`) is not known so, and gives no `Empty`: an end
+//! walked after may be reached. An end unreached by rule 5 or a constructor that does not
 //! fit needs none of this: the rules' count reads its path as ended. Lean closes such a goal by `absurd`; Rust types a `match`
 //! whose arms all diverge as `!` and reads the code after it as
 //! unreachable; Silicon joins only the branches whose path condition is
@@ -105,10 +107,6 @@ pub(crate) struct Meeting<'s> {
     /// constructor of which can be built was in scope. What follows it
     /// reads that as its start did, and it adds no `Empty` of its own.
     pub(super) begun_unreached: bool,
-    /// Whether it was decided where a call read it, before every end was
-    /// walked (`decided_where_read`): an end after may be reached, so it
-    /// gives no `Empty`.
-    pub(super) read_early: bool,
     /// Whether the rows read its value over a scrutinee they abstract
     /// (`decided_if_read`): an end then reads it at the motive at the
     /// constructor of its branch, which no refinement gives.
@@ -144,7 +142,6 @@ pub(crate) enum Change {
     Decided(Option<Decided>),
     Inner(Vec<Inner>),
     InnerPushed,
-    ReadEarly(bool),
     Abstracted(bool),
     Over,
     /// Its paths began.
@@ -176,7 +173,6 @@ impl luminus_structures::Undo<Meeting<'_>> for Change {
             Self::InnerPushed => {
                 meeting.inner.pop();
             }
-            Self::ReadEarly(before) => meeting.read_early = before,
             Self::Abstracted(before) => meeting.abstracted = before,
             Self::Over => meeting.over = None,
             Self::Began => meeting.starts = None,
@@ -342,7 +338,6 @@ pub(crate) fn begin<'s>(
     check.meetings.push(Meeting {
         begun_unreached,
         starts: None,
-        read_early: false,
         result,
         depth,
         written,

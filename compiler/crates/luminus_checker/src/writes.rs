@@ -1006,7 +1006,8 @@ pub(crate) fn writing_part<'s, B>(
     let walked = walked?;
     let after = match meeting {
         Some(meeting) => {
-            if !crate::meetings::decision::decide(check, node, meeting)? {
+            let every = crate::meetings::decision::EndsWalked::Every;
+            if !crate::meetings::decision::decide(check, node, meeting, every)? {
                 return luminus_checker_tokens::call::checked::checked(
                     &mut check.tokens(),
                     node,

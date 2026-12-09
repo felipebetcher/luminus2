@@ -205,7 +205,12 @@ pub(crate) fn loop_<'s>(
     let walked = walked.and_then(|join| {
         // What its exits give is decided before the entry calls it.
         let tuple = match own {
-            Some((_, meeting)) => crate::meetings::decision::decide(check, node, meeting)?,
+            Some((_, meeting)) => crate::meetings::decision::decide(
+                check,
+                node,
+                meeting,
+                crate::meetings::decision::EndsWalked::Every,
+            )?,
             None => false,
         };
         let found = entry.as_ref().map_or(&[][..], |entry| &entry.found[..]);

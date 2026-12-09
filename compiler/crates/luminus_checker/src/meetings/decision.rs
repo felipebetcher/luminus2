@@ -33,11 +33,26 @@ use luminus_rules::TypingReads;
 use luminus_rules::terms::Unknown;
 use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Typed, Value};
 
-/// Decides the meeting once every end is walked: which tokens cross, the
-/// parts that are one, and the result, which each end then gives. The
+/// Which ends of a meeting are walked where it is decided.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum EndsWalked {
+    /// Every end: the part whose ends meet is walked.
+    Every,
+    /// Those walked so far: a rule read the result before the rest
+    /// (`decided_early.rs`), and an end walked after may be reached.
+    SoFar,
+}
+
+/// Decides the meeting over the ends `walked` says: which tokens cross,
+/// the parts that are one, and the result, which each end then gives. The
 /// answer says whether the result is a tuple, to open in front.
 // tidy(decides converts_with_parts_open): the opened parts of a meeting that are one field
-pub(crate) fn decide(check: &mut Walking<'_>, node: Node, meeting: usize) -> Stopping<bool> {
+pub(crate) fn decide(
+    check: &mut Walking<'_>,
+    node: Node,
+    meeting: usize,
+    walked: EndsWalked,
+) -> Stopping<bool> {
     if let Some(decided) = check.meetings[meeting].decided.as_ref() {
         return Ok(decided.tuple);
     }
@@ -151,10 +166,13 @@ pub(crate) fn decide(check: &mut Walking<'_>, node: Node, meeting: usize) -> Sto
     // A meeting no end of which a value reaches is reached by no value:
     // what follows it holds the `Empty` its ends give, where that is new,
     // an end refuted by the contradiction, and its start was not known so
-    // already. An end the rules read as ended says so itself.
+    // already. An end the rules read as ended says so itself. Decided
+    // before every end is walked, it is not known so: an end after may be
+    // reached (`language/tokens.md`, Where the hypotheses contradict: "a
+    // meeting no path of which a value reaches").
     let ended = &check.meetings[meeting].ends;
-    let unreached = !check.meetings[meeting].begun_unreached
-        && !check.meetings[meeting].read_early
+    let unreached = walked == EndsWalked::Every
+        && !check.meetings[meeting].begun_unreached
         && ended.iter().any(|end| matches!(end, End::Refuted))
         && ended.iter().all(|end| end.answers().is_none());
     let tuple = !crosses.is_empty()
