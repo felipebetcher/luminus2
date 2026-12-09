@@ -30,7 +30,7 @@ use luminus_rules::Limits;
 use luminus_structures::Map;
 use luminus_target::Target;
 
-use super::{Checked, TARGET, check_over};
+use super::{Checked, TARGET, check_for};
 
 /// The mark of a program that is built and run.
 pub(crate) const RUN: &str = "RUN";
@@ -129,7 +129,7 @@ pub(crate) fn runs_as_marked(checked: &Checked<'_>) -> Result<String, String> {
         .map_err(|error| format!("  {error}\n"))?;
         let mut sources = sources;
         sources.build(built);
-        again = check_over(program, Limits::default(), &sources);
+        again = check_for(program, (Limits::default(), host), &sources);
         &again
     };
     let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("runs");

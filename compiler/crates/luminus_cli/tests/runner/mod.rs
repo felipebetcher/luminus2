@@ -259,23 +259,35 @@ fn tuned_base(run: Tunings, limits: Limits) -> Arc<Base> {
     made
 }
 
-/// Checks the files of a program over the base of the limits given
-/// (`base`), and counts each module of the library the run checked
-/// itself (`Costs`), where the program's `std` is the library.
+/// Checks the files of a program, loaded for `TARGET`, over the base of
+/// the limits given (`base`), and counts each module of the library the
+/// run checked itself (`Costs`), where the program's `std` is the
+/// library.
 pub(crate) fn check_over(program: &Program, limits: Limits, sources: &Sources) -> Report {
-    counted(program, limits, base(limits).check(sources))
+    check_for(program, (limits, TARGET), sources)
 }
 
-/// Counts each module of the library a check of a program within these
-/// limits checked itself (`Costs`), where the program's `std` is the
-/// library.
-fn counted(program: &Program, limits: Limits, report: Report) -> Report {
+/// `check_over`, for files loaded for `target`: the module `std.target`
+/// the compiler writes for another target is another module of the same
+/// name, which the base keeps beside the first.
+pub(crate) fn check_for(
+    program: &Program,
+    (limits, target): (Limits, Target),
+    sources: &Sources,
+) -> Report {
+    counted(program, (limits, target), base(limits).check(sources))
+}
+
+/// Counts each module of the library a check of a program for a target
+/// and within these limits checked itself (`Costs`), where the
+/// program's `std` is the library.
+fn counted(program: &Program, (limits, target): (Limits, Target), report: Report) -> Report {
     if program
         .roots
         .iter()
         .any(|(root, folder)| root == LIBRARY && *folder == library())
     {
-        COSTS.checked(limits, &report);
+        COSTS.checked((limits, target), &report);
     }
     report
 }
@@ -287,11 +299,12 @@ fn counted(program: &Program, limits: Limits, report: Report) -> Report {
 /// costliest pieces. The count of checks is exact; a time only ranks.
 /// Each count is O(1) under a lock, once a module checked.
 pub(crate) struct Costs {
-    /// Each set of limits the run checked under, in the order first met.
-    limits: Mutex<Vec<Limits>>,
+    /// Each target and set of limits the run checked for, in the order
+    /// first met: `std.target` is one module for each target.
+    limits: Mutex<Vec<(Limits, Target)>>,
     /// Each module of `std` a run checked itself, by its name,
-    /// with how many runs checked it under each set of limits, by its
-    /// place in `limits`.
+    /// with how many runs checked it for each target and set of limits,
+    /// by its place in `limits`.
     modules: Mutex<Map<String, Vec<usize>>>,
     /// Each piece of work, named, with its kind and how long it took.
     work: Mutex<Vec<(Duration, &'static str, String)>>,
@@ -308,9 +321,9 @@ pub(crate) static COSTS: LazyLock<Costs> = LazyLock::new(|| Costs {
 const COSTS_WRITTEN: usize = 12;
 
 impl Costs {
-    /// Counts the modules of the library a run within these limits
-    /// checked itself.
-    fn checked(&self, limits: Limits, report: &Report) {
+    /// Counts the modules of the library a run for a target and within
+    /// these limits checked itself.
+    fn checked(&self, limits: (Limits, Target), report: &Report) {
         let of_library = |module: &&String| {
             module.starts_with(LIBRARY) && module[LIBRARY.len()..].starts_with('.')
         };
@@ -351,8 +364,9 @@ impl Costs {
     /// Writes the costs of the run: how many times the modules of the
     /// library were checked, the most checked first, and the costliest
     /// pieces of work, with the time of all of them. Gives each module a
-    /// run checked more than once within one set of limits, which a base
-    /// keeps once checked (`luminus_cli::Base`): each is a failure.
+    /// run checked more than once for one target within one set of
+    /// limits, which a base keeps once checked (`luminus_cli::Base`):
+    /// each is a failure.
     pub(crate) fn write(&self) -> Vec<String> {
         let counted = self.modules.lock().expect("no count panics");
         let mut modules: Vec<(&String, usize)> = counted
@@ -364,7 +378,7 @@ impl Costs {
         let limits = self.limits.lock().expect("no count panics").len();
         eprintln!(
             "costs: {checks} checks of {} modules of the library, \
-             under {limits} sets of limits",
+             for {limits} targets and sets of limits",
             modules.len()
         );
         for (module, count) in modules.iter().take(COSTS_WRITTEN) {
@@ -408,7 +422,7 @@ impl Costs {
             .filter(|(_, counts)| counts.iter().any(|count| *count > 1))
             .map(|(module, counts)| {
                 format!(
-                    "FAILED {module}\n  checked {} times within one set of limits: a base keeps \
+                    "FAILED {module}\n  checked {} times for one target within one set of limits: a base keeps \
                      a module once checked\n",
                     counts.iter().max().copied().unwrap_or_default()
                 )
@@ -766,7 +780,11 @@ pub(crate) fn tuning_holds(
             .name(program.name.clone())
             .stack_size(limits.tuning.stacks.room)
             .spawn_scoped(scope, || {
-                counted(program, limits, tuned_base(run, limits).check(sources))
+                counted(
+                    program,
+                    (limits, TARGET),
+                    tuned_base(run, limits).check(sources),
+                )
             })
             .expect("a thread starts")
             .join()
