@@ -1,15 +1,20 @@
-//! The meeting decided once every end is walked (`decide`): which tokens
-//! cross, the parts that are opened, shared or read back, or that are
+//! The meeting decided once every end is walked (`decide`): first an
+//! unknown a path made and left in a token it gives back, pressed where
+//! the paths meet, so a part of a loop begun before that it waits on is
+//! kept at its value at the entry (`language/values.md`, The carried
+//! type) before the result is written under a join point's binders;
+//! then which tokens cross, the parts that are opened, shared or read back, or that are
 //! the token another crossing leaves (`token_named`), the result
 //! solved, the value alone where nothing crosses and nothing is written,
 //! else the tuple of the written names, the value, the opened parts,
 //! erased, and the tokens (`result_type`); and what each end gives once
 //! it is (`give`).
 //!
-//! Time: O(the opened parts squared times the ends) to share them, and
+//! Time: O(the types of the tokens the ends give) to find what a path
+//! left, O(the opened parts squared times the ends) to share them, and
 //! O(the crossings) for what each end gives.
 
-use crate::meetings::crossing::inside;
+use crate::meetings::crossing::{inside, made_inside};
 use crate::meetings::meeting::{
     Change, Decided, End, EndValue, Given, Inner, Opened, Opening, Reached,
 };
@@ -18,14 +23,15 @@ use crate::meetings::read_back::read_back;
 use crate::walk::root::Walking;
 use crate::walk::root::lend;
 use luminus_abstract_syntax::Node;
-use luminus_checker_asking::heads::{arguments, differing};
+use luminus_checker_asking::heads::{arguments, differing, where_it_stands};
 use luminus_checker_asking::token_requests::Held;
 use luminus_checker_asking::view::HoldsAsking;
-use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
+use luminus_checker_state::checker::{Stop, Stopping, node as at_node, waits};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::waited::{Reader, Unwritten, Waited};
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_checker_tokens::view::Tokens;
+use luminus_checker_tokens::waits::stages::{Boundary, pressed};
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
@@ -47,6 +53,7 @@ pub(crate) enum EndsWalked {
 /// the parts that are one, and the result, which each end then gives. The
 /// answer says whether the result is a tuple, to open in front.
 // tidy(decides converts_with_parts_open): the opened parts of a meeting that are one field
+// tidy(forces_wait paths_meet): what a path of the meeting left unfixed in a token it gives back
 pub(crate) fn decide(
     check: &mut Walking<'_>,
     node: Node,
@@ -63,6 +70,16 @@ pub(crate) fn decide(
             meeting.ends.len(),
         )
     };
+    // What a path left unfixed in a token it gives back is pressed where
+    // the paths meet, before anything reads the result: a part of a loop
+    // begun before the meeting that it waits on is kept, its value at the
+    // entry (`language/values.md`, The carried type), and the result
+    // written under the binders of a join point reads it fixed.
+    let since = check.meetings[meeting].heads_before;
+    let at = Boundary::paths_meet().heads_since(since);
+    pressed(check, at, |check| {
+        where_it_stands(check, |check| left_in_a_path(check, meeting))
+    })?;
     // What opens is read again now that every end is walked, the ends in
     // the order walked: a part that names a local of the meeting, then
     // each part an end's answer differs at. What the walk opened so far
@@ -251,6 +268,25 @@ pub(crate) fn decide(
     }
     crate::walk::steps::drain(check)?;
     Ok(tuple)
+}
+
+/// What the ends of a meeting leave, read where the paths meet: an
+/// unknown a path made that the type of a token it leaves still holds is
+/// waited on, so the reading presses it there (`decide`).
+fn left_in_a_path(check: &mut Walking<'_>, meeting: usize) -> Stopping<()> {
+    let depth = check.meetings[meeting].depth;
+    for end in 0..check.meetings[meeting].ends.len() {
+        let types: Vec<Value> = check.meetings[meeting].ends[end]
+            .answers()
+            .map(|answers| answers.iter().map(|held| held.type_).collect())
+            .unwrap_or_default();
+        for type_ in types {
+            if let Some(unknown) = made_inside(&mut check.checker, type_, depth)? {
+                return Err(waits(unknown));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The place among `before`, the crossings that come before a part's own,

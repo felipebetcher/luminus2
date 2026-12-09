@@ -38,6 +38,10 @@
 //! to this: an end no value reaches takes nothing off, and the press comes
 //! before what an end leaves is read.
 //!
+//! An unknown a path of the meeting made, in the scope from its depth on,
+//! that a value still holds is what the meeting waits on where its paths
+//! meet (`made_inside`).
+//!
 //! Time: at each end, for each token that crosses one request of the
 //! search, with the tokens answered before it aside, and one comparison,
 //! O(the parts of its type), and for each of its logs with a start one
@@ -62,6 +66,7 @@ use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsCounting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
+use luminus_rules::TypingReads as _;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{Nesting, Value};
 
@@ -550,6 +555,32 @@ pub(super) fn inside(
         _ => found.push(path),
     }
     Ok(())
+}
+
+/// The first unknown with no solution a value holds that was made in the
+/// scope from `depth` on: what a path of the meeting made and has not
+/// fixed yet. O(the value), and for each unknown the binders of its scope.
+pub(crate) fn made_inside(
+    check: &mut Checker<'_>,
+    value: Value,
+    depth: usize,
+) -> Stopping<Option<Unknown>> {
+    for unknown in check.rules.converting().unknowns_left(value)? {
+        let scope = check
+            .rules
+            .scope_depth(unknown)
+            .unwrap_or(luminus_rules::terms::Depth::OUTERMOST);
+        let innermost = scope.binders().rev().find_map(|level| {
+            let local = check.rules.scope_local(unknown, level)?;
+            check.scope.locals().get(&local).copied()
+        });
+        if innermost
+            .is_some_and(|binder| check.scope.binders()[binder as usize].level as usize >= depth)
+        {
+            return Ok(Some(unknown));
+        }
+    }
+    Ok(None)
 }
 
 /// Whether a value names a local bound in the scope from `depth` on that

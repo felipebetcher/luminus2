@@ -1,0 +1,84 @@
+// A loop inside a loop that uses a token both carry. Inside the outer
+// loop the token's content is a part of its head, decided once its body
+// is walked (`language/values.md`, `loop`, The carried type). The inner
+// loop's exits meet where its statement ends, and the rest of the block
+// is read under what they leave: that meeting reads the content where it
+// stands, so it keeps the outer part at its value at the entry
+// (`language/syntax.md`, Where paths meet, What waits and Cycles).
+//~ RULE values.md#loop/the-carried-type
+(Pointer, Access) = std.memory;
+external touch: function (at: Pointer(u64), v: ghost u64 = _, h: Access(at, v) = _) -> (h: Access(at, v));
+
+// The inner loop first, a statement before the outer exit.
+first = function (at: Pointer(u64), h: Access(at, 0)) -> (h: Access(at, 0)) {
+    loop again {
+        loop inner { touch(at = at); inner.break() };
+        again.break((h = _))
+    }
+};
+
+// In the middle, with the token used before and after it.
+middle = function (at: Pointer(u64), h: Access(at, 0)) -> (h: Access(at, 0)) {
+    loop again {
+        touch(at = at);
+        loop inner { touch(at = at); inner.break() };
+        touch(at = at);
+        again.break((h = _))
+    }
+};
+
+// Last: the value of the outer exit, whose own exits are the outer one's.
+last = function (at: Pointer(u64), h: Access(at, 0)) -> (h: Access(at, 0)) {
+    loop again {
+        again.break(loop inner { touch(at = at); inner.break((h = _)) })
+    }
+};
+
+// Two inner loops, one after the other.
+two = function (at: Pointer(u64), h: Access(at, 0)) -> (h: Access(at, 0)) {
+    loop again {
+        loop one { touch(at = at); one.break() };
+        loop other { touch(at = at); other.break() };
+        again.break((h = _))
+    }
+};
+
+// In a branch of the outer body, on one path of it.
+branched = function (at: Pointer(u64), h: Access(at, 0), n: u64) -> (h: Access(at, 0)) {
+    loop again {
+        match n < 4 {
+            .Yes { loop inner { touch(at = at); inner.break() }; }
+            .No { touch(at = at); }
+        };
+        again.break((h = _))
+    }
+};
+
+// Three deep.
+three = function (at: Pointer(u64), h: Access(at, 0)) -> (h: Access(at, 0)) {
+    loop outer {
+        loop middle {
+            loop inner { touch(at = at); inner.break() };
+            middle.break()
+        };
+        outer.break((h = _))
+    }
+};
+
+// The inner loop turns the outer one, and leaves it, from its body.
+jumps = function (at: Pointer(u64), h: Access(at, 0), n: u64, small: n < 100) -> (h: Access(at, 0)) {
+    i: u64 = 0;
+    loop again {
+        .Yes = i < n else { .No { again.break((h = _)) } };
+        mutable i = i + 1;
+        loop inner {
+            touch(at = at);
+            match i < 50 {
+                .Yes { again() }
+                .No { inner.break() }
+            }
+        };
+        touch(at = at);
+        again()
+    }
+};
