@@ -167,7 +167,13 @@ branch, is LUS6008. How many instances a cycle may make is in
 - A read is one load for each leaf of its type, and a write one store for
   each. A field step is a constant offset, and `index` and `slice` are an
   addition. A write of a variant stores its tag and the leaves of its
-  constructor, and no other byte.
+  constructor, and no other byte. A value of a type with no tag (Layout) is
+  written so where the copy tells the constructor it holds, by its type there
+  or by a test that ran. Where nothing at the copy tells it, as for a value
+  bound from a parameter of that type, the value is moved whole, as C copies
+  a union: a read is one load and a write one store for each leaf of the
+  layout, those of every constructor, and the bytes of a constructor the
+  value does not hold are bytes of no value.
 - A local is a register, or, when it has an address, a slot of the frame from
   its binding to its `}` ([A local with an address](memory.md#a-local-with-an-address)). The cell of
   `alloca` is in [The stack](library.md#the-stack).
