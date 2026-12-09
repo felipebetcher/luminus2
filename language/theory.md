@@ -785,11 +785,15 @@ constructor, in order:
 - for each field, the equality of its two types, under the fields before it
   cast;
 - where the type has an index, under all the fields, the equality of the two
-  equations of the index: of each index `x` of a type, `Equal(X, x, y)` with
-  `y` the index the constructor gives at the fields, cast to the type `X` of
-  `x`; one equation where there is one index, the tuple of the equations,
-  their conjunction, where there are several. The two are propositions, so
-  their equality is `(to, back)`.
+  equations of the indices. The equation is the equality of two tuples at
+  the telescope of the indices (**Equality**, a tuple type): the indices of
+  the type, and those the constructor gives at the fields. So it is
+  `Equal(X, x, y)` where there is one index, `x` the index of the type and
+  `y` what the constructor gives, and where there are several the tuple of
+  the equations, each under those before it: an index whose type reads an
+  earlier one is compared as a field of any tuple is, cast along the
+  equations before it. The two are propositions, so their equality is
+  `(to, back)`.
 
 Then, for a quotient, under two values `x` and `y` of the first type's `T`,
 the equality of `Equivalent(r, x, y)` and `Equivalent(r', cast(x), cast(y))`
