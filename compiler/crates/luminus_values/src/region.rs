@@ -399,7 +399,12 @@ impl Values<'_> {
     }
 
     /// Keeps what a rule that compares computed a neutral to, found since
-    /// `since`, for as long as what it read holds (`Readings::keep_computed`).
+    /// `since`, as a step is kept (`Readings::keep_step`): for as long as
+    /// what it read holds, and, where it went past a variable with no
+    /// value, until a refinement gives a variable one. Kept nowhere, the
+    /// value is computed again wherever the neutral is read: a call read
+    /// twice at each level of a recursion is then read twice as often at
+    /// each level below.
     #[inline]
     pub fn keep_computed(&mut self, neutral: Neutral, value: Value, since: Since) {
         let Region {
@@ -409,7 +414,7 @@ impl Values<'_> {
             readings,
             ..
         } = self.0;
-        readings.keep_computed(nodes, cells, collection, neutral, value, since)
+        readings.keep_step(nodes, cells, collection, neutral, value, since);
     }
 
     /// Says that the rules stand at another position of the block: the

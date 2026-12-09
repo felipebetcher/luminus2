@@ -1,0 +1,19 @@
+// values.md, What the checker evaluates: a declared function reduces where
+// its type names its value, and `x == 4` at `x = 3` is `.No`, so the
+// `match` is 1 and `wrong(x = 3)` is 7. Evaluation leaves the `match`
+// waiting, and a rule computes it, at the bottom of the `match`es of
+// `bitwise` that `or` names its value by. What the rule computed is kept
+// where the call is held: `rest`, read twice at each bit, is computed once.
+(Effects, puts) = std.effects;
+(or) = std.fixed_integers;
+
+wrong = function (x: u32) -> u64 {
+    or(a = or(a = match x == 4 { .Yes { 0 } .No { 1 } }, b = 2).result, b = 4).result
+};
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
+    match wrong(x = 3) == 0 { //~ RULE values.md#constants-and-keys/what-the-checker-evaluates
+        .Yes { puts(text = "none"); }
+        .No { puts(text = "some"); } //~ PRINTS some
+    }
+};

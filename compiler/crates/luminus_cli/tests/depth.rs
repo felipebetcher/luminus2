@@ -42,7 +42,10 @@
 //!   where its cells are written as a repeat, at four cells and at 2^16,
 //!   within the same steps;
 //! - two definitions of one cycle, one under a larger budget that grows
-//!   the stack and one refused for the stack, the same in either order.
+//!   the stack and one refused for the stack, the same in either order;
+//! - operations on the bits of a `match` that only a rule computes, each
+//!   on the one before, read by a `match` and by a proof, within steps
+//!   that grow as the operations do.
 //!
 //! The sizes are what a build that is not optimized checks in seconds;
 //! none fits the stack of the thread it starts on. Each is checked again
@@ -703,4 +706,64 @@ fn a_split_no_conflict_reads_is_taken_once() {
         };
         assert_eq!(diagnostics_within("guards", &text, limits), 0, "{count}");
     }
+}
+
+#[test]
+fn operations_on_bits_over_a_match_cost_what_each_operation_does() {
+    // `x == 4` is a declared function whose type names its value, so the
+    // `match` on it waits in evaluation and a rule computes it, at the
+    // bottom of the `match`es of `bitwise` that `or` names its value by.
+    // Reading it goes past a call whose argument waits, which a
+    // refinement may change, and the value the rule computed is kept
+    // until one does (`luminus_values`, `Values::keep_computed`). Kept
+    // nowhere, `rest`, read twice at each bit, was computed again twice
+    // as often at each bit below: past 2^26 steps with two operations.
+    // Each operation here costs under 25,000 steps.
+    let operand = "match x == 4 { .Yes { 0 } .No { 1 } }";
+    let bodies = [
+        (
+            "or",
+            format!("or(a = or(a = {operand}, b = 2).result, b = 4).result"),
+        ),
+        (
+            "or",
+            format!("or(a = or(a = or(a = {operand}, b = 2).result, b = 4).result, b = 8).result"),
+        ),
+        (
+            "or",
+            format!("or(a = 4, b = or(a = 2, b = {operand}).result).result"),
+        ),
+        (
+            "and",
+            format!("and(a = and(a = {operand}, b = 6).result, b = 12).result"),
+        ),
+        (
+            "xor",
+            format!("xor(a = xor(a = {operand}, b = 2).result, b = 4).result"),
+        ),
+    ];
+    let limits = Limits {
+        steps: 100_000,
+        ..Limits::default()
+    };
+    for (operation, body) in &bodies {
+        let wrong = format!("wrong = function (x: u32) -> u64 {{\n    {body}\n}};\n");
+        let text = format!(
+            "(Effects, puts) = std.effects;\n\
+             ({operation}) = std.fixed_integers;\n\
+             {wrong}\
+             main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {{\n\
+                 match wrong(x = 3) == 0 {{ .Yes {{ puts(text = \"none\"); }} .No {{ puts(text = \"some\"); }} }}\n\
+             }};\n"
+        );
+        assert_eq!(diagnostics_within("bits", &text, limits), 0, "{body}");
+    }
+    // The same body read by a proof, which compares, and not by a `match`.
+    let text = format!(
+        "(or) = std.fixed_integers;\n\
+         wrong = function (x: u32) -> u64 {{\n    {}\n}};\n\
+         seven: wrong(x = 3) == 7 = .Reflexivity;\n",
+        bodies[0].1
+    );
+    assert_eq!(diagnostics_within("bits_proof", &text, limits), 0);
 }

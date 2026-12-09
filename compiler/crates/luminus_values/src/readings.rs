@@ -1140,14 +1140,14 @@ impl Readings {
         }
     }
 
-    /// Keeps a neutral opened one step, found since `since`, where
-    /// nothing read since rests on the position, which a cell outlives.
-    /// Where it read a refinement in force, a reader rests on the
-    /// refinements in force and the cell goes where the innermost ends
-    /// (`lift`), as a value a rule computed does (`keep_computed`); and
-    /// where it went past a variable with no value, the cell goes where
-    /// a refinement gives one (`passed`). Whether it was kept. The one way
-    /// evaluation writes the step of a cell.
+    /// Keeps a neutral opened one step, or the value a rule that compares
+    /// computed it to (`Values::keep_computed`), found since `since`,
+    /// where nothing read since rests on the position, which a cell
+    /// outlives. Where it read a refinement in force, a reader rests on
+    /// the refinements in force and the cell goes where the innermost
+    /// ends (`lift`); and where it went past a variable with no value,
+    /// the cell goes where a refinement gives one (`passed`). Whether it
+    /// was kept. The one way evaluation writes the step of a cell.
     #[inline]
     pub(crate) fn keep_step(
         &mut self,
@@ -1213,25 +1213,6 @@ impl Readings {
             self.write_cell(nodes, cells, collection, neutral, value, true);
         }
         keeps
-    }
-
-    /// Keeps what a rule that compares computed a neutral to, found since
-    /// `since`, for as long as what it read holds, as a step is kept
-    /// (`keep_step`); nothing is kept where it went past a variable with
-    /// no value. O(1).
-    #[inline]
-    pub(crate) fn keep_computed(
-        &mut self,
-        nodes: &mut Nodes,
-        cells: &mut Cells,
-        collection: &mut Collection,
-        neutral: Neutral,
-        value: Value,
-        since: Since,
-    ) {
-        if !self.passed_since(since) {
-            self.keep_step(nodes, cells, collection, neutral, value, since);
-        }
     }
 
     /// Keeps what a rule that compares opened a neutral to, found since
