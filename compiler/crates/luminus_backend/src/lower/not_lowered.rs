@@ -14,20 +14,11 @@ use std::fmt;
 pub enum Form {
     /// A node the walk of copies left unwritten.
     Unwritten,
-    /// A number at a place whose width the copies do not keep.
-    NumberOfNoWidth,
-    /// A call of a C function whose arguments in the program are not one
-    /// for each parameter of its prototype.
-    ArgumentsUnpaired,
-    /// A call of a C function whose prototype the copies do not keep.
-    NoPrototype,
     /// A tuple or a value of a constructor where nothing says its shape.
     Record,
     /// A variant of no tag crossing from C, whose niche its C type does
     /// not say.
     VariantOfNoTag,
-    /// A variant whose niche is a code address.
-    NicheOfCode,
     /// A value of no tag taken apart by several arms.
     UntaggedMatch,
     /// A function written in a body, a function value, or a call of one.
@@ -45,19 +36,9 @@ pub enum Form {
     /// A static cell whose value is no number, tuple, constructor or
     /// array of them, or holds an address.
     DataNotLaid,
-    /// A constant argument of `text_address` not written as its bytes.
-    TextNotBytes,
-    /// A `main` whose copy has a binder or a result in the program.
-    MainWithValues,
-    /// A key of an instruction whose value is no constructor of no field,
-    /// no number and no array of numbers.
-    KeyUnread,
     /// A value of a type with no tag written to memory: which constructor
     /// it holds, the copies do not say.
     UntaggedWrite,
-    /// A state or a result of a thread aligned past the 16 bytes of a
-    /// block from `malloc`.
-    ThreadAlignment,
 }
 
 impl Form {
@@ -71,21 +52,6 @@ impl Form {
                 "compilation.md",
                 "B.4.1",
             ),
-            Self::NumberOfNoWidth => (
-                "a number whose width the copies do not keep",
-                "compilation.md#layout",
-                "B.4.2",
-            ),
-            Self::ArgumentsUnpaired => (
-                "a C call whose arguments are not one for each C parameter",
-                "compilation.md#declared-functions",
-                "B.4.2",
-            ),
-            Self::NoPrototype => (
-                "a call of a C function whose prototype the copies do not keep",
-                "compilation.md#declared-functions",
-                "B.4.2",
-            ),
             Self::Record => (
                 "a tuple or a value of a constructor of no shape the copies keep",
                 "compilation.md#layout",
@@ -95,11 +61,6 @@ impl Form {
                 "a variant of the niche shape or of no tag that crosses to C",
                 "compilation.md#declared-functions",
                 "B.14",
-            ),
-            Self::NicheOfCode => (
-                "a variant whose niche is a function value",
-                "compilation.md#layout",
-                "B.9",
             ),
             Self::UntaggedMatch => (
                 "a value of a type with no tag taken apart by several arms",
@@ -131,30 +92,10 @@ impl Form {
                 "compilation.md#values",
                 "B.10",
             ),
-            Self::TextNotBytes => (
-                "a text whose bytes the copies do not write out",
-                "values.md#constants-and-keys",
-                "B.4.1",
-            ),
-            Self::MainWithValues => (
-                "a `main` with a binder or a result in the program",
-                "library.md#main",
-                "B.9",
-            ),
-            Self::ThreadAlignment => (
-                "a state or a result of a thread aligned past 16 bytes",
-                "compilation.md#declared-functions",
-                "B.14",
-            ),
             Self::UntaggedWrite => (
                 "a value of a type with no tag written to memory",
                 "compilation.md#values",
                 "B.10",
-            ),
-            Self::KeyUnread => (
-                "a key of an instruction that is no constructor, no number and no array of numbers",
-                "values.md#constants-and-keys",
-                "B.14",
             ),
         }
     }

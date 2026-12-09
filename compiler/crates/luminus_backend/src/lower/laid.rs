@@ -570,7 +570,9 @@ impl Laids {
         };
         match found {
             Some(scalar @ (MachineType::Integer(_) | MachineType::Address)) => Ok(scalar),
-            Some(MachineType::Code) => Err(waits(Form::NicheOfCode)),
+            Some(MachineType::Code) => Err(NotLowered::Fault(
+                "a niche at a code address, which no layout has",
+            )),
             Some(_) | None => Err(NotLowered::Fault("a niche at no number of its record")),
         }
     }
@@ -814,7 +816,11 @@ impl Laids {
             .ok_or(NotLowered::Fault("a niche at no leaf of its record"))?;
         match kept.leaves[leaf] {
             MachineType::Integer(_) | MachineType::Address => {}
-            MachineType::Code => return Err(waits(Form::NicheOfCode)),
+            MachineType::Code => {
+                return Err(NotLowered::Fault(
+                    "a niche at a code address, which no layout has",
+                ));
+            }
             MachineType::Byte
             | MachineType::Float(_)
             | MachineType::Vector { .. }

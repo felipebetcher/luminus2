@@ -25,7 +25,7 @@ use crate::code::Program;
 use crate::code::declarations::Symbol;
 use crate::lower::laid::Laids;
 use crate::lower::memory::Access;
-use crate::lower::not_lowered::{Form, NotLowered, waits};
+use crate::lower::not_lowered::NotLowered;
 use crate::lower::threads::{Symbols, Thread, spawned};
 use luminus_copies::{CType, Copies, Implementation, Layout, Node, Prototype, Row, TypeArgument};
 use luminus_structures::Id;
@@ -170,7 +170,9 @@ pub(super) fn declare_symbols(
 /// The bytes of a text, and one zero after them.
 pub(super) fn text_bytes(copies: &Copies, text: Id<Node>) -> Result<Vec<u8>, NotLowered> {
     let Node::Items(items) = copies.read(text) else {
-        return Err(waits(Form::TextNotBytes));
+        return Err(NotLowered::Fault(
+            "a text whose bytes the copies do not write out",
+        ));
     };
     let items = copies.items(items);
     let mut bytes = Vec::with_capacity(items.len() + 1);
@@ -180,7 +182,9 @@ pub(super) fn text_bytes(copies: &Copies, text: Id<Node>) -> Result<Vec<u8>, Not
             magnitude,
         } = copies.read(item)
         else {
-            return Err(waits(Form::TextNotBytes));
+            return Err(NotLowered::Fault(
+                "a text whose bytes the copies do not write out",
+            ));
         };
         let byte = match copies.words(magnitude) {
             [] => 0,

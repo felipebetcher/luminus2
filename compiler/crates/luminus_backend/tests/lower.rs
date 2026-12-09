@@ -133,6 +133,17 @@ fn refused(statement: impl FnOnce(&mut Written) -> Id<Node>) -> Form {
     }
 }
 
+/// Whether a `main` that binds one value to a slot whose shape the copies
+/// do not keep is refused as a fault.
+fn fault(statement: impl FnOnce(&mut Written) -> Id<Node>) -> bool {
+    let mut written = Written::new();
+    let node = statement(&mut written);
+    matches!(
+        lowered(written, &[(Some(Slot(0)), node)], 1),
+        Err(NotLowered::Fault(_))
+    )
+}
+
 /// Every declared function has a row of the backend's table or a C
 /// symbol (`compilation.md`, Declared functions): one with neither is a
 /// fault of the run that handed it.
@@ -152,10 +163,6 @@ fn each_form_not_lowered_yet_is_refused_by_its_form() {
     assert_eq!(
         refused(|written| written.copies.node(Node::Unwritten)),
         Form::Unwritten
-    );
-    assert_eq!(
-        refused(|written| written.number(false, &[1])),
-        Form::NumberOfNoWidth
     );
     assert_eq!(
         refused(|written| {
@@ -183,37 +190,37 @@ fn each_form_not_lowered_yet_is_refused_by_its_form() {
         }),
         Form::Record
     );
-    assert_eq!(
-        refused(|written| {
-            let declared = written.declared(Some(Implementation::Symbol(b"f".to_vec())), None);
-            written.call(declared, &[])
-        }),
-        Form::NoPrototype
-    );
-    assert_eq!(
-        refused(|written| {
-            let prototype = Prototype::new(vec![int(4, true)], None, None);
-            let declared =
-                written.declared(Some(Implementation::Symbol(b"f".to_vec())), Some(prototype));
-            written.call(declared, &[])
-        }),
-        Form::ArgumentsUnpaired
-    );
-    assert_eq!(
-        refused(|written| {
-            let text_address = written.declared(row(Row::TextAddress), None);
-            let erased = written.erased();
-            let repeated = {
-                let count = written.copies.magnitude(&[2]);
-                written.copies.node(Node::Repeated {
-                    item: erased,
-                    count,
-                })
-            };
-            written.call(text_address, &[repeated])
-        }),
-        Form::TextNotBytes
-    );
+}
+
+/// What the walk of copies writes for every program the checker passes,
+/// a call of a C function with its prototype and an argument for each
+/// parameter, a text as its bytes and a number of the width of its place,
+/// is no form that waits: a node that breaks it is a fault.
+#[test]
+fn a_node_no_program_writes_is_a_fault() {
+    assert!(fault(|written| written.number(false, &[1])));
+    assert!(fault(|written| {
+        let declared = written.declared(Some(Implementation::Symbol(b"f".to_vec())), None);
+        written.call(declared, &[])
+    }));
+    assert!(fault(|written| {
+        let prototype = Prototype::new(vec![int(4, true)], None, None);
+        let declared =
+            written.declared(Some(Implementation::Symbol(b"f".to_vec())), Some(prototype));
+        written.call(declared, &[])
+    }));
+    assert!(fault(|written| {
+        let text_address = written.declared(row(Row::TextAddress), None);
+        let erased = written.erased();
+        let repeated = {
+            let count = written.copies.magnitude(&[2]);
+            written.copies.node(Node::Repeated {
+                item: erased,
+                count,
+            })
+        };
+        written.call(text_address, &[repeated])
+    }));
 }
 
 /// A row that is an instruction takes its last arguments as operands,

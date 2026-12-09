@@ -112,7 +112,9 @@ pub(super) enum Thread {
 fn placed(c_type: &CType) -> Result<(u64, u64, u64), NotLowered> {
     let layout = c_layout(c_type).ok_or(waits(Form::Record))?;
     if layout.align > BLOCK_ALIGN {
-        return Err(waits(Form::ThreadAlignment));
+        return Err(NotLowered::Fault(
+            "a state or a result of a thread aligned past the 16 bytes no type passes",
+        ));
     }
     Ok((
         HEADER.next_multiple_of(layout.align),

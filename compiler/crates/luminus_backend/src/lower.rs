@@ -92,7 +92,9 @@ pub fn lower(
     symbol_names: &[Option<String>],
 ) -> Result<Program, NotLowered> {
     if copies.copy(main).parameters() > 0 {
-        return Err(waits(Form::MainWithValues));
+        return Err(NotLowered::Fault(
+            "a `main` with a binder or a result in the program, which LUS6005 refuses",
+        ));
     }
     let mut program = Program::new();
     let mut laids = laid::Laids::default();
@@ -331,7 +333,9 @@ pub fn lower(
         } = walk.run(body, None, false)?;
         if let Some(paused) = open {
             if last.is_some_and(|leaves| !leaves.is_empty()) {
-                return Err(waits(Form::MainWithValues));
+                return Err(NotLowered::Fault(
+                    "a `main` with a binder or a result in the program, which LUS6005 refuses",
+                ));
             }
             let mut writer = builder.resume(paused);
             let status = writer.constant(int, 0);
@@ -450,10 +454,9 @@ fn declare_entry(
     (copy, function): (Id<Copy>, Id<Function>),
     (name, convention): (String, Convention),
 ) -> Result<Id<Function>, NotLowered> {
-    let prototype = copies
-        .copy(copy)
-        .prototype()
-        .ok_or(waits(Form::NoPrototype))?;
+    let prototype = copies.copy(copy).prototype().ok_or(NotLowered::Fault(
+        "a copy used as a value whose prototype the copies do not keep",
+    ))?;
     let c_type = program.c_type(copies.prototype(prototype).clone());
     // A held value crosses as its address, and a held result in the
     // block C passes first, as the copy's function takes them.

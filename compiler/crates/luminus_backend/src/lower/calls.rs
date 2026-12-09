@@ -55,7 +55,9 @@ pub(super) fn call(
         .flat_map(|crossing| &crossing.binders)
         .map(|&binder| arguments.get(binder as usize).copied())
         .collect::<Option<Vec<Id<Node>>>>()
-        .ok_or(refused(Form::ArgumentsUnpaired));
+        .ok_or(NotLowered::Fault(
+            "a C call with no argument at a binder of its prototype",
+        ));
     let mut written = None;
     let (prototype, operands) = match around.runs.get(declared.index()) {
         Some(Runs::Row(Row::TextAddress)) => {
@@ -113,7 +115,7 @@ pub(super) fn call(
             prototype, keys, ..
         }) => {
             let operands = operands?;
-            let keys = key_values(copies, arguments, keys).map_err(refused)?;
+            let keys = key_values(copies, arguments, keys)?;
             let laid = declared_result(copies, laids, declared, prototype.result())?;
             work.push(Work::Instruction {
                 declared: declared.index(),
@@ -145,7 +147,9 @@ pub(super) fn call(
                 .declared(declared)
                 .crossing
                 .as_ref()
-                .ok_or(refused(Form::NoPrototype))?
+                .ok_or(NotLowered::Fault(
+                    "a call of a declared function whose prototype the copies do not keep",
+                ))?
                 .prototype;
             let laid = declared_result(copies, laids, declared, prototype.result())?;
             work.push(Work::Thread {
@@ -155,7 +159,11 @@ pub(super) fn call(
             });
             (prototype, operands)
         }
-        Some(Runs::NoPrototype) => return Err(refused(Form::NoPrototype)),
+        Some(Runs::NoPrototype) => {
+            return Err(NotLowered::Fault(
+                "a call of a declared function whose prototype the copies do not keep",
+            ));
+        }
         Some(Runs::InMemory) => return Err(refused(Form::CrossesInMemory)),
         Some(Runs::Neither) | None => {
             return Err(NotLowered::Fault(
@@ -164,7 +172,9 @@ pub(super) fn call(
         }
     };
     if operands.len() != prototype.parameters().len() {
-        return Err(refused(Form::ArgumentsUnpaired));
+        return Err(NotLowered::Fault(
+            "a C call whose arguments are not one for each parameter of its prototype",
+        ));
     }
     // The value a row of memory writes is of the cell's type, whose
     // shape its C type does not say; a function value is a code address,
@@ -312,10 +322,9 @@ pub(super) fn call_value(
         .filter(|&argument| copies.read(argument) != Node::Erased)
         .collect();
     if given.len() != prototype.parameters().len() {
-        return Err(NotLowered::Waits {
-            form: Form::ArgumentsUnpaired,
-            declared: None,
-        });
+        return Err(NotLowered::Fault(
+            "a call of a function value whose arguments are not one for each parameter of its prototype",
+        ));
     }
     // The result's layout, whose fields a field of it is chosen by.
     let laid = match result {

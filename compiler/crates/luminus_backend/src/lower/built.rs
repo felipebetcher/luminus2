@@ -11,7 +11,7 @@ use crate::code::BlockWriter;
 use crate::code::function::Value;
 use crate::code::{MachineType, Width};
 use crate::lower::laid::{Kind, Laid, Laids, Shaped};
-use crate::lower::not_lowered::{Form, NotLowered, waits};
+use crate::lower::not_lowered::NotLowered;
 use luminus_structures::Id;
 
 /// What a row gives: the leaves of its result, or a value of a variant,
@@ -233,7 +233,7 @@ pub(super) fn integer_width(machine_type: MachineType) -> Result<Width, NotLower
         | MachineType::Vector { .. }
         | MachineType::Address
         | MachineType::Code
-        | MachineType::Condition => Err(waits(Form::NumberOfNoWidth)),
+        | MachineType::Condition => Err(NotLowered::Fault("a number at a leaf of no width")),
     }
 }
 

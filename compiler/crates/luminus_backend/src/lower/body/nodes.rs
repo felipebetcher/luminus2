@@ -442,7 +442,11 @@ impl<'program> Walk<'_, 'program> {
                 magnitude,
             } => match expect {
                 Expect::Nothing => self.made.push(Vec::new(), None),
-                Expect::Own => return Err(waits(Form::NumberOfNoWidth)),
+                Expect::Own => {
+                    return Err(NotLowered::Fault(
+                        "a number whose width the copies do not keep",
+                    ));
+                }
                 Expect::Laid(laid) => {
                     let [machine_type] = self.laids.get(laid).leaves[..] else {
                         return Err(NotLowered::Fault("a number of no scalar"));
@@ -559,7 +563,9 @@ impl<'program> Walk<'_, 'program> {
                 prototype,
                 result,
             } => {
-                let prototype = prototype.ok_or(waits(Form::NoPrototype))?;
+                let prototype = prototype.ok_or(NotLowered::Fault(
+                    "a call of a function value whose prototype the copies do not keep",
+                ))?;
                 let c_type = self.write(|writer| writer.c_type(copies.prototype(prototype)))?;
                 calls::call_value(
                     (self.around, &mut *self.laids, &mut self.work),

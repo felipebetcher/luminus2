@@ -93,7 +93,7 @@ use crate::code::{
 };
 use crate::code::{Order, Update};
 use crate::lower::built::{Built, Given};
-use crate::lower::not_lowered::Form;
+use crate::lower::not_lowered::NotLowered;
 use luminus_copies::{CType, Copies, Node, Prototype, Row};
 use luminus_structures::Id;
 
@@ -781,13 +781,13 @@ pub(super) fn key_values(
     copies: &Copies,
     arguments: &[Id<Node>],
     keys: &[u32],
-) -> Result<Vec<Key>, Form> {
+) -> Result<Vec<Key>, NotLowered> {
     keys.iter()
         .map(|&place| {
             arguments
                 .get(place as usize)
                 .and_then(|&argument| key(copies, argument))
-                .ok_or(Form::KeyUnread)
+                .ok_or(NotLowered::Fault("a key of an instruction that is no constructor of no field, no number and no array of numbers"))
         })
         .collect()
 }
