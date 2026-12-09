@@ -31,7 +31,7 @@ would touch, a guess from the reading, not a fix tried.
 | E2 | `an_address_moved_back...` decides again a goal a hole proved before | 7.09G as written | read: four of five holes of the law decided twice; the first repetition, a call that computes nothing read again, is removed | the driver and `SearchKept` | designed in the entry | a cache, as E1 |
 | E3 | A part asked of several pieces, compared by `q <= p` | `arc.lus` 39.2G | read: a goal that fails runs its whole tree of cases; the certificate of the other side, at hand, may not end it | none: the tree is the one the text asks | read and left; each comparison is asked four times at its node, not read | neither |
 | E5 | A search that nests a hypothesis a level | LUS9002 at 225.6G instructions, 840 a step | measured: the levels share one reading of their hypotheses; what is left is flat | none: the depth the steps reach is the program's | built | neither |
-| E6 | A block whose count computes to a number, held cell by cell | LUS9002 at 65,536 cells of a record that holds a proof; 2.3 GB at 65,536 words | probed: the cost grows with the count; a count the check cannot compute costs nothing more | unknown | not read | `bench/matmul.lus` and `bench/jump.lus`, written around it |
+| E6 | Two halves of a block whose count computes to a number, cut by `slice` | LUS9002 at 65,536 nodes in `bench/jump.lus` written with halves: 566G, 5.5 GB | probed: `product(k, x)` of the closed count by an operand that waits is unfolded by its definition, `k` levels; the products, sums and orders unfolded grow about 12,000 a node | `luminus_values`, `numbers.rs` and the machine; the reading of a product by the arithmetic | needs a design: a product of a closed number by a value that waits read by its head, never unfolded | `bench/jump.lus`, written in four blocks around it |
 | F2 | X: writers that announced the subject after the part | no program, before the fix or after | read | done | fixed at each writer | neither |
 | F5 | `merged` reads `natural_sum` as offered | no program | read | small | a run without the role grows unbounded first | neither |
 | G1 | The marks of an attempt still written by hand | no program fails | read and measured: the two copies restore nothing in the quick run | `luminus_structures`, `kept.rs`, the walks, `ends.rs` | designed in the entry: stacks of work as brackets, `ConversionKept` by `parts!`, `Judged` a closure | neither |
@@ -600,78 +600,50 @@ each level holds about 105 KB either way (`one_constructor_built`,
 **The constant.** The rest is flat: the machine's loop, the lookups of
 kept answers, and allocation.
 
-### E6. A block whose count computes to a number
+### E6. Two halves of a block whose count computes to a number
 
-At `e39a3ee0b`. A block of the heap allocated and freed at a count
-written as a number costs the check in proportion to the count: 25.2G
-instructions and 53 MB at 4 cells, 34.3G and 186 MB at 65,536. A loop
-that carries the access to a slice of such a block, of a record that
-holds a proof, `(value: u64, below: value < 4)`, costs 26.8G at 8
-cells and 78.3G and 443 MB at 4,096 (two plain words: 26.5G and 37.1G);
-at 65,536, in `bench/jump.lus` as first written, 510G and 5.3 GB pass
-the budget `steps` at the loop and at the end of the block. There the
-count is read from an array of numbers in `main`, and the block is cut
-at it. A count read so with no cut, as in `bench/matmul.lus`, costs far
-less: a loop of passes that reads and writes a block of 16,384 words
-costs 39.7G with the count read, and 161.5G and 662 MB with it written
-(53.6G at 1,024, 76.4G at 4,096). memory.md, Arrays: the content
-`.Uninitialized` of an array "the checker takes as `[.Uninitialized; n]` and back with the
-whole access only", and Forgetting goes "an array cell by cell, or
-whole where its cells are not known one by one"; a count the check can
-compute makes the cells known one by one. Probed, not read.
+At `dc30564d0` and the change that compares two literals by their values
+as written. A block allocated and freed at a count written as a number
+no longer costs its count: 25.2G at 4 cells and at 2^32, within 100,000
+steps (`luminus_cli/tests/depth.rs`). `bench/matmul.lus` is written with
+its count a number. What is left is a block cut in two by `slice`, as
+`bench/jump.lus` was first written: one block of `2 * count` weights and
+one of `2 * count` successors, each cut at `count`, the count read from
+`inputs[0]`, which the check computes. Checked over the library:
+
+| Nodes | Instructions | Resident |
+|---:|---:|---:|
+| 16 | 112.9G | 255 MB |
+| 256 | 172.0G | 551 MB |
+| 1,024 | 360.5G | 1.6 GB |
+| 65,536 | LUS9002 `steps` at 566.5G | 5.5 GB |
+
+In four blocks, as it is written, it is 104.8G. The cost is about 245M
+instructions and 1.4 MB a node. It is not the cells: decided equality
+interns 168,589 values at 16 nodes and at 256, and reads 16 lists as
+their constructors at each. It is the arithmetic of `Natural`, unfolded
+by its definitions: at 256 nodes against 16, a sum is unfolded 3.1M
+times against 0.2M, a product 2.3M against 0.15M, an order 1.6M
+against 0.09M. A product unfolded has a closed first operand, 256, 255,
+511, 512, and down, and a second not forced yet: `product(k, x)` with
+`x` open is `sum(x, product(k - 1, x))` by its definition, so a reading
+of it whole takes `k` levels. `numbers.rs` computes a product in one
+step only where the other operand is closed (a product of `k + x` by a
+closed `b`). Lean's kernel computes `Nat.mul` only on two literals
+(`type_checker.cpp`, `reduce_nat`), and its arithmetic reads `x * y` by
+its head as a linear combination and never unfolds it (`omega`,
+`Frontend.lean`, `HMul.hMul`). Probed, not read: which reading asks the
+product whole, and why its second operand stays open where the count is
+closed.
 
 ```
-memory = std.memory;
-(Effects, Exited, exit, open_heap, close_heap) = std.effects;
-
-main = function (effects: Effects(.Nil)) -> Exited {
-    open_heap();
-    .Some(value = (at = left)) = memory.allocate_array(T = u64, count = 65536).made else {
-        .None { exit(status = 1) }
-    };
-    memory.deallocate_array(at = left);    // 9G more than at 4 cells
-    close_heap();
-    exit(status = 0)
+size = 2 * count;
+.Some(value = (at = links_of)) = memory.allocate_array(T = Link(count), count = size).made else {
+    .None { exit(status = 1) }
 };
+(piece = next) = memory.slice(at = links_of, from = 0, count);
+(piece = next2) = memory.slice(at = links_of, from = count, count);
 ```
-
-## With no program
-
-Each was tried once and no program reaches it.
-
-- F2. The writers of a field and of a call (`checked.rs`,
-  `field_written`; `called.rs`, `call_written`) take the part as a
-  function, which they run after they announce the subject, as the
-  walk does and as `moved_through` did
-  (`tokens/moves_in_a_tracked_function.lus`). A writer of a field
-  that reads its field in the part's type is `field_found_written`.
-  The callers that still give a part written before are a member
-  (`names.rs`), a role mentioned before holes are fitted, the bytes of
-  a string (`literals.rs`) and a result bound in front
-  (`operation.rs`): none is a local held `ghost`. Tried, before the fix
-  and after, with the same answers: a call of a field of a record in a
-  tracked function, and `mutable p.a = 5` and `mutable n.inner.b = 7`
-  there, which read the other fields along the path (`records.rs`,
-  `read_along`). No program reaches the shape.
-- F5. `merged` (`addresses.rs`) takes `natural_sum` as offered: where the
-  run plays none, two offsets stay two steps, where the law of two offsets
-  needs the role. To say LUS1004 it needs a place, and it reads an
-  address with no node in hand: its 25 callers, through
-  `addresses::read` and `read_again`, are moves of `luminus_checker_tokens`,
-  two of them in `waiting.rs`. A cut already says LUS1004 at its node
-  where no `natural_sum` is played (`sliced.rs`, `range_end`), so an
-  offset of an offset reaches `merged` only where a program writes the
-  offsets itself. Tried: a `std` with only `natural_sum` taken out, as
-  `without_role` (`command.rs`) makes one, and `x: u8 = 1;` over it. It
-  is accepted, after 720G instructions: with no role a sum is read by
-  its definition, one `.Successor` at a time, a turn of the reader's
-  loop for each (`polynomials.rs`, `read_layered`). The other reads are closed: the fuel, a
-  proof of bytes, the contradiction, a default branch's hypothesis and
-  the entry of `main` say LUS1004 (`command.rs`, `a_measure_needs_the_fuel`
-  and the three after it). `ToBytes` and `Full` are read by the head of
-  the goal itself, so a run that plays neither has no such goal.
-
-## The structure, where no program fails
 
 ### G1. The marks of an attempt still written by hand
 
