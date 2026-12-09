@@ -15,6 +15,7 @@ mod equation;
 mod floats;
 mod held;
 mod known;
+mod lanes;
 mod operands;
 pub mod rules_of_computation;
 mod spine;

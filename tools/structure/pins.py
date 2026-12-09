@@ -185,14 +185,15 @@ PINS = [
      "crates would cut it (`verify-search.md`, part 7)"),
     ("modules_in_cycles", "luminus_cli", 3,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
-    ("modules_in_cycles", "luminus_rules_conversion", 56,
+    ("modules_in_cycles", "luminus_rules_conversion", 57,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG. "
      "The part conversion keeps (`kept.rs`) is a module of its own, so that its fields are "
      "private to it, and it holds the state of the modules that read it through the view. "
      "The stack of the machine (`comparison/stack.rs`) left `machine.rs`, and stands in the "
      "cycle the machine was in: a rest holds the machine's turn. A step of weak head is a "
      "module of its own (`reduction/known.rs` among them), in the cycle of `spine.rs`, which "
-     "runs the steps, as each step reads weak head"),
+     "runs the steps, as each step reads weak head; the lanes of a vector (`reduction/lanes.rs`) "
+     "left `equation.rs` along its section, and stand in its cycle"),
     ("modules_in_cycles", "luminus_rules_layout", 2,
      "the theory's own recursion over a type: a record lays out each field's type (`records.rs`) "
      "by the walk of `layout.rs`, which lays out a record by `records.rs`"),
