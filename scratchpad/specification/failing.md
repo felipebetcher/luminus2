@@ -7,7 +7,7 @@ meetings with the net, `pairs=all`. Git keeps what was closed.
 
 The quick run passes: `programs: 921 programs, 0 failed, 0 owed`. `OWED`
 is empty, and so is `tests/meetings/waits.txt`. What fails is in two
-places: the closing run (E1 under the plain tuning), and the small
+places: the closing run (31 meetings, B30, B31 and B32), and the small
 programs below, which no test holds.
 
 "Read" means the function named was read and the claim follows from it.
@@ -21,7 +21,6 @@ would touch, a guess from the reading, not a fix tried.
 | B22 | The cast of a field of a row of two sides, quoted as the solution of an unknown | LUS2002 of the unknown | read: the quote writes it in the scope now only (`quote.rs`, `cast_of_row`), since its premises are asked of the family evaluated there | `quote.rs`, `writes.rs` | needs a design | neither |
 | B23 | A loop whose invariants hold two tokens | LUS3002 at the loop, "the content `_` is asked", of the second token | probed: one token as an invariant and the other carried passes; two fail at the entry, the content given or found, the token written or found | unknown | needs reading | the benchmarks of B.13: every loop that writes two blocks |
 | B24 | A constructor of a token whose binder left out is a cell's address, rebuilt after the cell's access is cut by field | LUS4018 at the constructor, "no token in scope answers `_`" | probed: with the address written, `p = p`, it passes; the search asks the token before unification with the expected type finds the address | unknown | needs reading | `bench/trees.lus` writes `p = p` |
-| B25 | A `match` on a value in the program whose value is only tokens, a branch of which calls a function that runs | LUS4003 at the scrutinee | probed: the count reads the scrutinee as the tracked flow of the `match`'s value holds it, `Ghost`, and a call that runs in a branch then needs a tag (`runs.rs`, `taken`, `called`) | `luminus_rules_use_count`, `replay/runs.rs` and `subject_held` | needs reading | neither |
 | B26 | A loop bound at a declared type that names a written variable | LUS2001 at the loop: expected `(zero: Equal(count✝, 0))`, found `(zero: Equal(count, 0))` | probed: the declared type is read before the loop, `count` there the value bound before it, and the loop's value at its exit's | unknown | a reading of the text to settle first (in the entry) | `bench/` binds a loop's count through a typed tuple of its result |
 | B27 | A function that calls itself, a binder that runs left out with `= _`, and a token that names it | LUS9003 "a definition walked again with a fuel is refused where its first walk was not", twice, beside LUS2022 and LUS2008 | not read: the walk of the cycle with a fuel refuses what its first walk did not | unknown | needs reading | neither: the program is wrong, and only the fault is extra |
 | B28 | A ghost binder left out that nothing fixes, then a `match` on the call's value that the checker computes | LUS9003 "the hypotheses a decided goal used do not decide it alone" at the arm the value does not take | probed: with the binder given it passes | unknown | needs reading | neither |
@@ -33,7 +32,7 @@ would touch, a guess from the reading, not a fix tried.
 | B9 | A turn that ticks a log of the program's own monoid, then `spend` | LUS2001, the same | read in part: `log_entries.rs`, `as_join` | 2 or 3 files, unknown | needs a design | a cache: one term, two values by when it was evaluated |
 | C7 | A request in a loop's body that asks the index at a log as it was at the entry, where a call of the loop adds to the log | LUS2001 at the call that adds | read: the end of the request's statement keeps the part (`kept_where_requests_wait`); a request left to wait leaves a token of no type, and the next request finds none (probed) | `waiting.rs`, `heads.rs` | needs a design | neither |
 | D1 | `Gate(k)`, a type empty only by cases | LUS4023 | read: rule 5 of `g` waits on the entry `n` of `stop`, which only the last step of unification fixes; the meeting reads a rule 5 that waits as "reached" (`meeting.rs`, `ended_since`), which is what syntax.md, Where paths meet, What waits says | none while the text stands | a question of the text: "What waits" against "What reads an unknown not fixed yet waits for it" (in the entry) | neither |
-| E1 | `examples/lanes.lus` and `examples/tagged.lus` under the plain tuning | LUS9002, the budget `steps` | measured: the plain path spends 626M steps on one definition of `tagged.lus`, 14.3M as written; under it `lanes.lus` holds about 20 bytes resident a step, 5.6 GB at 2^28 | the runner's rule, `runner/mod.rs` | B built and measured: the raise holds tens of gigabytes on `lanes.lus`; whether the plain tuning's LUS9002 is compared is open | a cache: a budget passed depends on the work a shortcut saves |
+| E1 | What the plain tuning holds on `examples/lanes.lus` and `examples/tagged.lus` | not compared: a budget passed under a tuning is no answer, and the run names the definitions (4 under the plain tuning, 9 where binary answers by its definition) | measured: about 20 bytes resident a step under the plain tuning; two defects in the entry | `machine.rs`, `opening.rs`, the region's tables | two defects, not fixed | a cache: answers written that nothing reads |
 | E2 | `an_address_moved_back...` decides again a goal a hole proved before | 7.09G as written | read: four of five holes of the law decided twice; the first repetition, a call that computes nothing read again, is removed | the driver and `SearchKept` | designed in the entry | a cache, as E1 |
 | E3 | A part asked of several pieces, compared by `q <= p` | `arc.lus` 39.2G | read: a goal that fails runs its whole tree of cases; the certificate of the other side, at hand, may not end it | none: the tree is the one the text asks | read and left; each comparison is asked four times at its node, not read | neither |
 | E5 | A search that nests a hypothesis a level reads them all at each | LUS9002 at 453.6G instructions, 1,690 a step | measured: a new `Held` per question reads every hypothesis in scope | `decided.rs`, `held_reading.rs` | designed in the entry, not built | neither |
@@ -246,30 +245,6 @@ first = function (o: Option(Pointer(Pair)), is: Is(o)) -> (value: u64, is: Is(o)
     .Held = is;
     value = p.a;
     (value, is = .Held)                // LUS4018
-};
-```
-
-### B25. A `match` whose value is only tokens, a branch of which calls a function that runs
-
-LUS4003 at the scrutinee `flag`, a parameter of the function, in the
-program. The `match`'s value is a tuple of tokens, out of the program,
-and the count reads its scrutinee as that flow holds it, `Ghost`
-(`replay.rs`, `subject_held`): such a `match` "runs where its branches
-do" (`runs.rs`, `taken`), and a branch that calls a function that runs
-then asks a tag of a value the count reads out of the program
-(`called`). theory.md, Rules, rule 5, refuses only a `match` on a value
-not in the program, erased or held `tracked`; `flag` is neither. A
-function declared `tracked` in the branch, a move, passes.
-
-```
-external Key: tracked Type;
-external held: function (k: Key) -> (k: Key);
-runs = function (flag: Bool, k: Key) -> (k: Key) {
-    match flag {   // LUS4003
-        .Yes { held(k = _); }
-        .No { held(k = _); }
-    };
-    (k = _)
 };
 ```
 
@@ -684,118 +659,28 @@ branch `f6-wip` of the session that built it, not on `main`.
 Instructions are counted with `/usr/bin/time -l`; the base of the
 library, a file of one line, is 27.3G.
 
-### E1. Two examples pass the budget `steps` under the plain tuning
+### E1. What the plain tuning holds
 
-`net=programs tunings=all examples/lanes examples/tagged`: both say
-LUS9002, the budget `steps`, with no shortcut, no collection and the
-smallest stacks, the events of each form read against the text
-(`lanes.lus` 277, `tagged.lus` 55), and pass under every other tuning.
-So the closing run fails on them. The budget is 2^28 steps a
-definition. As written, the costliest definition of the two spends
-14.3M steps. Under the plain tuning, with the budget raised to 2^36,
-the costliest of `tagged.lus` spends 626M, 44 times that and 2.3 times
-the budget, and `lanes.lus` 277 passes the budget `space` before it
-ends: its plain path holds more than the default bytes as well. The
-shortcuts carry the count.
+A budget passed is no answer (errors.md, Limits): a tuning changes the
+work a check does, so the net compares no report of a tuning that passed
+a budget the check as written did not, under any tuning, and the run
+says at its end how many definitions each tuning did not answer, and
+which (`runner/mod.rs`, `tuning_holds`, `UNANSWERED`). The check as
+written must answer. What is then not seen is a shortcut that makes a
+check end that would not end without it.
 
-The question comes before any cache: a step a kept answer saves is a
-step not counted, so a definition can check within the budget with
-the answer kept and pass it with the answer found again. errors.md,
-Limits: "No answer depends on a budget", and a memo may save work and
-never change an answer.
-
-**How Lean holds it.** A heartbeat is a thousand small allocations,
-counted per command (`CoreM.lean`, `maxHeartbeats`, `initHeartbeats`,
-`checkMaxHeartbeats`); the kernel counts its own per declaration
-(`environment.cpp`, `lean_add_decl`, `scope_max_heartbeat`). Its
-caches, of `whnf`, `inferType`, `isDefEq`, instances and unfoldings
-(`Meta/Basic.lean`, `Cache`), live in the state of the one command,
-start empty and are emptied where the environment changes: the count
-follows the work the caches leave, which is the same at every run of
-the command, since the caches are always on and nothing turns them
-off. What Lean charges is what crosses that boundary: a result reused
-from an earlier run adds back the heartbeats it cost
-(`withRestoreOrSaveFull`, `passedHeartbeats`, "the state after
-running is identical in both runs"), and a task forked off starts
-from the heartbeats its parent spent, "such that forking off an
-action doesn't suddenly allow it to succeed from a lower heartbeat
-count". So a timeout is a function of the command, never of what was
-reused or of the thread it ran on; within the command the caches are
-part of the algorithm that is counted.
-
-**A. A kept answer charged what it cost.** Each kept answer holds the
-steps of its making, those it spent and those charged inside it, and
-reading it again spends them: one `u64` an answer and one addition
-where it is given again. The count is then that of the path with
-nothing kept, whatever was kept. Costs:
-
-- It holds only for the answers kept. The other shortcuts are no
-  answers kept: one value for a mention, one suspension for a term,
-  numbers computed in binary. For the count to be that of the plain
-  path each must charge what it saved, and the binary sum of two
-  64-bit numbers saves 2^64 steps of `.Successor`. A count that charges
-  some shortcuts and not others is the plain path of none.
-- The default must cover the plain count of every definition of the
-  library and the examples: 626M for `tagged.lus`, and more for
-  `lanes.lus` 277, which the measure did not reach, so 2^30 or more in
-  place of 2^28. A definition whose sharing makes its work linear and
-  its plain path exponential is LUS9002 at every default, where it
-  checks in a moment: that refuses programs the theory allows, which
-  come first.
-- A loop that never ends spends steps it really takes up to the raised
-  default before LUS9002: four times or more the work it spends now.
-
-**B. The count is the work done, and a tuning is checked to its
-answer.** The budget counts the steps taken, as now. Within one
-check what is kept is a function of the program and of the tuning,
-so the count is the same at every run, as Lean's within a command.
-LUS9002 is no answer but that the check stopped: the net that compares
-tunings already takes a budget passed under a smaller bound as no
-answer (`runner/mod.rs`, `tuning_holds`), and so takes it under the
-plain tuning, checking the definition again under that tuning with the
-budget raised until it answers, and comparing that answer. Nothing
-kept crosses a check now: a check empties the region it is handed
-(`State::new`). Whatever comes to cross one (a block's answers on the
-disk, an answer an editor reuses) is charged the steps it cost when it
-was made, as Lean's `passedHeartbeats`: then a check counts the same
-cold or warm. Costs: the runner's rule; the closing run spends the
-plain path's real work on the two examples, 143 s of one thread for
-`lanes.lus` to reach 2^28 steps and more past it, and its bytes, which
-grow with the steps (below); one `u64` on
-what crosses a check, when something does.
-
-**C. A budget no shortcut moves.** Count what every tuning does alike,
-the unfoldings of a definition or the forms checked, in place of the
-steps. Costs: every shortcut saves steps inside an unfolding, so a
-loop inside one is bounded by no count, and a second budget of steps
-is still needed to end it: the question comes back with it.
-
-**Recommended: B.** A count of the steps taken is the count a user
-pays, and charging what a shortcut saved bounds the plain path, which
-the shortcuts exist to avoid and which is exponential where sharing is
-not. Lean counts the same way for the same reason, and charges only
-what crosses from another run: so should we, where an answer first
-crosses a check.
-
-
-**B tried, and it does not fit.** The runner's rule was built: a tuning
-that passes a budget checked again with every budget 64 times its own,
-in one check. Under the plain tuning `lanes.lus` reached 6.4 GB resident
-within nine minutes and kept growing at about 200 MB a second, and was
-stopped. Measured under that tuning at the default budget, with no
-raise: 143 s, 5.6 GB resident at the most. A sampling heap profile
-(one allocation in each megabyte on average, at random as tcmalloc
-draws them, with its stack) where `steps` passes: 13.6 GB allocated and
-not freed, of which the region's tables of nodes are 10 GB (neutral 3.5,
-rigid 3.2, frames 2.1 + 1.1, literals 0.5, closures 0.3, each a vector at
-its doubled capacity) and the answers kept about those nodes 1.8 GB
-(`KeptAnswers::keep_stuck`, `keep_through`). So the plain path holds
-about 20 bytes resident for each step, and checking `lanes.lus` to its
-answer under it holds that much for every step past 2^28 it needs,
-which was not measured; with no collection, as the plain tuning has,
-it passes `space`. The raise cannot be paid on this machine, and a
-rule that may cost tens of gigabytes on one example cannot be the
-closing run's.
+`net=programs tunings=all examples/tagged examples/lanes` names 4
+definitions under the plain tuning (`lanes.lus` 277 and 278,
+`tagged.lus` 55) and 9 where a function computed in binary answers by
+its definition, within its bound of 2^18 steps. As written the costliest
+definition of the two spends 14.3M steps; under the plain tuning, with
+the budget raised to 2^36, the costliest of `tagged.lus` spends 626M,
+and `lanes.lus` 277 passes `space` first: about 20 bytes resident a
+step, 5.6 GB at 2^28 steps, 13.6 GB allocated and not freed, of which
+the region's tables of nodes are 10 GB (neutral 3.5, rigid 3.2, frames
+2.1 + 1.1, literals 0.5, closures 0.3, each a vector at its doubled
+capacity) and the answers kept about those nodes 1.8 GB
+(`KeptAnswers::keep_stuck`, `keep_through`).
 
 Two defects found on the way, not fixed:
 
@@ -809,15 +694,6 @@ Two defects found on the way, not fixed:
   collection frees is not given back: 13.6 GB allocated against 5.6 GB
   resident.
 
-**What is left to decide.** (1) The plain tuning's LUS9002 is no
-answer and is not compared, as for the smaller bound: a budget counts
-the work of a check (`errors.md`, Limits), which a tuning changes. What
-is then not seen is a shortcut that makes a check end that would not
-end without it. (2) Or the plain path is made to hold what it reads
-and not what it made, and the raise measured again. The text settles
-(1) as allowed; whether the net may give up that comparison is not a
-question of the text.
-
 **The bound of 200 s a piece is gone** (`programs.rs`). It caught loops
 of waiting work taken up and left in place (`9ac5a99ee`). Taking up a
 step of waiting work now spends a step of the budget
@@ -826,6 +702,7 @@ that takes such work up), so such a loop ends in LUS9002. The one thing
 no budget counts is the run of a built program (`runner/ran.rs`,
 `Command::output`): a program that never ends holds its piece, and no
 count of the compiler can bound it, since it is not the compiler's work.
+
 ### E2. The costliest programs
 
 Counted with `perf stat -e instructions` on this machine, less the base

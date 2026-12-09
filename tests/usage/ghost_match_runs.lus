@@ -31,6 +31,18 @@ prints = function (option: ghost Choice, done: List(Event) = _, effects: Effects
     (x = x)
 };
 
+// A branch that calls a function that runs gives back only a token, and
+// the call runs: a `Bool`, a `ghost type`, is held `ghost` where nothing
+// else is written (syntax.md, The class of a `type`).
+external handed: function (token: Token) -> (token: Token);
+calls = function (flag: Bool, token: Token) -> (token: Token) {
+    match flag { //~ ERROR LUS4003
+        .Yes { handed(token = _); }
+        .No { handed(token = _); }
+    };
+    (token = _)
+};
+
 // A branch that only moves tokens runs nothing, and so does the `match`.
 moves = function (option: ghost Choice, token: Token) -> Token {
     match option {
