@@ -17,7 +17,6 @@ would touch, a guess from the reading, not a fix tried.
 
 | # | What | Today | Cause | Size | Difficulty | Matters for |
 |---|---|---|---|---|---|---|
-| B20 | A loop bound with no type whose value nothing reads, carrying a token | LUS4018 at the token after it | probed: the token comes back where the loop's result is opened, and nothing opens it | unknown | needs reading | neither |
 | B21 | A part of the equality of two types of one shape, past a binder whose two types differ as written | LUS9003 at `writes.rs:512` where the part is bound | read: the binder is cast with no proof (`equality.rs`, `give_cast`); the parts are a tuple whose later part does not see the earlier | `equality.rs`, `telescope.rs`, the rows of parts | needs a design | neither |
 | B22 | The cast of a field of a row of two sides, quoted as the solution of an unknown | LUS2002 of the unknown | read: the quote writes it in the scope now only (`quote.rs`, `cast_of_row`), since its premises are asked of the family evaluated there | `quote.rs`, `writes.rs` | needs a design | neither |
 | B23 | A loop whose invariants hold two tokens | LUS3002 at the loop, "the content `_` is asked", of the second token | probed: one token as an invariant and the other carried passes; two fail at the entry, the content given or found, the token written or found | unknown | needs reading | the benchmarks of B.13: every loop that writes two blocks |
@@ -30,7 +29,6 @@ would touch, a guess from the reading, not a fix tried.
 | B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | decided equality built (a call cast along a position its result reads); the search not: the type asked holds the content at the other count, and a cut piece's content escapes from the proof of the whole type | `address.rs`, `sliced.rs`, `proof_casts.rs` | needs a design of the search's cast (in the entry) | neither |
 | B9 | A turn that ticks a log of the program's own monoid, then `spend` | LUS2001, the same | read in part: `log_entries.rs`, `as_join` | 2 or 3 files, unknown | needs a design | a cache: one term, two values by when it was evaluated |
 | C5 | A value whose type waits, a token in scope at its meeting, and a later statement that asks the token | LUS4018 there, where the text says LUS2025 or LUS2002 of the value first | probed: the token waits at the meeting of the value until its type is known | unknown | needs reading | neither |
-| C6 | A `match` on a comparison of numbers with no type, in a statement of a loop's body | LUS9003, "this reads what is not known yet", where the text says LUS2002 or accepts | probed: the wait on the numbers' type passes the end of the statement inside the loop to the statement around the loop | unknown | needs reading | neither |
 | C7 | A request in a loop's body that asks the index at a log as it was at the entry, where a call of the loop adds to the log | LUS2001 at the call that adds | read: the end of the request's statement keeps the part (`kept_where_requests_wait`); a request left to wait breaks the reading of the next call's path (probed) | 3 files or more | needs a design | neither |
 | D1 | `Gate(k)`, a type empty only by cases | LUS4023 | read: rule 5 of `g` waits on the entry `n` of `stop`, which only the last step of unification fixes; the meeting reads a rule 5 that waits as "reached" (`meeting.rs`, `ended_since`), which is what syntax.md, Where paths meet, What waits says | none while the text stands | a question of the text: "What waits" against "What reads an unknown not fixed yet waits for it" (in the entry) | neither |
 | E1 | `examples/lanes.lus` and `examples/tagged.lus` under the plain tuning | LUS9002, the budget `steps` | measured: the plain path spends 626M steps on one definition of `tagged.lus`, 14.3M as written; under it `lanes.lus` holds about 20 bytes resident a step, 5.6 GB at 2^28 | the runner's rule, `runner/mod.rs` | B built and measured: the raise holds tens of gigabytes on `lanes.lus`; whether the plain tuning's LUS9002 is compared is open | a cache: a budget passed depends on the work a shortcut saves |
@@ -152,25 +150,6 @@ declaration beside `tick`, and `spend();` in place of the second `tick();`:
 ```
 external spend: function (count: Count = _, tally: Tally(count) = _)
     -> (spent: Count, tally: Tally(add(count, spent)));
-```
-
-### B20. A loop bound with no type, whose value nothing reads
-
-values.md, `loop`, Exits: "With none expected it is an unknown made
-outside the loop", which what follows may fix. Where nothing reads the
-value, the token the loop carries does not come back: LUS4018 at the
-token after it, at the top of a body as in a block or a loop. Where what
-follows reads the value, it passes
-(`tests/loops/a_loop_bound_with_no_type_in_a_block.lus`). Probed: the
-token comes back where the loop's result is opened, and here nothing
-opens it.
-
-```
-(Pointer, Access) = std.memory;
-top = function (at: Pointer(u64), v: ghost u64, whole: Access(at, v)) -> (whole: Access(at, v)) {
-    x = loop inner { inner.break(.()) };
-    (whole = _)   // LUS4018
-};
 ```
 
 ### B21. A part of two types of one shape past a binder cast
@@ -431,24 +410,6 @@ after_one = function (n: Natural, at: Pointer(Array(u64, n)), i: Natural, inside
 };
 ```
 
-### C6. A `match` on a comparison of numbers with no type, given to a `break`
-
-LUS9003, "this reads what is not known yet, and the compiler did not
-wait for it". Probed: the `match` given to the `break`, or bound by a
-statement of the loop's body and the name given, says it alike; at the
-top of a body or in a block the same `match` passes, and with an operand
-of a known type it passes in the loop too. So the wait on the type of
-the numbers passes the end of its statement inside the loop's body, and
-reaches the door of the statement around the loop, which keeps no wait
-(`blame.rs`, `wait_said`).
-
-```
-(Pointer, Access) = std.memory;
-kept = function (at: Pointer(u64), v: ghost u64, whole: Access(at, v)) -> (whole: Access(at, v)) {
-    u: Unit = loop outer { outer.break(match 1 < 2 { .Yes { .() } .No { .() } }) };   // LUS9003
-    (whole = _)
-};
-```
 ### C7. A request in the body that asks the index at a log at the entry
 
 LUS2001 at the call of the loop that adds to the log. The text gives two

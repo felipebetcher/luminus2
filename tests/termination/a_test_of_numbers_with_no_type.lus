@@ -1,0 +1,15 @@
+//~ RULE values.md#loop/how-it-ends
+// values.md, loop, How it ends: a test `a < b` gives the measure of the
+// difference of their numbers at an unsigned type. Two literals have none
+// where the loop begins: the test gives no candidate, and it is read in
+// the body as any comparison, whose operands nothing types (LUS2002, as
+// at the top of a body).
+(Pointer, Access) = std.memory;
+kept = function (at: Pointer(u64), v: ghost u64, whole: Access(at, v)) -> (whole: Access(at, v)) {
+    u: Unit = loop outer { outer.break(match 1 < 2 { .Yes { .() } .No { .() } }) }; //~ ERROR LUS2002
+    (whole = _)
+};
+bound = function (at: Pointer(u64), v: ghost u64, whole: Access(at, v)) -> (whole: Access(at, v)) {
+    u: Unit = loop outer { y: Unit = match 1 < 2 { .Yes { .() } .No { .() } }; outer.break(y) }; //~ ERROR LUS2002
+    (whole = _)
+};

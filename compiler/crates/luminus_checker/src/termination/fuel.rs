@@ -32,6 +32,7 @@ use crate::walk::root::Walking;
 use luminus_checker_asking::view::Asking;
 use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::{Reading as _, Stopping, node as at_node};
+use luminus_checker_state::waited::{AnswerOrWait, Waited as _};
 use luminus_checker_tokens::call::fuel::{Candidate, Made, type_argument};
 use luminus_checker_tokens::view::HoldsTokens;
 use luminus_names::role_table::Role;
@@ -377,7 +378,8 @@ fn less(
 /// What `b` is above `a` at the head, for a test `a < b`: the truncated
 /// difference of the two, of their numbers at an unsigned type. None
 /// where an operand does not walk where the fuel's type stands or the
-/// two are of no number it reads.
+/// two are of no number it reads, a number of no type known there among
+/// them.
 fn gap(
     check: &mut Walking<'_>,
     node: luminus_abstract_syntax::Node,
@@ -411,45 +413,51 @@ fn gap(
         (second, first)
     };
     let type_ = check.checker.rules.converting().weak_head(type_)?;
-    Ok(
-        match check
-            .checker
-            .rules
-            .converting()
-            .numeric(type_)
-            .refused_as_none()?
-        {
-            Some(luminus_rules::Numeric::Natural) => Some(Candidate {
-                text: format!("truncated_difference({b_text}, {a_text})"),
+    // Numbers whose type nothing where the fuel's type stands fixes, as
+    // two literals, are of no number the fuel reads: the test gives no
+    // candidate, and its walk in the body is read as any other.
+    let numeric = match check
+        .checker
+        .rules
+        .converting()
+        .numeric(type_)
+        .refused_as_none()
+        .keeping()?
+    {
+        AnswerOrWait::Answer(numeric) => numeric,
+        AnswerOrWait::Waits(_) => None,
+    };
+    Ok(match numeric {
+        Some(luminus_rules::Numeric::Natural) => Some(Candidate {
+            text: format!("truncated_difference({b_text}, {a_text})"),
+            value: measured(
+                &mut check.asking(),
+                node,
+                Role::TruncatedDifference,
+                &[b, a],
+            )?,
+        }),
+        Some(luminus_rules::Numeric::Fixed {
+            signed: Some(false),
+            ..
+        }) => {
+            let Some(width) = type_argument(&mut check.asking(), type_, 1)? else {
+                return Ok(None);
+            };
+            let a = measured(&mut check.asking(), node, Role::NaturalOf, &[width, a])?;
+            let b = measured(&mut check.asking(), node, Role::NaturalOf, &[width, b])?;
+            Some(Candidate {
+                text: format!("truncated_difference(natural({b_text}), natural({a_text}))"),
                 value: measured(
                     &mut check.asking(),
                     node,
                     Role::TruncatedDifference,
                     &[b, a],
                 )?,
-            }),
-            Some(luminus_rules::Numeric::Fixed {
-                signed: Some(false),
-                ..
-            }) => {
-                let Some(width) = type_argument(&mut check.asking(), type_, 1)? else {
-                    return Ok(None);
-                };
-                let a = measured(&mut check.asking(), node, Role::NaturalOf, &[width, a])?;
-                let b = measured(&mut check.asking(), node, Role::NaturalOf, &[width, b])?;
-                Some(Candidate {
-                    text: format!("truncated_difference(natural({b_text}), natural({a_text}))"),
-                    value: measured(
-                        &mut check.asking(),
-                        node,
-                        Role::TruncatedDifference,
-                        &[b, a],
-                    )?,
-                })
-            }
-            _ => None,
-        },
-    )
+            })
+        }
+        _ => None,
+    })
 }
 
 /// The value of an operand of a test where the fuel's type stands, at
