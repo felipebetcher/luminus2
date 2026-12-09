@@ -559,14 +559,14 @@ roles! {
     EveryNaturalIsAccessible = "every_natural_is_accessible": "function (n: Natural = _) -> Accessible(Less, n)",
     NaturalFirstPairsAreAccessible = "natural_first_pairs_are_accessible": "function (B: Type = _, less_b: function (small: B, big: B) -> ghost Type = _, all_b: function (b: B = _) -> Accessible(less_b, b), objective_b: Objective(B)) -> function (pair: (first: Natural, second: B) = _) -> Accessible(function (small, big) { Lexicographic(Less, less_b, small, big) }, pair)",
     Length = "length": "function (T: Type = _, items: List(T)) -> Natural"
-        known(list = List => Known::ListFunction { function: ListFunction::Length, list }),
+        known(list = List, natural = Natural => Known::ListFunction { function: ListFunction::Length, list, natural }),
     // The lists of the cells of an array (`language/proofs.md`,
     // Contents).
     Append = "append": "function (T: Type = _, left: List(T), right: List(T)) -> List(T)",
     Take = "take": "function (T: Type = _, count: Natural, items: List(T)) -> List(T)"
-        known(list = List => Known::ListFunction { function: ListFunction::Take, list }),
+        known(list = List, natural = Natural => Known::ListFunction { function: ListFunction::Take, list, natural }),
     Drop = "drop": "function (T: Type = _, count: Natural, items: List(T)) -> List(T)"
-        known(list = List => Known::ListFunction { function: ListFunction::Drop, list }),
+        known(list = List, natural = Natural => Known::ListFunction { function: ListFunction::Drop, list, natural }),
     Update = "update": "function (T: Type = _, c: List(Content(T)), i: Natural, value: Content(T)) -> List(Content(T))",
     Contents = "contents": "function (T: Type = _, items: List(T)) -> List(Content(T))",
     ContentAt = "content_at": "function (T: Type = _, c: List(Content(T)), i: Natural) -> Content(T)",
@@ -577,7 +577,7 @@ roles! {
     PrependKeepsCellsFilled = "prepend_keeps_cells_filled": "function (T: Type = _, value: T, rest: List(Content(T)), here: Filled(value), others: FilledCells(rest)) -> FilledCells(.Prepend(.Initialized(value), rest))",
     Lexicographic = "Lexicographic": "ghost function (A: Type = _, B: Type = _, less_a: function (small: A, big: A) -> ghost Type, less_b: function (small: B, big: B) -> ghost Type, small: (first: A, second: B), big: (first: A, second: B)) -> ghost Type" { 0: "function (A: Type = _, B: Type = _, less_a: function (small: A, big: A) -> ghost Type, less_b: function (small: B, big: B) -> ghost Type, small: (first: A, second: B), big: (first: A, second: B), smaller: less_a(small.first, big.first)) -> Lexicographic(less_a, less_b, small, big)", 1: "function (A: Type = _, B: Type = _, less_a: function (small: A, big: A) -> ghost Type, less_b: function (small: B, big: B) -> ghost Type, small: (first: A, second: B), big: (first: A, second: B), same: small.first == big.first, smaller: less_b(small.second, big.second)) -> Lexicographic(less_a, less_b, small, big)" },
     Replicate = "replicate": "function (T: Type = _, count: Natural, item: T) -> List(T)"
-        known(Known::Replicate),
+        known(list = List, natural = Natural => Known::ListFunction { function: ListFunction::Replicate, list, natural }),
     // The operations at each number (`luminus_checker`, `operation.rs`).
     NaturalDifference = "natural_difference": "function (a: Natural, b: Natural, fits: NaturalLessOrEqual(b, a)) -> Natural"
         known(of = Natural => Known::Operation { operation: Operation::Difference, of }),

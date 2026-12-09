@@ -53,7 +53,7 @@ use crate::store::{
 /// The format of the bytes. It changes whenever what a block holds, or
 /// how it is written, changes.
 // tidy(constant): a mark: the format of a block as bytes, and the word of an observation in it
-const FORMAT: u32 = 20;
+const FORMAT: u32 = 21;
 
 /// The word of `Instruction::Observation`, past the words of a
 /// sequential instruction, `2` and the address's binder.
@@ -582,15 +582,20 @@ impl Out<'_> {
             }
             Known::List => self.word(23),
             Known::Content => self.word(24),
-            Known::Replicate => self.word(25),
-            Known::ListFunction { function, list } => {
+            Known::ListFunction {
+                function,
+                list,
+                natural,
+            } => {
                 self.word(62);
                 self.word(match function {
                     ListFunction::Take => 0,
                     ListFunction::Drop => 1,
                     ListFunction::Length => 2,
+                    ListFunction::Replicate => 3,
                 });
                 self.target(list);
+                self.target(natural);
             }
             Known::Whole => self.word(59),
             Known::SizeOf => self.word(60),
@@ -1101,15 +1106,16 @@ impl In<'_> {
             },
             23 => Known::List,
             24 => Known::Content,
-            25 => Known::Replicate,
             62 => Known::ListFunction {
                 function: match self.word()? {
                     0 => ListFunction::Take,
                     1 => ListFunction::Drop,
                     2 => ListFunction::Length,
+                    3 => ListFunction::Replicate,
                     _ => return Err(Unreadable),
                 },
                 list: self.target()?,
+                natural: self.target()?,
             },
             59 => Known::Whole,
             60 => Known::SizeOf,

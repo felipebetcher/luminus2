@@ -636,15 +636,25 @@ impl<'s> Check<'s> {
             Known::Event | Known::Exited => self.is_former_of(global, 0)?,
             Known::Result => self.is_former_of(global, 2)?,
             Known::ArrayLength => self.is_array_length(global)?,
-            Known::Replicate => self.is_replicate(global)?,
-            Known::ListFunction { function, list } => {
+            Known::ListFunction {
+                function,
+                list,
+                natural,
+            } => {
                 let list = self.converting().companion(global, list)?;
+                let natural = self.converting().companion(global, natural)?;
                 self.converting()
                     .is_known(list, |known| known == Known::List)
+                    && self
+                        .converting()
+                        .is_known(natural, |known| known == Known::Natural)
                     && match function {
-                        ListFunction::Take => self.is_cut_of_a_list(global, true, list)?,
-                        ListFunction::Drop => self.is_cut_of_a_list(global, false, list)?,
-                        ListFunction::Length => self.is_length(global, list)?,
+                        ListFunction::Replicate => self.is_replicate(global, list, natural)?,
+                        ListFunction::Take => self.is_cut_of_a_list(global, true, list, natural)?,
+                        ListFunction::Drop => {
+                            self.is_cut_of_a_list(global, false, list, natural)?
+                        }
+                        ListFunction::Length => self.is_length(global, list, natural)?,
                     }
             }
             Known::Whole | Known::SizeOf => self.is_definition(global),
@@ -1385,9 +1395,10 @@ impl<'s> Check<'s> {
     /// `.Zero` the empty list, and at `.Successor(a)` the item before the
     /// copies at `a`, each compared on variables by conversion. An array
     /// that repeats an item a count that is no closed number is that list
-    /// (`operands.rs`, `repeated_step`), so the equations are what makes it
-    /// one.
-    fn is_replicate(&mut self, global: Global) -> Rule<bool> {
+    /// (`operands.rs`, `repeated_step`), and at a closed count the list
+    /// is the repeat literal (`luminus_values`, `lists.rs`), so the
+    /// equations are what makes each one.
+    fn is_replicate(&mut self, global: Global, list: Global, natural: Global) -> Rule<bool> {
         if !self
             .machine
             .declaration(&self.writer, global)
@@ -1405,8 +1416,9 @@ impl<'s> Check<'s> {
             .settled_head(types[0])?
             .sort_parts()
             .is_none()
-            || self.converting().known_head(types[1])? != Some(Known::Natural)
+            || !self.is_at(types[1], natural, &[])?
             || !self.same(types[2], own[0])?
+            || !self.is_at(result, list, &[own[0]])?
         {
             return Ok(false);
         }
@@ -1420,12 +1432,6 @@ impl<'s> Check<'s> {
         else {
             return Ok(false);
         };
-        let Some((Known::List, of)) = self.converting().known_applied(result)? else {
-            return Ok(false);
-        };
-        if !(of.len() == 1 && self.same(of[0], own[0])?) {
-            return Ok(false);
-        }
         let (element, item) = (own[0], own[2]);
         let count = Value::from(self.state_mut().values().local(types[1]));
         let function = self.state_mut().defined(global)?;
@@ -1461,7 +1467,7 @@ impl<'s> Check<'s> {
     /// `replicate`, the length of a repeat at a closed count is the
     /// count, which is what evaluation reads it as (`luminus_values`,
     /// `lists.rs`).
-    fn is_length(&mut self, global: Global, list: Global) -> Rule<bool> {
+    fn is_length(&mut self, global: Global, list: Global, natural: Global) -> Rule<bool> {
         if !self
             .machine
             .declaration(&self.writer, global)
@@ -1479,7 +1485,7 @@ impl<'s> Check<'s> {
             .settled_head(types[0])?
             .sort_parts()
             .is_none()
-            || self.converting().known_head(result)? != Some(Known::Natural)
+            || !self.is_at(result, natural, &[])?
         {
             return Ok(false);
         }
@@ -1541,7 +1547,13 @@ impl<'s> Check<'s> {
     /// conversion. With the equations of `replicate`, a cut of a repeat
     /// at a closed count is the repeat of the count it keeps, which is
     /// what evaluation reads it as (`luminus_values`, `lists.rs`).
-    fn is_cut_of_a_list(&mut self, global: Global, front: bool, list: Global) -> Rule<bool> {
+    fn is_cut_of_a_list(
+        &mut self,
+        global: Global,
+        front: bool,
+        list: Global,
+        natural: Global,
+    ) -> Rule<bool> {
         if !self
             .machine
             .declaration(&self.writer, global)
@@ -1559,7 +1571,7 @@ impl<'s> Check<'s> {
             .settled_head(types[0])?
             .sort_parts()
             .is_none()
-            || self.converting().known_head(types[1])? != Some(Known::Natural)
+            || !self.is_at(types[1], natural, &[])?
         {
             return Ok(false);
         }

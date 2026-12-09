@@ -270,8 +270,8 @@ impl<'s> State<'s> {
             }
             return Ok(Control::Return(unfolded));
         }
-        // A cut or the length of a repeat at closed counts is read by
-        // its count, in one step (`lists.rs`).
+        // A repeat, a cut or the length of a repeat at closed counts is
+        // read by its count, in one step (`lists.rs`).
         if computed
             && self.computing
             && self.takes(Shortcut::Computing)
@@ -439,9 +439,9 @@ impl<'s> State<'s> {
         })
     }
 
-    /// A call of `take`, `drop` or `length` read by the count of a repeat
-    /// (`lists.rs`): the step it is, or the count opened, the items
-    /// forced or the cut they are stepped first, each under
+    /// A call of `replicate`, `take`, `drop` or `length` read by the count
+    /// of a repeat (`lists.rs`): the step it is, or the count opened, the
+    /// items forced or the call they are stepped first, each under
     /// `Pending::ByCount`, which reads the call again at what it waited
     /// for (`awaited`, `given`), at the count opened before. None where
     /// the definition opens the call.

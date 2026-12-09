@@ -176,10 +176,10 @@ pub(super) enum Pending {
         position: OperandPlace,
         since: Since,
     },
-    /// The count of a call of `take`, `drop` or `length` opened, or its
-    /// items forced or stepped at `count` (`lists.rs`, `Awaited`): the
-    /// call is read again at the value, by the count of a repeat or by
-    /// its definition. `since` is where its opening began.
+    /// The count of a call of `replicate`, `take`, `drop` or `length`
+    /// opened, or its items forced or stepped at `count` (`lists.rs`,
+    /// `Awaited`): the call is read again at the value, by the count of a
+    /// repeat or by its definition. `since` is where its opening began.
     ByCount {
         neutral: Neutral,
         since: Since,

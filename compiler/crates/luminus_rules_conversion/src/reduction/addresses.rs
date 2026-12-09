@@ -154,7 +154,6 @@ impl<'s> Converting<'_, 's> {
             | Known::Event
             | Known::Exited
             | Known::Result
-            | Known::Replicate
             | Known::ListFunction { .. }
             | Known::Whole
             | Known::SizeOf

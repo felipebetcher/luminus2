@@ -85,6 +85,10 @@ public Sequence = type (T: Type) { public Nil };
 #[role(length)] //~ ERROR LUS1004
 public length = function (T: Type = _, items: Sequence(T)) -> Natural { .Zero };
 
+// `replicate` is read over the roles `List` and `Natural` too.
+#[role(replicate)] //~ ERROR LUS1004
+public replicate = function (T: Type = _, count: Natural, item: T) -> Sequence(T) { .Nil };
+
 // A judgment is a proposition: declared `ghost`, its proof would be a value a
 // lambda may not capture.
 #[role(Splits)] //~ ERROR LUS1015

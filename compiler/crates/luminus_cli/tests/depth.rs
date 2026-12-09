@@ -38,6 +38,9 @@
 //!   compared, at four cells and at 2^16, within the same steps;
 //! - the lengths of the halves of a repeat of a count computed to a
 //!   number, at four copies and at 2^16, within the same steps;
+//! - the halves of a block of a count computed to a number, each given
+//!   where its cells are written as a repeat, at four cells and at 2^16,
+//!   within the same steps;
 //! - two definitions of one cycle, one under a larger budget that grows
 //!   the stack and one refused for the stack, the same in either order.
 //!
@@ -624,6 +627,50 @@ fn cuts_of_a_repeat_cost_what_cuts_of_four_do() {
             ..Limits::default()
         };
         assert_eq!(diagnostics_within("cuts", &text, limits), 0, "{count}");
+    }
+}
+
+#[test]
+fn halves_of_a_block_cost_what_halves_of_four_do() {
+    // A block of `2 * count` cells cut in two by `slice`, each half given
+    // to a function whose access writes `[.Uninitialized; count]`, at a
+    // count computed to a number. The cells of a half are a cut of the
+    // repeat the block was allocated with, and `replicate` at a closed
+    // count is the repeat literal, so the two sides are two repeats,
+    // compared by their counts and their one item (`luminus_values`,
+    // `lists.rs`). As two calls, they were taken to their weak heads a copy
+    // at a time: past the steps here at 2^16.
+    for count in [4_u64, 1 << 16] {
+        let text = format!(
+            "memory = std.memory;\n\
+             (Pointer, Access) = std.memory;\n\
+             (Effects, Exited, exit, open_heap, close_heap) = std.effects;\n\
+             fresh = function (count: u64, values: Pointer(Array(u64, count)), access: Access(values, [.Uninitialized; count]) = _)\n\
+                 -> (access: Access(values, [.Uninitialized; count])) {{\n\
+                 (access)\n\
+             }};\n\
+             main = function (effects: Effects(.Nil)) -> Exited {{\n\
+                 open_heap();\n\
+                 inputs: Array(u64, 2) = [{count}, 3];\n\
+                 count = inputs[0];\n\
+                 size = 2 * count;\n\
+                 .Some(value = (at = block)) = memory.allocate_array(T = u64, count = size).made else {{\n\
+                     .None {{ exit(status = 1) }}\n\
+                 }};\n\
+                 (piece = low) = memory.slice(at = block, from = 0, count);\n\
+                 (piece = high) = memory.slice(at = block, from = count, count);\n\
+                 fresh(count, values = low);\n\
+                 fresh(count, values = high);\n\
+                 memory.deallocate_array(at = block);\n\
+                 close_heap();\n\
+                 exit(status = 0)\n\
+             }};\n"
+        );
+        let limits = Limits {
+            steps: 100_000,
+            ..Limits::default()
+        };
+        assert_eq!(diagnostics_within("halves", &text, limits), 0, "{count}");
     }
 }
 

@@ -195,22 +195,20 @@ pub enum Known {
     Exited,
     /// `Result(T, E)`: a `type` of two parameters.
     Result,
-    /// `replicate(T, count, item)`, a definition of a type, a `Natural`
-    /// and a `T` to a `List(T)`: the list of `count` copies of `item`,
-    /// which an array that repeats an item a count that is no closed
-    /// number is (`language/values.md`, Lists and arrays).
-    Replicate,
-    /// `take(T, count, items)`, `drop(T, count, items)` and
-    /// `length(T, items)`, definitions of a type, a `Natural` and a
-    /// `List(T)` to a `List(T)`, and of a type and a `List(T)` to a
-    /// `Natural`: the first `count` items of a list, the items after
-    /// them, and how many there are. Of a repeat of a closed count
-    /// (`Replicate`), at a closed count, the rules read each by the count
-    /// (`language/values.md`, Lists and arrays). `list` is the `List`
-    /// beside it.
+    /// `replicate(T, count, item)`, `take(T, count, items)`,
+    /// `drop(T, count, items)` and `length(T, items)`, definitions of a
+    /// type, a `Natural` and a `T` or a `List(T)` to a `List(T)`, and of a
+    /// type and a `List(T)` to a `Natural`: the list of `count` copies of
+    /// `item`, the first `count` items of a list, the items after them,
+    /// and how many there are. At a closed count a repeat is a literal,
+    /// and its cuts and its length are read by the counts
+    /// (`language/values.md`, Lists and arrays); a repeat whose count is
+    /// no closed number is the call. `list` and `natural` are the `List`
+    /// and the `Natural` beside it.
     ListFunction {
         function: ListFunction,
         list: Target,
+        natural: Target,
     },
     /// `whole(layout)`, a definition of a `Layout` to a `Bool`: whether
     /// the bytes of a value give all of it, which the rules compute where
@@ -528,10 +526,14 @@ impl Known {
             Self::Exited => Self::Exited,
             Self::Result => Self::Result,
             Self::ArrayLength => Self::ArrayLength,
-            Self::Replicate => Self::Replicate,
-            Self::ListFunction { function, list } => Self::ListFunction {
+            Self::ListFunction {
+                function,
+                list,
+                natural,
+            } => Self::ListFunction {
                 function,
                 list: target(list),
+                natural: target(natural),
             },
             Self::Whole => Self::Whole,
             Self::SizeOf => Self::SizeOf,
@@ -631,7 +633,6 @@ impl Judgment {
             | Known::Event
             | Known::Exited
             | Known::Result
-            | Known::Replicate
             | Known::ListFunction { .. }
             | Known::Whole
             | Known::SizeOf
@@ -766,7 +767,7 @@ pub enum Stating {
     /// each binder that runs and at each copy (`copies.rs`).
     Layout,
     /// `replicate`, which names no member: the list an array that
-    /// repeats an item is (`Known::Replicate`).
+    /// repeats an item is (`ListFunction::Replicate`).
     Replicate,
     /// `whole` and `size_of`, which name no member: what the definition
     /// of a judgment of memory computes (`Known::Whole`, `SizeOf`).
@@ -830,7 +831,10 @@ impl Known {
                 AskedBy::Stating(Stating::Packing { packs }, Some(unaligned))
             }
             Self::Layout => AskedBy::Stating(Stating::Layout, None),
-            Self::Replicate => AskedBy::Stating(Stating::Replicate, None),
+            Self::ListFunction {
+                function: ListFunction::Replicate,
+                ..
+            } => AskedBy::Stating(Stating::Replicate, None),
             Self::Whole => AskedBy::Stating(Stating::Whole, None),
             Self::SizeOf => AskedBy::Stating(Stating::SizeOf, None),
             Self::Instance { judgment, former } => {
@@ -1120,6 +1124,7 @@ where
 /// (`Known::ListFunction`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum ListFunction {
+    Replicate,
     Take,
     Drop,
     Length,

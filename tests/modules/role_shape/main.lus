@@ -3,7 +3,7 @@
 // Roles); here, in the `std` of this test. This file rests on each, so
 // each error is said (errors.md, What a run reports).
 
-(symmetry, transitivity, congruence, Option, total, addition_of_natural, length, Splits, Piece) = std.prelude;
+(symmetry, transitivity, congruence, Option, total, addition_of_natural, length, replicate, Splits, Piece) = std.prelude;
 one: Natural = .Successor(.Zero);
 external needs_parts: function (T: Type, splits: Splits(T));
 nothing: Piece = .Nothing;

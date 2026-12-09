@@ -66,7 +66,7 @@ impl<'s> Converting<'_, 's> {
     /// number. In a copy the keys are closed, so `[e; n + 1]` is a list
     /// there. Where the count stays open it is the list of that many
     /// copies, the call of `replicate` the block states it read
-    /// (`Known::Replicate`), which is what `[e; n]` is where nothing runs
+    /// (`ListFunction::Replicate`), which is what `[e; n]` is where nothing runs
     /// (`language/values.md`, Lists and arrays): the two are one array.
     /// None where the block states none. Time: the count's weak head, and
     /// the array.
