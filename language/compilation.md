@@ -171,10 +171,14 @@ branch, is LUS6008. How many instances a cycle may make is in
 - A local is a register, or, when it has an address, a slot of the frame from
   its binding to its `}` ([A local with an address](memory.md#a-local-with-an-address)). The cell of
   `alloca` is in [The stack](library.md#the-stack).
-- A parameter in the program that the result names, a bare name after `->`,
-  is given back in place: nothing is copied. `f(x)` copies a `free` value of
-  any size, and `f(at = x.pointer)` passes one word. A call through a
-  function value gets such a binder back in its result.
+- A parameter in the program that a function gives back as it was given,
+  in a field of its result at every end, is given back in place: nothing is
+  copied, whether the result names it by its bare name after `->` or by
+  another. Where an end gives the field another value, as after
+  `mutable x = ...`, that is a new value, made where it goes, and the
+  parameter is not in place. `f(x)` copies a `free` value of any size, and
+  `f(at = x.pointer)` passes one word. A call through a function value gets
+  such a binder back in its result.
 - A proof in scope at a point holds there whenever that point runs, of the
   values it names that run, and the compilation may assume it there: a bound
   proved of an index, the fact of a field (Layout), an alignment. It is
