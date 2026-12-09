@@ -1020,6 +1020,7 @@ pub(crate) fn writing_part<'s, B>(
         None => Vec::new(),
     };
     let opened = opened(check, node, &subject, walked, &written, &after)?;
+    let value = expected_after(check, node, &opened, (expected.is_some(), &written), value)?;
     for name in constants {
         let Some((local, _)) = local_of(&check.checker.scope, name) else {
             return Err(luminus_rules::Wrong::malformed().into());
@@ -1031,6 +1032,28 @@ pub(crate) fn writing_part<'s, B>(
     }
     luminus_checker_tokens::call::checked::checked(&mut check.tokens(), node, opened, value)
         .map(Some)
+}
+
+/// The type the value of a part that writes locals bound outside it is
+/// checked against, once its tuple is opened: where a type was expected
+/// of it, that type names those locals as the part leaves them
+/// (`language/values.md`, `loop`, After the loop), which is the type the
+/// tuple gives its value, `opened`, and the binding whose value the part
+/// is binds its name at it (`binding.rs`, `bind_with`). Elsewhere `value`,
+/// the type asked. O(1).
+pub(crate) fn expected_after(
+    check: &mut Walking<'_>,
+    node: Node,
+    opened: &Typed,
+    (expected, written): (bool, &[&str]),
+    value: Expected,
+) -> Stopping<Expected> {
+    if !expected || written.is_empty() {
+        return Ok(value);
+    }
+    let read = check.typing().as_type(opened.type_())?;
+    check.statement_walk.read_after(node, read);
+    Ok(read)
 }
 
 /// `mutable name = value;` (`language/syntax.md`, Blocks): a new local

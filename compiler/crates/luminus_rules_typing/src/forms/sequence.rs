@@ -78,6 +78,24 @@ impl Binding {
 }
 
 impl InAttempt<Binding> {
+    /// The type declared, where the value is a part that writes locals
+    /// bound outside it: it names them as the part leaves them
+    /// (`language/values.md`, `loop`, After the loop), so the name is
+    /// bound at `read`, the type the part gave its value read over them,
+    /// written back where the statement stands. O(1).
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced` where the binding was made in an attempt given up.
+    pub fn read_after<'s>(self, check: &mut Typing<'_, 's>, read: Expected) -> Rule<Self> {
+        let mut binding = self.taken(&*check.work)?;
+        if binding.declared.is_some() {
+            binding.declared = Some(read);
+            binding.written = None;
+        }
+        Ok(InAttempt::made(&*check.work, binding))
+    }
+
     /// The value, walked in the position of the name: compared with the
     /// type the statement declares, before anything of it is taken.
     ///

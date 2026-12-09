@@ -293,6 +293,10 @@ pub(crate) fn bind_with<'s>(
             .written(&mut check.tokens(), name)
             .and_then(|written| {
                 let name = written.map(|written| check.checker.rules.name(written));
+                let binding = match check.statement_walk.take_read_after(value) {
+                    Some(read) => binding.read_after(&mut check.typing(), read)?,
+                    None => binding,
+                };
                 let valued = binding.answer(&mut check.typing(), typed)?;
                 let valued = luminus_checker_asking::unify::next(&mut check.asking(), valued)?;
                 let binding = valued.bound(&mut check.typing(), &mut writing.sequence, name)?;

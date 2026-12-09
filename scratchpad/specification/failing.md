@@ -21,7 +21,6 @@ would touch, a guess from the reading, not a fix tried.
 | B22 | The cast of a field of a row of two sides, quoted as the solution of an unknown | LUS2002 of the unknown | read: the quote writes it in the scope now only (`quote.rs`, `cast_of_row`), since its premises are asked of the family evaluated there | `quote.rs`, `writes.rs` | needs a design | neither |
 | B23 | A loop whose invariants hold two tokens | LUS3002 at the loop, "the content `_` is asked", of the second token | probed: one token as an invariant and the other carried passes; two fail at the entry, the content given or found, the token written or found | unknown | needs reading | the benchmarks of B.13: every loop that writes two blocks |
 | B24 | A constructor of a token whose binder left out is a cell's address, rebuilt after the cell's access is cut by field | LUS4018 at the constructor, "no token in scope answers `_`" | probed: with the address written, `p = p`, it passes; the search asks the token before unification with the expected type finds the address | unknown | needs reading | `bench/trees.lus` writes `p = p` |
-| B26 | A loop bound at a declared type that names a written variable | LUS2001 at the loop: expected `(zero: Equal(count✝, 0))`, found `(zero: Equal(count, 0))` | probed: the declared type is read before the loop, `count` there the value bound before it, and the loop's value at its exit's | unknown | a reading of the text to settle first (in the entry) | `bench/` binds a loop's count through a typed tuple of its result |
 | B27 | A function that calls itself, a binder that runs left out with `= _`, and a token that names it | LUS9003 "a definition walked again with a fuel is refused where its first walk was not", twice, beside LUS2022 and LUS2008 | not read: the walk of the cycle with a fuel refuses what its first walk did not | unknown | needs reading | neither: the program is wrong, and only the fault is extra |
 | B28 | A ghost binder left out that nothing fixes, then a `match` on the call's value that the checker computes | LUS9003 "the hypotheses a decided goal used do not decide it alone" at the arm the value does not take | probed: with the binder given it passes | unknown | needs reading | neither |
 | B29 | A loop whose body takes no token, after a record opened into names that is read whole after the loop | LUS4001 twice, at the loop and at the record | read: the loop hands every token of the scope (`loops/handed.rs`, `handed_locals`), and one no path takes comes back with no name | `handed.rs`, the loop's meeting | needs a design | neither |
@@ -247,48 +246,6 @@ first = function (o: Option(Pointer(Pair)), is: Is(o)) -> (value: u64, is: Is(o)
     (value, is = .Held)                // LUS4018
 };
 ```
-
-### B26. A loop's value at a declared type that names a written variable
-
-values.md, `loop`, After the loop: "each written variable holds the value
-it had at the exit taken, at its type read over those values, and the
-type of the value may name them." The value of the loop below is
-`(zero = _)` at the exit where `count == 0`, and `done` is declared at
-`(zero: count == 0)`. The compiler reads the declared type before the
-loop, where `count` is the value bound before it, `count✝`, and the
-value's type over the exit's `count`: LUS2001.
-
-```
-f = function () -> u64 {
-    count: u64 = 3;
-    done: (zero: count == 0) = loop step {       // LUS2001
-        match count == 0 {
-            .Yes { step.break((zero = _)) }
-            .No {
-                mutable count = count - 1;
-                step()
-            }
-        }
-    };
-    count
-};
-```
-
-Two readings:
-
-1. The type of the loop's value names the written variables at the exit
-   taken, and a type declared for it is that type: `count` in
-   `(zero: count == 0)` is the value after the loop, and the program is
-   accepted. This is what After the loop says.
-2. A statement's declared type is read where the statement begins, in
-   the scope before it, so `count` there is 3 and the type is `3 == 0`.
-   The program is refused, but by the proof the break owes (LUS3001),
-   not by a mismatch of two `count`s.
-
-Today's answer is neither: the two types are compared as if `count` and
-`count✝` were two values. With no declared type the value has none the
-break can fill (LUS2002), so a program reads such a proof only through a
-declared type.
 
 ### B27. A fault beside the errors of a binder that runs left out
 

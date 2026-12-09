@@ -68,6 +68,12 @@ pub(crate) struct StatementWalk<'s> {
     name_places: Option<crate::writes::NamePlaces<'s>>,
     /// The member whose body the statement in work gives.
     defining: Option<Member>,
+    /// The type a part that writes locals bound outside it gave its value
+    /// against the type expected of it, read over those locals as the part
+    /// leaves them, by the part's node: the binding whose value the part
+    /// is binds its name at that type (`writes.rs`, `writing_part`;
+    /// `binding.rs`, `bind_with`).
+    read_after: Option<(Node, luminus_rules::Expected)>,
     /// Whether the statement ended next is the value of an end of a path
     /// whose ends meet (`meeting.rs`, `named_value`; `path_end.rs`,
     /// `name`): nothing after it reads what it waits on.
@@ -92,6 +98,21 @@ impl<'s> StatementWalk<'s> {
 
     pub(crate) fn self_function(&self) -> Option<Node> {
         self.self_function
+    }
+
+    /// The part at `node` gave its value the type expected of it read
+    /// as it leaves the locals it writes.
+    pub(crate) fn read_after(&mut self, node: Node, read: luminus_rules::Expected) {
+        self.read_after = Some((node, read));
+    }
+
+    /// The type the part at `node` gave its value, read as it leaves the
+    /// locals it writes, where it is the part the walk just gave.
+    pub(crate) fn take_read_after(&mut self, node: Node) -> Option<luminus_rules::Expected> {
+        match self.read_after.take() {
+            Some((part, read)) if part == node => Some(read),
+            Some(_) | None => None,
+        }
     }
 
     pub(crate) fn main_body(&self) -> Option<usize> {
@@ -223,6 +244,7 @@ pub(crate) struct StatementWalkMark {
     signature_holes: usize,
     body: Option<Node>,
     defining: Option<Member>,
+    read_after: Option<(Node, luminus_rules::Expected)>,
 }
 
 /// What a walk sets for its own extent is put back by its setting on
@@ -238,6 +260,7 @@ impl luminus_structures::Part for StatementWalk<'_> {
             signature_holes,
             body,
             defining,
+            read_after,
             self_function: _,
             main_body: _,
             self_label: _,
@@ -253,6 +276,7 @@ impl luminus_structures::Part for StatementWalk<'_> {
             signature_holes: signature_holes.len(),
             body: *body,
             defining: *defining,
+            read_after: *read_after,
         }
     }
 
@@ -266,6 +290,7 @@ impl luminus_structures::Part for StatementWalk<'_> {
         self.body = mark.body;
         self.defining = mark.defining;
         self.result_parameters = mark.result_parameters;
+        self.read_after = mark.read_after;
     }
 }
 

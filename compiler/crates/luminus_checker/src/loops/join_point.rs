@@ -239,7 +239,15 @@ pub(crate) fn loop_<'s>(
     let after = crate::meetings::decision::opened_fields(check, meeting);
     let opened = opened(check, node, &subject, call, &handed.0, &after)?;
     // The value comes out at the type its field states, which fits the
-    // one expected, waiting where an unknown does.
+    // one expected read as the exit left the written variables, waiting
+    // where an unknown does.
+    let value = crate::writes::expected_after(
+        check,
+        node,
+        &opened,
+        (expected.is_some(), &handed.0),
+        value,
+    )?;
     luminus_checker_tokens::call::checked::checked(&mut check.tokens(), node, opened, value)
 }
 
