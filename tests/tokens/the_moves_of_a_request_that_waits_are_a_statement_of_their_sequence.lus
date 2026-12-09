@@ -1,0 +1,26 @@
+// The moves of a request that waits stand in front of its statement
+// (tokens.md, A request that waits): a statement of the sequence, whose
+// value flows as a statement's does, and not into the result of the
+// function around, which may hold nothing. `keep(at = at, p = 1/3)` waits
+// for `?n`, fixed where the definition ends, and splits `h` then.
+//~ RULE tokens.md#the-search-for-tokens/a-request-that-waits
+(Pointer, Access, Part) = std.memory;
+
+Sized = type (size: Natural) { Make };
+add = function (a: Natural, b: Natural) -> Natural {
+    match a { .Zero { b } .Successor(p) { .Successor(self(p, b)) } }
+};
+half_of = function (n: Natural) -> Part { match n { .Zero { 1/2 } .Successor(m) { 1/2 } } };
+external at_most: function (n: Natural, sized: Sized(add(n, 2)), p: Part) -> half_of(n) <= p;
+external keep: tracked function (at: Pointer(u64), v: ghost u64 = _, p: Part, h: Access(at, v, part = p) = _);
+external keep_all: tracked function (at: Pointer(u64), v: ghost u64 = _, p: Part = _, h: Access(at, v, part = p) = _);
+
+late = tracked function (at: Pointer(u64), other: Pointer(u64), v: ghost u64, w: ghost u64, k: Natural, sized: Sized(add(k, 2)), p: Part,
+                 h: Access(at, v, part = p), g: Access(other, w, part = 1))
+    -> (x: u64) {
+    big = at_most(n = _, sized = sized, p = p);
+    keep(at = at, p = 1/3);
+    keep_all(at = other);
+    keep_all(at = at);
+    (x = 0)
+};

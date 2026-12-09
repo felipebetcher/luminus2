@@ -550,7 +550,11 @@ impl Paths {
     }
 
     /// A statement in front of the one that began at `began` begins: the
-    /// positions entered since stand aside until it ends.
+    /// positions entered since stand aside until it ends. It is a
+    /// statement of its sequence, whose value a name binds: what it gives
+    /// flows as the value of a statement does, where no subject is
+    /// entered, and not into the value of the block around, which the
+    /// statement in work gives.
     fn front_begins(&mut self, began: u32) -> Rule<()> {
         let depth = self.begun.get(&began).copied().ok_or(Wrong::malformed())?;
         let depth = (depth as usize).min(self.entered.len());
@@ -563,12 +567,19 @@ impl Paths {
         }
         self.fronts.push((inside, aside));
         self.trail.record(|| PathsUndo::FrontBegan);
+        self.enter(
+            Some(At::Once { tracked: false }),
+            self.event as usize,
+            false,
+        );
         Ok(())
     }
 
     /// The statement in front ends: the positions it stood aside of stand
     /// again.
     fn front_ends(&mut self) -> Rule<()> {
+        // The flow of the statement in front (`front_begins`).
+        self.leave().ok_or(Wrong::malformed())?;
         let (inside, aside) = self.fronts.pop().ok_or(Wrong::malformed())?;
         let length = self.entered.len();
         self.trail
