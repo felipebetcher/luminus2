@@ -1366,7 +1366,11 @@ outside local a block, `match` or `loop` of the statement writes as that part
 left it. In `done: (zero: count == 0) = { mutable count = 0; (zero = _) };`
 the hole is asked over the new `count`, and `done.zero` is over `count` as it
 is after the statement. Where the part is the value bound, each of its ends
-gives its value at that type read over what the written locals hold there. The
+gives its value at that type read over what the written locals hold there, and
+an end whose value is itself a block, a `match` or a `loop` gives it so at
+each end of that part: in
+`done: (zero: count == 0) = match side { .Here { loop step { ... } } ... };`
+each exit of `step` gives its proof over `count` as it is there. The
 type of the local a write rebinds is read so too: in `mutable x = { ... };`
 the new `x` has the type of the local it hides over what the block left of
 the other names written (Writes, above), and each end of the block gives its
