@@ -5,8 +5,16 @@
 //! once they are made: its leaves gathered, or a held value built in its
 //! block (`held.rs`).
 //!
+//! A held value's block is the one it goes into, or a slot of its place,
+//! chosen before its parts are made: each held field is then made in
+//! its place in the block, where Zig hands a field the result location
+//! inside the whole (`code_form.md`, Held values), and copied there only
+//! where it was made elsewhere, as a value bound before.
+//!
 //! Time: O(the parts of the value). Space: the work pushed.
 
+use crate::code::BlockWriter;
+use crate::code::function::Value;
 use crate::lower::held;
 use crate::lower::laid::{Laid, Laids, Shaped};
 use crate::lower::not_lowered::{Form, NotLowered, waits};
@@ -14,11 +22,16 @@ use crate::lower::work::{Around, Exit, Expect, Work};
 use luminus_copies::Node;
 use luminus_structures::Id;
 
+/// Where a held value is made: a writer where the path goes, and the
+/// block the value goes into, where it goes into one.
+type Place<'p, 'w, 'program> = (&'p mut BlockWriter<'w, 'program>, Option<Id<Value>>);
+
 /// A tuple or a value of a constructor of the expected shape.
 pub(super) fn record(
     (around, laids, work): (&Around<'_>, &Laids, &mut Vec<Work>),
     (fields, constructor): (&[Id<Node>], u32),
     expect: Expect,
+    place: Place<'_, '_, '_>,
 ) -> Result<(), NotLowered> {
     let laid = match expect {
         Expect::Laid(laid) => laid,
@@ -49,9 +62,9 @@ pub(super) fn record(
             let tagged = laids.taken_apart(laid)?.0.is_some();
             return build_held(
                 (laids, work),
-                laid,
-                tagged.then_some(constructor as usize),
+                (laid, tagged.then_some(constructor as usize)),
                 fields,
+                place,
             );
         }
         Shaped::Scalar | Shaped::Array { .. } => {
@@ -101,27 +114,42 @@ pub(super) fn record(
 }
 
 /// A held value of the shape `laid` from the nodes of its fields, of
-/// the record of `constructor` where it is a variant.
+/// the record of `constructor` where it is a variant, made in the block
+/// it goes into or in a slot: each held field expected in its place.
 fn build_held(
     (laids, work): (&Laids, &mut Vec<Work>),
-    laid: Id<Laid>,
-    constructor: Option<usize>,
+    (laid, constructor): (Id<Laid>, Option<usize>),
     nodes: &[Id<Node>],
+    (writer, into): Place<'_, '_, '_>,
 ) -> Result<(), NotLowered> {
+    let held = laids
+        .held(laid)
+        .ok_or(NotLowered::Fault("a held value made of no held shape"))?;
     let (parts, _) = held::fields_of(laids, laid, constructor)?;
     if parts.len() != nodes.len() {
         return Err(NotLowered::Fault(
             "a held value made of other fields than its shape",
         ));
     }
+    let align = crate::lower::memory::align_word(held.align)?;
+    let block = into.unwrap_or_else(|| writer.slot(held.size, align));
     work.push(Work::Build {
         laid,
         constructor,
         count: nodes.len(),
+        block,
     });
     for (&node, part) in nodes.iter().zip(parts).rev() {
-        let expect = part.map_or(Expect::Nothing, |(_, part)| Expect::Laid(part));
-        work.push(Work::Lower(node, expect, Exit::Push));
+        match part {
+            Some((offset, part)) => {
+                if laids.held(part).is_some() {
+                    let at = writer.offset(block, offset);
+                    work.push(Work::Into { at, laid: part });
+                }
+                work.push(Work::Lower(node, Expect::Laid(part), Exit::Push));
+            }
+            None => work.push(Work::Lower(node, Expect::Nothing, Exit::Push)),
+        }
     }
     Ok(())
 }
@@ -137,10 +165,10 @@ fn array_expected(laids: &Laids, expect: Expect) -> Result<(Id<Laid>, u64), NotL
 
 /// An array of the expected shape, from each of its items.
 pub(super) fn items(
-    laids: &Laids,
-    work: &mut Vec<Work>,
+    (laids, work): (&Laids, &mut Vec<Work>),
     items: &[Id<Node>],
     expect: Expect,
+    place: Place<'_, '_, '_>,
 ) -> Result<(), NotLowered> {
     if matches!(expect, Expect::Nothing) {
         work.push(Work::Gather {
@@ -162,7 +190,7 @@ pub(super) fn items(
         return Err(waits(Form::Record));
     };
     if laids.held(laid).is_some() {
-        return build_held((laids, work), laid, None, items);
+        return build_held((laids, work), (laid, None), items, place);
     }
     work.push(Work::Gather {
         count: items.len(),

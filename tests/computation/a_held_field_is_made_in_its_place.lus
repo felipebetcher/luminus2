@@ -1,0 +1,54 @@
+// A held value is made in the block it goes into: a held field in its
+// place in the whole, by a construction, a call or `[e; n]`, and by each
+// arm of a `match` that gives it; a value made before is copied into its
+// place (`language/compilation.md`, Values).
+//~ RULE compilation.md#values
+(Effects, puts) = std.effects;
+(wrapping_sum) = std.fixed_integers;
+
+Inner = type { (cells: Array(u64, 5000)) };
+Pair = type { (left: Inner, right: Inner, n: u64) };
+
+inner = function (n: u64) -> Inner { .(cells = [n; 5000]) };
+
+// Each field in its place in the block the result is given back in.
+pair = function (n: u64) -> Pair {
+    .(left = inner(n = n), right = .(cells = [wrapping_sum(a = n, b = 1).sum; 5000]), n = n)
+};
+
+// The arms of a `match` meet in the field they fill.
+chosen = function (n: u64) -> Pair {
+    .(left = match n < 5 {
+        .Yes { inner(n = n) }
+        .No { .(cells = [0; 5000]) }
+    }, right = inner(n = 9), n = n)
+};
+
+// A field bound before is copied into its place.
+bound = function (n: u64) -> Pair {
+    made = inner(n = n);
+    .(left = made, right = made, n = n)
+};
+
+sum_of = function (pair: Pair) -> u64 {
+    wrapping_sum(a = wrapping_sum(a = pair.left.cells[10], b = pair.right.cells[4999]).sum, b = pair.n).sum
+};
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
+    match sum_of(pair = pair(n = 3)) == 10 {
+        .Yes { puts(text = "each field in its place"); } //~ PRINTS each field in its place
+        .No { puts(text = "wrong"); }
+    };
+    match sum_of(pair = chosen(n = 2)) == 13 {
+        .Yes { puts(text = "the arms meet in the field"); } //~ PRINTS the arms meet in the field
+        .No { puts(text = "wrong"); }
+    };
+    match sum_of(pair = chosen(n = 7)) == 16 {
+        .Yes { puts(text = "the other arm too"); } //~ PRINTS the other arm too
+        .No { puts(text = "wrong"); }
+    };
+    match sum_of(pair = bound(n = 4)) == 12 {
+        .Yes { puts(text = "a value bound before"); } //~ PRINTS a value bound before
+        .No { puts(text = "wrong"); }
+    };
+};

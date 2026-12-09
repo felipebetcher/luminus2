@@ -69,7 +69,7 @@ use crate::lower::calls;
 use crate::lower::constructions;
 use crate::lower::facts;
 use crate::lower::held::{self, Own};
-use crate::lower::laid::{Laid, Laids, Shaped};
+use crate::lower::laid::{Laid, Laids};
 use crate::lower::memory::{self, Access, Cell};
 use crate::lower::not_lowered::{Form, NotLowered, waits};
 use crate::lower::rows;
@@ -240,23 +240,39 @@ impl<'a, 'program> Walk<'a, 'program> {
         &mut self,
         write: impl FnOnce(&mut BlockWriter<'_, 'program>, &Laids, &Own) -> T,
     ) -> Result<T, NotLowered> {
-        let paused = self
-            .current
-            .take()
-            .ok_or(NotLowered::Fault("a value made where no path goes"))?;
+        let paused = self.paused()?;
         let mut writer = self.builder.resume(paused);
         let written = write(&mut writer, self.laids, &self.own);
         self.current = Some(writer.pause());
         Ok(written)
     }
 
-    /// Whether the value made next goes back from the function.
-    fn returning(&self) -> bool {
-        matches!(self.work.last(), Some(Work::Exit(Exit::Return)))
+    /// The block the held value made next goes into, where it goes into
+    /// one: the block the function gives its result back in, the place
+    /// of a field in a held value being built, or the block arms meet
+    /// in. The end of a scope stands between a sequence's value and
+    /// where it goes, and moves no value.
+    fn destination(&self) -> Option<Id<Value>> {
+        let next = self
+            .work
+            .iter()
+            .rev()
+            .find(|work| !matches!(work, Work::CloseScope))?;
+        if let Work::Into { at, .. } = *next {
+            return Some(at);
+        }
+        let Work::Exit(exit) = *next else {
+            return None;
+        };
+        match exit {
+            Exit::Return => self.own.returned(),
+            Exit::Point(point) => self.points.get(point)?.into.map(|(at, _)| at),
+            Exit::Push => None,
+        }
     }
 
-    /// A held value made by `make`, in the block the function gives its
-    /// result back in where it goes back from the function.
+    /// A held value made by `make`, in the block it goes into, where it
+    /// goes into one.
     fn made_held(
         &mut self,
         laid: Id<Laid>,
@@ -267,24 +283,26 @@ impl<'a, 'program> Walk<'a, 'program> {
             Option<Id<Value>>,
         ) -> Result<(Paused, Id<Value>), NotLowered>,
     ) -> Result<(), NotLowered> {
-        let into = self.own.returned().filter(|_| self.returning());
-        let paused = self
-            .current
-            .take()
-            .ok_or(NotLowered::Fault("a value made where no path goes"))?;
+        let into = self.destination();
+        let paused = self.paused()?;
         let (paused, block) = make(&mut self.builder, paused, self.laids, into)?;
         self.current = Some(paused);
         self.push(vec![block], Some(laid));
         Ok(())
     }
 
+    /// The path where it goes, taken to be written on: the caller puts
+    /// it back where the path goes on.
+    fn paused(&mut self) -> Result<Paused, NotLowered> {
+        self.current
+            .take()
+            .ok_or(NotLowered::Fault("a value made where no path goes"))
+    }
+
     /// A writer where the path goes, and the shapes laid, which a value
     /// is written at.
     fn writer_and_shapes(&mut self) -> Result<(BlockWriter<'_, 'program>, &Laids), NotLowered> {
-        let paused = self
-            .current
-            .take()
-            .ok_or(NotLowered::Fault("a value made where no path goes"))?;
+        let paused = self.paused()?;
         Ok((self.builder.resume(paused), self.laids))
     }
 
@@ -361,10 +379,7 @@ impl<'a, 'program> Walk<'a, 'program> {
                     return Err(NotLowered::Fault("a thread of no row of threads"));
                 };
                 let given = leaves(self.take(arguments)?);
-                let paused = self
-                    .current
-                    .take()
-                    .ok_or(NotLowered::Fault("a thread where no path goes"))?;
+                let paused = self.paused()?;
                 let (paused, made) =
                     threads::call(&mut self.builder, paused, self.laids, thread, &given)?;
                 let mut writer = self.builder.resume(paused);
@@ -429,11 +444,10 @@ impl<'a, 'program> Walk<'a, 'program> {
                 laid,
             } => {
                 let given = leaves(self.take(arguments)?);
-                let returning = self.returning();
+                let into = self.destination();
                 let callee = self.builder.held_of(function).to_vec();
-                let (given, block) = self.split(|writer, _, own| {
-                    own.call_arguments(writer, &callee, given, returning)
-                })?;
+                let (given, block) =
+                    self.split(|writer, _, _| Own::call_arguments(writer, &callee, given, into))?;
                 let results = self.write(|writer| writer.call(function, &given))?;
                 self.push(
                     block.map_or_else(|| results.iter().collect(), |block| vec![block]),
@@ -455,15 +469,25 @@ impl<'a, 'program> Walk<'a, 'program> {
                 laid,
                 constructor,
                 count,
+                block,
             } => {
                 let fields: Vec<_> = self
                     .take(count)?
                     .into_iter()
                     .map(|made| made.leaves)
                     .collect();
-                self.made_held(laid, |builder, paused, laids, into| {
-                    held::build(builder, paused, laids, (laid, constructor), &fields, into)
+                self.made_held(laid, |builder, paused, laids, _| {
+                    let made = (laid, constructor);
+                    held::build(builder, paused, laids, made, &fields, block).map(|p| (p, block))
                 })
+            }
+            Work::Into { at, laid } => {
+                let made = self.take_one()?;
+                self.split(|writer, laids, _| {
+                    held::put_in(writer, laids, laid, &made.leaves, at)
+                })??;
+                self.push(vec![at], Some(laid));
+                Ok(())
             }
             Work::Repeat { count, laid } => {
                 let item = self.take_one()?.leaves;
@@ -531,10 +555,7 @@ impl<'a, 'program> Walk<'a, 'program> {
             let saved = self.write(|writer| writer.stack_save())?;
             self.scopes.save(saved);
         }
-        let paused = self
-            .current
-            .take()
-            .ok_or(NotLowered::Fault("an access of memory where no path goes"))?;
+        let paused = self.paused()?;
         let (paused, results) = memory::access(
             &mut self.builder,
             paused,
@@ -582,55 +603,6 @@ impl<'a, 'program> Walk<'a, 'program> {
             }
             Exit::Point(point) => self.jump_to_point(point, &made.leaves),
         }
-    }
-
-    /// A jump to a join point, which reserves it the first time.
-    fn jump_to_point(&mut self, point: usize, given: &[Id<Value>]) -> Result<(), NotLowered> {
-        let depth = self
-            .points
-            .get(point)
-            .ok_or(NotLowered::Fault("a join point not made"))?
-            .depth;
-        self.restore_to(depth)?;
-        let found = self
-            .points
-            .get_mut(point)
-            .ok_or(NotLowered::Fault("a join point not made"))?;
-        let block = match found.block {
-            Some(block) => block,
-            None => {
-                let reserved = self
-                    .builder
-                    .reserve_under(found.dominator, &found.parameters);
-                let block = reserved.block();
-                found.reserved = Some(reserved);
-                found.block = Some(block);
-                block
-            }
-        };
-        let arguments = if found.parameters.is_empty() {
-            &[][..]
-        } else {
-            given
-        };
-        let writer = self.writer()?;
-        writer.jump(block, arguments);
-        Ok(())
-    }
-
-    /// A new join point under the open block.
-    fn point(&mut self, parameters: Vec<MachineType>) -> Result<usize, NotLowered> {
-        let writer = self.writer()?;
-        let dominator = writer.block();
-        self.current = Some(writer.pause());
-        self.points.push(Point {
-            dominator,
-            depth: self.scopes.depth(),
-            parameters,
-            reserved: None,
-            block: None,
-        });
-        Ok(self.points.len() - 1)
     }
 
     fn leaves_of(&self, expect: Expect) -> Vec<MachineType> {
@@ -731,19 +703,11 @@ impl<'a, 'program> Walk<'a, 'program> {
                     self.push(vec![constant], Some(laid));
                 }
             },
-            Node::Tuple(fields) => constructions::record(
-                (self.around, self.laids, &mut self.work),
-                (copies.items(fields), 0),
-                expect,
-            )?,
+            Node::Tuple(fields) => self.made_of_parts(copies.items(fields), Some(0), expect)?,
             Node::Constructed {
                 constructor,
                 fields,
-            } => constructions::record(
-                (self.around, self.laids, &mut self.work),
-                (copies.items(fields), constructor),
-                expect,
-            )?,
+            } => self.made_of_parts(copies.items(fields), Some(constructor), expect)?,
             Node::Field { value, field } => {
                 self.work.push(Work::Select { field });
                 self.work.push(Work::Lower(value, Expect::Own, Exit::Push));
@@ -770,9 +734,7 @@ impl<'a, 'program> Walk<'a, 'program> {
                 (self.around, &mut *self.laids, &mut self.work),
                 (callee, copies.items(arguments)),
             )?,
-            Node::Items(items) => {
-                constructions::items(self.laids, &mut self.work, copies.items(items), expect)?;
-            }
+            Node::Items(items) => self.made_of_parts(copies.items(items), None, expect)?,
             Node::Repeated { item, count } => {
                 let count = number_of(copies.words(count))?;
                 constructions::repeated(self.laids, &mut self.work, (item, count), expect)?;
@@ -852,25 +814,30 @@ impl<'a, 'program> Walk<'a, 'program> {
         Ok(())
     }
 
-    /// Where the arms of a construct go on: an exit that pushes the value
-    /// becomes a merge after the construct, whose work opens it there;
-    /// any other exit stays.
-    fn merge(&mut self, expect: Expect, exit: Exit) -> Result<Exit, NotLowered> {
-        if exit != Exit::Push {
-            return Ok(exit);
-        }
-        let point = self.point(self.leaves_of(expect))?;
-        let laid = match expect {
-            Expect::Laid(laid) => Some(laid),
-            Expect::Own | Expect::Nothing => None,
+    /// A tuple or a value of a constructor, or with no constructor the
+    /// items of an array, at the expected shape (`constructions.rs`): a
+    /// held one in the block it goes into, or in a slot of its place.
+    fn made_of_parts(
+        &mut self,
+        parts: &[Id<Node>],
+        constructor: Option<u32>,
+        expect: Expect,
+    ) -> Result<(), NotLowered> {
+        let into = self.destination();
+        let paused = self.paused()?;
+        let mut writer = self.builder.resume(paused);
+        let place = (&mut writer, into);
+        let made = match constructor {
+            Some(constructor) => constructions::record(
+                (self.around, self.laids, &mut self.work),
+                (parts, constructor),
+                expect,
+                place,
+            ),
+            None => constructions::items((self.laids, &mut self.work), parts, expect, place),
         };
-        self.work.push(Work::Open {
-            point,
-            slots: None,
-            laid,
-            height: self.made.len(),
-        });
-        Ok(Exit::Point(point))
+        self.current = Some(writer.pause());
+        made
     }
 
     fn statement(&mut self, node: Id<Node>, expect: Expect, exit: Exit) -> Result<(), NotLowered> {
@@ -1001,24 +968,8 @@ impl<'a, 'program> Walk<'a, 'program> {
             self.made.push(field);
             return Ok(());
         }
-        let Shaped::Record(parts) = &self.laids.get(laid).shape else {
-            return Err(NotLowered::Fault("a field of no record"));
-        };
-        let part = parts
-            .get(field as usize)
-            .ok_or(NotLowered::Fault("a field its record does not have"))?;
-        match *part {
-            Some(part) => {
-                let count = self.laids.get(part.laid).leaves.len();
-                let leaves = made
-                    .leaves
-                    .get(part.start..part.start + count)
-                    .ok_or(NotLowered::Fault("a field past the leaves of its record"))?
-                    .to_vec();
-                self.push(leaves, Some(part.laid));
-            }
-            None => self.push(Vec::new(), None),
-        }
+        let (leaves, part) = self.laids.select(laid, field as usize, &made.leaves)?;
+        self.push(leaves, part);
         Ok(())
     }
 
@@ -1039,10 +990,7 @@ impl<'a, 'program> Walk<'a, 'program> {
                 laid: None,
             });
         };
-        let paused = self
-            .current
-            .take()
-            .ok_or(NotLowered::Fault("a field read where no path goes"))?;
+        let paused = self.paused()?;
         let (paused, leaves) =
             held::read(&mut self.builder, paused, self.laids, (address, laid), part)?;
         self.current = Some(paused);
@@ -1127,10 +1075,7 @@ impl<'a, 'program> Walk<'a, 'program> {
         };
         // Where the arms go on: the stack's value meets after them.
         let exit = self.merge(expect, exit)?;
-        let paused = self
-            .current
-            .take()
-            .ok_or(NotLowered::Fault("a match where no path goes"))?;
+        let paused = self.paused()?;
         let mut writer = self.builder.resume(paused);
         // A held variant's tag is read from its block.
         let switched = match self.laids.held(scrutinee.laid) {
@@ -1245,6 +1190,92 @@ impl<'a, 'program> Walk<'a, 'program> {
             *place = Some(made);
         }
         Ok(())
+    }
+
+    /// A jump to a join point, which reserves it the first time.
+    fn jump_to_point(&mut self, point: usize, given: &[Id<Value>]) -> Result<(), NotLowered> {
+        let depth = self
+            .points
+            .get(point)
+            .ok_or(NotLowered::Fault("a join point not made"))?
+            .depth;
+        self.restore_to(depth)?;
+        if let Some((at, laid)) = self.points.get(point).and_then(|found| found.into) {
+            self.split(|writer, laids, _| held::put_in(writer, laids, laid, given, at))??;
+        }
+        let found = self
+            .points
+            .get_mut(point)
+            .ok_or(NotLowered::Fault("a join point not made"))?;
+        let block = match found.block {
+            Some(block) => block,
+            None => {
+                let reserved = self
+                    .builder
+                    .reserve_under(found.dominator, &found.parameters);
+                let block = reserved.block();
+                found.reserved = Some(reserved);
+                found.block = Some(block);
+                block
+            }
+        };
+        let arguments = if found.parameters.is_empty() {
+            &[][..]
+        } else {
+            given
+        };
+        let writer = self.writer()?;
+        writer.jump(block, arguments);
+        Ok(())
+    }
+
+    /// A new join point under the open block.
+    fn point(&mut self, parameters: Vec<MachineType>) -> Result<usize, NotLowered> {
+        let writer = self.writer()?;
+        let dominator = writer.block();
+        self.current = Some(writer.pause());
+        self.points.push(Point {
+            dominator,
+            depth: self.scopes.depth(),
+            parameters,
+            reserved: None,
+            block: None,
+            into: None,
+        });
+        Ok(self.points.len() - 1)
+    }
+
+    /// Where the arms of a construct go on: an exit that pushes the value
+    /// becomes a merge after the construct, whose work opens it there;
+    /// any other exit stays.
+    fn merge(&mut self, expect: Expect, exit: Exit) -> Result<Exit, NotLowered> {
+        if exit != Exit::Push {
+            return Ok(exit);
+        }
+        let laid = match expect {
+            Expect::Laid(laid) => Some(laid),
+            Expect::Own | Expect::Nothing => None,
+        };
+        // A held value that goes into a block meets there: each arm puts
+        // it in, and the point takes nothing.
+        let into = laid
+            .filter(|&laid| self.laids.held(laid).is_some())
+            .and_then(|laid| Some((self.destination()?, laid)));
+        let parameters = match into {
+            Some(_) => Vec::new(),
+            None => self.leaves_of(expect),
+        };
+        let point = self.point(parameters)?;
+        if let Some(found) = self.points.get_mut(point) {
+            found.into = into;
+        }
+        self.work.push(Work::Open {
+            point,
+            slots: None,
+            laid,
+            height: self.made.len(),
+        });
+        Ok(Exit::Point(point))
     }
 
     /// The arguments of a jump, each the shape of the binder it fills.
@@ -1444,8 +1475,12 @@ impl<'a, 'program> Walk<'a, 'program> {
         let Some(reserved) = found.reserved.take() else {
             return Ok(());
         };
+        let into = found.into;
         let writer = self.builder.open(reserved);
-        let values: Vec<Id<Value>> = writer.parameters().iter().collect();
+        let values: Vec<Id<Value>> = match into {
+            Some((at, _)) => vec![at],
+            None => writer.parameters().iter().collect(),
+        };
         self.current = Some(writer.pause());
         match slots {
             Some(slots) => self.bind_parameters(slots, &values).map(|_| ()),

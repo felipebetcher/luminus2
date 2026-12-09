@@ -39,10 +39,15 @@
 //! each shape asked, its leaves and the slots of each constructor.
 
 use crate::code::c_layout::{MOST_LEAVES, c_layout};
+use crate::code::function::Value;
 use crate::code::types::{MachineType, Precision, Width};
 use crate::lower::not_lowered::{Form, NotLowered, waits};
 use luminus_copies::{CType, Layout, Layouts, Machine};
 use luminus_structures::{Id, Map, Table};
+
+/// The leaves of a field taken from its record's, and its shape: none
+/// for a field of no byte.
+pub(super) type FieldLeaves = (Vec<Id<Value>>, Option<Id<Laid>>);
 
 /// The leaves of a value of one shape.
 pub(super) struct Laid {
@@ -195,6 +200,30 @@ impl Laids {
             laid: part.laid,
             places,
         }))
+    }
+
+    /// The leaves of the field `field` of a record of leaves `leaves`, a
+    /// run of them, and its shape: none for a field of no byte.
+    pub(super) fn select(
+        &self,
+        record: Id<Laid>,
+        field: usize,
+        leaves: &[Id<Value>],
+    ) -> Result<FieldLeaves, NotLowered> {
+        let Shaped::Record(parts) = &self.get(record).shape else {
+            return Err(NotLowered::Fault("a field of no record"));
+        };
+        let part = parts
+            .get(field)
+            .ok_or(NotLowered::Fault("a field its record does not have"))?;
+        let Some(part) = *part else {
+            return Ok((Vec::new(), None));
+        };
+        let run = part.start..part.start + self.count(part.laid);
+        let leaves = leaves
+            .get(run)
+            .ok_or(NotLowered::Fault("a field past the leaves of its record"))?;
+        Ok((leaves.to_vec(), Some(part.laid)))
     }
 
     /// The block of a held value, none for a value of leaves.

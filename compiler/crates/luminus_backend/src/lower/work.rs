@@ -48,6 +48,10 @@ pub(super) struct Point {
     /// Reserved at the first jump to it, taken when it opens.
     pub(super) reserved: Option<crate::code::Reserved>,
     pub(super) block: Option<Id<Block>>,
+    /// The block a held value that meets here is made in, which every
+    /// path puts it in before it jumps: none where the point takes the
+    /// value's leaves.
+    pub(super) into: Option<(Id<Value>, Id<Laid>)>,
 }
 
 /// What a jump goes to.
@@ -161,11 +165,19 @@ pub(super) enum Work {
         laid: Option<Id<Laid>>,
     },
     /// The last `count` values as the fields of a held value of this
-    /// shape, of the record of `constructor` where it is a variant.
+    /// shape made in `block`, of the record of `constructor` where it is
+    /// a variant: each held field is in its place already.
     Build {
         laid: Id<Laid>,
         constructor: Option<usize>,
         count: usize,
+        block: Id<Value>,
+    },
+    /// The last value, held, put in the block at `at`: copied there
+    /// where it was not made there.
+    Into {
+        at: Id<Value>,
+        laid: Id<Laid>,
     },
     /// The leaves of a variant from the last value, the record of its
     /// constructor.

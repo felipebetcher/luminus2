@@ -2,11 +2,11 @@
 //! value past `MOST_LEAVES` is one leaf, the address of a block of its
 //! layout's bytes (`laid.rs`).
 //!
-//! - A held value is made in a block of its own place, or in the block
-//!   it is given back in: each field stored at its offset as a write to
-//!   a cell stores it (`memory.rs`), a held field's block copied. `[e;
-//!   n]` is a loop of `n` stores of `e` (`language/compilation.md`,
-//!   Values).
+//! - A held value is made in the block it goes into, or in a block of
+//!   its own place: each field stored at its offset as a write to a cell
+//!   stores it (`memory.rs`), a held field made in its place
+//!   (`constructions.rs`) or copied there. `[e; n]` is a loop of `n`
+//!   stores of `e` (`language/compilation.md`, Values).
 //! - A field of a held value is a view, the address stepped by its
 //!   offset, where the field is held; else its leaves loaded. A `match`
 //!   loads the tag.
@@ -86,17 +86,17 @@ pub(super) fn fields_of(
     }
 }
 
-/// A held value of the shape `laid` made in `into`, or in a new slot:
-/// its tag, then each field at its offset. A field of no byte has no
-/// leaf.
+/// A held value of the shape `laid` made in `block`: its tag, then each
+/// field not held at its offset. A held field is in its place already
+/// (`constructions.rs`), and a field of no byte has no leaf.
 pub(super) fn build(
     builder: &mut FunctionBuilder<'_>,
     paused: Paused,
     laids: &Laids,
     (laid, constructor): (Id<Laid>, Option<usize>),
     fields: &[Vec<Id<Value>>],
-    into: Option<Id<Value>>,
-) -> Result<(Paused, Id<Value>), NotLowered> {
+    block: Id<Value>,
+) -> Result<Paused, NotLowered> {
     let held = laids
         .held(laid)
         .ok_or(NotLowered::Fault("a held value made of no held shape"))?;
@@ -107,7 +107,6 @@ pub(super) fn build(
         ));
     }
     let mut writer = builder.resume(paused);
-    let block = into.unwrap_or_else(|| writer.slot(held.size, held.align as u32));
     if let Some((machine_type, number)) = tag {
         let bits = number_bits(number as u128, machine_type)?;
         let tag = writer.constant(machine_type, bits);
@@ -115,7 +114,9 @@ pub(super) fn build(
     }
     let mut paused = writer.pause();
     for (part, leaves) in parts.iter().zip(fields) {
-        if let &Some((offset, part)) = part {
+        if let &Some((offset, part)) = part
+            && laids.held(part).is_none()
+        {
             paused = put(
                 builder,
                 paused,
@@ -126,7 +127,28 @@ pub(super) fn build(
             )?;
         }
     }
-    Ok((paused, block))
+    Ok(paused)
+}
+
+/// A held value of the shape `laid` put in the block at `at`: nothing
+/// where it was made there, else a copy of its block.
+pub(super) fn put_in(
+    writer: &mut BlockWriter<'_, '_>,
+    laids: &Laids,
+    laid: Id<Laid>,
+    leaves: &[Id<Value>],
+    at: Id<Value>,
+) -> Result<(), NotLowered> {
+    let held = laids
+        .held(laid)
+        .ok_or(NotLowered::Fault("a value put in a block of no held shape"))?;
+    let [value] = leaves[..] else {
+        return Err(NotLowered::Fault("a held value of other than one leaf"));
+    };
+    if value != at {
+        writer.copy_block(at, value, held.size, align_word(held.align)?);
+    }
+    Ok(())
 }
 
 /// `[item; count]` as a held array: a loop on the index of a store of
@@ -366,22 +388,18 @@ impl Own {
     }
 
     /// The arguments of a call of a function whose parameters `callee`
-    /// are blocks, and the block its result is given back in: the
-    /// function's own where the value goes back from it, else a slot.
+    /// are blocks, and the block its result is given back in: the one
+    /// the value goes into, else a slot.
     pub(super) fn call_arguments(
-        &self,
         writer: &mut BlockWriter<'_, '_>,
         callee: &[HeldParameter],
         mut given: Vec<Id<Value>>,
-        returning: bool,
+        into: Option<Id<Value>>,
     ) -> (Vec<Id<Value>>, Option<Id<Value>>) {
         let result = callee
             .iter()
             .find(|one| one.passed == Passed::Result)
-            .map(|one| match self.returned {
-                Some((own, ..)) if returning => own,
-                Some(_) | None => writer.slot(one.bytes, one.align),
-            });
+            .map(|one| into.unwrap_or_else(|| writer.slot(one.bytes, one.align)));
         if let Some(block) = result {
             given.insert(0, block);
         }

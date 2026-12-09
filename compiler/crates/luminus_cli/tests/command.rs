@@ -618,6 +618,34 @@ fn a_held_value_crosses_a_tail_call_in_the_callers_blocks() {
 }
 
 #[test]
+fn a_held_field_is_made_in_its_place_with_no_copy() {
+    let text = temporary("held_in_place.ll");
+    let path = text.display().to_string();
+    let (status, written) = run(
+        &["build"],
+        &["--emit-ir", "-o", path.as_str()],
+        "../tests/computation/a_held_field_is_made_in_its_place.lus",
+    );
+    assert_eq!(status, 0, "{written}");
+    let ir = std::fs::read_to_string(&text).expect("the text is written");
+    // `pair`, `chosen` and `bound` give a `Pair` back: the first two make
+    // each field in its place, by a construction, a call or the arms of
+    // a match; `bound` copies the one value it bound into its two fields.
+    let mut copies: Vec<usize> = ir
+        .split("\ndefine ")
+        .filter(|function| {
+            function
+                .lines()
+                .next()
+                .is_some_and(|head| head.contains("sret([80008 x i8])"))
+        })
+        .map(|function| function.matches("call void @llvm.memcpy").count())
+        .collect();
+    copies.sort_unstable();
+    assert_eq!(copies, [0, 0, 2], "{ir}");
+}
+
+#[test]
 fn a_call_bound_and_then_matched_continues_in_place() {
     let text = temporary("bound_matched.ll");
     let path = text.display().to_string();

@@ -92,7 +92,7 @@ a block of its size and alignment whose bytes are its layout, as a cell
 holds it (`compilation.md`, Layout). A record, an array or a variant
 with such a part is held whole. Its laid shape names its parts and
 their offsets, never its leaves, so an array of a million cells is one
-entry. Three facts carry the design:
+entry. Four facts carry the design:
 
 1. *A block is never written once its value is made.* Values do not
    change: `mutable` binds a new value. So a held value is shared by
@@ -131,6 +131,14 @@ entry. Three facts carry the design:
    given; any other value given back is copied into it. The walk knows a
    value goes back from the function where the work after the one that
    makes it is the return.
+4. *A value is made in the block it goes into*, Zig's result location:
+   the result's block, the place of a field in a held value being built,
+   or the block the arms of a `match` meet in. A held value's block is
+   chosen before its parts are made, so each held field is made at its
+   offset by its construction, its call or its `[e; n]`, and a field
+   made before, as a value bound to a name, is copied into its place.
+   Arms that meet with a held value that goes into a block put it there
+   and jump with nothing.
 
 Arguments go by address, since no callee writes a block it is given:
 where it gives a parameter an address, its cell is a new block, written
@@ -212,9 +220,7 @@ never a block a value still being read lives in.
 Not held yet: a held value that crosses to C, a held state of a thread,
 and a variant of the niche shape or with no tag, which wait (LUS9004). A
 static cell or a constant of a held type is laid as its bytes, as any
-other. Not elided yet: a field of a held value is made in a block of its
-own and copied into its place in the whole, where Zig would hand it a
-result location inside the whole; and a parameter a result names is
+other. Not elided yet: a parameter a result names is
 copied into the result's block, where the text gives it back in place
 (`compilation.md`, Values), since the copies do not say which field of a
 result names a parameter.
