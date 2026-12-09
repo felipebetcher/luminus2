@@ -4,8 +4,7 @@
 //
 // A matrix is one block of 128 rows of 128 words. Each index, `i * 128 + j`
 // with `i` and `j` below 128, is inside it by arithmetic, so no read has a
-// check. The count of a block is read from the inputs and is 16,384: a
-// count written as a number costs the check its cells (failing.md, E6).
+// check.
 
 memory = std.memory;
 (Pointer, Access) = std.memory;
@@ -82,10 +81,8 @@ product = function (
 
 main = function (effects: Effects(.Nil)) -> Exited {
     open_heap();
-    inputs: Array(u64, 2) = [16384, 600];
-    count = inputs[0];
-    passes = inputs[1];
-    .Yes = count == 16384 else { .No { exit(status = 1) } };
+    count: u64 = 16384;
+    passes: u64 = 600;
     .Some(value = (at = left)) = memory.allocate_array(T = u64, count).made else {
         .None { exit(status = 1) }
     };

@@ -24,7 +24,7 @@ about 10.5 million instructions of the loader, in both columns.
 | `prefix`: running sums of 65,536 words into another block, 12,000 times | 4,731,809,359 | 4,732,107,038 | 1.00 |
 | `copy`: a block of 65,536 words set, then copied over, 20,000 times | 2,962,719,603 | 2,962,858,966 | 1.00 |
 | `jump`: pointer jumping over 65,536 nodes, 500 turns of two rounds | 570,345,684 | 570,296,463 | 1.00 |
-| `matmul`: the product of two matrices of 128 by 128 words, 600 times | 3,873,952,394 | 3,873,221,926 | 1.00 |
+| `matmul`: the product of two matrices of 128 by 128 words, 600 times | 3,871,766,799 | 3,872,109,517 | 1.00 |
 | `scatter`: 65,536 words to their places by a table, 500 turns of two rounds | 504,073,952 | 504,168,033 | 1.00 |
 | `fannkuch`: the flips of every permutation of 10 items | 1,005,934,515 | 1,002,898,926 | 1.00 |
 
@@ -88,9 +88,7 @@ inlining already told it.
   where it tells four blocks apart. The reads at a successor are
   gathers, so the round is scalar, unrolled by two, in both.
 - `matmul`: the inner loop is scalar, unrolled by four, in both: arm64
-  has no vector multiply of 64-bit words. The count of a block is read
-  from the inputs: written as a number, it costs the check its cells
-  (`failing.md`, E6).
+  has no vector multiply of 64-bit words.
 - `scatter`: the two halves of the block of words are slices, as in C.
   The store at a place read from the table keeps the round scalar in
   both.
