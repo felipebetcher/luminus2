@@ -656,16 +656,18 @@ impl<'s> Counting<'_, 's> {
     /// statements a driver binds in front of it (`Check::in_front`): the replay
     /// keeps how many positions stand there. O(1).
     pub fn statement_depth(&mut self) -> StatementDepth {
+        let raised = (self.count.new_values, self.count.undecided.len() as u32);
         if !self.count.walk.positions().counted() {
             return StatementDepth(
                 None,
                 self.count.walk.positions().erased_depth(),
                 self.machine.region().locals_made(),
+                raised,
             );
         }
         self.count.push(Event::Begins);
         let event = self.count.events.len() as u32 - 1;
-        StatementDepth(Some(event), 0, self.machine.region().locals_made())
+        StatementDepth(Some(event), 0, self.machine.region().locals_made(), raised)
     }
 
     /// What an obligation refuses; none where the answer read a `type`

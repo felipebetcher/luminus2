@@ -283,7 +283,9 @@ impl<'s> Typing<'_, 's> {
         }
         let noted = self.count_kept().captures_noted();
         let (read, captures) = probe(self, |check| {
-            let resumed = check.count_kept_mut().count_resumes(&stood);
+            // A probe, taken back: the count of the statement stays.
+            let raised = check.count_kept().raised_stood();
+            let resumed = check.count_kept_mut().count_resumes(&stood, &raised);
             let read = check.refined_as(refined, |check| {
                 check.read_at(value, environment, ReadAs::Checked(type_), false)
             });

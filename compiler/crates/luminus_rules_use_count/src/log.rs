@@ -196,13 +196,19 @@ pub struct Apart {
 
 /// Where a statement of the sequence in work began: the event that marks
 /// it in the log, where something is counted (`Check::statement_depth`),
-/// how many erased positions stood around it, and how many locals the
-/// region held then. Only `statement_depth` makes one, for one
+/// how many erased positions stood around it, how many locals the
+/// region held then, and how many calls not bound, and members they lean
+/// on, stood raised then. Only `statement_depth` makes one, for one
 /// statement: it is not `Copy`, so a driver gives it to the frame of the
 /// statement it marks, and copies it only out of that frame
 /// (`Check::in_front`).
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct StatementDepth(pub(crate) Option<u32>, u32, crate::value::LocalsMade);
+pub struct StatementDepth(
+    pub(crate) Option<u32>,
+    u32,
+    crate::value::LocalsMade,
+    (u32, u32),
+);
 
 impl Subject {
     /// Where the walk of the part began: the subject was asked before it.
@@ -1159,10 +1165,8 @@ pub struct CountKept {
     /// What the walk and the replay refuse (`faults.rs`).
     faults: crate::faults::Faults,
     /// Each statement bound in front in work, innermost last
-    /// (`Check::in_front`): the event its statement began at, and its own
-    /// `Event::Front`. The positions entered between the two are set
-    /// aside while it is written.
-    fronts: Vec<(u32, u32)>,
+    /// (`Check::in_front`).
+    fronts: Vec<InFront>,
     /// How many brackets of a driver are open (`Driver`).
     brackets: u32,
     /// Where the value of the definition in work stands, while it is
@@ -1361,7 +1365,7 @@ pub(crate) struct CountMark {
     writing: Vec<u32>,
     walk: position::WalkPosition,
     faults: crate::faults::FaultsMark,
-    fronts: Vec<(u32, u32)>,
+    fronts: Vec<InFront>,
     brackets: u32,
     definition: Option<(usize, u32)>,
     branch_fields: (u32, u32),
@@ -1453,11 +1457,44 @@ impl CountStood {
     }
 }
 
+/// What the statement a part walked later stood in had raised there: the
+/// calls that are no term typed and not bound, and the members not
+/// decided yet they lean on (`CountKept::raised_stood`). The walk taken
+/// up stands there again for them, as it does in the bodies and under
+/// the refinement it stood in: what a later statement raised is not read
+/// by the subjects of the statement the walk stood in, and what the walk
+/// raises is told to that statement alone, by what it gave (`WalkGave`).
+#[derive(Clone, Debug)]
+pub struct RaisedStood {
+    new_values: u32,
+    undecided: Vec<Leaned>,
+}
+
+/// A statement bound in front in work (`CountKept::front_begins`). It
+/// stands where its statement began: the positions entered between the
+/// two events are set aside while it is written, and a part walked later
+/// in it stands, for the calls not bound, where its statement began,
+/// with what the statement in front raised since (`raised_stood`).
+#[derive(Clone, Copy, Debug)]
+struct InFront {
+    /// The event its statement began at.
+    began: u32,
+    /// Its own `Event::Front`.
+    front: u32,
+    /// How many calls not bound and members they lean on stood where its
+    /// statement began.
+    beginning: (u32, u32),
+    /// How many stood where the statement in front began.
+    at_front: (u32, u32),
+}
+
 /// What the count stood in before a walk taken up later, to stand in
-/// again once it ends (`Counting::count_resumes`).
+/// again once it ends (`Counting::count_resumes`): where the walk was
+/// taken up, and what the statement there had raised.
 pub struct CountResumed {
     walk: position::WalkPosition,
     splice: Option<(u32, u32)>,
+    around: RaisedStood,
 }
 
 /// The value of a definition in work (`Check::definition_begins`): where

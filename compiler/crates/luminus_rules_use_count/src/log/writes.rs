@@ -112,7 +112,8 @@ impl CountKept {
     }
 
     /// A statement in front of the statement that began at `depth`
-    /// begins, where nothing is erased: its events stand there. O(1).
+    /// begins, where nothing is erased: its events stand there
+    /// (`InFront`). O(1).
     pub fn front_begins(&mut self, depth: StatementDepth) -> Option<u32> {
         let began = depth.0;
         // A statement where something is counted takes in front of it
@@ -127,7 +128,12 @@ impl CountKept {
             .map(|began| {
                 self.push(crate::log::Event::Front { began });
                 let front = self.events.len() as u32 - 1;
-                self.fronts.push((began, front));
+                self.fronts.push(InFront {
+                    began,
+                    front,
+                    beginning: depth.3,
+                    at_front: (self.new_values, self.undecided.len() as u32),
+                });
                 front
             })
     }
@@ -315,13 +321,56 @@ impl CountKept {
         }
     }
 
+    /// What stands raised where a part walked now stands in the order the
+    /// statements are placed, for a part walked later (`RaisedStood`).
+    /// Calls not bound stand in the order they were raised, and each
+    /// statement written in front leaves out what its statement in work
+    /// raised before it began, which is placed after it. O(f log f in the
+    /// statements in front in work f, and the members not decided yet the
+    /// calls lean on).
+    #[must_use]
+    pub fn raised_stood(&self) -> RaisedStood {
+        let new_values = self.new_values
+            - placed_after(
+                self.fronts
+                    .iter()
+                    .map(|front| (front.beginning.0, front.at_front.0)),
+                self.new_values,
+            )
+            .map(|(from, to)| to - from)
+            .sum::<u32>();
+        let length = self.undecided.len() as u32;
+        let mut undecided = Vec::with_capacity(self.undecided.len());
+        let mut kept = 0;
+        for (from, to) in placed_after(
+            self.fronts
+                .iter()
+                .map(|front| (front.beginning.1, front.at_front.1)),
+            length,
+        ) {
+            undecided.extend_from_slice(&self.undecided[kept as usize..from as usize]);
+            kept = to;
+        }
+        undecided.extend_from_slice(&self.undecided[kept as usize..]);
+        RaisedStood {
+            new_values,
+            undecided,
+        }
+    }
+
     /// Stands the count where a part walked later stood, the events of
-    /// its walk written into its record. O(1).
-    pub fn count_resumes(&mut self, stood: &CountStood) -> CountResumed {
+    /// its walk written into its record, with what its statement had
+    /// raised there. O(the members not decided yet each leans on).
+    pub fn count_resumes(&mut self, stood: &CountStood, raised: &RaisedStood) -> CountResumed {
         let count = self;
+        let around = RaisedStood {
+            new_values: std::mem::replace(&mut count.new_values, raised.new_values),
+            undecided: std::mem::replace(&mut count.undecided, raised.undecided.clone()),
+        };
         let resumed = CountResumed {
             walk: count.walk.resume(&stood.walk),
             splice: stood.splice,
+            around,
         };
         if let Some((_, record)) = stood.splice {
             count.writing.push(record);
@@ -403,7 +452,7 @@ impl CountKept {
         assert!(
             self.fronts
                 .last()
-                .is_none_or(|&(began, front)| event < began || event > front),
+                .is_none_or(|front| event < front.began || event > front.front),
             "a subject entered before a statement in front is taken inside it"
         );
         self.events[event as usize] = Event::EnterSubject {
@@ -1025,4 +1074,28 @@ impl CountKept {
         let place = self.walk.place();
         self.lean(leaned, place);
     }
+}
+
+/// The ranges of what was raised that stand after where a part walked now
+/// stands: for each statement in front in work, what its statement in
+/// work raised between where it began and where the statement in front
+/// began, `ranges`, cut at `length`, what stands raised now. They are
+/// given in order and apart. O(r log r) in the ranges r.
+fn placed_after(
+    ranges: impl Iterator<Item = (u32, u32)>,
+    length: u32,
+) -> impl Iterator<Item = (u32, u32)> {
+    let mut ranges: Vec<(u32, u32)> = ranges
+        .map(|(from, to)| (from.min(length), to.min(length)))
+        .filter(|(from, to)| from < to)
+        .collect();
+    ranges.sort_unstable();
+    let mut joined: Vec<(u32, u32)> = Vec::with_capacity(ranges.len());
+    for (from, to) in ranges {
+        match joined.last_mut() {
+            Some(last) if from <= last.1 => last.1 = last.1.max(to),
+            _ => joined.push((from, to)),
+        }
+    }
+    joined.into_iter()
 }

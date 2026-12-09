@@ -233,6 +233,8 @@ impl<'s> LogForRules<'s> for Counting<'_, 's> {
             self.count.close(record);
         }
         self.count.walk.resumed(resumed.walk);
+        self.count.new_values = resumed.around.new_values;
+        self.count.undecided = resumed.around.undecided;
     }
 
     fn raised(&self) -> Raised {

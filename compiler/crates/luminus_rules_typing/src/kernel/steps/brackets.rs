@@ -281,6 +281,7 @@ impl<'s> Typing<'_, 's> {
     pub fn later(&mut self) -> Later {
         Later {
             count: self.count_kept_mut().count_stood(),
+            raised: self.count_kept().raised_stood(),
             stood: self.stood(),
             refined: self.converting().refinement(),
             attempt: self.work.attempt_now(),
@@ -317,7 +318,9 @@ impl<'s> Typing<'_, 's> {
         let aside = self.kept.bodies_mut().stand_where(later.stood)?;
         let refined = self.converting().refinement();
         self.converting().refine_to(later.refined);
-        let count = self.count_kept_mut().count_resumes(&later.count);
+        let count = self
+            .count_kept_mut()
+            .count_resumes(&later.count, &later.raised);
         let around = self.counting().raised();
         Ok(Resuming {
             count,
@@ -348,17 +351,17 @@ impl<'s> Typing<'_, 's> {
             return (answer, gave);
         }
         // Read where the walk stood, before the count stands where the
-        // driver does again.
+        // driver does again: what the walk raised is told to its own
+        // statement by what it gave, and not to the statement around.
         let new_value_stands = self.count_kept().position_here().new_value_stands();
+        let members = self.count_kept().undecided_since(around).to_vec();
+        let verdict = self.count_kept().verdict_since(around);
         self.counting().count_resumed(count);
         self.kept.bodies_mut().stand_back(aside);
         self.converting().refine_to(refined);
-        let members = self.count_kept().undecided_since(around).to_vec();
-        let verdict = self.count_kept().verdict_since(around);
         let gave = self
             .counting()
             .walk_gave(verdict, members, new_value_stands);
-        self.count_kept_mut().bound_since(around);
         (answer, gave)
     }
 
@@ -638,7 +641,8 @@ struct Resuming {
 /// `Check::resumed` once it can. Where it stood is every state the rules
 /// log by: the positions around it, erased and tracked functions and
 /// those the checker runs, the bodies and the entries of labels in work
-/// (`bodies.rs`, `Stood`), the refinement in force, and the lambdas
+/// (`bodies.rs`, `Stood`), the refinement in force, what its statement
+/// had raised (`RaisedStood`), and the lambdas
 /// open and the type position around; the walk taken up stands there
 /// again, whatever stands where it is taken up. It is not `Copy`, and
 /// `Check::resumed` takes it: a walk is taken up once. It is `Clone` for
@@ -649,6 +653,8 @@ struct Resuming {
 pub struct Later {
     /// Where the count stood at the part (`CountStood`).
     count: luminus_rules_use_count::log::CountStood,
+    /// What the statement it stood in had raised there (`RaisedStood`).
+    raised: luminus_rules_use_count::log::RaisedStood,
     stood: crate::kernel::termination::bodies::Stood,
     /// What the branches around it had learned: the walk taken up learns
     /// it again, and no more.
