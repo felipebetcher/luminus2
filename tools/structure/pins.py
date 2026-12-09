@@ -97,9 +97,9 @@ PINS = [
     ("item_knot", "luminus_copies", 4,
      "a body calls copies and reads data symbols: a node names its callee, a copy, whose body is a "
      "node, and a data symbol, whose first value is a node"),
-    ("item_knot", "luminus_backend", 4,
-     "the leaves of a layout (`lower/laid.rs`): a record's fields and a variant's constructors "
-     "are laid by the same reading, and each names the shape it holds"),
+    ("item_knot", "luminus_backend", 7,
+     "the leaves of a layout (`lower/laid.rs`): a record's fields, a variant's constructors and "
+     "the parts of a held block are laid by the same reading, and each names the shape it holds"),
     ("item_knot", "luminus_checker", 285,
      "a cycle of items not cut yet; the organising steps cut the knots. A `match` checked against a "
      "binder not fixed yet waits for it (`matches.rs`, `match_checked`), a door of the walk. A press "

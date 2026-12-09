@@ -1,0 +1,66 @@
+// A held value passed along a cycle of tail calls is copied into the
+// arguments of the callee, whose frame takes the place of the caller's,
+// and a held result is given back in the block the first caller passed:
+// a million calls run in constant stack, and arguments that trade places
+// each read the other as it was (`language/compilation.md`, Control and
+// Values).
+//~ RULE compilation.md#control
+(Effects, puts) = std.effects;
+(wrapping_sum, wrapping_product) = std.fixed_integers;
+
+// C's `labs`, which the checker cannot see into, so the count is a
+// number of the run and not one it computes.
+external absolute: function (x: i64) -> i64 = "labs";
+
+Big = type { (head: u64, cells: Array(u64, 5000), tail: u64) };
+
+made = function (n: u64) -> Big { .(head = n, cells = [n; 5000], tail = n) };
+
+// The head, the cell in the middle and the tail, as three digits.
+digits = function (big: Big) -> u64 {
+    cells = big.cells;
+    wrapping_sum(a = wrapping_product(a = wrapping_sum(a = wrapping_product(a = big.head, b = 10).product, b = cells[2500]).sum, b = 10).product, b = big.tail).sum
+};
+
+walked = function (n: u64, big: Big) -> Big {
+    match n == 0 {
+        .Yes { big }
+        .No { self(n = n - 1, big = big) }
+    }
+};
+
+traded = function (n: u64, a: Big, b: Big) -> Big {
+    match n == 0 {
+        .Yes { a }
+        .No { self(n = n - 1, a = b, b = a) }
+    }
+};
+
+// The same, its result bound and then given: still a tail call.
+traded_bound = function (n: u64, a: Big, b: Big) -> u64 {
+    match n == 0 {
+        .Yes { a.head }
+        .No {
+            given = self(n = n - 1, a = b, b = a);
+            given
+        }
+    }
+};
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
+    m = absolute(x = 1000000);
+    .Yes = 0 <= m else { .No { puts(text = "the count is below zero"); } };
+    (to = count) = convert(sign = .Unsigned, width = .Bits64, x = m);
+    match digits(big = walked(n = count, big = made(n = 5))) == 555 {
+        .Yes { puts(text = "a million calls"); } //~ PRINTS a million calls
+        .No { puts(text = "wrong"); }
+    };
+    match digits(big = traded(n = wrapping_sum(a = count, b = 1).sum, a = made(n = 1), b = made(n = 2))) == 222 {
+        .Yes { puts(text = "traded a million and one times"); } //~ PRINTS traded a million and one times
+        .No { puts(text = "wrong"); }
+    };
+    match traded_bound(n = count, a = made(n = 1), b = made(n = 2)) == 1 {
+        .Yes { puts(text = "traded and bound a million times"); } //~ PRINTS traded and bound a million times
+        .No { puts(text = "wrong"); }
+    };
+};

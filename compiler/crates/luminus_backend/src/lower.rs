@@ -46,8 +46,8 @@
 
 use crate::code::declarations::Function;
 use crate::code::{
-    Convention, Cycle, Declared, FunctionBuilder, FunctionFacts, MachineType, Program, ScalarFacts,
-    Width, define,
+    Convention, Cycle, Declared, FunctionBuilder, FunctionFacts, HeldParameter, MachineType,
+    Passed, Program, ScalarFacts, Width, define,
 };
 use luminus_copies::{Callee, Copies, Copy, Implementation, Node, Slot};
 use luminus_structures::{Id, Map, Set, strongly_connected};
@@ -55,6 +55,8 @@ use luminus_structures::{Id, Map, Set, strongly_connected};
 mod body;
 mod built;
 mod calls;
+mod constructions;
+mod held;
 mod image;
 mod in_place;
 mod laid;
@@ -112,18 +114,25 @@ pub fn lower(
     });
     let mut functions: Map<Id<Copy>, Id<Function>> = Map::default();
     for (&copy, &convention) in reached.iter().zip(&conventions).skip(1) {
-        let (parameters, results) = signature(copies, &mut laids, copy)?;
-        let function = program.declare(Declared {
-            name: format!("copy.{}", copy.index()),
-            parameters: parameters
-                .into_iter()
-                .map(|machine_type| (machine_type, ScalarFacts::default()))
-                .collect(),
+        let Signed {
+            parameters,
             results,
-            convention,
-            facts: FunctionFacts::default(),
-            c_type: None,
-        });
+            held,
+        } = signature(copies, &mut laids, copy, convention)?;
+        let function = program.declare_held(
+            Declared {
+                name: format!("copy.{}", copy.index()),
+                parameters: parameters
+                    .into_iter()
+                    .map(|machine_type| (machine_type, ScalarFacts::default()))
+                    .collect(),
+                results,
+                convention,
+                facts: FunctionFacts::default(),
+                c_type: None,
+            },
+            held,
+        );
         functions.insert(copy, function);
     }
     let mut entries: Map<Id<Copy>, Id<Function>> = Map::default();
@@ -183,6 +192,9 @@ pub fn lower(
         for slot in &bound {
             if let Some(layout) = frame.get(slot.0 as usize).copied().flatten() {
                 let laid = laids.of_layout(copies.layouts(), layout)?;
+                if laids.held(laid).is_some() {
+                    return Err(waits(Form::CrossesInMemory));
+                }
                 leaves.extend_from_slice(&laids.get(laid).leaves);
             }
         }
@@ -370,7 +382,14 @@ fn declare_entry(
         .prototype()
         .ok_or(waits(Form::NoPrototype))?;
     let c_type = program.c_type(copies.prototype(prototype).clone());
-    let (parameters, results) = signature(copies, laids, copy)?;
+    let Signed {
+        parameters,
+        results,
+        held,
+    } = signature(copies, laids, copy, convention)?;
+    if !held.is_empty() {
+        return Err(waits(Form::CrossesInMemory));
+    }
     let leaves = program
         .c_signature(c_type)
         .ok_or(waits(Form::VariantOfNoTag))?;
@@ -564,26 +583,69 @@ fn bound_slots(copies: &Copies, parameters: luminus_copies::List) -> Result<Vec<
     Ok(bound)
 }
 
-/// The leaves of a copy's binders in the program, and of its result.
+/// The leaves of a copy's binders in the program, and of its result,
+/// and the parameters passed as blocks (`code_form.md`, Held values): a
+/// held result is given back in a block the caller passes first, a held
+/// binder of a function of a cycle is copied into its arguments, and any
+/// other is passed by its address.
 fn signature(
     copies: &Copies,
     laids: &mut laid::Laids,
     copy: Id<Copy>,
-) -> Result<(Vec<MachineType>, Vec<MachineType>), NotLowered> {
+    convention: Convention,
+) -> Result<Signed, NotLowered> {
     let frame = copies.frame(copy);
     let mut parameters = Vec::new();
+    let mut held = Vec::new();
+    let mut results = Vec::new();
+    if let Some(layout) = copies.copy(copy).result() {
+        let laid = laids.of_layout(copies.layouts(), layout)?;
+        match laids.held(laid) {
+            Some(block) => {
+                held.push(held_parameter(0, Passed::Result, block)?);
+                parameters.push(MachineType::Address);
+            }
+            None => results.clone_from(&laids.get(laid).leaves),
+        }
+    }
     for slot in 0..copies.copy(copy).parameters() as usize {
         if let Some(layout) = frame.get(slot).copied().flatten() {
             let laid = laids.of_layout(copies.layouts(), layout)?;
+            if let Some(block) = laids.held(laid) {
+                let passed = match convention {
+                    Convention::Cycle(_) => Passed::Copied,
+                    Convention::Internal | Convention::Symbol | Convention::C => Passed::Shared,
+                };
+                held.push(held_parameter(parameters.len(), passed, block)?);
+            }
             parameters.extend_from_slice(&laids.get(laid).leaves);
         }
     }
-    let results = match copies.copy(copy).result() {
-        Some(layout) => {
-            let laid = laids.of_layout(copies.layouts(), layout)?;
-            laids.get(laid).leaves.clone()
-        }
-        None => Vec::new(),
-    };
-    Ok((parameters, results))
+    Ok(Signed {
+        parameters,
+        results,
+        held,
+    })
+}
+
+/// The leaves of a copy's binders and of its result, and its parameters
+/// passed as blocks.
+struct Signed {
+    parameters: Vec<MachineType>,
+    results: Vec<MachineType>,
+    held: Vec<HeldParameter>,
+}
+
+fn held_parameter(
+    parameter: usize,
+    passed: Passed,
+    block: &laid::Held,
+) -> Result<HeldParameter, NotLowered> {
+    Ok(HeldParameter {
+        parameter,
+        passed,
+        bytes: block.size,
+        align: u32::try_from(block.align)
+            .map_err(|_| NotLowered::Fault("an alignment past 2^32"))?,
+    })
 }

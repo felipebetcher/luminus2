@@ -563,6 +563,15 @@ pub(crate) enum Operation {
     /// The stack pointer set back to `saved`, which a `StackSave` gave:
     /// every cell of the stack made since is gone.
     StackRestore { saved: Id<Value> },
+    /// The `bytes` bytes at `from` copied to `to`, two blocks that do not
+    /// overlap, both of which `align` divides: a held value
+    /// (`code_form.md`, Held values).
+    CopyBlock {
+        to: Id<Value>,
+        from: Id<Value>,
+        bytes: u64,
+        align: u32,
+    },
 }
 
 /// What a copy of an instruction into another body gives each value and
@@ -591,6 +600,17 @@ impl Operation {
             },
             Self::StackRestore { saved } => Self::StackRestore {
                 saved: into.value(saved),
+            },
+            Self::CopyBlock {
+                to,
+                from,
+                bytes,
+                align,
+            } => Self::CopyBlock {
+                to: into.value(to),
+                from: into.value(from),
+                bytes,
+                align,
             },
             Self::Choose {
                 condition,

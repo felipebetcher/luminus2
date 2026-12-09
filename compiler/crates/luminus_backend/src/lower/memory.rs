@@ -419,10 +419,9 @@ pub(super) fn field(
     (constructor, field): (u32, u32),
 ) -> Result<(Access, Id<Laid>), NotLowered> {
     let laid = laids.of_layout(copies.layouts(), cell)?;
-    let bytes = laids
-        .field(laid, constructor as usize, field as usize)?
-        .ok_or(NotLowered::Fault("the address of a field with no cell"))?
-        .offset;
+    let (bytes, _) = laids
+        .part(laid, constructor as usize, field as usize)?
+        .ok_or(NotLowered::Fault("the address of a field with no cell"))?;
     Ok((Access::Field { bytes }, laids.of_c(&CType::Address)?))
 }
 
@@ -482,7 +481,7 @@ pub(super) struct Place {
 }
 
 /// The alignment of an address `offset` bytes past one of `align`.
-fn aligned(align: u64, offset: u64) -> u64 {
+pub(super) fn aligned(align: u64, offset: u64) -> u64 {
     if offset == 0 {
         align
     } else {
@@ -490,11 +489,12 @@ fn aligned(align: u64, offset: u64) -> u64 {
     }
 }
 
-fn align_word(align: u64) -> Result<u32, NotLowered> {
+pub(super) fn align_word(align: u64) -> Result<u32, NotLowered> {
     u32::try_from(align).map_err(|_| NotLowered::Fault("an alignment past 2^32"))
 }
 
-/// Loads each leaf of a value of the shape `laid` at `place`, in order.
+/// Loads each leaf of a value of the shape `laid` at `place`, in order:
+/// of a held value, a copy of its block into a slot of this place.
 pub(super) fn load(
     builder: &mut FunctionBuilder<'_>,
     paused: Paused,
@@ -502,6 +502,15 @@ pub(super) fn load(
     place: Place,
 ) -> Result<(Paused, Vec<Id<Value>>), NotLowered> {
     let mut writer = builder.resume(paused);
+    if let Shaped::Held(held) = &shaped.shape {
+        if place.volatile {
+            return Err(waits(Form::Memory));
+        }
+        let align = align_word(held.align)?;
+        let slot = writer.slot(held.size, align);
+        writer.copy_block(slot, place.address, held.size, align);
+        return Ok((writer.pause(), vec![slot]));
+    }
     let mut leaves = Vec::with_capacity(shaped.leaves.len());
     for (&machine_type, &offset) in shaped.leaves.iter().zip(&shaped.offsets) {
         let address = writer.offset(place.address, offset);
@@ -531,6 +540,15 @@ pub(super) fn store(
         ));
     }
     match &shaped.shape {
+        Shaped::Held(held) => {
+            if place.volatile {
+                return Err(waits(Form::Memory));
+            }
+            let mut writer = builder.resume(paused);
+            let align = align_word(held.align)?;
+            writer.copy_block(place.address, leaves[0], held.size, align);
+            Ok(writer.pause())
+        }
         Shaped::Scalar => {
             let mut writer = builder.resume(paused);
             writer.store_kept(

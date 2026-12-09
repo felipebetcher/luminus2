@@ -38,7 +38,7 @@
 //! the claimed tree, the interval of its subtree, whether it is reached)
 //! and one place a value.
 
-use crate::code::declarations::{Convention, Function, Signature};
+use crate::code::declarations::{Convention, Function, Passed, Signature};
 use crate::code::function::{
     Binary, Block, Body, Comparison, End, NoWrap, Operands, Operation, Order, Target, Unary, Value,
     Values, Wide,
@@ -178,6 +178,27 @@ impl Verifier<'_> {
             Check::Types,
             "the entry's parameters are not the signature's",
         )?;
+        let mut after = 0;
+        for held in declared.held() {
+            self.check(
+                held.parameter >= after
+                    && signature.parameters().get(held.parameter) == Some(&MachineType::Address),
+                Check::Types,
+                "a block passed at no address parameter, or out of order",
+            )?;
+            after = held.parameter + 1;
+            self.alignment(held.align)?;
+            let placed = match held.passed {
+                Passed::Result => held.parameter == 0 && signature.results().is_empty(),
+                Passed::Copied => matches!(declared.convention(), Convention::Cycle(_)),
+                Passed::Shared => true,
+            };
+            self.check(
+                placed,
+                Check::Types,
+                "a result's block past the first parameter or beside a result, or a block copied outside a cycle",
+            )?;
+        }
         for (facts, &machine_type) in declared
             .parameter_facts()
             .iter()
@@ -936,6 +957,14 @@ impl Verifier<'_> {
             }
             Operation::StackRestore { saved } => {
                 self.address(saved, at)?;
+                self.results(results, &[])
+            }
+            Operation::CopyBlock {
+                to, from, align, ..
+            } => {
+                self.address(to, at)?;
+                self.address(from, at)?;
+                self.alignment(align)?;
                 self.results(results, &[])
             }
             Operation::FloatOfFloat { operand, to } => {

@@ -22,13 +22,20 @@
 //!   the indices leave one constructor at each copy.
 //! - An array is the leaves of each of its cells in order, as a record
 //!   of `n` fields of one type.
+//! - A value of more leaves than `MOST_LEAVES`, counted through every
+//!   field and cell, is held (`code_form.md`, Held values): one leaf, the
+//!   address of a block of its layout's bytes. Its shape names its parts
+//!   and their offsets and no leaf of theirs, so an array of a million
+//!   cells is one entry. A variant of the niche shape or of no tag is not
+//!   held yet.
 //!
 //! Each layout is laid once and named by an index, as the rules name it
 //! once (`language/compilation.md`, Layout): two values of one shape read
 //! one entry.
 //!
 //! Time: O(the leaves of a shape) the first time it is asked, with a
-//! lookup for each slot of a variant; O(1) after. Space: one entry for
+//! lookup for each slot of a variant, and O(its parts) for a held one;
+//! O(1) after. Space: one entry for
 //! each shape asked, its leaves and the slots of each constructor.
 
 use crate::code::c_layout::{MOST_LEAVES, c_layout};
@@ -61,6 +68,39 @@ pub(super) enum Shaped {
         count: u64,
         size: u64,
     },
+    /// A value held in memory, its one leaf the address of its block.
+    Held(Held),
+}
+
+/// The block of a held value: its bytes, their alignment, and what is
+/// in it.
+pub(super) struct Held {
+    pub(super) size: u64,
+    pub(super) align: u64,
+    pub(super) inside: Inside,
+}
+
+/// The offset and the shape of each field of a record, none for a field
+/// of no byte.
+pub(super) type Parts = Vec<Option<(u64, Id<Laid>)>>;
+
+/// The parts of a held block.
+pub(super) enum Inside {
+    /// Each field at its offset, none for one with no byte.
+    Record(Parts),
+    /// `count` cells of `size` bytes, each of the shape `element`.
+    Array {
+        element: Id<Laid>,
+        count: u64,
+        size: u64,
+    },
+    /// The tag at offset 0, an integer of this type, and the record of
+    /// each constructor at `start`.
+    Tagged {
+        tag: MachineType,
+        start: u64,
+        records: Vec<Id<Laid>>,
+    },
 }
 
 /// A field of a record: where its leaves start in the record's, its
@@ -82,10 +122,9 @@ pub(super) struct Constructor {
 }
 
 /// A field of the record of a constructor, in a value of a variant or a
-/// record: its offset in the value, its shape, and the place of each of
-/// its leaves among the value's.
+/// record: its shape, and the place of each of its leaves among the
+/// value's.
 pub(super) struct Field {
-    pub(super) offset: u64,
     pub(super) laid: Id<Laid>,
     pub(super) places: Vec<usize>,
 }
@@ -124,16 +163,18 @@ impl Laids {
         constructor: usize,
         field: usize,
     ) -> Result<Option<Field>, NotLowered> {
-        let (start, record, slots) = match &self.get(laid).shape {
+        let (record, slots) = match &self.get(laid).shape {
             Shaped::Variant { constructors, .. } => {
                 let found = constructors.get(constructor).ok_or(NotLowered::Fault(
                     "a field of a constructor its type does not have",
                 ))?;
-                (found.start, found.record, Some(&found.slots))
+                (found.record, Some(&found.slots))
             }
-            Shaped::Record(_) => (0, laid, None),
-            Shaped::Scalar | Shaped::Array { .. } => {
-                return Err(NotLowered::Fault("a field of a scalar or an array"));
+            Shaped::Record(_) => (laid, None),
+            Shaped::Scalar | Shaped::Array { .. } | Shaped::Held(_) => {
+                return Err(NotLowered::Fault(
+                    "a field of a scalar, an array or a held value read as leaves",
+                ));
             }
         };
         let Shaped::Record(parts) = &self.get(record).shape else {
@@ -151,10 +192,113 @@ impl Laids {
             None => run.collect(),
         };
         Ok(Some(Field {
-            offset: start + part.offset,
             laid: part.laid,
             places,
         }))
+    }
+
+    /// The block of a held value, none for a value of leaves.
+    pub(super) fn held(&self, laid: Id<Laid>) -> Option<&Held> {
+        match &self.get(laid).shape {
+            Shaped::Held(held) => Some(held),
+            Shaped::Scalar | Shaped::Record(_) | Shaped::Variant { .. } | Shaped::Array { .. } => {
+                None
+            }
+        }
+    }
+
+    /// The offset and the shape of each field of a record, held or not:
+    /// none for a field of no byte.
+    pub(super) fn parts(&self, record: Id<Laid>) -> Result<Parts, NotLowered> {
+        match &self.get(record).shape {
+            Shaped::Record(parts) => Ok(parts
+                .iter()
+                .map(|part| part.map(|part| (part.offset, part.laid)))
+                .collect()),
+            Shaped::Held(Held {
+                inside: Inside::Record(parts),
+                ..
+            }) => Ok(parts.clone()),
+            Shaped::Scalar | Shaped::Variant { .. } | Shaped::Array { .. } | Shaped::Held(_) => {
+                Err(NotLowered::Fault("the fields of no record"))
+            }
+        }
+    }
+
+    /// The offset in the value and the shape of the field `field` of the
+    /// record of the constructor `constructor`, held or not: none for a
+    /// field of no byte.
+    pub(super) fn part(
+        &self,
+        laid: Id<Laid>,
+        constructor: usize,
+        field: usize,
+    ) -> Result<Option<(u64, Id<Laid>)>, NotLowered> {
+        let (start, record) = match &self.get(laid).shape {
+            Shaped::Held(Held {
+                inside: Inside::Tagged { start, records, .. },
+                ..
+            }) => (
+                *start,
+                *records.get(constructor).ok_or(NotLowered::Fault(
+                    "a field of a constructor its type does not have",
+                ))?,
+            ),
+            Shaped::Variant { constructors, .. } => {
+                let found = constructors.get(constructor).ok_or(NotLowered::Fault(
+                    "a field of a constructor its type does not have",
+                ))?;
+                (found.start, found.record)
+            }
+            Shaped::Scalar | Shaped::Record(_) | Shaped::Array { .. } | Shaped::Held(_) => {
+                (0, laid)
+            }
+        };
+        let parts = self.parts(record)?;
+        let part = parts
+            .get(field)
+            .copied()
+            .ok_or(NotLowered::Fault("a field its record does not have"))?;
+        Ok(part.map(|(offset, laid)| (start + offset, laid)))
+    }
+
+    /// Which constructor a value of this shape holds and how many it has:
+    /// no kind for a record, one constructor.
+    pub(super) fn taken_apart(&self, laid: Id<Laid>) -> Result<(Option<Kind>, usize), NotLowered> {
+        match &self.get(laid).shape {
+            Shaped::Variant { kind, constructors } => Ok((Some(*kind), constructors.len())),
+            Shaped::Held(Held {
+                inside: Inside::Tagged { records, .. },
+                ..
+            }) => Ok((Some(Kind::Tagged), records.len())),
+            Shaped::Record(_)
+            | Shaped::Held(Held {
+                inside: Inside::Record(_),
+                ..
+            }) => Ok((None, 1)),
+            Shaped::Scalar | Shaped::Array { .. } | Shaped::Held(_) => {
+                Err(NotLowered::Fault("a scalar or an array taken apart"))
+            }
+        }
+    }
+
+    /// The shape of each cell of an array and their count, held or not.
+    pub(super) fn cells(&self, laid: Id<Laid>) -> Result<(Id<Laid>, u64), NotLowered> {
+        match self.get(laid).shape {
+            Shaped::Array { element, count, .. }
+            | Shaped::Held(Held {
+                inside: Inside::Array { element, count, .. },
+                ..
+            }) => Ok((element, count)),
+            Shaped::Scalar | Shaped::Record(_) | Shaped::Variant { .. } | Shaped::Held(_) => {
+                Err(NotLowered::Fault("a list where no array stands"))
+            }
+        }
+    }
+
+    /// The leaves of a value of this shape, a held one's its address.
+    fn count(&self, laid: Id<Laid>) -> usize {
+        self.get(laid).leaves.len()
     }
 
     /// The leaves of a layout of the copies.
@@ -173,22 +317,52 @@ impl Laids {
             Layout::Array { element, count } => {
                 let (size, _) = layouts.size_and_align(element);
                 let laid = self.of_layout(layouts, element)?;
-                self.array(laid, count, size)?
+                let leaves = usize::try_from(count)
+                    .ok()
+                    .and_then(|count| count.checked_mul(self.count(laid)));
+                if self.held(laid).is_some() || leaves.is_none_or(|leaves| leaves > MOST_LEAVES) {
+                    held(
+                        layouts.size_and_align(layout),
+                        Inside::Array {
+                            element: laid,
+                            count,
+                            size,
+                        },
+                    )
+                } else {
+                    self.array(laid, count, size)?
+                }
             }
             Layout::Unaligned { inner } => return self.of_layout(layouts, inner),
             Layout::Record { fields, .. } => {
-                let mut record = Building::default();
+                let mut parts = Vec::new();
                 for field in layouts.fields(fields) {
-                    let part = match field {
-                        Some(field) => {
-                            let laid = self.of_layout(layouts, field.layout)?;
-                            Some(record.add(self.get(laid), laid, field.offset))
-                        }
+                    parts.push(match field {
+                        Some(field) => Some((field.offset, self.of_layout(layouts, field.layout)?)),
                         None => None,
-                    };
-                    record.parts.push(part);
+                    });
                 }
-                record.finished()?
+                let leaves: usize = parts
+                    .iter()
+                    .flatten()
+                    .map(|&(_, laid)| self.count(laid))
+                    .sum();
+                if leaves > MOST_LEAVES
+                    || parts
+                        .iter()
+                        .flatten()
+                        .any(|&(_, laid)| self.held(laid).is_some())
+                {
+                    held(layouts.size_and_align(layout), Inside::Record(parts))
+                } else {
+                    let mut record = Building::default();
+                    for part in parts {
+                        let part =
+                            part.map(|(offset, laid)| record.add(self.get(laid), laid, offset));
+                        record.parts.push(part);
+                    }
+                    record.finished()
+                }
             }
             Layout::Tagged {
                 records,
@@ -198,11 +372,29 @@ impl Laids {
             } => {
                 let tag = MachineType::Integer(width(u64::from(tag))?);
                 let records = self.all_of_layout(layouts, layouts.records(records))?;
-                self.slotted(Some(tag), start, &records)?
+                let slotted = if self.any_held(&records) {
+                    None
+                } else {
+                    Some(self.slotted(Some(tag), start, &records))
+                };
+                match slotted {
+                    Some(laid) if laid.leaves.len() <= MOST_LEAVES => laid,
+                    Some(_) | None => held(
+                        layouts.size_and_align(layout),
+                        Inside::Tagged {
+                            tag,
+                            start,
+                            records,
+                        },
+                    ),
+                }
             }
             Layout::Untagged { records, .. } => {
                 let records = self.all_of_layout(layouts, layouts.records(records))?;
-                self.slotted(None, 0, &records)?
+                if self.any_held(&records) {
+                    return Err(waits(Form::Memory));
+                }
+                fitting(self.slotted(None, 0, &records))?
             }
             Layout::Niche {
                 records,
@@ -213,12 +405,19 @@ impl Laids {
                 ..
             } => {
                 let records = self.all_of_layout(layouts, layouts.records(records))?;
+                if self.any_held(&records) {
+                    return Err(waits(Form::Memory));
+                }
                 self.niche(&records, held, at, bytes, low)?
             }
         };
         let laid = self.table.push(laid);
         self.of_layout.insert(layout, laid);
         Ok(laid)
+    }
+
+    fn any_held(&self, records: &[Id<Laid>]) -> bool {
+        records.iter().any(|&record| self.held(record).is_some())
     }
 
     // tidy(bounded): the levels of `of_layout`, which calls it
@@ -269,7 +468,7 @@ impl Laids {
                     record.parts.push(Some(part));
                     offset += layout.size;
                 }
-                record.finished()?
+                fitting(record.finished())?
             }
             CType::Variant { records, tag, .. } => {
                 if *tag == 0 {
@@ -282,11 +481,11 @@ impl Laids {
                     laid.push(self.of_c(record)?);
                 }
                 let tag_type = MachineType::Integer(width(u64::from(*tag))?);
-                self.slotted(
+                fitting(self.slotted(
                     Some(tag_type),
                     u64::from(*tag).next_multiple_of(align),
                     &laid,
-                )?
+                ))?
             }
         };
         let laid = self.table.push(laid);
@@ -321,12 +520,7 @@ impl Laids {
 
     /// A variant of the tag shape, or with no tag: the tag where there is
     /// one, then the slots of the records laid from `start`.
-    fn slotted(
-        &self,
-        tag: Option<MachineType>,
-        start: u64,
-        records: &[Id<Laid>],
-    ) -> Result<Laid, NotLowered> {
+    fn slotted(&self, tag: Option<MachineType>, start: u64, records: &[Id<Laid>]) -> Laid {
         let mut leaves = Vec::new();
         let mut offsets = Vec::new();
         if let Some(tag) = tag {
@@ -353,19 +547,16 @@ impl Laids {
                 slots,
             });
         }
-        if leaves.len() > MOST_LEAVES {
-            return Err(waits(Form::Memory));
-        }
         let kind = if tag.is_some() {
             Kind::Tagged
         } else {
             Kind::Untagged
         };
-        Ok(Laid {
+        Laid {
             leaves,
             offsets,
             shape: Shaped::Variant { kind, constructors },
-        })
+        }
     }
 
     /// A variant of the niche shape: the leaves of `held`, the leaf at
@@ -452,15 +643,35 @@ impl Building {
         }
     }
 
-    fn finished(self) -> Result<Laid, NotLowered> {
-        if self.leaves.len() > MOST_LEAVES {
-            return Err(waits(Form::Memory));
-        }
-        Ok(Laid {
+    fn finished(self) -> Laid {
+        Laid {
             leaves: self.leaves,
             offsets: self.offsets,
             shape: Shaped::Record(self.parts),
-        })
+        }
+    }
+}
+
+/// A shape of leaves, which waits where it has more than a value of
+/// leaves holds: of a C type, or of a variant not held yet.
+fn fitting(laid: Laid) -> Result<Laid, NotLowered> {
+    if laid.leaves.len() > MOST_LEAVES {
+        return Err(waits(Form::Memory));
+    }
+    Ok(laid)
+}
+
+/// A held value of a block of these bytes and alignment: one leaf, its
+/// address.
+fn held((size, align): (u64, u64), inside: Inside) -> Laid {
+    Laid {
+        leaves: vec![MachineType::Address],
+        offsets: vec![0],
+        shape: Shaped::Held(Held {
+            size,
+            align,
+            inside,
+        }),
     }
 }
 

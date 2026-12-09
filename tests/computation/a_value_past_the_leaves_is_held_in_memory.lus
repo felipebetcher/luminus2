@@ -1,0 +1,74 @@
+// A value of more leaves than a value of the code form holds is held in
+// memory, by the address of a block of its bytes, and shared by that
+// address: made in its place, a field of it read or seen in place, a
+// variant matched by the tag in its block, given back in a block its
+// caller passes, and written to a cell and read back as its bytes
+// (`language/compilation.md`, Values).
+//~ RULE compilation.md#values
+(Effects, puts) = std.effects;
+(wrapping_sum, wrapping_product) = std.fixed_integers;
+(read) = std.memory;
+
+Big = type { (head: u64, cells: Array(u64, 5000), tail: u64) };
+Shape = type { Small(n: u64), Large(big: Big) };
+
+made = function (n: u64) -> Big { .(head = n, cells = [n; 5000], tail = n) };
+
+// The head, the cell in the middle and the tail, as three digits.
+digits = function (big: Big) -> u64 {
+    cells = big.cells;
+    wrapping_sum(a = wrapping_product(a = wrapping_sum(a = wrapping_product(a = big.head, b = 10).product, b = cells[2500]).sum, b = 10).product, b = big.tail).sum
+};
+
+shape_of = function (n: u64) -> Shape {
+    match n < 10 {
+        .Yes { .Small(n = n) }
+        .No { .Large(big = made(n = n)) }
+    }
+};
+
+size_of = function (shape: Shape) -> u64 {
+    match shape {
+        .Small(n) { n }
+        .Large(big) { digits(big = big) }
+    }
+};
+
+// Two arms meet with a held value each.
+either = function (left: u64) -> u64 {
+    chosen = match left == 1 {
+        .Yes { made(n = 1) }
+        .No { made(n = 2) }
+    };
+    digits(big = chosen)
+};
+
+// A held value written to a cell and read back.
+kept = function (n: u64) -> u64 {
+    cell: Big = made(n = n);
+    (got = back) = read(at = cell.pointer);
+    digits(big = back)
+};
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
+    match size_of(shape = shape_of(n = 4)) == 4 {
+        .Yes { puts(text = "a small variant"); } //~ PRINTS a small variant
+        .No { puts(text = "wrong"); }
+    };
+    match size_of(shape = shape_of(n = 7)) == 777 {
+        .Yes { puts(text = "wrong"); }
+        .No { puts(text = "still small"); } //~ PRINTS still small
+    };
+    match size_of(shape = shape_of(n = 12)) == 1332 {
+        .Yes { puts(text = "a held variant"); } //~ PRINTS a held variant
+        .No { puts(text = "wrong"); }
+    };
+    match either(left = 2) == 222 {
+        .Yes { puts(text = "the arms meet"); } //~ PRINTS the arms meet
+        .No { puts(text = "wrong"); }
+    };
+    match kept(n = 3) == 333 {
+        .Yes { puts(text = "kept in a cell"); } //~ PRINTS kept in a cell
+        .No { puts(text = "wrong"); }
+    };
+};

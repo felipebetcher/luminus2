@@ -35,7 +35,9 @@ pub enum Form {
     UntaggedMatch,
     /// A function written in a body, a function value, or a call of one.
     FunctionValue,
-    /// A list or an array as a value past the leaves a value holds.
+    /// A value past the leaves a value holds that is not held in memory
+    /// yet: a variant of the niche shape or of no tag, a value of a C
+    /// type, or one a device reads or writes.
     Memory,
     /// The address of a field in a cell whose type stays stuck at the
     /// copy, so that its layout is not known.
@@ -119,9 +121,9 @@ impl Form {
                 "B.9",
             ),
             Self::Memory => (
-                "a list or an array as a value past the leaves a value holds",
-                "memory.md",
-                "B.10",
+                "a value past the leaves a value holds that is a variant of the niche shape or of no tag, of a C type, or a device's",
+                "compilation.md#values",
+                "B.14",
             ),
             Self::FieldAddress => (
                 "the address of a field in a cell whose type stays stuck at the copy",

@@ -7,6 +7,7 @@
 use crate::code::MachineType;
 use crate::code::declarations::{CFunctionType, Data, Function, Symbol};
 use crate::code::function::{Block, Value};
+use crate::lower::held::Turned;
 use crate::lower::laid::Laid;
 use crate::lower::memory::{Access, Cell};
 use crate::lower::rows::Key;
@@ -62,6 +63,8 @@ pub(super) enum Target {
         /// How many scopes were open where the loop is bound: a turn
         /// restores the stack pointer of those its body opened.
         depth: usize,
+        /// The blocks of its held written variables, once entered.
+        turned: Vec<Turned>,
     },
     /// A label: its parameters and its join point.
     Label { point: usize },
@@ -161,6 +164,13 @@ pub(super) enum Work {
     Gather {
         count: usize,
         laid: Option<Id<Laid>>,
+    },
+    /// The last `count` values as the fields of a held value of this
+    /// shape, of the record of `constructor` where it is a variant.
+    Build {
+        laid: Id<Laid>,
+        constructor: Option<usize>,
+        count: usize,
     },
     /// The leaves of a variant from the last value, the record of its
     /// constructor.

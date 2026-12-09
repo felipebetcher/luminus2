@@ -567,6 +567,46 @@ fn a_call_while_a_cell_lives_is_no_tail_call() {
 }
 
 #[test]
+fn a_held_value_crosses_a_tail_call_in_the_callers_blocks() {
+    let text = temporary("held_cycle.ll");
+    let path = text.display().to_string();
+    let (status, written) = run(
+        &["build"],
+        &["--emit-ir", "-o", path.as_str()],
+        "../tests/termination/a_cycle_of_tail_calls_passes_held_values.lus",
+    );
+    assert_eq!(status, 0, "{written}");
+    let ir = std::fs::read_to_string(&text).expect("the text is written");
+    let tail_calls: Vec<&str> = ir
+        .lines()
+        .filter(|line| line.contains("musttail call"))
+        .collect();
+    assert_eq!(tail_calls.len(), 3, "{ir}");
+    // Each that gives a held value passes on the block its own caller
+    // gives the result in.
+    for line in tail_calls
+        .iter()
+        .filter(|line| line.contains("tailcc void"))
+    {
+        assert!(line.contains("sret([40016 x i8]) align 8 %v0,"), "{line}");
+    }
+    // `walked` passes its own argument at its own place, which needs no
+    // copy; `traded` and `traded_bound` pass their two in each other's
+    // places, each copied first into a slot of its frame.
+    let own = |line: &&&str| line.contains("byval([40016 x i8]) align 8 %v2)");
+    assert_eq!(tail_calls.iter().filter(own).count(), 1, "{ir}");
+    for traded in tail_calls
+        .iter()
+        .filter(|line| line.matches("byval").count() == 2)
+    {
+        assert!(
+            !traded.contains("align 8 %v2,") && !traded.contains("align 8 %v3)"),
+            "{traded}"
+        );
+    }
+}
+
+#[test]
 fn run_prints_what_the_program_prints_and_gives_its_status() {
     if luminus_target::Target::host().is_none() {
         return;

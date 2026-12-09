@@ -30,7 +30,7 @@
 //! Time: O(1) for each value, instruction and end, beside copying its
 //! operands; `finish` is O(the blocks). Space: the body's tables.
 
-use crate::code::declarations::{CFunctionType, Convention, Data, Function, Symbol};
+use crate::code::declarations::{CFunctionType, Convention, Data, Function, HeldParameter, Symbol};
 use crate::code::function::{
     Binary, Block, Body, Cases, Comparison, End, Float, FloatClass, FloatComparison, Instruction,
     Mask, NoWrap, Operands, Operation, Order, Overflow, Reduction, Target, Unary, Update, Value,
@@ -83,6 +83,8 @@ pub struct Unwritten(pub Id<Block>);
 pub struct FunctionBuilder<'program> {
     program: &'program mut Program,
     convention: Convention,
+    /// The parameters of the function passed as blocks.
+    held: Vec<HeldParameter>,
     blocks: Vec<BlockInWork>,
     instructions: Table<Instruction>,
     values: Table<Value>,
@@ -116,9 +118,11 @@ impl<'program> FunctionBuilder<'program> {
             .parameters()
             .to_vec();
         let convention = declared.convention();
+        let held = declared.held().to_vec();
         let mut builder = Self {
             program,
             convention,
+            held,
             blocks: Vec::new(),
             instructions: Table::new(),
             values: Table::new(),
@@ -129,6 +133,16 @@ impl<'program> FunctionBuilder<'program> {
         };
         let entry = builder.reserve(&parameters, None);
         Some((builder, entry))
+    }
+
+    /// The parameters of the function passed as blocks, in order.
+    pub(crate) fn held(&self) -> &[HeldParameter] {
+        &self.held
+    }
+
+    /// The parameters of `function` passed as blocks, in order.
+    pub(crate) fn held_of(&self, function: Id<Function>) -> &[HeldParameter] {
+        self.program.function(function).map_or(&[], Function::held)
     }
 
     fn reserve(&mut self, parameters: &[MachineType], dominator: Option<Id<Block>>) -> Reserved {
@@ -778,6 +792,19 @@ impl BlockWriter<'_, '_> {
     /// The stack pointer set back (`Operation::StackRestore`).
     pub(crate) fn stack_restore(&mut self, saved: Id<Value>) {
         self.write(Operation::StackRestore { saved }, &[]);
+    }
+
+    /// A held value's block copied to another (`Operation::CopyBlock`).
+    pub(crate) fn copy_block(&mut self, to: Id<Value>, from: Id<Value>, bytes: u64, align: u32) {
+        self.write(
+            Operation::CopyBlock {
+                to,
+                from,
+                bytes,
+                align,
+            },
+            &[],
+        );
     }
 
     /// A fence (`Operation::Fence`).

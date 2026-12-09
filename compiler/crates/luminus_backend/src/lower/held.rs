@@ -1,0 +1,390 @@
+//! Held values (`scratchpad/backend/code_form.md`, 1, Held values): a
+//! value past `MOST_LEAVES` is one leaf, the address of a block of its
+//! layout's bytes (`laid.rs`).
+//!
+//! - A held value is made in a block of its own place, or in the block
+//!   it is given back in: each field stored at its offset as a write to
+//!   a cell stores it (`memory.rs`), a held field's block copied. `[e;
+//!   n]` is a loop of `n` stores of `e` (`language/compilation.md`,
+//!   Values).
+//! - A field of a held value is a view, the address stepped by its
+//!   offset, where the field is held; else its leaves loaded. A `match`
+//!   loads the tag.
+//! - A written variable of a loop that is held has two blocks of the
+//!   loop's, and a turn copies its new value into the one its current
+//!   value is not in. The copies of a turn are a parallel move: a value
+//!   of the turn is in no block of a variable but its current one, so no
+//!   copy writes a block another copy of the turn reads.
+//!
+//! Nothing else copies a block: it is never written once made, so it is
+//! shared by its address.
+//!
+//! Time: O(the fields of a value made, and the leaves of each field not
+//! held), O(the leaves of a field read), O(1) for each held variable at a
+//! turn. Space: one slot for each place that makes a value, two for each
+//! held variable of a loop.
+
+use crate::code::function::Value;
+use crate::code::{Binary, BlockWriter, HeldParameter, Passed};
+use crate::code::{Comparison, FunctionBuilder, MachineType, NoWrap, Paused, Width};
+use crate::lower::built::number_bits;
+use crate::lower::laid::{Held, Inside, Laid, Laids, Parts};
+use crate::lower::memory::{self, Place, align_word, aligned};
+use crate::lower::not_lowered::NotLowered;
+use luminus_structures::Id;
+
+/// The type of a tag and the number it holds.
+type Tag = (MachineType, usize);
+
+/// The offset and shape of each field of a held value made of the
+/// record of `constructor`, or of a held record or array, and the tag
+/// it holds where it has one.
+pub(super) fn fields_of(
+    laids: &Laids,
+    laid: Id<Laid>,
+    constructor: Option<usize>,
+) -> Result<(Parts, Option<Tag>), NotLowered> {
+    let held = laids
+        .held(laid)
+        .ok_or(NotLowered::Fault("a held value made of no held shape"))?;
+    match (&held.inside, constructor) {
+        (Inside::Record(parts), None) => Ok((parts.clone(), None)),
+        (
+            &Inside::Array {
+                element,
+                count,
+                size,
+            },
+            None,
+        ) => Ok((
+            (0..count)
+                .map(|index| Some((index * size, element)))
+                .collect(),
+            None,
+        )),
+        (
+            Inside::Tagged {
+                tag,
+                start,
+                records,
+            },
+            Some(constructor),
+        ) => {
+            let record = *records
+                .get(constructor)
+                .ok_or(NotLowered::Fault("a constructor its type does not have"))?;
+            let parts = laids
+                .parts(record)?
+                .into_iter()
+                .map(|part| part.map(|(offset, laid)| (start + offset, laid)))
+                .collect();
+            Ok((parts, Some((*tag, constructor))))
+        }
+        (Inside::Record(_) | Inside::Array { .. } | Inside::Tagged { .. }, _) => Err(
+            NotLowered::Fault("a held value made of other fields than its shape"),
+        ),
+    }
+}
+
+/// A held value of the shape `laid` made in `into`, or in a new slot:
+/// its tag, then each field at its offset. A field of no byte has no
+/// leaf.
+pub(super) fn build(
+    builder: &mut FunctionBuilder<'_>,
+    paused: Paused,
+    laids: &Laids,
+    (laid, constructor): (Id<Laid>, Option<usize>),
+    fields: &[Vec<Id<Value>>],
+    into: Option<Id<Value>>,
+) -> Result<(Paused, Id<Value>), NotLowered> {
+    let held = laids
+        .held(laid)
+        .ok_or(NotLowered::Fault("a held value made of no held shape"))?;
+    let (parts, tag) = fields_of(laids, laid, constructor)?;
+    if parts.len() != fields.len() {
+        return Err(NotLowered::Fault(
+            "a held value made of other fields than its shape",
+        ));
+    }
+    let mut writer = builder.resume(paused);
+    let block = into.unwrap_or_else(|| writer.slot(held.size, held.align as u32));
+    if let Some((machine_type, number)) = tag {
+        let bits = number_bits(number as u128, machine_type)?;
+        let tag = writer.constant(machine_type, bits);
+        writer.store(block, tag, align_word(held.align)?);
+    }
+    let mut paused = writer.pause();
+    for (part, leaves) in parts.iter().zip(fields) {
+        if let &Some((offset, part)) = part {
+            paused = put(
+                builder,
+                paused,
+                laids,
+                (block, held),
+                (offset, part),
+                leaves,
+            )?;
+        }
+    }
+    Ok((paused, block))
+}
+
+/// `[item; count]` as a held array: a loop on the index of a store of
+/// the item into each cell, which a count of 0 does not enter.
+pub(super) fn fill(
+    builder: &mut FunctionBuilder<'_>,
+    paused: Paused,
+    laids: &Laids,
+    laid: Id<Laid>,
+    item: &[Id<Value>],
+    into: Option<Id<Value>>,
+) -> Result<(Paused, Id<Value>), NotLowered> {
+    let held = laids
+        .held(laid)
+        .ok_or(NotLowered::Fault("an array filled of no held shape"))?;
+    let &Inside::Array {
+        element,
+        count,
+        size,
+    } = &held.inside
+    else {
+        return Err(NotLowered::Fault("a list filled of no array"));
+    };
+    let word = MachineType::Integer(Width::Bits64);
+    let mut writer = builder.resume(paused);
+    let block = into.unwrap_or_else(|| writer.slot(held.size, held.align as u32));
+    let zero = writer.constant(word, 0);
+    let header = writer.reserve(&[word]);
+    let head = header.block();
+    writer.jump(head, &[zero]);
+    let mut writer = builder.open(header);
+    let index = writer
+        .parameters()
+        .get(0)
+        .ok_or(NotLowered::Fault("a loop of no index"))?;
+    let total = writer.constant(word, count);
+    let more = writer.compare(Comparison::Less { signed: false }, index, total);
+    let body = writer.reserve(&[]);
+    let exit = writer.reserve(&[]);
+    writer.branch(more, (body.block(), &[]), (exit.block(), &[]));
+    let mut writer = builder.open(body);
+    let cell = writer.element(block, index, size);
+    let place = Place {
+        address: cell,
+        align: aligned(held.align, size),
+        volatile: false,
+    };
+    let paused = writer.pause();
+    let paused = memory::store(
+        builder,
+        paused,
+        laids,
+        (element, &mut [].iter()),
+        place,
+        item,
+    )?;
+    let mut writer = builder.resume(paused);
+    let one = writer.constant(word, 1);
+    // The index is below the count, so the next one is below 2^64.
+    let fits = NoWrap {
+        unsigned: true,
+        signed: false,
+    };
+    let next = writer.binary(Binary::Sum(fits), index, one);
+    writer.jump(head, &[next]);
+    Ok((builder.open(exit).pause(), block))
+}
+
+/// Stores the leaves of a field at its offset in a held block, or
+/// copies its block where it is held.
+fn put(
+    builder: &mut FunctionBuilder<'_>,
+    paused: Paused,
+    laids: &Laids,
+    (block, held): (Id<Value>, &Held),
+    (offset, part): (u64, Id<Laid>),
+    leaves: &[Id<Value>],
+) -> Result<Paused, NotLowered> {
+    let mut writer = builder.resume(paused);
+    let place = Place {
+        address: writer.offset(block, offset),
+        align: aligned(held.align, offset),
+        volatile: false,
+    };
+    let paused = writer.pause();
+    memory::store(
+        builder,
+        paused,
+        laids,
+        (part, &mut [].iter()),
+        place,
+        leaves,
+    )
+}
+
+/// The field at `offset` of the shape `part` in the held value at
+/// `address` of the shape `laid`: a view where the field is held, else
+/// its leaves.
+pub(super) fn read(
+    builder: &mut FunctionBuilder<'_>,
+    paused: Paused,
+    laids: &Laids,
+    (address, laid): (Id<Value>, Id<Laid>),
+    (offset, part): (u64, Id<Laid>),
+) -> Result<(Paused, Vec<Id<Value>>), NotLowered> {
+    let align = laids
+        .held(laid)
+        .ok_or(NotLowered::Fault("a field read of no held value"))?
+        .align;
+    let mut writer = builder.resume(paused);
+    let at = writer.offset(address, offset);
+    if laids.held(part).is_some() {
+        return Ok((writer.pause(), vec![at]));
+    }
+    let place = Place {
+        address: at,
+        align: aligned(align, offset),
+        volatile: false,
+    };
+    let paused = writer.pause();
+    memory::load(builder, paused, laids.get(part), place)
+}
+
+/// The tag of a held variant at `address`.
+pub(super) fn tag(
+    writer: &mut BlockWriter<'_, '_>,
+    laids: &Laids,
+    (address, laid): (Id<Value>, Id<Laid>),
+) -> Result<Id<Value>, NotLowered> {
+    let held = laids
+        .held(laid)
+        .ok_or(NotLowered::Fault("a tag read of no held value"))?;
+    let Inside::Tagged { tag, .. } = held.inside else {
+        return Err(NotLowered::Fault("a held value taken apart of no tag"));
+    };
+    Ok(writer.load(address, tag, align_word(held.align)?))
+}
+
+/// The two blocks of a held written variable of a loop, the leaf it is
+/// among the loop's parameters, and its value at the head.
+#[derive(Clone, Copy)]
+pub(super) struct Turned {
+    leaf: usize,
+    current: Id<Value>,
+    blocks: [Id<Value>; 2],
+    size: u64,
+    align: u32,
+}
+
+/// The blocks of each held written variable of a loop, whose head's
+/// parameters are `values` and whose variables are of the shapes
+/// `laids_of`, each with its count of leaves.
+pub(super) fn turned(
+    writer: &mut BlockWriter<'_, '_>,
+    laids: &Laids,
+    values: &[Id<Value>],
+    variables: &[Id<Laid>],
+) -> Result<Vec<Turned>, NotLowered> {
+    let mut turned = Vec::new();
+    let mut leaf = 0;
+    for &laid in variables {
+        if let Some(held) = laids.held(laid) {
+            let align = align_word(held.align)?;
+            let current = *values
+                .get(leaf)
+                .ok_or(NotLowered::Fault("a written variable past the loop's head"))?;
+            turned.push(Turned {
+                leaf,
+                current,
+                blocks: [writer.slot(held.size, align), writer.slot(held.size, align)],
+                size: held.size,
+                align,
+            });
+        }
+        leaf += laids.get(laid).leaves.len();
+    }
+    Ok(turned)
+}
+
+/// The values a turn gives the head: each held variable's new value
+/// copied into its block its current value is not in.
+pub(super) fn turn(writer: &mut BlockWriter<'_, '_>, turned: &[Turned], given: &mut [Id<Value>]) {
+    for one in turned {
+        let [first, second] = one.blocks;
+        let in_first = writer.compare(Comparison::Equal, one.current, first);
+        let free = writer.choose(in_first, second, first);
+        if let Some(value) = given.get_mut(one.leaf) {
+            writer.copy_block(free, *value, one.size, one.align);
+            *value = free;
+        }
+    }
+}
+
+/// The block the function gives its result back in, where it has one.
+pub(super) struct Own {
+    returned: Option<(Id<Value>, u64, u32)>,
+}
+
+impl Own {
+    pub(super) fn of(held: &[HeldParameter], parameters: &[Id<Value>]) -> Self {
+        let returned = held
+            .iter()
+            .filter(|one| one.passed == Passed::Result)
+            .find_map(|one| {
+                let &value = parameters.get(one.parameter)?;
+                Some((value, one.bytes, one.align))
+            });
+        Self { returned }
+    }
+
+    /// The parameters before the binders: the result's block.
+    pub(super) fn first_binder(&self) -> usize {
+        usize::from(self.returned.is_some())
+    }
+
+    /// The block a value given back is made in.
+    pub(super) fn returned(&self) -> Option<Id<Value>> {
+        self.returned.map(|(block, ..)| block)
+    }
+
+    /// What a return gives: nothing where the result is a block, the
+    /// value copied into it unless it was made there.
+    pub(super) fn give(
+        &self,
+        writer: &mut BlockWriter<'_, '_>,
+        leaves: Vec<Id<Value>>,
+    ) -> Vec<Id<Value>> {
+        let Some((block, bytes, align)) = self.returned else {
+            return leaves;
+        };
+        if let [value] = leaves[..]
+            && value != block
+        {
+            writer.copy_block(block, value, bytes, align);
+        }
+        Vec::new()
+    }
+
+    /// The arguments of a call of a function whose parameters `callee`
+    /// are blocks, and the block its result is given back in: the
+    /// function's own where the value goes back from it, else a slot.
+    pub(super) fn call_arguments(
+        &self,
+        writer: &mut BlockWriter<'_, '_>,
+        callee: &[HeldParameter],
+        mut given: Vec<Id<Value>>,
+        returning: bool,
+    ) -> (Vec<Id<Value>>, Option<Id<Value>>) {
+        let result = callee
+            .iter()
+            .find(|one| one.passed == Passed::Result)
+            .map(|one| match self.returned {
+                Some((own, ..)) if returning => own,
+                Some(_) | None => writer.slot(one.bytes, one.align),
+            });
+        if let Some(block) = result {
+            given.insert(0, block);
+        }
+        (given, result)
+    }
+}

@@ -76,6 +76,29 @@ pub struct ScalarFacts {
     pub range: Option<Range>,
 }
 
+/// A parameter that is the address of a held value's block
+/// (`code_form.md`, Held values), and how the block is passed.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct HeldParameter {
+    pub(crate) parameter: usize,
+    pub(crate) passed: Passed,
+    pub(crate) bytes: u64,
+    pub(crate) align: u32,
+}
+
+/// How a held block is passed.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Passed {
+    /// By its address alone: no callee writes a block it is given.
+    Shared,
+    /// The block the caller gives the result in, the first parameter of
+    /// a function with no result: LLVM's `sret`.
+    Result,
+    /// An argument of a function of a cycle, copied into the area of the
+    /// callee's arguments, which a tail call takes over: LLVM's `byval`.
+    Copied,
+}
+
 /// What is known of a function.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct FunctionFacts {
@@ -93,6 +116,8 @@ pub struct Function {
     pub(super) facts: FunctionFacts,
     /// One for each parameter of the signature.
     pub(super) parameter_facts: Vec<ScalarFacts>,
+    /// The parameters passed as blocks, in order.
+    pub(super) held: Vec<HeldParameter>,
     /// The C type C calls an entry by, whose leaves are the signature:
     /// none for `main`, which takes nothing and gives an `int`, and for
     /// every function of the program's own convention.
@@ -114,6 +139,18 @@ impl Function {
 
     pub(crate) fn parameter_facts(&self) -> &[ScalarFacts] {
         &self.parameter_facts
+    }
+
+    pub(crate) fn held(&self) -> &[HeldParameter] {
+        &self.held
+    }
+
+    /// How the parameter `parameter` is passed, where it is a block.
+    pub(crate) fn passed(&self, parameter: usize) -> Option<HeldParameter> {
+        self.held
+            .iter()
+            .find(|held| held.parameter == parameter)
+            .copied()
     }
 
     pub(crate) fn c_type(&self) -> Option<Id<CFunctionType>> {

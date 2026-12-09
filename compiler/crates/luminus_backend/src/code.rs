@@ -27,6 +27,7 @@ pub(crate) use builder::{InPlace, Paused};
 pub use declarations::{
     CFunctionType, Convention, Cycle, Declared, Function, FunctionFacts, Range, ScalarFacts, Symbol,
 };
+pub(crate) use declarations::{HeldParameter, Passed};
 pub(crate) use function::{Binary, NoWrap, Unary, Wide};
 pub use function::{Comparison, Order, Update};
 pub use print::{text_of_function, text_of_program};

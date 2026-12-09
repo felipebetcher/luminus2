@@ -16,7 +16,7 @@
 
 use crate::code::c_layout::c_layout;
 use crate::code::declarations::{
-    CFunctionType, Data, Declared, Function, Held, ScalarFacts, Signature, Symbol,
+    CFunctionType, Data, Declared, Function, Held, HeldParameter, ScalarFacts, Signature, Symbol,
 };
 use crate::code::function::Body;
 use crate::code::types::MachineType;
@@ -180,6 +180,15 @@ impl Program {
 
     /// A function, with no body yet.
     pub fn declare(&mut self, declared: Declared) -> Id<Function> {
+        self.declare_held(declared, Vec::new())
+    }
+
+    /// A function, with no body yet, whose parameters `held` are blocks.
+    pub(crate) fn declare_held(
+        &mut self,
+        declared: Declared,
+        held: Vec<HeldParameter>,
+    ) -> Id<Function> {
         let (types, facts): (Vec<MachineType>, Vec<ScalarFacts>) =
             declared.parameters.into_iter().unzip();
         let signature = self.signature(&types, &declared.results);
@@ -190,6 +199,7 @@ impl Program {
             convention: declared.convention,
             facts: declared.facts,
             parameter_facts: facts,
+            held,
             c_type: declared.c_type,
         })
     }

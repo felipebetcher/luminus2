@@ -45,7 +45,9 @@ mod text;
 mod x86_64;
 
 use crate::code::c_layout::{CLayout, c_layout};
-use crate::code::declarations::{CFunctionType, Convention, Data, Function, Held, Symbol};
+use crate::code::declarations::{
+    CFunctionType, Convention, Data, Function, Held, HeldParameter, Passed, Symbol,
+};
 use crate::code::function::{Body, End, Operands, Operation, Value, Values};
 use crate::code::program::Program;
 use crate::code::types::{MachineType, Width};
@@ -512,10 +514,14 @@ fn function_text(
                 .parameters()
                 .iter()
                 .zip(declared.parameter_facts())
-                .map(|(value, &known)| {
+                .enumerate()
+                .map(|(place, (value, &known))| {
                     let machine_type = body.machine_type(value);
+                    let passed = declared
+                        .passed(place)
+                        .map_or(String::new(), |held| passed_text(&held));
                     format!(
-                        "{}{} %v{}",
+                        "{}{passed}{} %v{}",
                         type_text(machine_type),
                         facts.text(Fact::Scalar(machine_type, known)),
                         value.index()
@@ -621,7 +627,8 @@ impl Writer<'_> {
                     | Operation::Slot { .. }
                     | Operation::StackSave
                     | Operation::StackCells { .. }
-                    | Operation::StackRestore { .. } => None,
+                    | Operation::StackRestore { .. }
+                    | Operation::CopyBlock { .. } => None,
                 };
             }
         }
@@ -640,14 +647,73 @@ impl Writer<'_> {
         )
     }
 
-    fn arguments(&self, arguments: Operands) -> String {
-        let typed: Vec<String> = self
+    /// The arguments of a call of `function`, each block passed as the
+    /// callee takes it.
+    fn arguments(&self, function: Id<Function>, arguments: Operands) -> String {
+        let given: Vec<(Id<Value>, String)> = self
             .body
             .operands(arguments)
             .iter()
-            .map(|&value| self.typed(value))
+            .map(|&value| (value, self.operand(value)))
+            .collect();
+        self.passed_arguments(function, &given)
+    }
+
+    fn passed_arguments(&self, function: Id<Function>, given: &[(Id<Value>, String)]) -> String {
+        let callee = self.program.function(function);
+        let typed: Vec<String> = given
+            .iter()
+            .enumerate()
+            .map(|(place, (value, operand))| {
+                let passed = callee
+                    .and_then(|callee| callee.passed(place))
+                    .map_or(String::new(), |held| passed_text(&held));
+                format!(
+                    "{}{passed} {operand}",
+                    type_text(self.body.machine_type(*value))
+                )
+            })
             .collect();
         typed.join(", ")
+    }
+
+    /// The arguments of a tail call of `function`. LLVM copies a `byval`
+    /// argument straight into the area of the arguments the callee takes
+    /// over, which holds the caller's own: so each is first copied into
+    /// a slot of the caller, but the caller's own block at its own place,
+    /// which stays where it is (`code_form.md`, Held values).
+    fn tail_arguments(
+        &mut self,
+        block: usize,
+        function: Id<Function>,
+        arguments: Operands,
+    ) -> String {
+        let own = self.body.block(self.body.entry()).parameters();
+        let callee = self.program.function(function);
+        let mut given = Vec::new();
+        for (place, &value) in self.body.operands(arguments).iter().enumerate() {
+            let mut operand = self.operand(value);
+            if let Some(held) = callee.and_then(|callee| callee.passed(place))
+                && held.passed == Passed::Copied
+                && own.get(place) != Some(value)
+            {
+                let slot = format!("%c{block}.{place}");
+                let (bytes, align) = (held.bytes, held.align);
+                let _ = writeln!(
+                    self.slots,
+                    "  {slot} = alloca [{bytes} x i8], align {align}"
+                );
+                self.intrinsics
+                    .insert("declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)".to_owned());
+                let _ = writeln!(
+                    self.out,
+                    "  call void @llvm.memcpy.p0.p0.i64(ptr align {align} {slot}, ptr align {align} {operand}, i64 {bytes}, i1 false)"
+                );
+                operand = slot;
+            }
+            given.push((value, operand));
+        }
+        self.passed_arguments(function, &given)
     }
 
     fn blocks(&mut self, results: &[MachineType]) {
@@ -742,7 +808,7 @@ impl Writer<'_> {
                 self.call(
                     index,
                     convention_text(convention),
-                    &callee,
+                    (&callee, function),
                     arguments,
                     results,
                 );
@@ -840,6 +906,21 @@ impl Writer<'_> {
                     self.out,
                     "  call void @llvm.stackrestore.p0(ptr {})",
                     self.operand(saved)
+                );
+            }
+            Operation::CopyBlock {
+                to,
+                from,
+                bytes,
+                align,
+            } => {
+                self.intrinsics
+                    .insert("declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)".to_owned());
+                let _ = writeln!(
+                    self.out,
+                    "  call void @llvm.memcpy.p0.p0.i64(ptr align {align} {}, ptr align {align} {}, i64 {bytes}, i1 false)",
+                    self.operand(to),
+                    self.operand(from)
                 );
             }
         }
@@ -1171,7 +1252,7 @@ impl Writer<'_> {
         &mut self,
         index: usize,
         convention: &str,
-        callee: &str,
+        (callee, function): (&str, Id<Function>),
         arguments: Operands,
         results: Values,
     ) {
@@ -1180,7 +1261,7 @@ impl Writer<'_> {
             .map(|value| self.body.machine_type(value))
             .collect();
         let returned = results_type(&types);
-        let arguments = self.arguments(arguments);
+        let arguments = self.arguments(function, arguments);
         match results.len() {
             0 => {
                 let _ = writeln!(
@@ -1277,7 +1358,7 @@ impl Writer<'_> {
                 arguments,
             } => {
                 let callee = Escaped(self.program.name(function).as_bytes()).to_string();
-                let arguments = self.arguments(arguments);
+                let arguments = self.tail_arguments(block, function, arguments);
                 if results.is_empty() {
                     let _ = writeln!(
                         self.out,
@@ -1320,4 +1401,15 @@ impl Writer<'_> {
             }
         }
     }
+}
+
+/// The attribute of a block a parameter passes: `sret` or `byval`, and
+/// none for one passed by its address alone.
+fn passed_text(held: &HeldParameter) -> String {
+    let kind = match held.passed {
+        Passed::Result => "sret",
+        Passed::Copied => "byval",
+        Passed::Shared => return String::new(),
+    };
+    format!(" {kind}([{} x i8]) align {}", held.bytes, held.align)
 }

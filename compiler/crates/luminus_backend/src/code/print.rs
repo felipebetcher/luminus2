@@ -566,6 +566,17 @@ fn write_operation(
             write!(out, "stack cells v{} align {align}", bytes.index())
         }
         Operation::StackRestore { saved } => write!(out, "stack restore v{}", saved.index()),
+        Operation::CopyBlock {
+            to,
+            from,
+            bytes,
+            align,
+        } => write!(
+            out,
+            "copy {bytes} align {align} v{} to v{}",
+            from.index(),
+            to.index()
+        ),
         Operation::Step { base, bytes } => {
             write!(out, "step v{} by v{}", base.index(), bytes.index())
         }

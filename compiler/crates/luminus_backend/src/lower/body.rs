@@ -65,6 +65,8 @@ use crate::code::function::Value;
 use crate::code::{BlockWriter, FunctionBuilder, MachineType, NoWrap, Width};
 use crate::lower::built::{Built, Given, bits, given_leaves, number_of};
 use crate::lower::calls;
+use crate::lower::constructions;
+use crate::lower::held::{self, Own};
 use crate::lower::in_place::{self, WrittenArm, arm_of};
 use crate::lower::laid::{Laid, Laids, Shaped};
 use crate::lower::memory::{self, Access, Cell};
@@ -102,6 +104,7 @@ pub(super) struct Walk<'a, 'program> {
     /// The stack pointer saved in each block open, from the outermost:
     /// none where no cell of the stack was made in it yet.
     scopes: Scopes,
+    own: Own,
 }
 
 impl<'a, 'program> Walk<'a, 'program> {
@@ -131,11 +134,13 @@ impl<'a, 'program> Walk<'a, 'program> {
             points: Vec::new(),
             targets: Map::default(),
             scopes: Scopes::default(),
+            own: Own::of(&[], &[]),
         };
         let writer = walk.builder.open(entry);
         let parameters = writer.parameters();
         walk.current = Some(writer.pause());
-        let mut at = 0;
+        walk.own = Own::of(walk.builder.held(), &parameters.iter().collect::<Vec<_>>());
+        let mut at = walk.own.first_binder();
         for &slot in bound {
             let laid = walk.slot_laid(slot)?;
             let count = laid.map_or(0, |laid| walk.laids.get(laid).leaves.len());
@@ -224,6 +229,50 @@ impl<'a, 'program> Walk<'a, 'program> {
         let written = write(&mut writer);
         self.current = Some(writer.pause());
         Ok(written)
+    }
+
+    /// Writes where the path goes, which goes on after, with the shapes
+    /// laid and the function's own blocks.
+    fn split<T>(
+        &mut self,
+        write: impl FnOnce(&mut BlockWriter<'_, 'program>, &Laids, &Own) -> T,
+    ) -> Result<T, NotLowered> {
+        let paused = self
+            .current
+            .take()
+            .ok_or(NotLowered::Fault("a value made where no path goes"))?;
+        let mut writer = self.builder.resume(paused);
+        let written = write(&mut writer, self.laids, &self.own);
+        self.current = Some(writer.pause());
+        Ok(written)
+    }
+
+    /// Whether the value made next goes back from the function.
+    fn returning(&self) -> bool {
+        matches!(self.work.last(), Some(Work::Exit(Exit::Return)))
+    }
+
+    /// A held value made by `make`, in the block the function gives its
+    /// result back in where it goes back from the function.
+    fn made_held(
+        &mut self,
+        laid: Id<Laid>,
+        make: impl FnOnce(
+            &mut FunctionBuilder<'program>,
+            Paused,
+            &Laids,
+            Option<Id<Value>>,
+        ) -> Result<(Paused, Id<Value>), NotLowered>,
+    ) -> Result<(), NotLowered> {
+        let into = self.own.returned().filter(|_| self.returning());
+        let paused = self
+            .current
+            .take()
+            .ok_or(NotLowered::Fault("a value made where no path goes"))?;
+        let (paused, block) = make(&mut self.builder, paused, self.laids, into)?;
+        self.current = Some(paused);
+        self.push(vec![block], Some(laid));
+        Ok(())
     }
 
     /// A writer where the path goes, and the shapes laid, which a value
@@ -378,13 +427,21 @@ impl<'a, 'program> Walk<'a, 'program> {
                 matched,
             } => {
                 let given = leaves(self.take(arguments)?);
+                let returning = self.returning();
+                let callee = self.builder.held_of(function).to_vec();
+                let (given, block) = self.split(|writer, _, own| {
+                    own.call_arguments(writer, &callee, given, returning)
+                })?;
                 if let Some(matched) = matched
                     && self.match_in_place(function, &given, laid, matched)?
                 {
                     return Ok(());
                 }
                 let results = self.write(|writer| writer.call(function, &given))?;
-                self.push(results.iter().collect(), laid);
+                self.push(
+                    block.map_or_else(|| results.iter().collect(), |block| vec![block]),
+                    laid,
+                );
                 match matched {
                     Some(Matched { arms, expect, exit }) => self.branch(arms, expect, exit),
                     None => Ok(()),
@@ -395,13 +452,32 @@ impl<'a, 'program> Walk<'a, 'program> {
                 self.push(gathered, laid);
                 Ok(())
             }
+            Work::Build {
+                laid,
+                constructor,
+                count,
+            } => {
+                let fields: Vec<_> = self
+                    .take(count)?
+                    .into_iter()
+                    .map(|made| made.leaves)
+                    .collect();
+                self.made_held(laid, |builder, paused, laids, into| {
+                    held::build(builder, paused, laids, (laid, constructor), &fields, into)
+                })
+            }
             Work::Repeat { count, laid } => {
                 let item = self.take_one()?.leaves;
-                let count = usize::try_from(count).map_err(|_| waits(Form::Memory))?;
                 let laid = match laid {
                     Expect::Laid(laid) => Some(laid),
                     Expect::Own | Expect::Nothing => None,
                 };
+                if let Some(laid) = laid.filter(|&laid| self.laids.held(laid).is_some()) {
+                    return self.made_held(laid, |builder, paused, laids, into| {
+                        held::fill(builder, paused, laids, laid, &item, into)
+                    });
+                }
+                let count = usize::try_from(count).map_err(|_| waits(Form::Memory))?;
                 self.push(item.repeat(count), laid);
                 Ok(())
             }
@@ -496,11 +572,12 @@ impl<'a, 'program> Walk<'a, 'program> {
                 // (`compilation.md`, Control).
                 let cells_live = self.scopes.cells_live();
                 self.restore_to(0)?;
+                let given = self.split(|writer, _, own| own.give(writer, made.leaves))?;
                 let writer = self.writer()?;
                 if cells_live {
-                    writer.give_with_cells_live(&made.leaves);
+                    writer.give_with_cells_live(&given);
                 } else {
-                    writer.give(&made.leaves);
+                    writer.give(&given);
                 }
                 Ok(())
             }
@@ -665,11 +742,19 @@ impl<'a, 'program> Walk<'a, 'program> {
                     self.push(vec![constant], Some(laid));
                 }
             },
-            Node::Tuple(fields) => self.record(copies.items(fields), 0, expect)?,
+            Node::Tuple(fields) => constructions::record(
+                (self.around, self.laids, &mut self.work),
+                (copies.items(fields), 0),
+                expect,
+            )?,
             Node::Constructed {
                 constructor,
                 fields,
-            } => self.record(copies.items(fields), constructor, expect)?,
+            } => constructions::record(
+                (self.around, self.laids, &mut self.work),
+                (copies.items(fields), constructor),
+                expect,
+            )?,
             Node::Field { value, field } => {
                 self.work.push(Work::Select { field });
                 self.work.push(Work::Lower(value, Expect::Own, Exit::Push));
@@ -697,21 +782,12 @@ impl<'a, 'program> Walk<'a, 'program> {
                 (callee, copies.items(arguments)),
                 None,
             )?,
-            Node::Items(items) => self.items(copies.items(items), expect)?,
+            Node::Items(items) => {
+                constructions::items(self.laids, &mut self.work, copies.items(items), expect)?;
+            }
             Node::Repeated { item, count } => {
                 let count = number_of(copies.words(count))?;
-                let (element, cells) = self.array_expected(expect)?;
-                if cells != count {
-                    return Err(NotLowered::Fault(
-                        "an array of another length than its type",
-                    ));
-                }
-                self.work.push(Work::Repeat {
-                    count,
-                    laid: expect,
-                });
-                self.work
-                    .push(Work::Lower(item, Expect::Laid(element), Exit::Push));
+                constructions::repeated(self.laids, &mut self.work, (item, count), expect)?;
             }
             Node::FieldAddress {
                 address,
@@ -834,6 +910,7 @@ impl<'a, 'program> Walk<'a, 'program> {
                         head: None,
                         turn: None,
                         depth: self.scopes.depth(),
+                        turned: Vec::new(),
                     },
                 );
             }
@@ -897,132 +974,6 @@ impl<'a, 'program> Walk<'a, 'program> {
         Ok(())
     }
 
-    /// A tuple or a value of a constructor of the expected shape.
-    fn record(
-        &mut self,
-        fields: &[Id<Node>],
-        constructor: u32,
-        expect: Expect,
-    ) -> Result<(), NotLowered> {
-        let laid = match expect {
-            Expect::Laid(laid) => laid,
-            Expect::Nothing => {
-                self.work.push(Work::Gather {
-                    count: fields.len(),
-                    laid: None,
-                });
-                for &field in fields.iter().rev() {
-                    self.work
-                        .push(Work::Lower(field, Expect::Nothing, Exit::Push));
-                }
-                return Ok(());
-            }
-            Expect::Own => return Err(waits(Form::Record)),
-        };
-        let record = match &self.laids.get(laid).shape {
-            Shaped::Record(_) => laid,
-            Shaped::Variant { constructors, .. } => {
-                let constructor = constructor as usize;
-                let record = constructors
-                    .get(constructor)
-                    .ok_or(NotLowered::Fault("a constructor its type does not have"))?
-                    .record;
-                self.work.push(Work::Construct { laid, constructor });
-                record
-            }
-            Shaped::Scalar | Shaped::Array { .. } => {
-                return Err(NotLowered::Fault(
-                    "a record where a scalar or an array stands",
-                ));
-            }
-        };
-        let Shaped::Record(parts) = &self.laids.get(record).shape else {
-            return Err(NotLowered::Fault("a constructor of no record"));
-        };
-        // A record laid from a C type holds the fields in the program
-        // alone, which the erased fields leave in order.
-        let copies = self.around.copies;
-        let in_program = fields
-            .iter()
-            .filter(|&&field| copies.read(field) != Node::Erased)
-            .count();
-        let every_field = parts.len() == fields.len();
-        if !every_field && parts.len() != in_program {
-            return Err(NotLowered::Fault(
-                "a record of other fields than its layout",
-            ));
-        }
-        let mut parts_left = parts.iter();
-        let mut expected = Vec::with_capacity(fields.len());
-        for &field in fields {
-            let part = if every_field || copies.read(field) != Node::Erased {
-                parts_left.next()
-            } else {
-                None
-            };
-            expected.push(
-                part.copied()
-                    .flatten()
-                    .map_or(Expect::Nothing, |part| Expect::Laid(part.laid)),
-            );
-        }
-        self.work.push(Work::Gather {
-            count: fields.len(),
-            laid: Some(record),
-        });
-        for (&field, expect) in fields.iter().zip(expected).rev() {
-            self.work.push(Work::Lower(field, expect, Exit::Push));
-        }
-        Ok(())
-    }
-
-    /// The shape of each cell and the length of the array a node is
-    /// expected to be.
-    fn array_expected(&self, expect: Expect) -> Result<(Id<Laid>, u64), NotLowered> {
-        let Expect::Laid(laid) = expect else {
-            return Err(waits(Form::Record));
-        };
-        match self.laids.get(laid).shape {
-            Shaped::Array { element, count, .. } => Ok((element, count)),
-            Shaped::Scalar | Shaped::Record(_) | Shaped::Variant { .. } => {
-                Err(NotLowered::Fault("a list where no array stands"))
-            }
-        }
-    }
-
-    /// An array of the expected shape, from each of its items.
-    fn items(&mut self, items: &[Id<Node>], expect: Expect) -> Result<(), NotLowered> {
-        if matches!(expect, Expect::Nothing) {
-            self.work.push(Work::Gather {
-                count: items.len(),
-                laid: None,
-            });
-            for &item in items.iter().rev() {
-                self.work
-                    .push(Work::Lower(item, Expect::Nothing, Exit::Push));
-            }
-            return Ok(());
-        }
-        let (element, count) = self.array_expected(expect)?;
-        if items.len() as u64 != count {
-            return Err(NotLowered::Fault(
-                "an array of another length than its type",
-            ));
-        }
-        let Expect::Laid(laid) = expect else {
-            return Err(waits(Form::Record));
-        };
-        self.work.push(Work::Gather {
-            count: items.len(),
-            laid: Some(laid),
-        });
-        for &item in items.iter().rev() {
-            self.work
-                .push(Work::Lower(item, Expect::Laid(element), Exit::Push));
-        }
-        Ok(())
-    }
-
     /// The leaves of a variant from the record of its constructor.
     fn construct(&mut self, laid: Id<Laid>, constructor: usize) -> Result<(), NotLowered> {
         let record = self.take_one()?;
@@ -1043,6 +994,11 @@ impl<'a, 'program> Walk<'a, 'program> {
         let laid = made
             .laid
             .ok_or(NotLowered::Fault("a field of a value of no shape"))?;
+        if self.laids.held(laid).is_some() {
+            let field = self.held_field(&made.leaves, laid, (0, field as usize))?;
+            self.made.push(field);
+            return Ok(());
+        }
         let Shaped::Record(parts) = &self.laids.get(laid).shape else {
             return Err(NotLowered::Fault("a field of no record"));
         };
@@ -1062,6 +1018,36 @@ impl<'a, 'program> Walk<'a, 'program> {
             None => self.push(Vec::new(), None),
         }
         Ok(())
+    }
+
+    /// The field `field` of the constructor `constructor` of the held
+    /// value at `address` of the shape `laid`: a view or its leaves.
+    fn held_field(
+        &mut self,
+        address: &[Id<Value>],
+        laid: Id<Laid>,
+        (constructor, field): (usize, usize),
+    ) -> Result<Made, NotLowered> {
+        let [address] = address[..] else {
+            return Err(NotLowered::Fault("a held value of other than one leaf"));
+        };
+        let Some(part) = self.laids.part(laid, constructor, field)? else {
+            return Ok(Made {
+                leaves: Vec::new(),
+                laid: None,
+            });
+        };
+        let paused = self
+            .current
+            .take()
+            .ok_or(NotLowered::Fault("a field read where no path goes"))?;
+        let (paused, leaves) =
+            held::read(&mut self.builder, paused, self.laids, (address, laid), part)?;
+        self.current = Some(paused);
+        Ok(Made {
+            leaves,
+            laid: Some(part.1),
+        })
     }
 
     /// A `match`: the arm of each constructor, in place where one arm
@@ -1089,7 +1075,7 @@ impl<'a, 'program> Walk<'a, 'program> {
         laid: Option<Id<Laid>>,
         matched: Matched,
     ) -> Result<bool, NotLowered> {
-        let Some(laid) = laid else {
+        let Some(laid) = laid.filter(|&laid| self.laids.held(laid).is_none()) else {
             return Ok(false);
         };
         let arms = in_place::arms(self.around.copies, matched.arms)?;
@@ -1161,13 +1147,7 @@ impl<'a, 'program> Walk<'a, 'program> {
         expect: Expect,
         exit: Exit,
     ) -> Result<(), NotLowered> {
-        let (kind, count) = match &self.laids.get(scrutinee.laid).shape {
-            Shaped::Variant { kind, constructors } => (Some(*kind), constructors.len()),
-            Shaped::Record(_) => (None, 1),
-            Shaped::Scalar | Shaped::Array { .. } => {
-                return Err(NotLowered::Fault("a scalar or an array taken apart"));
-            }
-        };
+        let (kind, count) = self.laids.taken_apart(scrutinee.laid)?;
         let arm_of = arm_of(&arms, count);
         let height = self.made.len();
         let work_of = |block, arm: &WrittenArm, exit| Work::Arm {
@@ -1193,13 +1173,17 @@ impl<'a, 'program> Walk<'a, 'program> {
             .current
             .take()
             .ok_or(NotLowered::Fault("a match where no path goes"))?;
-        let mut blocks = in_place::switch(
-            self.builder.resume(paused),
-            &scrutinee.leaves,
-            kind,
-            &arm_of,
-            arms.len(),
-        )?;
+        let mut writer = self.builder.resume(paused);
+        // A held variant's tag is read from its block.
+        let switched = match self.laids.held(scrutinee.laid) {
+            Some(_) => vec![held::tag(
+                &mut writer,
+                self.laids,
+                (scrutinee.leaves[0], scrutinee.laid),
+            )?],
+            None => scrutinee.leaves.clone(),
+        };
+        let mut blocks = in_place::switch(writer, &switched, kind, &arm_of, arms.len())?;
         // The arm of no body goes on with the rest of the sequence, under
         // this work: it opens after every other arm has ended.
         let order = (0..arms.len())
@@ -1275,24 +1259,32 @@ impl<'a, 'program> Walk<'a, 'program> {
             let Node::Local(slot) = copies.read(node) else {
                 continue;
             };
-            let field = self
-                .laids
-                .field(scrutinee.laid, constructor, place)?
-                .ok_or(NotLowered::Fault("a field of no byte bound to a slot"))?;
-            let leaves = field
-                .places
-                .iter()
-                .map(|&place| scrutinee.leaves.get(place).copied())
-                .collect::<Option<Vec<_>>>()
-                .ok_or(NotLowered::Fault("a field past the leaves of its value"))?;
+            let made = if self.laids.held(scrutinee.laid).is_some() {
+                self.held_field(&scrutinee.leaves, scrutinee.laid, (constructor, place))?
+            } else {
+                let field = self
+                    .laids
+                    .field(scrutinee.laid, constructor, place)?
+                    .ok_or(NotLowered::Fault("a field of no byte bound to a slot"))?;
+                let leaves = field
+                    .places
+                    .iter()
+                    .map(|&place| scrutinee.leaves.get(place).copied())
+                    .collect::<Option<Vec<_>>>()
+                    .ok_or(NotLowered::Fault("a field past the leaves of its value"))?;
+                Made {
+                    leaves,
+                    laid: Some(field.laid),
+                }
+            };
+            if made.laid.is_none() {
+                return Err(NotLowered::Fault("a field of no byte bound to a slot"));
+            }
             let place = self
                 .held
                 .get_mut(slot.0 as usize)
                 .ok_or(NotLowered::Fault("a slot outside its frame"))?;
-            *place = Some(Made {
-                leaves,
-                laid: Some(field.laid),
-            });
+            *place = Some(made);
         }
         Ok(())
     }
@@ -1350,7 +1342,17 @@ impl<'a, 'program> Walk<'a, 'program> {
         expect: Expect,
         exit: Exit,
     ) -> Result<(), NotLowered> {
-        let given = leaves(self.take(count)?);
+        let mut given = leaves(self.take(count)?);
+        if let Some(Target::Join {
+            head: Some(_),
+            turned,
+            ..
+        }) = self.targets.get(&target)
+            && !turned.is_empty()
+        {
+            let turned = turned.clone();
+            self.write(|writer| held::turn(writer, &turned, &mut given))?;
+        }
         match self.targets.get_mut(&target) {
             Some(&mut Target::Join {
                 head: Some(_),
@@ -1409,9 +1411,14 @@ impl<'a, 'program> Walk<'a, 'program> {
                 *head = Some(block);
                 writer.jump(block, &given);
                 let writer = self.builder.open(reserved);
-                let values = writer.parameters();
+                let values: Vec<Id<Value>> = writer.parameters().iter().collect();
                 self.current = Some(writer.pause());
-                self.bind_parameters(parameters, &values.iter().collect::<Vec<_>>())?;
+                let bound = self.bind_parameters(parameters, &values)?;
+                let turned =
+                    self.split(|writer, laids, _| held::turned(writer, laids, &values, &bound))??;
+                if let Some(Target::Join { turned: place, .. }) = self.targets.get_mut(&target) {
+                    *place = turned;
+                }
                 self.scoped(body, expect, exit);
                 Ok(())
             }
@@ -1424,13 +1431,14 @@ impl<'a, 'program> Walk<'a, 'program> {
     }
 
     /// Binds the parameters of a loop or a label, each a slot or erased,
-    /// to the values of its block.
+    /// to the values of its block; the shape of each slot bound.
     fn bind_parameters(
         &mut self,
         parameters: List,
         values: &[Id<Value>],
-    ) -> Result<(), NotLowered> {
+    ) -> Result<Vec<Id<Laid>>, NotLowered> {
         let copies = self.around.copies;
+        let mut bound = Vec::new();
         let mut at = 0;
         for &parameter in copies.items(parameters) {
             let Node::Local(slot) = copies.read(parameter) else {
@@ -1443,13 +1451,14 @@ impl<'a, 'program> Walk<'a, 'program> {
                 .ok_or(NotLowered::Fault("a binder past its block's parameters"))?
                 .to_vec();
             at += count;
+            bound.extend(laid);
             let place = self
                 .held
                 .get_mut(slot.0 as usize)
                 .ok_or(NotLowered::Fault("a slot outside its frame"))?;
             *place = Some(Made { leaves, laid });
         }
-        Ok(())
+        Ok(bound)
     }
 
     /// Opens a join point some jump reached, and binds its parameters or
@@ -1478,7 +1487,7 @@ impl<'a, 'program> Walk<'a, 'program> {
         let values: Vec<Id<Value>> = writer.parameters().iter().collect();
         self.current = Some(writer.pause());
         match slots {
-            Some(slots) => self.bind_parameters(slots, &values),
+            Some(slots) => self.bind_parameters(slots, &values).map(|_| ()),
             None => {
                 self.push(values, laid);
                 Ok(())

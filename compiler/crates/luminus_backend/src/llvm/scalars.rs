@@ -532,7 +532,8 @@ impl Scalars<'_> {
             | Operation::Slot { .. }
             | Operation::StackSave
             | Operation::StackCells { .. }
-            | Operation::StackRestore { .. } => return,
+            | Operation::StackRestore { .. }
+            | Operation::CopyBlock { .. } => return,
         };
         let _ = writeln!(self.out, "  %v{result} = {line}");
     }

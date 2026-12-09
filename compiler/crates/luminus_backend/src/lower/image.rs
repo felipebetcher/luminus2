@@ -8,14 +8,15 @@
 //!
 //! A value is a number, a tuple, a constructor or the items of an array,
 //! each of them closed: an address in a constant waits on its
-//! relocation.
+//! relocation. A held value is laid by the offsets of its parts, as its
+//! block holds them.
 //!
 //! Time: O(the nodes of the value + the bytes of the cell). Space: the
 //! bytes, and a stack of the parts not yet laid.
 
 use crate::code::types::MachineType;
 use crate::lower::built::{bits, number_bits, number_of};
-use crate::lower::laid::{Kind, Laids, Shaped};
+use crate::lower::laid::{Held, Inside, Kind, Laids, Shaped};
 use crate::lower::not_lowered::{Form, NotLowered, waits};
 use luminus_copies::{Copies, Layout, List, Node};
 use luminus_structures::Id;
@@ -55,16 +56,14 @@ pub(super) fn image(
     while let Some(part) = pending.pop() {
         match part {
             Pending::Fields(fields, laid, offset) => {
-                let Shaped::Record(parts) = &laids.get(laid).shape else {
-                    return Err(NotLowered::Fault("the fields of no record"));
-                };
+                let parts = laids.parts(laid)?;
                 let fields = copies.items(fields);
                 if fields.len() != parts.len() {
                     return Err(NotLowered::Fault("a record of another count of fields"));
                 }
                 for (&field, part) in fields.iter().zip(parts) {
-                    if let Some(part) = part {
-                        pending.push(Pending::Value(field, part.laid, offset + part.offset));
+                    if let Some((at, part)) = part {
+                        pending.push(Pending::Value(field, part, offset + at));
                     }
                 }
             }
@@ -84,14 +83,44 @@ pub(super) fn image(
                         let number = bits(copies.words(magnitude), negative, leaf)?;
                         put(&mut bytes, offset, leaf, number)?;
                     }
-                    (Shaped::Record(_), Node::Tuple(fields))
-                    | (
-                        Shaped::Record(_),
-                        Node::Constructed {
+                    (
+                        Shaped::Record(_)
+                        | Shaped::Held(Held {
+                            inside: Inside::Record(_),
+                            ..
+                        }),
+                        Node::Tuple(fields)
+                        | Node::Constructed {
                             constructor: 0,
                             fields,
                         },
                     ) => pending.push(Pending::Fields(fields, laid, offset)),
+                    (
+                        Shaped::Held(Held {
+                            inside:
+                                Inside::Tagged {
+                                    tag,
+                                    start,
+                                    records,
+                                },
+                            ..
+                        }),
+                        Node::Constructed {
+                            constructor,
+                            fields,
+                        },
+                    ) => {
+                        let record = *records
+                            .get(constructor as usize)
+                            .ok_or(NotLowered::Fault("a constructor its type does not have"))?;
+                        put(
+                            &mut bytes,
+                            offset,
+                            *tag,
+                            number_bits(u128::from(constructor), *tag)?,
+                        )?;
+                        pending.push(Pending::Fields(fields, record, offset + start));
+                    }
                     (
                         Shaped::Variant { kind, constructors },
                         Node::Constructed {
@@ -128,11 +157,20 @@ pub(super) fn image(
                         ));
                     }
                     (
-                        &Shaped::Array {
+                        &(Shaped::Array {
                             element,
                             count,
                             size,
-                        },
+                        }
+                        | Shaped::Held(Held {
+                            inside:
+                                Inside::Array {
+                                    element,
+                                    count,
+                                    size,
+                                },
+                            ..
+                        })),
                         Node::Items(items),
                     ) => {
                         let items = copies.items(items);
@@ -148,11 +186,20 @@ pub(super) fn image(
                         }
                     }
                     (
-                        &Shaped::Array {
+                        &(Shaped::Array {
                             element,
                             count,
                             size,
-                        },
+                        }
+                        | Shaped::Held(Held {
+                            inside:
+                                Inside::Array {
+                                    element,
+                                    count,
+                                    size,
+                                },
+                            ..
+                        })),
                         Node::Repeated { item, count: times },
                     ) => {
                         if number_of(copies.words(times))? != count {

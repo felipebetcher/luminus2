@@ -201,6 +201,7 @@ pub(super) fn write(
         | Operation::Slot { .. }
         | Operation::StackSave
         | Operation::StackCells { .. }
-        | Operation::StackRestore { .. } => Ok(()),
+        | Operation::StackRestore { .. }
+        | Operation::CopyBlock { .. } => Ok(()),
     };
 }

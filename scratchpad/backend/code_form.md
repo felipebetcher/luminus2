@@ -126,22 +126,34 @@ entry. Three facts carry the design:
 3. *A result is given into a block its caller passes*, C's `sret`: the
    slot of the call's place. A construction that is the function's value
    is made in that block directly, the named return of C++ and the
-   return place `_0` of rustc's MIR; a tail call passes the block it was
-   given on; any other value given back is copied into it. A result that
-   is a parameter the result names (`compilation.md`, Values: "given back
-   in place: nothing is copied") is not given back at all: the caller's
-   argument is the result.
+   return place `_0` of rustc's MIR; a call whose value is the function's
+   value, a tail call among them, is given the block the function was
+   given; any other value given back is copied into it. The walk knows a
+   value goes back from the function where the work after the one that
+   makes it is the return.
 
 Arguments go by address, since no callee writes a block it is given:
 where it gives a parameter an address, its cell is a new block, written
 by one copy, as a cell of any value. The one exception is a tail call of
 a cycle, whose frame is gone when the callee reads: there a held
 parameter is `byval`, which LLVM copies into the argument area a
-`tailcc` callee takes over (rustc's `become` copies an indirect argument
-into the caller's own slot for it, for the same reason). Checked here on
-arm64: a million `musttail` calls of a `tailcc` function with a 40,000
-byte `byval` argument, and with an `sret` passed on, at `-O0` and `-O2`,
-in constant stack.
+`tailcc` callee takes over. LLVM copies each such argument straight into
+that area, so an argument that is the caller's own `byval` block at
+another place is overwritten before it is read: checked on arm64 with
+clang 21, a tail call that swaps two gives the wrong blocks at `-O2`.
+So the emitter writes a tail call by first copying each held argument
+into a slot of the caller, and passes a caller's own block at its own
+place as it is, which LLVM leaves where it is: a tail call is found
+where the return is written, and the emitter is where it is said to
+LLVM (rustc's `become` copies an
+indirect argument into the caller's slot for it, for the same reason).
+Checked: a million calls passing a 40,016 byte block along, and a
+million and one trading two, in constant stack at `-O2`, the one level
+the command builds at. At `-O0` clang 21 reloads a spill at the stack
+pointer before it takes back the area a callee popped, on any call of a
+`tailcc` function with two `byval` arguments; the command never builds
+at `-O0`. The code form says how each held parameter is passed
+(`HeldParameter`): the result's block, copied, or by its address alone.
 
 How the others do it, and what is taken. rustc passes a large argument
 `PassMode::Indirect` and copies it into a scratch slot unless the
@@ -170,8 +182,14 @@ location is only the caller's fresh slot or the slot of the return,
 never a block a value still being read lives in.
 
 Not held yet: a held value that crosses to C, a held state of a thread,
-a held constant (its address in read-only data would be the value), and
-a variant with no tag, which wait (LUS9004).
+and a variant of the niche shape or with no tag, which wait (LUS9004). A
+static cell or a constant of a held type is laid as its bytes, as any
+other. Not elided yet: a field of a held value is made in a block of its
+own and copied into its place in the whole, where Zig would hand it a
+result location inside the whole; and a parameter a result names is
+copied into the result's block, where the text gives it back in place
+(`compilation.md`, Values), since the copies do not say which field of a
+result names a parameter.
 
 **Blocks and joins.** A function is its blocks; the first is the entry and
 its parameters are the function's. No block jumps to the entry, as in
