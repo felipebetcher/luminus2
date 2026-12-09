@@ -77,7 +77,10 @@ pub(crate) fn match_against<'s>(
         check,
         node,
         (Some(motive), Some(Begins::WhereTheRowsTake)),
-        |check| scrutinee_of_match(check, scrutinee, branches),
+        |check| {
+            let walked = scrutinee_of_match(check, scrutinee, branches)?;
+            split_postponed(check, node, (scrutinee, branches), walked, motive)
+        },
         |check, walked, asked| match_on(check, node, scrutinee, branches, walked, asked),
     )?;
     if let Some(typed) = writes {
@@ -87,6 +90,73 @@ pub(crate) fn match_against<'s>(
     // the type expected, whatever the scrutinee.
     let walked = scrutinee_of_match(check, scrutinee, branches)?;
     match_on(check, node, scrutinee, branches, walked, motive)
+}
+
+/// A `match` whose ends write or meet, once its scrutinee is walked:
+/// where its split waits, for the end of its statement as an unknown
+/// that only the last step of unification fixes, the part waits whole,
+/// and so does its meeting (`language/syntax.md`, Where paths meet, What
+/// waits): nothing of it begins, and it is taken up from its scrutinee
+/// walked, as the part bound in front (`part_taken_up`). Else the part
+/// goes on with the scrutinee. O(1) beside the split's reading.
+fn split_postponed<'s>(
+    check: &mut Walking<'s>,
+    node: Node,
+    (scrutinee, branches): (Node, Children<'s>),
+    walked: Settled<Scrutinee>,
+    motive: Expected,
+) -> Stopping<std::ops::ControlFlow<Typed, Settled<Scrutinee>>> {
+    let rows = crate::patterns::rows::branches(check.checker.here.statement(), branches);
+    let (typed, value) = walked.get();
+    let (scrutinee_type, scrutinee_value) = (typed.type_(), *value);
+    let Some(on) = crate::patterns::tree::split_waits(
+        &mut check.asking(),
+        scrutinee_type,
+        scrutinee_value,
+        &rows,
+        None,
+    )?
+    else {
+        return Ok(std::ops::ControlFlow::Continue(walked));
+    };
+    let step = Step::Match {
+        node,
+        scrutinee,
+        branches,
+        value: walked,
+        expected: motive,
+        part: true,
+    };
+    let placeholder = postpone(check, step, Some(motive), on, at_node(node))?;
+    Ok(std::ops::ControlFlow::Break(placeholder))
+}
+
+/// A `match` whose split waited before its ends wrote or met, taken up:
+/// the part bound in front, from its scrutinee walked (`split_postponed`),
+/// which waits again where the split still does.
+pub(crate) fn part_taken_up<'s>(
+    check: &mut Walking<'s>,
+    node: Node,
+    (scrutinee, branches): (Node, Children<'s>),
+    walked: Settled<Scrutinee>,
+    motive: Expected,
+) -> Stopping<Typed> {
+    let mut kept = Some(walked);
+    let writes = crate::writes::writing_part(
+        check,
+        node,
+        (Some(motive), Some(Begins::WhereTheRowsTake)),
+        |check| {
+            let walked = kept.take().ok_or(luminus_rules::Wrong::malformed())?;
+            split_postponed(check, node, (scrutinee, branches), walked, motive)
+        },
+        |check, walked, asked| match_on(check, node, scrutinee, branches, walked, asked),
+    )?;
+    match (writes, kept) {
+        (Some(typed), _) => Ok(typed),
+        (None, Some(walked)) => match_on(check, node, scrutinee, branches, walked, motive),
+        (None, None) => Err(luminus_rules::Wrong::malformed().into()),
+    }
 }
 
 /// The scrutinee of a `match` walked, with the pattern of its first
@@ -243,6 +313,7 @@ pub(crate) fn match_on<'s>(
             branches,
             value: walked,
             expected,
+            part: false,
         };
         return postpone(check, step, Some(expected), on, at_node(node));
     }

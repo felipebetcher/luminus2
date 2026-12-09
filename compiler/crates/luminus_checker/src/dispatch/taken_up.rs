@@ -174,7 +174,22 @@ impl<'s> Step<'s> {
                 branches,
                 value,
                 expected,
+                part: false,
             } => match_on(check, node, scrutinee, branches, value, expected),
+            Self::Match {
+                node,
+                scrutinee,
+                branches,
+                value,
+                expected,
+                part: true,
+            } => crate::patterns::matches::part_taken_up(
+                check,
+                node,
+                (scrutinee, branches),
+                value,
+                expected,
+            ),
             Self::Meet {
                 node,
                 given,

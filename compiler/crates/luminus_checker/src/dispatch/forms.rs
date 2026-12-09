@@ -237,7 +237,7 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
                 check,
                 node,
                 (None, Some(Begins::Here)),
-                |_| Ok(()),
+                |_| Ok(std::ops::ControlFlow::Continue(())),
                 |check, (), asked| block(check, node, items, has_value, Some(asked)),
             )?;
             match writes {
@@ -419,7 +419,7 @@ pub(crate) fn check_form<'s>(
                 check,
                 node,
                 (Some(expected), Some(Begins::Here)),
-                |_| Ok(()),
+                |_| Ok(std::ops::ControlFlow::Continue(())),
                 |check, (), asked| block(check, node, items, has_value, Some(asked)),
             )?;
             match writes {

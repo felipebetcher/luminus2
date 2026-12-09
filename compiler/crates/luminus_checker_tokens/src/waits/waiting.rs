@@ -176,9 +176,9 @@ use luminus_rules::{Fresh, Local, Value};
 pub struct Moves {
     node: Node,
     type_: Value,
-    /// The tuple type of the place kept for the moves, and the unknown
-    /// the place is, once it is.
-    place: Option<(Expected, Unknown)>,
+    /// The unknown the place kept for the moves is, and its first name,
+    /// the token, once it is.
+    place: Option<(Unknown, Local)>,
     from: Option<Held>,
     /// The binders of defaults its answer reads beside the one it is kept
     /// on, where it was left to them (`left_to_a_default`): it is taken
@@ -366,6 +366,11 @@ pub(crate) fn moved_token(
     token: Local,
     expected: Expected,
 ) -> Stopping<Typed> {
+    check
+        .tokens
+        .logs
+        .asked_at_binder
+        .insert(token, expected.type_());
     let token = check.typing().variable(Fresh::NEW, token)?;
     crate::call::checked::checked(check, node, token, expected)
 }
@@ -388,15 +393,14 @@ fn moves_answered(check: &mut Tokens<'_, '_>, moves: Moves) -> Stopping<Typed> {
     } = moves;
     // The request at the type of its binder, as the call asked it again
     // after the search: what the binders given last left open is open in
-    // it. That is the type of the place's token once a token as it stands
-    // fixed it, and the type of the request the call made where none did
-    // and a default fixed what it read. Where the call has not asked it
-    // yet, its type at the search, whose binders given last still stand
+    // it (`moved_token`). Where the call has not asked it yet, the type
+    // of the request the call made where a default fixed what it read,
+    // or its type at the search, whose binders given last still stand
     // for themselves. A request with no place was kept at its binder, at
     // that type.
     let type_ = match place {
-        Some((expected, until)) => match asked_at_binder(&mut check.checker.rules, expected)? {
-            Some(asked) => asked,
+        Some((until, token)) => match check.tokens.logs.asked_at_binder.get(&token) {
+            Some(&asked) => asked,
             None => asked_again(check, until).unwrap_or(type_),
         },
         None => type_,
@@ -470,13 +474,7 @@ pub fn place_written<'s, L: crate::view::HoldsTokens<'s>>(
         if check.checker.rules.count_kept().front_needed(&began) == luminus_rules::Verdict::Term {
             *term_given = Some(check.typing().value(&term)?);
         }
-        let a_name = check
-            .typing()
-            .value(&term)?
-            .as_it_stands_or_fault()?
-            .local()
-            .is_some();
-        let named = if a_name || apart {
+        let named = if apart {
             check.checker.rules.counting().began_unused(began)?;
             First::Named(term)
         } else {
@@ -487,6 +485,7 @@ pub fn place_written<'s, L: crate::view::HoldsTokens<'s>>(
         };
         let mut first = Some(named);
         crate::call::checked::tupled(check, expected, 2, |check, parameter| {
+            let rest = first.is_none();
             let part = match first.take() {
                 Some(First::Named(term)) => term,
                 Some(First::Bound(local)) => check.typing().variable(Fresh::NEW, local)?,
@@ -495,19 +494,34 @@ pub fn place_written<'s, L: crate::view::HoldsTokens<'s>>(
                 // spent by then, whatever name the term goes by.
                 None => {
                     let left = left_in_place(check, depth)?;
-                    let mut types = Vec::with_capacity(left.len());
-                    for held in &left {
-                        types.push(held.type_);
-                    }
-                    let rest = tuple_type_of(check, &types)?;
+                    let parts = parts_named(check, depth, &left)?;
+                    let rest = rest_type_of(check, &parts, &left)?;
                     let mut tokens = left.iter();
-                    crate::call::checked::tupled(check, rest, left.len(), |check, field| {
-                        let held = tokens.next().ok_or(luminus_rules::Wrong::malformed())?;
-                        let part = token_walked(check, held)?;
-                        fitted(check, node, part, field.expected)
-                    })?
+                    let mut named = parts.iter();
+                    crate::call::checked::tupled(
+                        check,
+                        rest,
+                        parts.len() + left.len(),
+                        |check, field| {
+                            let part = match named.next() {
+                                Some(&local) => check.typing().variable(Fresh::NEW, local)?,
+                                None => {
+                                    let held =
+                                        tokens.next().ok_or(luminus_rules::Wrong::malformed())?;
+                                    token_walked(check, held)?
+                                }
+                            };
+                            fitted(check, node, part, field.expected)
+                        },
+                    )?
                 }
             };
+            // What the block leaves fixes the type of the second name, and
+            // a request that waits for the step reads it: what that wakes
+            // is taken up once the step's place is written, not inside it.
+            if rest {
+                return fitted(check, None, part, parameter.expected);
+            }
             fitted(check, node, part, parameter.expected)
         })
     })
@@ -569,6 +583,91 @@ fn left_in_place(check: &mut Tokens<'_, '_>, depth: usize) -> Stopping<Vec<Held>
     Ok(left)
 }
 
+/// The locals the block of a place binds, since the scope stood at
+/// `depth`, that the types of the tokens it leaves name, at any depth, in
+/// the order of the scope: the parts a meeting in the block opened, as
+/// the entry of a log, which the tuple of what the block leaves holds
+/// before its tokens, so that their types are written outside the block
+/// (`rest_type_of`). Each is erased: a value that runs is no part.
+/// O(the locals of the block times the types named).
+fn parts_named(
+    check: &mut Tokens<'_, '_>,
+    depth: usize,
+    left: &[Held],
+) -> Stopping<Vec<Local>> {
+    let mut types: Vec<Value> = left.iter().map(|held| held.type_).collect();
+    let mut parts = Vec::new();
+    for position in (depth..check.checker.scope.entries().len()).rev() {
+        let local = check.checker.scope.entries()[position].local;
+        if left.iter().any(|held| held.local == local) {
+            continue;
+        }
+        let mut named = false;
+        for &type_ in &types {
+            if check.checker.rules.converting().names_local(type_, local)? {
+                named = true;
+                break;
+            }
+        }
+        if !named {
+            continue;
+        }
+        let held = check.checker.rules.converting().held_local(local);
+        let held = luminus_checker_state::checker::Reading::refused_as_none(held);
+        if !matches!(
+            luminus_checker_state::waited::Waited::keeping(held)?,
+            luminus_checker_state::waited::AnswerOrWait::Answer(Some(luminus_rules::Held::Ghost))
+        ) {
+            continue;
+        }
+        types.push(check.checker.rules.local_type(local));
+        parts.push(local);
+    }
+    parts.reverse();
+    Ok(parts)
+}
+
+/// The tuple type of what a block of a place leaves: the parts its tokens
+/// name (`parts_named`), erased, then the tokens, each type written over
+/// the binders before it in place of the locals they stand for
+/// (`luminus_checker_asking`, `heads.rs`, `Rebinding`). O(the types
+/// written).
+fn rest_type_of(
+    check: &mut Tokens<'_, '_>,
+    parts: &[Local],
+    left: &[Held],
+) -> Stopping<Expected> {
+    let mut types: Vec<Value> = Vec::with_capacity(parts.len() + left.len());
+    let mut locals: Vec<Option<Local>> = Vec::with_capacity(parts.len() + left.len());
+    for &local in parts {
+        types.push(check.checker.rules.local_type(local));
+        locals.push(Some(local));
+    }
+    for held in left {
+        types.push(held.type_);
+        locals.push(None);
+    }
+    let rebinding = luminus_checker_asking::heads::Rebinding::standing_for(locals);
+    let level = luminus_checker_asking::heads::WriterLevel::now(&check.asking());
+    let count = parts.len();
+    let tuple = luminus_checker_asking::function_drivers::tuple_type_driven(
+        check,
+        types.len(),
+        |check, position, _| {
+            let type_ = rebinding.written(check.checker, types[position], level, position)?;
+            Ok(luminus_rules::BinderPart {
+                name: None,
+                mark: (position < count).then_some(luminus_rules::terms::Class::Ghost),
+                constant: false,
+                type_,
+            })
+        },
+        |_, _, _, _| Ok(luminus_rules::DefaultPart::Written),
+        |check, _, local| check.checker.scope.enter(None, local),
+    );
+    Ok(check.typing().as_expected(&tuple?)?)
+}
+
 /// The type of the request left to the defaults of its statement whose
 /// claim the place `until` ends, where its call asked its binder again
 /// (`request_left_to_defaults`): the type of the binder there. None for a
@@ -585,22 +684,6 @@ fn asked_again(check: &mut Tokens<'_, '_>, until: Unknown) -> Option<Value> {
     let (from, at) = (claim.left_from?, claim.at);
     let request = request_left_to_defaults(check.checker, from, at)?;
     check.checker.rules.converting().entry_type(request)
-}
-
-/// The first field of the tuple type of the statement reserved for
-/// moves, where it is known: the type of the binder of the request.
-fn asked_at_binder(
-    rules: &mut luminus_rules::Check<'_>,
-    expected: Expected,
-) -> Stopping<Option<Value>> {
-    let weak = rules.converting().weak_head(expected.type_())?;
-    let telescope = rules.typing().open(weak)?;
-    let first = rules.converting().parameter(&telescope)?;
-    Ok(rules
-        .converting()
-        .waits_on(first)?
-        .is_none()
-        .then_some(first))
 }
 
 /// What a request takes of the token it chose: its part, then, at an
@@ -762,14 +845,33 @@ pub fn claim_holds_in(check: &mut Tokens<'_, '_>, local: Local, path: &[u32]) ->
 /// be a token of its former, at an address not proved apart from the one
 /// asked; with the token claimed, where one is. A claim whose type has no
 /// head yet may come to any former, and so may the claim of a call whose
-/// callee's type is not known (`claim_of_a_call`).
+/// callee's type is not known (`claim_of_a_call`): what its requests may
+/// come to is a token in hand where it stands, so it blocks only a
+/// request of a former some token bound before its mark has. A token
+/// made since, as the access a `Frozen` gives a read, is no token the
+/// claim may take.
 pub(crate) fn blocking(
     check: &mut Tokens<'_, '_>,
     node: Node,
     asked: &Asked,
 ) -> Stopping<Option<(Unknown, Option<Held>)>> {
+    let mut in_hand = None;
     for claim in holding(check).into_iter().rev() {
         let Some(type_) = claim.type_ else {
+            let live = match in_hand.take() {
+                Some(live) => live,
+                None => crate::search::request::candidates(check, asked.key())?.0,
+            };
+            let stood = live.iter().any(|held| {
+                claim.at.is_none_or(|at| {
+                    luminus_checker_state::path_index::bound_at(&mut check.checker.rules, held.local)
+                        .is_none_or(|(_, bound)| bound < at)
+                })
+            });
+            in_hand = Some(live);
+            if !stood {
+                continue;
+            }
             return Ok(Some((claim.until, claim.token)));
         };
         let Some(theirs) = read(&mut check.asking(), type_)? else {
@@ -1265,7 +1367,7 @@ fn keep_moves(
         (first_type, expected),
         (at, Some(at)),
     )?;
-    moves.place = Some((place.expected, placeholder));
+    moves.place = Some((placeholder, names[0]));
     let node = moves.node;
     let statement = check
         .tokens

@@ -922,7 +922,7 @@ pub(crate) fn writing_part<'s, B>(
     check: &mut Walking<'s>,
     node: Node,
     (expected, meets): (Option<Expected>, Option<crate::meetings::meeting::Begins>),
-    before: impl FnOnce(&mut Walking<'s>) -> Stopping<B>,
+    before: impl FnOnce(&mut Walking<'s>) -> Stopping<std::ops::ControlFlow<Typed, B>>,
     walk: impl FnOnce(&mut Walking<'s>, B, Expected) -> Stopping<Typed>,
 ) -> Stopping<Option<Typed>> {
     if ends_at(check, node).is_some() || check.statement_walk.body() == Some(node) {
@@ -949,7 +949,12 @@ pub(crate) fn writing_part<'s, B>(
             check.typing().as_expected(&typed)?
         }
     };
-    let before = before(check)?;
+    // What stands before the paths may make the part wait whole, before
+    // anything of it begins: its value is then the placeholder.
+    let before = match before(check)? {
+        std::ops::ControlFlow::Continue(before) => before,
+        std::ops::ControlFlow::Break(waits) => return Ok(Some(waits)),
+    };
     // The ends of a `match` meet: what crosses is decided once each is
     // walked, and its result waits until then (`meetings.rs`).
     let (asked, meeting) = match meets {

@@ -104,13 +104,16 @@ pub(crate) enum Step<'s> {
         entries: Children<'s>,
     },
     /// A `match` on a scrutinee that is walked and whose statement is
-    /// settled: its term, its type and its value.
+    /// settled: its term, its type and its value. `part` says it waits
+    /// whole, before its ends write or meet (`matches.rs`,
+    /// `split_postponed`): taken up, it is the part bound in front.
     Match {
         node: Node,
         scrutinee: Node,
         branches: Children<'s>,
         value: crate::statement_end::ends::Settled<crate::patterns::matches::Scrutinee>,
         expected: Expected,
+        part: bool,
     },
     /// An end of a `match` whose ends meet, which gives its value or its
     /// tuple once the meeting is decided (`meetings.rs`).
@@ -280,16 +283,18 @@ pub(crate) fn postpone<'s>(
         | Step::Jump { .. }
         | Step::End { .. } => None,
     };
-    let call = matches!(step, Step::Call { .. });
+    // A call whose callee's type waits holds whatever its requests may
+    // come to, until it is walked, and so does a `match` whose split
+    // waits before its ends write or meet, of the requests of its arms
+    // (`language/tokens.md`, A request that waits).
+    let claims = matches!(step, Step::Call { .. } | Step::Match { part: true, .. });
     let (typed, postponed) = luminus_checker_tokens::waits::waiting::postponed(
         &mut check.tokens(),
         (step, in_front),
         type_,
         at,
     )?;
-    // A call whose callee's type waits holds whatever its requests may
-    // come to, until it is walked.
-    if call {
+    if claims {
         luminus_checker_tokens::waits::waiting::claim_of_a_call(
             &mut check.tokens(),
             &postponed,
