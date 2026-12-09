@@ -166,7 +166,7 @@ pub(crate) const COUNTS: &[(&str, Group, u32)] = &[
     ("table", Group::Checker, 89),
     ("waits answered_now", Group::Checker, 0),
     ("waits in_order_written", Group::Checker, 5),
-    ("waits carried", Group::Checker, 66),
+    ("waits carried", Group::Checker, 65),
     ("waits escape_waits", Group::Checker, 1),
     ("waits refusal_stuck", Group::Checker, 1),
     ("waits stop_waits", Group::Checker, 8),
