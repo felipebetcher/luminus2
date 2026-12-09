@@ -1,0 +1,16 @@
+//~ RULE syntax.md#application/what-is-left-out
+// A binder left out that nothing fixes is LUS2002, though a value read
+// later holds it: `same` computes to `x` whatever `bound` is, and the arm
+// `.No`, which that value does not take, waits on `bound` and says
+// nothing of its own.
+(Effects, puts) = std.effects;
+same = function (x: u64, bound: ghost u64 = _) -> u64 {
+    x
+};
+read_later = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
+    n = same(x = 42); //~ ERROR LUS2002
+    match n == 42 {
+        .Yes { puts(text = "42"); }
+        .No { puts(text = "wrong"); }
+    };
+};

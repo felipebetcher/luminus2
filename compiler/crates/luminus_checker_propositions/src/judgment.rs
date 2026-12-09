@@ -131,7 +131,7 @@ pub fn judged<'s>(check: &mut Searching<'_, 's>, goal: &Goal<'_>) -> Stopping<An
                 &types,
                 &named,
             )? {
-                Ok(closed) => closed,
+                Ok(closed) => closed.closed,
                 Err(answer) => return Ok(answer),
             };
             // The proofs of the premises the term holds, each a step before it.

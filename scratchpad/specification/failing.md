@@ -21,7 +21,6 @@ would touch, a guess from the reading, not a fix tried.
 | B22 | The cast of a field of a row of two sides, quoted as the solution of an unknown | LUS2002 of the unknown | read: the quote writes it in the scope now only (`quote.rs`, `cast_of_row`), since its premises are asked of the family evaluated there | `quote.rs`, `writes.rs` | needs a design | neither |
 | B23 | A loop whose invariants hold two tokens | LUS3002 at the loop, "the content `_` is asked", of the second token | probed: one token as an invariant and the other carried passes; two fail at the entry, the content given or found, the token written or found | unknown | needs reading | the benchmarks of B.13: every loop that writes two blocks |
 | B24 | A constructor of a token whose binder left out is a cell's address, rebuilt after the cell's access is cut by field | LUS4018 at the constructor, "no token in scope answers `_`" | probed: with the address written, `p = p`, it passes; the search asks the token before unification with the expected type finds the address | unknown | needs reading | `bench/trees.lus` writes `p = p` |
-| B28 | A ghost binder left out that nothing fixes, then a `match` on the call's value that the checker computes | LUS9003 "the hypotheses a decided goal used do not decide it alone" at the arm the value does not take | probed: with the binder given it passes | unknown | needs reading | neither |
 | B29 | A loop whose body takes no token, after a record opened into names that is read whole after the loop | LUS4001 twice, at the loop and at the record | read: the loop hands every token of the scope (`loops/handed.rs`, `handed_locals`), and one no path takes comes back with no name | `handed.rs`, the loop's meeting | needs a design | neither |
 | B30 | A `match` whose split waits on an unknown its statement fixes, a token used in its arms | LUS4001 at an arm, LUS4001 and LUS9003 after the `match`; in `main`, LUS4001 of `main`'s unnamed tokens at the scrutinee | read and probed: the meeting is decided before its ends with nothing crossing (`matches.rs`, `match_on`, `decided_before`; without that call `writes.rs`, `writing_part`, decides it with no end walked) | `decision.rs`, `writes.rs`, `in_front.rs` | needs a design: the decision that waits of D1 | 21 meetings of `actions/a_value_that_acts_named_where_main_ends.lus`, `under-or-pattern` and its pairs |
 | B31 | A loop on a path the hypotheses refute, whose body adds to a log | LUS4001 of `effects` and LUS9003, "the search's reading of the path and the count's parted" | probed: the loop's exit is read as an end no value reaches, so nothing crosses its meeting, and the count reads `effects` unused on the path; since `16aadc4b0` | `meeting.rs`, `reached`, `ended_since` | in the work on D1 | 8 meetings of `loops/an_exit_reads_the_log_once_the_head_is_decided.lus`, `under-default`, `under-waiting-match` and `binding-with-else` paired |
@@ -241,30 +240,6 @@ first = function (o: Option(Pointer(Pair)), is: Is(o)) -> (value: u64, is: Is(o)
     .Held = is;
     value = p.a;
     (value, is = .Held)                // LUS4018
-};
-```
-
-### B28. A ghost binder nothing fixes, and an arm a computed value does not take
-
-`bound` is left out and nothing fixes it. `n` is computed to 42, so the
-arm `.No` is one no value reaches. The compiler reports LUS9003 there,
-"the hypotheses a decided goal used do not decide it alone", where it
-should accept the program or say LUS2002 of `bound`. With `bound = 0`
-written, it passes; with `match n == 41`, the fault moves to `.Yes`.
-
-```
-(Effects, puts) = std.effects;
-
-same = function (x: u64, bound: ghost u64 = _) -> u64 {
-    x
-};
-
-main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
-    n = same(x = 42);
-    match n == 42 {
-        .Yes { puts(text = "42"); }
-        .No { puts(text = "wrong"); }          // LUS9003
-    };
 };
 ```
 

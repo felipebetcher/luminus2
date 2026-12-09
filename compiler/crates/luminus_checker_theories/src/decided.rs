@@ -230,10 +230,11 @@ fn from_hypotheses(
                 conditions.iter().filter_map(|step| step.names).collect();
             let (closed, words) = loop {
                 let types: Vec<Value> = used.iter().map(|&(_, type_)| type_).collect();
-                let closed = match closed_goal(check.checker(), goal, &types, &named)? {
-                    Ok(closed) => closed,
-                    Err(answer) => return Ok(answer),
-                };
+                let Closed { closed, unread } =
+                    match closed_goal(check.checker(), goal, &types, &named)? {
+                        Ok(closed) => closed,
+                        Err(answer) => return Ok(answer),
+                    };
                 let locals = closed.locals()?;
                 let Some(alone) = check.typing().decided_reading(closed.goal(), locals)? else {
                     return Err(fault(check.checker, goal.at()));
@@ -247,7 +248,14 @@ fn from_hypotheses(
                             luminus_rules::Budget::Operations,
                         )));
                     }
-                    Searched::Holds(_) => return Err(fault(check.checker, goal.at())),
+                    // The search read a local's value that the term cannot
+                    // write yet: the goal waits on what the value holds.
+                    Searched::Holds(_) => {
+                        return match unread {
+                            Some(on) if on != goal.hole() => Ok(Answer::Waits(on)),
+                            Some(_) | None => Err(fault(check.checker, goal.at())),
+                        };
+                    }
                 };
                 let Some(read) = luminus_rules::refutes(&alone.problem, &certificate).answer()
                 else {
@@ -502,6 +510,10 @@ pub(crate) fn through_views(
 /// written inside the term as its value (`quote_closed`). A proof is read
 /// by its type alone, so its value is not written.
 ///
+/// A local whose value holds an unknown a reading reads stands for
+/// itself; the first such unknown is given beside the binders, what a
+/// term that needs the value waits on.
+///
 /// The binders are in the order of the scope where their types allow it.
 /// A type read through a local with a value may read a local after it, as
 /// a parameter `less: a * c <= b * c` reads `a1` where a branch defined
@@ -516,7 +528,10 @@ fn read_locals(
     of: &Goal<'_>,
     types: &[Value],
     before: &[luminus_rules::Local],
-) -> Stopping<Vec<luminus_rules::Local>> {
+) -> Stopping<(
+    Vec<luminus_rules::Local>,
+    Option<luminus_rules::terms::Unknown>,
+)> {
     let goal = of.type_();
     // The locals of the scope, then the binders the goal opened, then
     // those of the branches of a proof by cases it stands in.
@@ -559,6 +574,7 @@ fn read_locals(
     // What a local taken reads: its type, and its value where it is
     // written as that value.
     let mut written: Vec<Option<Value>> = vec![None; scope.len()];
+    let mut unread = None;
     let mut taken = vec![false; scope.len()];
     let mut work: Vec<Value> = std::iter::once(goal).chain(types.iter().copied()).collect();
     while let Some(value) = work.pop() {
@@ -575,14 +591,16 @@ fn read_locals(
             // itself, a binder, as one with no value does.
             if let Some(defined) = check.rules.converting().local_value(local)
                 && !proofs.contains(&local)
-                && check
-                    .rules
-                    .converting()
-                    .unknown_read(defined, &[])?
-                    .is_none()
             {
-                written[position] = Some(defined);
-                work.push(defined);
+                match check.rules.converting().unknown_read(defined, &[])? {
+                    None => {
+                        written[position] = Some(defined);
+                        work.push(defined);
+                    }
+                    Some(unknown) => {
+                        unread.get_or_insert(unknown);
+                    }
+                }
             }
         }
     }
@@ -621,7 +639,7 @@ fn read_locals(
         placed[binders[at]] = true;
         order.push(scope[binders[at]]);
     }
-    Ok(order)
+    Ok((order, unread))
 }
 
 /// The positions in the scope of the locals a value names through the
@@ -660,8 +678,8 @@ pub fn closed_goal(
     goal: &Goal<'_>,
     types: &[Value],
     before: &[luminus_rules::Local],
-) -> Stopping<Result<luminus_rules::ClosedGoal, Answer>> {
-    let locals = read_locals(check.checker(), goal, types, before)?;
+) -> Stopping<Result<Closed, Answer>> {
+    let (locals, unread) = read_locals(check.checker(), goal, types, before)?;
     Ok(
         match check
             .rules
@@ -669,11 +687,20 @@ pub fn closed_goal(
             .closed_goal(goal.type_(), types, &locals)?
             .keeping()
         {
-            Ok(AnswerOrWait::Answer(closed)) => Ok(closed),
+            Ok(AnswerOrWait::Answer(closed)) => Ok(Closed { closed, unread }),
             Ok(AnswerOrWait::Waits(on)) if on != goal.hole() => Err(Answer::Waits(on)),
             Ok(AnswerOrWait::Waits(_)) | Err(_) => Err(Answer::NotMine),
         },
     )
+}
+
+/// The goal of a decided term, closed over the locals it reads
+/// (`closed_goal`).
+pub struct Closed {
+    pub closed: luminus_rules::ClosedGoal,
+    /// The first unknown a local's value holds that kept the local a
+    /// binder, its value not written (`read_locals`).
+    pub(crate) unread: Option<luminus_rules::terms::Unknown>,
 }
 
 /// The search refuted the problem of every hypothesis but not that of
