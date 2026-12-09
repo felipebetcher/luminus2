@@ -765,6 +765,11 @@ impl BlockWriter<'_, '_> {
         self.write(Operation::StackRestore { saved }, &[]);
     }
 
+    /// What a proof in scope says holds here (`Operation::Assume`).
+    pub(crate) fn assume(&mut self, condition: Id<Value>) {
+        self.write(Operation::Assume { condition }, &[]);
+    }
+
     /// A held value's block copied to another (`Operation::CopyBlock`).
     pub(crate) fn copy_block(&mut self, to: Id<Value>, from: Id<Value>, bytes: u64, align: u32) {
         self.write(

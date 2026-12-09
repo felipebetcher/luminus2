@@ -474,15 +474,17 @@ fn build_makes_the_program_or_writes_its_llvm_text() {
 
 #[test]
 fn no_attributes_writes_none_of_the_facts() {
-    let written_with = |options: &[&str], name: &str| {
+    let written_of = |program: &str, options: &[&str], name: &str| {
         let text = temporary(name);
         let path = text.display().to_string();
         let mut given = vec!["--emit-ir", "-o", path.as_str()];
         given.extend_from_slice(options);
-        let (status, written) = run(&["build"], &given, "../examples/widths.lus");
+        let (status, written) = run(&["build"], &given, program);
         assert_eq!(status, 0, "{written}");
         std::fs::read_to_string(&text).expect("the text is written")
     };
+    let written_with =
+        |options: &[&str], name: &str| written_of("../examples/widths.lus", options, name);
     let facts = written_with(&[], "widths_facts.ll");
     assert!(facts.contains(" nounwind"), "{facts}");
     let bare = written_with(&["--no-attributes"], "widths_bare.ll");
@@ -498,6 +500,15 @@ fn no_attributes_writes_none_of_the_facts() {
     }
     let (status, _) = run(&["check"], &["--no-attributes"], "../examples/widths.lus");
     assert_ne!(status, 0);
+    // What a proof in scope says is assumed, and with no facts it is not.
+    let proofs = "computation/a_proof_in_scope_holds_where_it_runs.lus";
+    let assumed = written_of(proofs, &[], "proofs_facts.ll");
+    assert!(
+        assumed.contains("  call void @llvm.assume(i1 %"),
+        "{assumed}"
+    );
+    let bare = written_of(proofs, &["--no-attributes"], "proofs_bare.ll");
+    assert!(!bare.contains("@llvm.assume("), "{bare}");
 }
 
 #[test]
@@ -711,6 +722,46 @@ fn dump_copies_writes_a_value_opened_in_no_slot() {
     assert_eq!(status, 0, "{written}");
     assert!(!written.contains("unwritten"), "{written}");
     assert!(written.contains("$2 = $1.0;"), "{written}");
+}
+
+#[test]
+fn dump_copies_assumes_what_a_proof_in_scope_says() {
+    // A proof holds where it comes into scope, of the numbers it names
+    // that run: a binder's bound at the entry, the facts of the fields
+    // of a record opened, a loop's bound at its join, and a proof bound
+    // in a sequence. A symbol's binders are given from outside, and
+    // nothing is assumed of them.
+    let (status, written) = run(
+        &["dump", "copies"],
+        &[],
+        "computation/a_proof_in_scope_holds_where_it_runs.lus",
+    );
+    assert_eq!(status, 0, "{written}");
+    let copy = |name: &str| {
+        let start = written
+            .find(&format!(" {name}: "))
+            .unwrap_or_else(|| panic!("no copy {name}: {written}"));
+        let rest = &written[start..];
+        let end = rest[1..].find("\ncopy #").map_or(rest.len(), |at| at + 1);
+        rest[..end].to_owned()
+    };
+    let below = copy("below");
+    assert!(below.contains("\n  assume below ($0, $1);\n"), "{below}");
+    let bucket = copy("bucket");
+    for fact in [
+        "assume power of two ($1.0);",
+        "assume at least 1 ($1.0);",
+        "assume at most 4096 ($1.0);",
+    ] {
+        assert!(bucket.contains(fact), "{bucket}");
+    }
+    let summed = copy("sum_below");
+    assert!(
+        summed.contains("{ { assume no more than ($3, $0); "),
+        "{summed}"
+    );
+    assert!(summed.contains("; assume below ($3, $0); "), "{summed}");
+    assert!(!copy("outside").contains("assume"), "{written}");
 }
 
 #[test]

@@ -131,8 +131,27 @@ pub(super) struct Writing {
     /// Of the copy in work: where each binder and name is.
     // tidy(table): no answer: each place the walk of one copy gave, kept until the next copy
     places: Map<(Frame, u32), Placed>,
+    /// Of the copy in work: the slot of each binder in one, by the
+    /// variable it is, which a fact names (`facts.rs`).
+    // tidy(table): no answer: each binder the walk of one copy gave a slot, kept until the next copy
+    locals: Map<crate::value::Local, Slot>,
+    /// Of the copy in work: the node of the function of each join point
+    /// and label, which runs in the copy's frame, where any other
+    /// function written in a body is code of its own.
+    // tidy(table): no answer: each join the walk of one copy met, kept until the next copy
+    joins: luminus_structures::Set<Id<Node>>,
     /// Of the copy in work: the type of each slot of its frame so far.
     slots: Vec<Value>,
+    /// Of the copy in work: the code each slot is of, by its number: the
+    /// copy is zero, and each function written in a body that is code of
+    /// its own the next.
+    slot_codes: Vec<u32>,
+    /// Of the copy in work: the functions written in a body whose bodies
+    /// are walked, innermost last, each with the length of the stack of
+    /// parts where its body was pushed and its number.
+    codes: Vec<(usize, u32)>,
+    /// Of the copy in work: the number of the last code begun.
+    code_count: u32,
     /// Of the copy in work: the sequences waiting, innermost last.
     unfinished: Vec<Unfinished>,
     /// Of the copy in work: whether it is a function written in a body,
@@ -241,7 +260,12 @@ impl Writing {
     /// checker computed.
     pub(super) fn begin_copy(&mut self, in_function: bool) {
         self.places = Map::new();
+        self.locals = Map::new();
+        self.joins = luminus_structures::Set::new();
         self.slots.clear();
+        self.slot_codes.clear();
+        self.codes.clear();
+        self.code_count = 0;
         self.unfinished.clear();
         self.in_function = in_function;
     }
@@ -285,6 +309,7 @@ impl Writing {
         let slot =
             Slot(u32::try_from(self.slots.len()).expect("a frame has fewer than 2^32 slots"));
         self.slots.push(type_);
+        self.slot_codes.push(self.code());
         slot
     }
 
@@ -305,6 +330,55 @@ impl Writing {
 
     pub(super) fn place(&mut self, frame: Frame, position: u32, placed: Placed) {
         self.places.insert((frame, position), placed);
+    }
+
+    /// Notes the variable a binder placed so is, where it is in a slot.
+    pub(super) fn binder_is(&mut self, local: crate::value::Local, placed: Placed) {
+        if let Placed::Slot(slot) = placed {
+            self.locals.insert(local, slot);
+        }
+    }
+
+    /// The slot of a binder of the copy in work, by the variable it is.
+    pub(super) fn slot_of(&self, local: crate::value::Local) -> Option<Slot> {
+        self.locals.get(&local).copied()
+    }
+
+    /// Notes the node of the function of a join point or a label.
+    pub(super) fn join_function(&mut self, function: Id<Node>) {
+        self.joins.insert(function);
+    }
+
+    /// Whether a node is the function of a join point or a label, which
+    /// runs in the copy's frame and reads its slots.
+    pub(super) fn in_frame(&self, function: Id<Node>) -> bool {
+        self.joins.contains(&function)
+    }
+
+    /// Begins a function written in a body that is code of its own, whose
+    /// body is pushed where the stack of parts has `length` parts: it
+    /// ends when the stack is back to that length.
+    pub(super) fn enter_code(&mut self, length: usize) {
+        self.code_count += 1;
+        self.codes.push((length, self.code_count));
+    }
+
+    /// The number of the code in work.
+    fn code(&self) -> u32 {
+        self.codes.last().map_or(0, |&(_, code)| code)
+    }
+
+    /// Whether the code in work reads a slot: one of its own.
+    pub(super) fn reads(&self, slot: Slot) -> bool {
+        self.slot_codes[slot.0 as usize] == self.code()
+    }
+
+    /// Whether a copy is a symbol of the root module. O(the symbols).
+    pub(super) fn is_symbol(&self, copy: Id<luminus_copies::Copy>) -> bool {
+        self.copies
+            .symbols()
+            .iter()
+            .any(|symbol| symbol.copy == copy)
     }
 
     pub(super) fn placed(&self, frame: Frame, position: u32) -> Option<Placed> {
@@ -375,7 +449,8 @@ impl Writing {
                 | Node::Take { .. }
                 | Node::Join { .. }
                 | Node::Label { .. }
-                | Node::Jump { .. } => return false,
+                | Node::Jump { .. }
+                | Node::Assume { .. } => return false,
             }
         }
         true
@@ -396,6 +471,9 @@ impl Writing {
     /// Finishes each sequence waiting for a stack of `length` parts, or
     /// of fewer, innermost first.
     pub(super) fn finish(&mut self, length: usize) {
+        while self.codes.last().is_some_and(|&(at, _)| at >= length) {
+            self.codes.pop();
+        }
         while let Some(last) = self.unfinished.last()
             && last.length >= length
         {

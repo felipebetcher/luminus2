@@ -150,6 +150,11 @@ pub(super) enum Work {
         count: u64,
         laid: Expect,
     },
+    /// That a fact holds of the last `count` values (`facts.rs`).
+    Assume {
+        fact: luminus_copies::Fact,
+        count: usize,
+    },
     /// The last `count` values as one, of this shape.
     Gather {
         count: usize,

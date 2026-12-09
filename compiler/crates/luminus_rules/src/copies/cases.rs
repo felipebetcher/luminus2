@@ -2,7 +2,9 @@
 //! runs, and of a case the arm a known value takes, or every arm. A build
 //! places the names each statement and each arm binds, a slot for a
 //! field in the program of a value in the program, and writes a case as a
-//! `Take` or a `Match`, a loop as a `Join` and a label as a `Label`.
+//! `Take` or a `Match`, a loop as a `Join` and a label as a `Label`; what
+//! a proof bound, a field of a binder opened or a label's parameter says
+//! is an `Assume` where it comes into scope (`facts.rs`).
 //!
 //! tidy(raw_constructor_number): the copies name a constructor by its number in its type, as
 //! data that holds no term of the rules
@@ -10,6 +12,7 @@
 //! Time: each statement once, and each arm walked once. Space: a frame
 //! of the sequence's names, and the parts pushed.
 
+use super::facts::{assumed, assumed_of_each};
 use super::fields::fields_held;
 use super::writing::{Placed, Writing, Written};
 use super::{CaseWalked, CopyFails, Part, Sequence, Stands, Statement};
@@ -188,6 +191,9 @@ impl<'s> Check<'s> {
                 } => {
                     let type_ = { self.machine.evaluate(&self.writer, instance, type_, inside) }?;
                     let bound = { self.machine.argument(&self.writer, instance, value, inside) }?;
+                    // A value bound that is not in the program may be a
+                    // proof, which holds from here on.
+                    let mut proof = false;
                     if constant {
                         if let Some(stuck) = self.counting().stuck_at(bound, Some(type_))? {
                             return Ok(Some(CopyFails::Stuck(stuck)));
@@ -200,6 +206,7 @@ impl<'s> Check<'s> {
                         Given::name(),
                     )? {
                         let in_program = matches!(held, Held::Linear | Held::Free);
+                        proof = !in_program;
                         if in_program && let Some(fails) = self.laid_out(layout, type_)? {
                             return Ok(Some(fails));
                         }
@@ -222,7 +229,12 @@ impl<'s> Check<'s> {
                             fills,
                         });
                     } else {
+                        proof = true;
                         place(&mut writes, given, Placed::Erased);
+                    }
+                    if proof && let Some((writing, _)) = writes.as_mut() {
+                        let facts = assumed(&mut self.typing(), writing, type_)?;
+                        written.extend(facts.into_iter().map(Written::Statement));
                     }
                     self.state_mut().values().give_in_frame(frame, given, bound);
                     given += 1;
@@ -299,6 +311,29 @@ impl<'s> Check<'s> {
                             (Some(Placed::Slot(slot)), Some(fields)) => {
                                 let at = (frame, given);
                                 written.extend(Self::place_fields(writing, at, slot, &fields));
+                                // What a field not in the program says of
+                                // those in it holds from here on, where
+                                // they are fields of a binder: those of a
+                                // value computed are no binder a fact
+                                // names, and their types are not read.
+                                let binder = self
+                                    .machine
+                                    .force(&self.writer, opened_value)?
+                                    .as_it_stands_or_fault()?
+                                    .local()
+                                    .and_then(|local| writing.slot_of(local));
+                                if binder == Some(slot) {
+                                    let proofs: Vec<Value> = fields
+                                        .iter()
+                                        .filter(|(held, _)| {
+                                            !matches!(held, Some(Held::Linear | Held::Free))
+                                        })
+                                        .map(|&(_, type_)| type_)
+                                        .collect();
+                                    let facts =
+                                        assumed_of_each(&mut self.typing(), writing, &proofs)?;
+                                    written.extend(facts.into_iter().map(Written::Statement));
+                                }
                             }
                             _ => written.push(Written::Unwritten),
                         }
@@ -345,6 +380,7 @@ impl<'s> Check<'s> {
                     let mut label = None;
                     if let Some((writing, _)) = writes.as_mut() {
                         let value = writing.copies.reserve();
+                        writing.join_function(value);
                         fills = Some(value);
                         let statement = match rest {
                             None => writing.copies.node(Node::Join { function: value }),
@@ -376,7 +412,11 @@ impl<'s> Check<'s> {
                             Err(_) => None,
                         };
                         let mut parameters = Vec::with_capacity(count as usize);
+                        // The types of the parameters not in the program,
+                        // which hold where the label is entered.
+                        let mut proofs = Vec::new();
                         for slot in 0..count {
+                            let mut placed = None;
                             let type_ = match &mut telescope {
                                 Some(telescope) if telescope.given() < telescope.count() => {
                                     let type_ = self.converting().parameter(telescope)?;
@@ -384,9 +424,10 @@ impl<'s> Check<'s> {
                                         let mark = self.converting().next_binder(telescope)?.mark;
                                         let held =
                                             self.converting().held(mark, type_, Held::Linear)?;
-                                        let placed = writing.held(held, type_);
-                                        writing.place(frame, given + slot, placed);
-                                        parameters.push(writing.binder_node(placed));
+                                        let at = writing.held(held, type_);
+                                        writing.place(frame, given + slot, at);
+                                        parameters.push(writing.binder_node(at));
+                                        placed = Some(at);
                                     }
                                     self.converting().bind(telescope)?;
                                     type_
@@ -402,6 +443,16 @@ impl<'s> Check<'s> {
                             self.state_mut()
                                 .values()
                                 .give_in_frame(frame, given + slot, parameter);
+                            if let (Some((writing, _)), Some(placed)) = (writes.as_mut(), placed) {
+                                writing.binder_is(parameter, placed);
+                                if matches!(placed, Placed::Erased) {
+                                    proofs.push(type_);
+                                }
+                            }
+                        }
+                        if let Some((writing, _)) = writes.as_mut() {
+                            let facts = assumed_of_each(&mut self.typing(), writing, &proofs)?;
+                            written.extend(facts.into_iter().map(Written::Statement));
                         }
                         if let (Some((writing, _)), Some((statement, entry))) =
                             (writes.as_mut(), label)

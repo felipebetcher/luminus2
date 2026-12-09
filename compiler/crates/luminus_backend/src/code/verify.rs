@@ -959,6 +959,15 @@ impl Verifier<'_> {
                 self.address(saved, at)?;
                 self.results(results, &[])
             }
+            Operation::Assume { condition } => {
+                let condition = self.used(condition, at)?;
+                self.check(
+                    condition == MachineType::Condition,
+                    Check::Types,
+                    "an assumption of no condition",
+                )?;
+                self.results(results, &[])
+            }
             Operation::CopyBlock {
                 to, from, align, ..
             } => {

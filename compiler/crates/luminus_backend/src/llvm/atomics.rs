@@ -202,6 +202,7 @@ pub(super) fn write(
         | Operation::StackSave
         | Operation::StackCells { .. }
         | Operation::StackRestore { .. }
+        | Operation::Assume { .. }
         | Operation::CopyBlock { .. } => Ok(()),
     };
 }

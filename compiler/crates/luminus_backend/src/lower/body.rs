@@ -67,6 +67,7 @@ use crate::lower::arms::{self, WrittenArm, arm_of};
 use crate::lower::built::{Built, Given, bits, given_leaves, number_of};
 use crate::lower::calls;
 use crate::lower::constructions;
+use crate::lower::facts;
 use crate::lower::held::{self, Own};
 use crate::lower::laid::{Laid, Laids, Shaped};
 use crate::lower::memory::{self, Access, Cell};
@@ -95,6 +96,9 @@ pub(super) struct Walk<'a, 'program> {
     builder: FunctionBuilder<'program>,
     current: Option<Paused>,
     held: Vec<Option<Made>>,
+    /// Whether each slot is a parameter of a loop or of a label, which
+    /// an assumption does not name (`facts.rs`).
+    carried: Vec<bool>,
     made: Vec<Made>,
     work: Vec<Work>,
     points: Vec<Point>,
@@ -127,6 +131,7 @@ impl<'a, 'program> Walk<'a, 'program> {
             builder,
             current: None,
             held: (0..slots).map(|_| None).collect(),
+            carried: vec![false; slots],
             made: Vec::new(),
             work: Vec::new(),
             points: Vec::new(),
@@ -436,6 +441,11 @@ impl<'a, 'program> Walk<'a, 'program> {
                 );
                 Ok(())
             }
+            Work::Assume { fact, count } => {
+                let values = leaves(self.take(count)?);
+                let copies = self.around.copies;
+                self.write(|writer| facts::assume(writer, copies, fact, &values))?
+            }
             Work::Gather { count, laid } => {
                 let gathered = leaves(self.take(count)?);
                 self.push(gathered, laid);
@@ -685,7 +695,8 @@ impl<'a, 'program> Walk<'a, 'program> {
             | Node::Arm { .. }
             | Node::Take { .. }
             | Node::Join { .. }
-            | Node::Label { .. } => {}
+            | Node::Label { .. }
+            | Node::Assume { .. } => {}
         }
         if exit != Exit::Push {
             self.work.push(Work::Exit(exit));
@@ -832,7 +843,8 @@ impl<'a, 'program> Walk<'a, 'program> {
             | Node::Arm { .. }
             | Node::Take { .. }
             | Node::Join { .. }
-            | Node::Label { .. } => {
+            | Node::Label { .. }
+            | Node::Assume { .. } => {
                 return Err(NotLowered::Fault("a statement where a value stands"));
             }
             Node::Sequence { .. } | Node::Match { .. } | Node::Jump { .. } => {}
@@ -864,6 +876,19 @@ impl<'a, 'program> Walk<'a, 'program> {
     fn statement(&mut self, node: Id<Node>, expect: Expect, exit: Exit) -> Result<(), NotLowered> {
         let copies = self.around.copies;
         match copies.read(node) {
+            Node::Assume { fact, values } => {
+                if !facts::written(copies, values, &self.carried) {
+                    return Ok(());
+                }
+                let values = copies.items(values);
+                self.work.push(Work::Assume {
+                    fact,
+                    count: values.len(),
+                });
+                for &value in values.iter().rev() {
+                    self.work.push(Work::Lower(value, Expect::Own, Exit::Push));
+                }
+            }
             Node::Bind { slot, value } => {
                 let expected = match slot {
                     Some(slot) => self.expect_of_slot(slot)?,
@@ -1385,6 +1410,9 @@ impl<'a, 'program> Walk<'a, 'program> {
                 .to_vec();
             at += count;
             bound.extend(laid);
+            if let Some(carried) = self.carried.get_mut(slot.0 as usize) {
+                *carried = true;
+            }
             let place = self
                 .held
                 .get_mut(slot.0 as usize)

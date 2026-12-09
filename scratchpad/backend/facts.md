@@ -1,10 +1,12 @@
 # The facts of accesses and of proofs (B.15)
 
-A design, nothing built. Part 1 is when the backend may write `noalias`,
-`readonly` and `dereferenceable` on a `Pointer` binder. Part 2 is what a
-proof in scope may tell LLVM, as one rule. Part 3 is what the text would
-have to say, as questions for the owner. The facts written today are in
-`code_form.md`, section 3, The facts.
+Part 2, the facts of proofs, is built: what it states, where, what it
+does not state, and what it changed on the table. Part 1, the facts of
+accesses (`noalias`, `readonly` and `dereferenceable` on a `Pointer`
+binder), is designed and not built, and its rule has a hole that must be
+mended before it is built (1, The hole). Part 3 is what the text says of
+both. The facts written today are in `code_form.md`, section 3, The
+facts.
 
 ## 1. The facts of accesses
 
@@ -157,131 +159,168 @@ tokens), and O(the copies) rounds of the fixed point at worst, each over
 the calls that hand a token. Where nothing reads a mark, it costs a few
 bits on a binder and a few attributes in the text.
 
+### The hole, to mend before it is built
+
+The rule above follows the flow of the one access held at `p` from its
+entry. That is not enough, for two reasons.
+
+- **A token joined into the flow brings its own past.** Take
+  `a: Access(p, part = 1/2)` and `c: Access(q, part = 1/2)`, with `q` a
+  cell of `p`'s array. The body reads through `q`, joins `c` with `a`'s
+  piece, then writes through a step of `p`. The flow of `a` reaches a
+  token whose earlier accesses were at `q`, a pointer not based on `p`,
+  and the rule never looked at them.
+- **A step of `p` can reach cells no access at `p` covers.** A `retype`
+  or a cast to a larger type, or an offset, is based on `p` and reaches
+  cells whose token another binder gave.
+
+So the mended rule is stated over two sets: every access the call makes
+through a step of `p`, callees included; and, for each, the whole
+component of tokens it uses: everything joined into it, everything made
+from it, back to each beginning. Each beginning must be a binder of the
+copy, and each end the result, or the mark drops. A callee's result, a
+thread's join and a token given away each drop it, and so does a token
+handed to a declared C function, which the rules cannot follow. The
+cost of that last one on the table is to be measured when it is built.
+
+What must be argued, against LangRef's sentence on `noalias`: every
+location reached through a pointer based on `p` and written during the
+call is reached only through pointers based on `p`. For each case that
+must get no mark (a join with another binder's token, a step that
+reaches past the access, a callee's result, a thread's join, a token
+given away, a C call), a program and a test that reads the mark of the
+copies (`dump copies`). The text needs nothing for it (3).
+
 **`separate_storage`** (an assume bundle: no pointer based on one may
 alias one based on the other) needs two *allocations* apart. The rules
 know that only of locals, statics and read-only data (`memory.md`,
 Addresses). They prove *cells* apart, which two cells of one allocation
 also are. So it is not written.
 
-## 2. What a proof in scope may tell LLVM
+## 2. What a proof in scope tells LLVM: built
 
-### One rule
+### The rule
 
-A proof is a value of a proposition. Where a proof is in scope, its
-proposition holds of the values it names, on every path that reaches
-that point. The rule: **at the point where a proof comes into scope, the
-backend may state its proposition about the values that run, in a shape
-the target reads.** Nothing about which proposition it is: `buckets`'
-power of two, a bound `i < n`, an alignment and a range are each one
-case.
+`compilation.md`, Values: a proof in scope at a point holds there
+whenever that point runs, of the values it names that run, and the
+compilation may assume it there; not off its path, not of a value that
+does not run, and not of a symbol's parameters. The walk of copies
+states it as a statement of the copies, `Node::Assume { fact, values }`
+(`luminus_copies`), which runs nothing, at the point the proof comes
+into scope; the backend lowers it to a comparison and `llvm.assume`.
 
-Where a proof comes into scope:
+### What the rules write (`luminus_rules`, `copies/facts.rs`)
 
-- a binder of the copy: the entry block;
-- a binder of a loop: the head of each turn, since every jump there
-  gives one;
-- a binding in a sequence, or a field of a pattern of an arm: that point
-  in that block;
-- a field of a value in scope whose declared type holds a proof about
-  another field: wherever the value's leaves are in hand. A `Width` of
-  `buckets` is `(size, k, power: size == power_of_two(k), ...)`, so
-  `power` is a proof about `size` wherever a `Width` is held.
+A proposition is read by the one reader of the arithmetic (`relation`,
+`read_fact`), as Decided arithmetic reads a hypothesis. A fact is kept
+where each number it names is a value that runs: `natural(x)` of a
+binder in a slot of the code in work, or of a field in the program of
+one (`operand`, a path of fields; `natural_read` in
+`luminus_rules_conversion`, `equation.rs`). The shapes, `luminus_copies::Fact`:
 
-The shapes the target reads, each from what Decided arithmetic reads the
-proposition to (`proofs.md`, Decided arithmetic):
+| The proposition, read | Fact | LLVM |
+|---|---|---|
+| `a·x + b >= 0`, `a > 0` | `AtLeast(m)` | `icmp ule m, x` |
+| `a·x + b >= 0`, `a < 0` | `AtMost(m)` | `icmp ule x, m` |
+| `a·x + b != 0` | `Not(m)` | `icmp ne x, m` |
+| `x - y >= 0`, one width | `NoMoreThan` of `y, x` | `icmp ule y, x` |
+| `x - y - 1 >= 0`, one width | `Below` of `y, x` | `icmp ult y, x` |
+| `x - y != 0`, or `Not(x == y)` of a fixed type | `Differ` | `icmp ne x, y` |
+| `x == power_of_two(_)`, read by the role as the call stands | `PowerOfTwo` | `ctpop(x) == 1` |
 
-| The proposition, read by the arithmetic | LLVM |
-|---|---|
-| a comparison of the number of one value that runs with a closed number | `llvm.assume(i1 true) ["range"(...)]`, or `icmp` and `llvm.assume` |
-| a comparison of two values that run | `icmp`, `llvm.assume` |
-| a value equals the role `power_of_two` of some term, ghost or not | `ctpop(x) == 1`, `llvm.assume` |
-| `Aligned(T, at)` of a pointer that runs | `llvm.assume(i1 true) ["align"(ptr, n)]` |
+A number past the width of its value is no fact: one that always holds
+says nothing, and one that never holds stands on a path that does not
+run. A strict fact is of the rationals, and is not read.
 
-The arithmetic already reads the facts of a field's niche this way
-(`compilation.md`, Layout). This rule is the same reading at every proof,
-not only at the facts of a type's fields.
+Where:
 
-### Which the copies keep, and where the rules write them
+- the entry of a copy: each binder not in the program, of its type;
+- the entry of a function written in a body, a join point's among them:
+  likewise, where its binders are variables of the type it stands at;
+- a binding in a sequence not in the program, at its point;
+- a value in a slot opened, of each field not in the program, where the
+  opened value is a binder: `buckets`' `(size, some = some) = width`
+  states that `width.0` is a power of two, at least 1 and at most 2,048;
+- a label, of each parameter not in the program, after the label.
 
-Today the copies keep no fact but the niche range of a layout's scalar.
-The rule would add one node, `Fact { shape, values }`, that runs
-nothing. The walk of copies writes it at the binding of a proof that
-matches a shape, and its values are the slots of the values that run.
-The backend writes one `llvm.assume` there. A proof that matches no
-shape leaves nothing.
+Not stated:
 
-### What a fact costs where nothing reads it
+- at the entry of a symbol: every root is declared and every symbol
+  known before any copy is walked (`build.rs`);
+- of a slot of another code: a function written in a body that is code
+  of its own (lifted, not a join point's) reads its own slots alone
+  (`Writing::reads`);
+- of a value that is no proof (`is_proposition`);
+- at an open of a value computed, as a call's result: its fields are no
+  binder a fact names, and reading their types made the arithmetic
+  compute the call (`examples/lanes.lus`, the open of `splat` at known
+  arguments, passed the budget of steps).
 
-- In the copies: one node and its operands for each proof that matches.
-- In LLVM: the call is one instruction of no code. LangRef warns: "the
-  optimizer might limit the transformations performed on values used by
-  the `llvm.assume` intrinsic", and asks not to state "basic
-  mathematical invariants that the optimizer can otherwise deduce or
-  facts that are of little use to the optimizer".
+### What the backend writes (`luminus_backend`, `lower/facts.rs`)
 
-So a fact is not written where something else already says it. That
-means the niche of the value's own layout (`range` on a parameter and on
-a load), the `nuw`/`nsw` of the row that made it, and a comparison the
-same block's branch just tested. That last case is the common one: the
-proof of `.Yes = k < count` comes from the `icmp` the switch reads, and
-LLVM knows it on that edge already. A proof whose only source is a
-comparison in the same function adds nothing, so only proofs that cross
-a boundary are worth stating: a binder, a field of a value given, and a
-loop's invariant.
+The comparison and `Operation::Assume`, which the emitter writes as
+`call void @llvm.assume(i1 ...)` and `--no-attributes` turns off. An
+assumption that names a parameter of a loop or of a label, or a field of
+one, is not written: LLVM reads that use of a value the loop carries as
+a use outside a reduction, and refuses to vectorize the loop ("value
+that could not be identified as reduction is used outside the loop").
+Written, the invariant of `scan`'s count (`found <= i`) took it from
+2,213,914,626 instructions to 6,316,976,810, and `sieve`'s from
+1,941,460,424 to 3,458,545,546.
 
-### What is unsound to state
+### Measured
 
-- **A fact of a ghost value.** It has no value at run time, and the
-  stated fact names only values that run. A ghost term may stand only
-  where the shape holds for every value of it. `size == power_of_two(k)`
-  with `k` ghost states `ctpop(size) == 1`, true whatever `k` is. `i <
-  length(items)` with `items` ghost states nothing.
-- **A fact that holds on one path only.** It is stated at the point the
-  proof comes into scope and never moved. A proof made in one arm is not
-  in scope at the join, so it is not stated there. The backend must not
-  hoist an assume above the branch that made its proof, and LLVM does
-  not.
-- **A fact of a value that the erasure changes.** `natural(x)` of a
-  fixed integer is its number, and `integer(x)` its signed number. A
-  fact read through any other view is stated only if the view is one the
-  lowering writes as that number.
-- **A fact of the content of a cell** (`cells` of an access) is of a
-  ghost value. It reaches a loaded value only through `same:
-  .Initialized(got) == content`, which is itself a proof in scope at the
-  read, and so is a case of the rule.
-- **A fact on a binder of a function value's entry.** Its C caller
-  proves nothing. The entry gives no fact. The function it calls does,
-  as any copy.
+Each row of `bench/table.md`, instructions retired, with every fact,
+with every fact but the assumptions, and with none (`--no-attributes`):
 
-## 3. What the text would have to say
+| Program | Every fact | No assumption | No fact | C |
+|---|---:|---:|---:|---:|
+| `found` | 399,029,760 | 399,017,741 | 398,931,176 | 409,082,024 |
+| `address` | 100,943,849 | 101,140,490 | 100,959,825 | 100,703,367 |
+| `relaxed` | 51,320,331 | 51,137,639 | 51,161,668 | 51,058,815 |
+| `scan` | 2,214,183,039 | 2,213,914,626 | 2,213,920,827 | 2,214,104,051 |
+| `search` | 1,402,520,069 | 1,402,699,176 | 1,402,606,718 | 1,402,590,830 |
+| `first` | 2,476,383,252 | 2,476,565,781 | 2,476,599,833 | 2,477,447,407 |
+| `kinds` | 798,281,746 | 798,075,596 | 1,191,767,225 | 1,060,553,356 |
+| `crc` | 1,277,961,984 | 1,277,556,385 | 1,277,548,911 | 1,277,720,856 |
+| `sieve` | 1,940,986,400 | 1,941,627,894 | 1,941,336,198 | 1,943,401,270 |
+| `sort` | 2,998,132,772 | 2,997,866,541 | 2,991,364,582 | 2,991,436,796 |
+| `windows` | 462,640,861 | 462,572,597 | 593,653,935 | 593,611,875 |
+| `buckets` | 1,061,875,186 | 1,191,928,148 | 1,192,684,352 | 1,061,697,301 |
+| `trees` | 3,887,722,296 | 3,887,031,181 | 3,887,131,086 | 3,923,963,166 |
+| `chain` | 5,135,082,060 | 5,135,406,368 | 5,134,832,552 | 5,119,849,280 |
 
-1. **Is a token's flow the rules' to read for the backend?** `noalias`
-   needs to know through which pointer each access reaches the cells.
-   The text knows only which token it uses, and equal pointers are
-   interchangeable to the rules. For the backend, the text would say, in
-   `compilation.md`, Values: "A `Pointer` binder whose access the call
-   holds from entry to every exit, and under which every access during
-   the call is at a step of the binder, is reached during the call only
-   through it." Or the text leaves the decision to this backend, which
-   reads the rules' record of where each token goes. Which does the
-   owner want? Facts change no meaning, but a fact the rules state
-   wrongly is a wrong program.
-2. **Do facts of proofs hold at run time, as a rule?** The text would
-   say: "A proof in scope at a point holds there whenever that point
-   runs, of the values it names that run, and the compilation may assume
-   it there." Today the text guarantees this only of a field's niche.
-   Is that general statement what the owner wants, or does the text keep
-   a list of shapes?
-3. **May `compilation.md` name a role as a shape of fact?** The power of
-   two is read by the role `power_of_two` (`library.md`, Roles), as
-   `Pointer` and `Access` are named. The alternative is a fact the
-   arithmetic reads, which a power of two is not today.
-4. **Is `from_exposed` a reason for no fact, or a mark the text names?**
-   The design above drops `noalias` from the binder whose cells
-   `from_exposed` reaches, which is all that soundness asks. The text
-   might instead say: "a cell whose address is made again from a number
-   during a call is reached otherwise". Then the design's reason is a
-   rule a reader can cite.
+The assumptions change `buckets` alone: the remainder by a width is a
+mask, as C writes it. No row is worse with them past the noise of the
+measure, about 0.05%.
+
+### Designed, not built
+
+- **Signed numbers.** `integer(x)` of a signed fixed integer reads its
+  number as `natural` does; the facts take `natural` alone.
+- **An alignment**, `Aligned(T, at)` of a pointer that runs, as the
+  bundle `align`.
+- **A range** as the bundle `range`, in place of two comparisons.
+- **What a declared function gives**, assumed as its type says
+  (`compilation.md`, Values): the facts of its result's fields at the
+  call.
+- **A value a sequence binds**, as `x = f(y)`: its value is a call, not
+  a binder, so no fact names it. Naming it needs the slot of each value
+  bound, kept by the walk beside its place.
+- **The fields of a binder at entry**: they are stated where the binder
+  is opened, not at the entry.
+
+## 3. What the text says
+
+- `noalias` needs no rule of the text: the rules' walk of copies decides
+  it from the record of the count, once, in the rules (`code_form.md`
+  says how the backend writes it).
+- A proof in scope holds where its point runs, and the compilation may
+  assume it there (`compilation.md`, Values).
+- The shapes a target reads are the backend's table; `power_of_two` is
+  read by its role (`library.md`, Roles).
+- A reason for no fact, as `from_exposed` reaching a binder's cells, is
+  the backend's, and needs no rule of the text.
 
 ## Sources
 

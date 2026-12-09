@@ -1,0 +1,62 @@
+// A proof in scope holds where its point runs, of the values it names
+// that run, and the compilation may assume it there: a bound of a
+// binder at the entry of a function, the facts of the fields of a
+// record opened, a bound a loop keeps, and a proof bound in a sequence.
+// What a symbol is given is assumed of nothing. Each assumed fact
+// holds, so the program computes as it would without them.
+//~ RULE compilation.md#values
+(Effects, puts) = std.effects;
+(wrapping_sum) = std.fixed_integers;
+
+// A width: a power of two, at least one and at most 4,096.
+Width = (size: u64, k: Natural, power: size == power_of_two(k) = _, some: 0 < natural(size) = _, fits: natural(size) <= 4096 = _);
+
+// The remainder of a key by a width, read from its fields.
+bucket = function (key: u64, width: Width) -> u64 {
+    (size, some = some) = width;
+    key % size
+};
+
+// Below `n`, as the binder says.
+below = function (i: u64, n: u64, fits: i < n = _) -> u64 {
+    n - i
+};
+
+// The sum of the numbers below `n`: the loop keeps `i <= n`.
+sum_below = function (n: u64) -> u64 {
+    i: u64 = 0;
+    total: u64 = 0;
+    loop summing (i_ok: natural(i) <= natural(n)) {
+        .Yes = i < n else { .No { total } };
+        step: natural(i) + 1 <= natural(n) = _;
+        mutable total = wrapping_sum(a = total, b = i).sum;
+        mutable i = i + 1;
+        summing()
+    }
+};
+
+// A symbol: what calls it from outside proves nothing.
+public outside = function (i: u64, n: u64, fits: i < n = _) -> u64 {
+    n - i
+};
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
+    inputs: Array(u64, 4) = [1000, 3, 10, 2];
+    width: Width = (size = 256, k = 8);
+    match bucket(key = inputs[0], width) == 232 {
+        .Yes { puts(text = "bucket"); } //~ PRINTS bucket
+        .No { puts(text = "wrong bucket"); }
+    };
+    match below(i = inputs[1], n = 10) == 7 {
+        .Yes { puts(text = "below"); } //~ PRINTS below
+        .No { puts(text = "wrong below"); }
+    };
+    match sum_below(n = inputs[2]) == 45 {
+        .Yes { puts(text = "summed"); } //~ PRINTS summed
+        .No { puts(text = "wrong summed"); }
+    };
+    match outside(i = 1, n = inputs[3]) == 1 {
+        .Yes { puts(text = "outside"); } //~ PRINTS outside
+        .No { puts(text = "wrong outside"); }
+    };
+};

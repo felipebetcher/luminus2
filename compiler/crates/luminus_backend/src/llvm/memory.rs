@@ -77,6 +77,7 @@ pub(super) fn write(
         | Operation::StackCells { .. }
         | Operation::StackRestore { .. }
         | Operation::CopyBlock { .. }
+        | Operation::Assume { .. }
         | Operation::Constant { .. }
         | Operation::DataAddress(_)
         | Operation::Undefined(_)

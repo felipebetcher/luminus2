@@ -180,6 +180,31 @@ pub enum Node {
     /// A call of a join point or a label, the `Join` or `Label` that
     /// binds it, given one node for each binder.
     Jump { target: Id<Node>, arguments: List },
+    /// A statement: what a proof in scope says of values that run, which
+    /// the compilation may assume where it stands
+    /// (`language/compilation.md`, Values): of `values`, each a number
+    /// with no sign, read where the statement is.
+    Assume { fact: Fact, values: List },
+}
+
+/// What a proof says of the values of an `Assume`, each a number with no
+/// sign.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Fact {
+    /// The one value is at least this number.
+    AtLeast(Magnitude),
+    /// The one value is at most this number.
+    AtMost(Magnitude),
+    /// The one value is not this number.
+    Not(Magnitude),
+    /// The first value is at most the second.
+    NoMoreThan,
+    /// The first value is below the second.
+    Below,
+    /// The two values differ.
+    Differ,
+    /// The one value is a power of two.
+    PowerOfTwo,
 }
 
 /// A copy: its member, none for a function written in a body that a
@@ -523,7 +548,8 @@ impl Copies {
             }
             | Node::Jump {
                 arguments: list, ..
-            } => into.extend_from_slice(self.items(list)),
+            }
+            | Node::Assume { values: list, .. } => into.extend_from_slice(self.items(list)),
             Node::Repeated { item: one, .. }
             | Node::Field { value: one, .. }
             | Node::FieldAddress { address: one, .. }

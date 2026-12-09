@@ -189,6 +189,18 @@ pub trait EquationForRules<'s> {
     /// Whether a value is the number of a variable of a fixed integer
     /// type: `natural` or `integer` of it.
     fn reads_number_of(&mut self, value: Value, variable: Value) -> Result<bool, Wrong>;
+    /// What a value that is `natural` of a value with no sign reads: that
+    /// value and the bits of its width, where the width is written.
+    fn natural_read(&mut self, value: Value) -> Result<Option<(Value, Option<u32>)>, Wrong>;
+}
+
+/// What a number of an integer of a fixed type reads (`number_read`).
+struct NumberRead {
+    number: NumberOf,
+    /// The integer whose number it is.
+    of: Value,
+    /// The width the call is given, as it stands.
+    width: Option<Value>,
 }
 
 impl<'s> EquationForRules<'s> for Converting<'_, 's> {
@@ -209,13 +221,47 @@ impl<'s> EquationForRules<'s> for Converting<'_, 's> {
     }
 
     fn reads_number_of(&mut self, value: Value, variable: Value) -> Result<bool, Wrong> {
+        let Some(read) = self.number_read(value)? else {
+            return Ok(false);
+        };
+        Ok(self.machine.force(self.writer, read.of)? == variable)
+    }
+
+    fn natural_read(&mut self, value: Value) -> Result<Option<(Value, Option<u32>)>, Wrong> {
+        let Some(NumberRead {
+            number: NumberOf::Natural { .. },
+            of,
+            width,
+        }) = self.number_read(value)?
+        else {
+            return Ok(None);
+        };
+        let of = self.machine.force(self.writer, of)?;
+        let Some(width) = width else {
+            return Ok(Some((of, None)));
+        };
+        let width = self.weak_head(width)?;
+        let bits = self
+            .machine
+            .constructor_of(self.writer, width)?
+            .and_then(|node| crate::enumerations::Width::of_number(node.number()))
+            .map(crate::enumerations::Width::bits);
+        Ok(Some((of, bits)))
+    }
+}
+
+impl Converting<'_, '_> {
+    /// A value read as `natural` or `integer` of an integer of a fixed
+    /// type: a call of the member of that role, its last argument the
+    /// integer and the one before it the width. O(1) past forcing it.
+    fn number_read(&mut self, value: Value) -> Result<Option<NumberRead>, Wrong> {
         let Some(neutral) = self
             .machine
             .force(self.writer, value)?
             .as_it_stands()
             .neutral()
         else {
-            return Ok(false);
+            return Ok(None);
         };
         let node = self.machine.region()[neutral];
         let (None, Some(arguments), Some(rigid)) = (
@@ -223,25 +269,27 @@ impl<'s> EquationForRules<'s> for Converting<'_, 's> {
             node.elimination().and_then(Elimination::arguments),
             node.head().member(),
         ) else {
-            return Ok(false);
+            return Ok(None);
         };
         let global = self.machine.region()[rigid].global();
-        if !matches!(
-            self.known_name(global),
-            Some(Known::NumberOf {
-                number: NumberOf::Natural { .. } | NumberOf::Integer { .. },
-                ..
-            })
-        ) || arguments.count() == 0
-        {
-            return Ok(false);
-        }
-        let read = self
-            .machine
-            .region()
-            .argument(arguments, arguments.count() - 1)
-            .ok_or(Wrong::malformed())?;
-        Ok(self.machine.force(self.writer, read)? == variable)
+        let Some(Known::NumberOf {
+            number: number @ (NumberOf::Natural { .. } | NumberOf::Integer { .. }),
+            ..
+        }) = self.known_name(global)
+        else {
+            return Ok(None);
+        };
+        let count = arguments.count();
+        let Some(of) = count
+            .checked_sub(1)
+            .and_then(|last| self.machine.region().argument(arguments, last))
+        else {
+            return Ok(None);
+        };
+        let width = count
+            .checked_sub(2)
+            .and_then(|at| self.machine.region().argument(arguments, at));
+        Ok(Some(NumberRead { number, of, width }))
     }
 }
 

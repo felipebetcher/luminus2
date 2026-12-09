@@ -4,7 +4,9 @@
 //! module (`root_of_build`), each in its order, and keeps one work list
 //! and one set of the copies declared: each copy is walked once, by
 //! whichever root demands it first, and every other root reads the id
-//! declared then. Each copy it walks it writes (`writing.rs`).
+//! declared then. Every root's copy is declared, and every symbol known,
+//! before any is walked, so that a copy that is a symbol is walked as one
+//! (`facts.rs`). Each copy it walks it writes (`writing.rs`).
 //!
 //! rustc does the same in one pass over the crate, after its checks: the
 //! roots are gathered by walking every item of the crate and keeping
@@ -95,6 +97,10 @@ impl<'s> Check<'s> {
         let mut writing = Writing::default();
         let mut stopped = Vec::new();
         let mut crossed = Vec::new();
+        // Every root is declared, and every symbol known, before a copy
+        // is walked: nothing is assumed at the entry of a symbol
+        // (`facts.rs`), and a copy a root reaches may be another's symbol.
+        let mut rooted = Vec::with_capacity(roots.len());
         for (index, root) in roots.iter().enumerate() {
             let target = self.import(root.block, root.member);
             let at = self.machine.root();
@@ -107,7 +113,6 @@ impl<'s> Check<'s> {
                 continue;
             };
             let mut work = Work::new();
-            let mut met = Vec::new();
             let mention = copy.mention;
             let id = self.copy_written(&mut writing, copy, &mut work)?;
             // A `public` definition is a symbol at its C prototype, read
@@ -127,6 +132,10 @@ impl<'s> Check<'s> {
                     });
                 }
             }
+            rooted.push((index, work));
+        }
+        for (index, mut work) in rooted {
+            let mut met = Vec::new();
             if let Some((fails, copy)) =
                 self.drained((layout, &mut writing), &mut work, &mut met)?
             {

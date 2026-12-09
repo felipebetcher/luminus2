@@ -29,7 +29,7 @@
 //! Space: a stack of the work waiting, and the text.
 
 use luminus_copies::{
-    Callee, Copies, Implementation, Layout, Layouts, List, Machine, Node, Owner, Prototype,
+    Callee, Copies, Fact, Implementation, Layout, Layouts, List, Machine, Node, Owner, Prototype,
 };
 use luminus_structures::Id;
 
@@ -438,6 +438,21 @@ fn node(copies: &Copies, name: &dyn Fn(&Owner) -> String, at: Id<Node>, out: &mu
             Node::Jump { target, arguments } => {
                 out.push_str(&format!("jump #{}", target.index()));
                 items(arguments, ("(", ")"), &mut work);
+            }
+            Node::Assume { fact, values } => {
+                let number =
+                    |magnitude| luminus_structures::natural::to_decimal(copies.words(magnitude));
+                let fact = match fact {
+                    Fact::AtLeast(least) => format!("at least {}", number(least)),
+                    Fact::AtMost(most) => format!("at most {}", number(most)),
+                    Fact::Not(not) => format!("not {}", number(not)),
+                    Fact::NoMoreThan => "no more than".to_owned(),
+                    Fact::Below => "below".to_owned(),
+                    Fact::Differ => "differ".to_owned(),
+                    Fact::PowerOfTwo => "power of two".to_owned(),
+                };
+                out.push_str(&format!("assume {fact} "));
+                items(values, ("(", ")"), &mut work);
             }
         }
     }

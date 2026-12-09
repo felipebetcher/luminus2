@@ -60,6 +60,12 @@ impl Facts {
         }
     }
 
+    /// The line that tells LLVM a condition holds where it stands, of a
+    /// proof in scope; none where the facts are not written.
+    pub(super) fn assumption(self, condition: &str) -> Option<String> {
+        (self == Self::Written).then(|| format!("  call void @llvm.assume(i1 {condition})"))
+    }
+
     /// The text of a fact, each name with a space before it; none where
     /// the facts are not written.
     pub(super) fn text(self, fact: Fact) -> String {

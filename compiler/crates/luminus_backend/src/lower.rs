@@ -57,6 +57,7 @@ mod body;
 mod built;
 mod calls;
 mod constructions;
+mod facts;
 mod held;
 mod image;
 mod laid;
@@ -526,7 +527,10 @@ fn parts(copies: &Copies, node: Node, nodes: &mut Vec<Id<Node>>) {
             nodes.push(function);
         }
         Node::Function { body, .. } => nodes.push(body),
-        Node::Jump { arguments, .. } => list(arguments),
+        Node::Jump { arguments, .. }
+        | Node::Assume {
+            values: arguments, ..
+        } => list(arguments),
         Node::Label { entry, .. } => nodes.push(entry),
         Node::Repeated { item: value, .. }
         | Node::Field { value, .. }

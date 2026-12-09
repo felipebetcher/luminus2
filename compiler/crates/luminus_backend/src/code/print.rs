@@ -566,6 +566,7 @@ fn write_operation(
             write!(out, "stack cells v{} align {align}", bytes.index())
         }
         Operation::StackRestore { saved } => write!(out, "stack restore v{}", saved.index()),
+        Operation::Assume { condition } => write!(out, "assume v{}", condition.index()),
         Operation::CopyBlock {
             to,
             from,

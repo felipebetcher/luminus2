@@ -10,7 +10,9 @@
 //! a field, a function written in a body, the primitives of memory, a
 //! call of a copy, of a declared function or of a function value with one
 //! node for each binder, a value of a constructor, and a call of a
-//! tracked function as what runs in its arguments. A callee that is a
+//! tracked function as what runs in its arguments; and at the entry of
+//! a copy or a function, what the proofs among its binders say
+//! (`facts.rs`). A callee that is a
 //! path, a name and the fields taken of it, runs nothing, and is walked
 //! only where the call reads its value. A function written in
 //! a body that a value the checker computed carries is a copy of its own
@@ -23,6 +25,7 @@
 //! the computed parts cost. Space: one entry of the stack for each part
 //! waiting.
 
+use super::facts::{assumed_of_each, entered};
 use super::fields::{arguments_of, field_types, type_through};
 use super::primitives::copy_primitive;
 use super::writing::{Placed, Waiting, Work, Writing};
@@ -98,8 +101,10 @@ impl<'s> Check<'s> {
         if let Some(writing) = writing.as_deref_mut() {
             writing.begin_copy(false);
         }
-        // Where each binder is in the copy's frame, for a build.
+        // Where each binder is in the copy's frame, for a build, and the
+        // type of each erased, which may be a proof.
         let mut placed = Vec::with_capacity(copy.values.len());
+        let mut proofs = Vec::new();
         for value in &copy.values {
             let binder = self.converting().next_binder(&telescope)?;
             let type_ = self.converting().parameter(&telescope)?;
@@ -126,13 +131,18 @@ impl<'s> Check<'s> {
                                 erased.push(local);
                             }
                             placed.push(Placed::Erased);
+                            proofs.push(type_);
                         }
                         Held::Linear | Held::Free => {
                             if let Some(fails) = self.laid_out(layout, type_)? {
                                 return Ok(Some(fails));
                             }
                             placed.push(match writing.as_deref_mut() {
-                                Some(writing) => Placed::Slot(writing.slot(type_)),
+                                Some(writing) => {
+                                    let slot = Placed::Slot(writing.slot(type_));
+                                    writing.binder_is(local, slot);
+                                    slot
+                                }
                                 None => Placed::Erased,
                             });
                         }
@@ -155,13 +165,22 @@ impl<'s> Check<'s> {
         };
         let environment = luminus_rules_conversion::layer::Converting::inside(&telescope);
         let mut body = None;
+        let mut fills = None;
         if let Some(writing) = writing.as_deref_mut() {
             if let Some(frame) = environment.frame() {
                 for (position, placed) in placed.into_iter().enumerate() {
                     writing.place(frame, position as u32, placed);
                 }
             }
-            body = Some(writing.copies.reserve());
+            // What calls a symbol from outside proves nothing.
+            let symbol = written.is_some_and(|written| writing.is_symbol(written));
+            let entry = match symbol {
+                true => Vec::new(),
+                false => assumed_of_each(&mut self.typing(), writing, &proofs)?,
+            };
+            let (whole, inside) = entered(writing, entry);
+            body = Some(whole);
+            fills = Some(inside);
         }
         let parameters = writing.as_deref().map_or(0, Writing::slots);
         let parts = vec![Part {
@@ -171,7 +190,7 @@ impl<'s> Check<'s> {
                 type_: Some(result),
                 held,
             },
-            fills: body,
+            fills,
         }];
         if let Some(fails) = self.walk_parts(
             (layout, writing.as_deref_mut()),
@@ -307,7 +326,18 @@ impl<'s> Check<'s> {
             },
             None => None,
         };
+        // A function that is no join point's is code of its own, which
+        // reads its own slots alone, until its body is walked.
+        if let Some(writing) = writing.as_deref_mut()
+            && !fills.is_some_and(|node| writing.in_frame(node))
+        {
+            writing.enter_code(parts.len());
+        }
         let mut placed = Vec::new();
+        // The variable each binder is, where it is one in the type the
+        // function stands at too, and the type of each such erased.
+        let mut locals = Vec::new();
+        let mut proofs = Vec::new();
         while telescope.given() < telescope.count() {
             let mark = self.converting().next_binder(&telescope)?.mark;
             let type_ = self.converting().parameter(&telescope)?;
@@ -327,6 +357,10 @@ impl<'s> Check<'s> {
                     let local = self.state_mut().values().local(type_);
                     self.converting().give(&mut telescope, local)?;
                     self.converting().give(stated, local)?;
+                    locals.push(local);
+                    if matches!(held, Held::Ghost | Held::Tracked) {
+                        proofs.push(type_);
+                    }
                 }
                 _ => {
                     signature = None;
@@ -361,16 +395,28 @@ impl<'s> Check<'s> {
         };
         let environment = luminus_rules_conversion::layer::Converting::inside(&telescope);
         let mut written = None;
+        let mut filled = None;
         if let Some(writing) = writing {
             let mut nodes = Vec::with_capacity(placed.len());
-            for (position, placed) in placed.into_iter().enumerate() {
+            for (position, &placed) in placed.iter().enumerate() {
                 if let Some(frame) = environment.frame() {
                     writing.place(frame, position as u32, placed);
                 }
                 nodes.push(writing.binder_node(placed));
             }
             let parameters = writing.copies.list(&nodes);
-            let body = writing.copies.reserve();
+            // A binder that is no variable of the type the function stands
+            // at names nothing a fact may name.
+            let proofs = match locals.len() == placed.len() {
+                true => {
+                    for (&local, &placed) in locals.iter().zip(&placed) {
+                        writing.binder_is(local, placed);
+                    }
+                    assumed_of_each(&mut self.typing(), writing, &proofs)?
+                }
+                false => Vec::new(),
+            };
+            let (body, inside) = entered(writing, proofs);
             if let Some(node) = fills {
                 // Every function used as a value follows the C convention
                 // of the target (`language/compilation.md`, Values).
@@ -388,12 +434,13 @@ impl<'s> Check<'s> {
                 );
             }
             written = Some((parameters, body));
+            filled = Some(inside);
         }
         parts.push(Part {
             term: body,
             environment,
             stands,
-            fills: written.map(|(_, body)| body),
+            fills: filled,
         });
         Ok((None, written, result))
     }

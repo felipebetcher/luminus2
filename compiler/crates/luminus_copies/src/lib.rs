@@ -16,7 +16,7 @@ mod prototype;
 
 pub use c_type::CType;
 pub use copies::{
-    Callee, Copies, Copy, Data, Declared, List, Magnitude, Node, Owner, RootSymbol, Slot,
+    Callee, Copies, Copy, Data, Declared, Fact, List, Magnitude, Node, Owner, RootSymbol, Slot,
     TypeArgument, ValueParameter,
 };
 pub use implementation::{Implementation, Row};

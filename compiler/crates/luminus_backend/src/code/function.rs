@@ -572,6 +572,9 @@ pub(crate) enum Operation {
         bytes: u64,
         align: u32,
     },
+    /// `condition` holds wherever this instruction runs: what a proof in
+    /// scope says (`language/compilation.md`, Values), `llvm.assume`.
+    Assume { condition: Id<Value> },
 }
 
 /// What a copy of an instruction into another body gives each value and
@@ -600,6 +603,9 @@ impl Operation {
             },
             Self::StackRestore { saved } => Self::StackRestore {
                 saved: into.value(saved),
+            },
+            Self::Assume { condition } => Self::Assume {
+                condition: into.value(condition),
             },
             Self::CopyBlock {
                 to,

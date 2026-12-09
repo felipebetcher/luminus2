@@ -628,6 +628,7 @@ impl Writer<'_> {
                     | Operation::StackSave
                     | Operation::StackCells { .. }
                     | Operation::StackRestore { .. }
+                    | Operation::Assume { .. }
                     | Operation::CopyBlock { .. } => None,
                 };
             }
@@ -907,6 +908,13 @@ impl Writer<'_> {
                     "  call void @llvm.stackrestore.p0(ptr {})",
                     self.operand(saved)
                 );
+            }
+            Operation::Assume { condition } => {
+                if let Some(line) = self.facts.assumption(&self.operand(condition)) {
+                    self.intrinsics
+                        .insert("declare void @llvm.assume(i1)".to_owned());
+                    let _ = writeln!(self.out, "{line}");
+                }
             }
             Operation::CopyBlock {
                 to,
