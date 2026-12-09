@@ -431,8 +431,7 @@ pub fn quote_within<'s>(
 /// mentions has a value, and is written where it is mentioned as that
 /// value, so that whoever reads the term reads the local as at its site
 /// (`language/proofs.md`, The `decided` term). A call judged where its
-/// locals stand that names no binder the term opens is written as the
-/// binder `lifted` gives it, or, where it has none yet, as it is and met
+/// locals stand is written as the binder `lifted` gives it, or, where it has none yet, as it is and met
 /// there, and the writer gives it one before it writes the value again.
 /// O(the value, and the values of the locals with a value at each
 /// mention).
@@ -923,9 +922,12 @@ impl Quote {
 
     /// The binder a call judged where its locals stand is written as in
     /// a term closed over its locals (`LiftedProofs`): none where the term
-    /// lifts nothing, where the value is no such call, or where it names a
-    /// binder the term opens, which the site has not. A call met with no
-    /// binder yet is noted, once by its shape, and written as it is.
+    /// lifts nothing or where the value is no such call. A call met with
+    /// no binder yet is noted, once by its shape, and written as it is.
+    /// None names a binder the term opens: a goal the checker decides is
+    /// a proposition, so each binder it opens is held `ghost`, and a look
+    /// over a binder held `ghost` is refused (`language/tokens.md`, A
+    /// look: LUS4021).
     fn lifted_call<'s>(
         &mut self,
         check: &mut Typing<'_, 's>,
@@ -952,13 +954,10 @@ impl Quote {
             Some(SiteJudgment::Look) if self.running > 0 => return Ok(None),
             Some(SiteJudgment::InHand | SiteJudgment::Look) => {}
         }
-        let opened: Vec<Local> = self.bound[self.naming..]
-            .iter()
-            .map(|&(local, _)| local)
-            .collect();
-        if check.converting().names_any_through(value, &opened, &[])? {
-            return Ok(None);
-        }
+        // Numbered by what it computes to, as a goal is
+        // (`goal_shape_number`): a suspension left as it stands is a shape
+        // of its own, and the call met again, read anew, would be another.
+        check.machine.forced_to_shape(check.writer, value)?;
         let number = check
             .machine
             .shape_number(check.writer, &mut lifted.shapes, value)?;

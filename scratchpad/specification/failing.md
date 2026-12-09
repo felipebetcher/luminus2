@@ -32,9 +32,7 @@ would touch, a guess from the reading, not a fix tried.
 | E2 | `an_address_moved_back...` decides again a goal a hole proved before | 7.09G as written | read: four of five holes of the law decided twice; the first repetition, a call that computes nothing read again, is removed | the driver and `SearchKept` | designed in the entry | a cache, as E1 |
 | E3 | A part asked of several pieces, compared by `q <= p` | `arc.lus` 39.2G | read: a goal that fails runs its whole tree of cases; the certificate of the other side, at hand, may not end it | none: the tree is the one the text asks | read and left; each comparison is asked four times at its node, not read | neither |
 | E5 | A search that nests a hypothesis a level reads them all at each | LUS9002 at 453.6G instructions, 1,690 a step | measured: a new `Held` per question reads every hypothesis in scope | `decided.rs`, `held_reading.rs` | designed in the entry, not built | neither |
-| F1 | U11: moves taken up that wait again inside their place | no program | read | unknown | needs a design | neither |
 | F2 | X: writers that announced the subject after the part | no program, before the fix or after | read | done | fixed at each writer | neither |
-| F3 | D: a call judged at its site that names a binder the goal opens | no program | read | unknown | needs a design | neither |
 | F5 | `merged` reads `natural_sum` as offered | no program | read | small | a run without the role grows unbounded first | neither |
 | G1 | The marks of an attempt still written by hand | no program fails | read and measured: the two copies restore nothing in the quick run | `luminus_structures`, `kept.rs`, the walks, `ends.rs` | designed in the entry: stacks of work as brackets, `ConversionKept` by `parts!`, `Judged` a closure | neither |
 | G2 | The layers of the rules after the ports | no program fails | read | unknown | needs a design | neither |
@@ -657,30 +655,6 @@ the answers given again: the log of reads holds nothing.
 
 Each was tried once and no program reaches it.
 
-- F1. Moves taken up that wait again inside their place for another
-  cause than a default leave the entry that stood for their value
-  unsolved: the owed comparison of the entry with the raised value waits
-  on the entry alone (`unify.rs`, `owed_compared`). The defaults alone
-  are handled (`tokens/a_request_waits_for_each_default_it_reads.lus`).
-  Tried again after the cases of a hypothesis and the kept value of a
-  reserved name came in: a request that waits on `?n`, the hypothesis
-  `half_of(?n) <= p` as in `tokens/a_request_fixed_later.lus`, whose part
-  asked is `third_of(?m)`, `?m` the entry of a call `pick(m = _)` that a
-  later statement fixes. Its moves would be taken up on `?n` and wait
-  again on `?m`. With `?m` written it is accepted; with `?n` written
-  and `?m` left, it is refused all the same, LUS2001 at the request,
-  `part = third_of(0)` expected and `part = p` found: the request is
-  answered by the token as it stands where its statement ends, and the
-  comparison fails once `?m` is fixed. So the moves never wait inside
-  their place: a request whose part asked waits on an unknown is
-  answered at its statement's end, not left to wait. The code F1 needs
-  is unreachable while that holds; it is reached where a request whose
-  part asked holds an unknown waits for it as a request on a
-  hypothesis does. The text does not say which: "A request that waits"
-  names an unknown in a hypothesis the deciders read, and "Where the
-  search runs" says LUS2002 where nothing fixes the unknown, which a
-  later statement here does. The question is the text's.
-
 - F2. The writers of a field and of a call (`checked.rs`,
   `field_written`; `called.rs`, `call_written`) take the part as a
   function, which they run after they announce the subject, as the
@@ -695,22 +669,6 @@ Each was tried once and no program reaches it.
   tracked function, and `mutable p.a = 5` and `mutable n.inner.b = 7`
   there, which read the other fields along the path (`records.rs`,
   `read_along`). No program reaches the shape.
-- F3. A call judged at its site that names a binder the goal opens, as a
-  look whose content is the parameter of a function inside a value, is
-  written in the goal and judged there (`luminus_rules_writer`,
-  `writes.rs`, `closed_decided`). Lean lifts such a proof whole, closed
-  over the inner binder too. No program reaches it. A goal the checker
-  decides is a proposition, so every binder it opens is held `ghost` (a
-  `ghost function` takes no counted value, LUS2057), and a look over a
-  binder held `ghost` is refused (tokens.md, A look: LUS4021). Tried
-  after the cases of a hypothesis and the mark of a failed definition
-  came in: a look over a binder of a `ghost function` value is LUS4021;
-  a look over the binder of a `tracked function` value is accepted,
-  with its holes decided inside the function, where the binder is a
-  local of the site, the case written. The shape is reachable only
-  where a look may take a binder held `ghost`, or a decided hole stand
-  for a `tracked function`, and the text allows neither.
-
 - F5. `merged` (`addresses.rs`) takes `natural_sum` as offered: where the
   run plays none, two offsets stay two steps, where the law of two offsets
   needs the role. To say LUS1004 it needs a place, and it reads an
