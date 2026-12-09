@@ -1,0 +1,245 @@
+// fannkuch.lus
+// Fannkuch-redux of the Benchmarks Game at n = 10, one thread, as
+// fannkuch.c: every permutation of 10 items is flipped by its first item
+// until the first is 0, and the program reports the checksum and the most
+// flips. The checksum is a `u64` that wraps, which is C's `int64_t` read as
+// its bits.
+//
+// The three arrays are locals of the frame, of 16 cells, as in C. An item of
+// a permutation is a byte below 16, so each read and write at an item, or at
+// the item less an index below its half, is inside the array with no check.
+// Neither the flips of a permutation nor the run through the permutations
+// has a measure the checker reads, so both loops are `unbounded`.
+
+(Pointer, Access) = std.memory;
+(ThreadId) = std.invariant;
+(Obligations) = std.threads;
+(Effects, Exited, exit) = std.effects;
+report = bench.report;
+
+// What the turns of the first items left: a count to go on with, or none,
+// and every permutation was made.
+Rotated = free type { Ended, Left };
+
+// An item of a permutation: a byte below 16. The bound is erased.
+Item = (value: u8, small: natural(value) < 16);
+
+// The first `n` items of `from` into `to`.
+copy_items = function (
+    n: u64,
+    fits: natural(n) <= 16 = _,
+    to: Pointer(Array(Item, 16)),
+    cells: ghost Array(Item, 16) = _,
+    filled: Filled(cells) = _,
+    access: Access(to, cells) = _,
+    from: Pointer(Array(Item, 16)),
+    f: ghost Array(Item, 16) = _,
+    f_filled: Filled(f) = _,
+    f_read: Access(from, f) = _,
+) -> (cells: ghost Array(Item, 16), filled: Filled(cells), access: Access(to, cells), f_read = _) {
+    i: u64 = 0;
+    loop copying (
+        cells: ghost Array(Item, 16),
+        filled: Filled(cells),
+        access: Access(to, cells),
+    ) {
+        .Yes = i < n else { .No { (cells = cells) } };
+        mutable to[i] = from[i];
+        mutable i = i + 1;
+        copying()
+    }
+};
+
+// The first `k + 1` items of `perm` in reverse order.
+flip = function (
+    perm: Pointer(Array(Item, 16)),
+    cells: ghost Array(Item, 16) = _,
+    filled: Filled(cells) = _,
+    access: Access(perm, cells) = _,
+    k: u64,
+    small: natural(k) < 16 = _,
+) -> (cells: ghost Array(Item, 16), filled: Filled(cells), access: Access(perm, cells)) {
+    half = { k + 1 } / 2;
+    j: u64 = 0;
+    loop swapping (
+        cells: ghost Array(Item, 16),
+        filled: Filled(cells),
+        access: Access(perm, cells),
+    ) {
+        .Yes = j < half else { .No { (cells) } };
+        t = perm[j];
+        mutable perm[j] = perm[k - j];
+        mutable perm[k - j] = t;
+        mutable j = j + 1;
+        swapping()
+    }
+};
+
+// The first `r + 1` items of `perm` turned by one: the first goes last.
+rotate = function (
+    perm: Pointer(Array(Item, 16)),
+    cells: ghost Array(Item, 16) = _,
+    filled: Filled(cells) = _,
+    access: Access(perm, cells) = _,
+    r: u64,
+    small: natural(r) < 16 = _,
+) -> (cells: ghost Array(Item, 16), filled: Filled(cells), access: Access(perm, cells)) {
+    start = perm[0];
+    i: u64 = 0;
+    loop shifting (
+        cells: ghost Array(Item, 16),
+        filled: Filled(cells),
+        access: Access(perm, cells),
+    ) {
+        .Yes = i < r else {
+            .No {
+                mutable perm[r] = start;
+                (cells = _)
+            }
+        };
+        mutable perm[i] = perm[i + 1];
+        mutable i = i + 1;
+        shifting()
+    }
+};
+
+// The checksum and the most flips of the permutations of `n` items.
+fannkuch = function (
+    thread: ThreadId = _,
+    obligations: Obligations(thread, .Nil) = _,
+    n: u64,
+    some: 1 <= natural(n) = _,
+    fits: natural(n) <= 16 = _,
+) -> (checksum: u64, most: u64, obligations = _) {
+    perm: Array(Item, 16) = [(value = 0); 16];
+    perm1: Array(Item, 16) = [(value = 0); 16];
+    count: Array(u64, 16) = [0; 16];
+    p = perm.pointer;
+    q = perm1.pointer;
+    c = count.pointer;
+    i: u64 = 0;
+    made: (q_cells: ghost Array(Item, 16), q_filled: Filled(q_cells), q_access: Access(q, q_cells)) = loop first (
+        q_cells: ghost Array(Item, 16),
+        q_filled: Filled(q_cells),
+        q_access: Access(q, q_cells),
+    ) {
+        .Yes = i < n else { .No { (q_cells = q_cells) } };
+        (to = byte) = convert(sign = .Unsigned, width = .Bits8, x = i);
+        mutable q[i] = (value = byte);
+        mutable i = i + 1;
+        first()
+    };
+    (q_cells = start, q_filled = start_filled) = made;
+    r = n;
+    permutations: u64 = 0;
+    checksum: u64 = 0;
+    most: u64 = 0;
+    loop permuting (
+        low: 1 <= natural(r),
+        high: natural(r) <= natural(n),
+        p_cells: ghost Array(Item, 16),
+        p_filled: Filled(p_cells),
+        p_access: Access(p, p_cells),
+        q_cells: ghost Array(Item, 16),
+        q_filled: Filled(q_cells),
+        q_access: Access(q, q_cells),
+        c_cells: ghost Array(u64, 16),
+        c_filled: Filled(c_cells),
+        c_access: Access(c, c_cells),
+    ) unbounded {
+        // The counts of the rotations still to make, below `r`.
+        held: (
+            low: 1 <= natural(r),
+            high: natural(r) <= natural(n),
+            c_cells: ghost Array(u64, 16),
+            c_filled: Filled(c_cells),
+            c_access: Access(c, c_cells),
+        ) = loop counting (
+            low: 1 <= natural(r),
+            high: natural(r) <= natural(n),
+            c_cells: ghost Array(u64, 16),
+            c_filled: Filled(c_cells),
+            c_access: Access(c, c_cells),
+        ) {
+            .No = r == 1 else { .Yes { (c_cells = c_cells) } };
+            below = r - 1;
+            mutable c[below] = r;
+            mutable r = below;
+            counting()
+        };
+        (c_cells = counted, c_filled = counted_filled) = held;
+        (cells = copied, filled = copied_filled) = copy_items(n, to = p, from = q);
+        flips: u64 = 0;
+        flipped: (p_cells: ghost Array(Item, 16), p_filled: Filled(p_cells), p_access: Access(p, p_cells)) = loop flipping (
+            p_cells: ghost Array(Item, 16),
+            p_filled: Filled(p_cells),
+            p_access: Access(p, p_cells),
+        ) unbounded {
+            (value = top) = p[0];
+            .No = top == 0 else { .Yes { (p_cells = p_cells) } };
+            (to = k) = convert(sign = .Unsigned, width = .Bits64, x = top);
+            (cells = turned, filled = turned_filled) = flip(perm = p, k);
+            mutable flips = wrapping_sum(a = flips, b = 1).sum;
+            flipping(p_cells = turned, p_filled = turned_filled)
+        };
+        (p_cells = after_flips, p_filled = after_flips_filled) = flipped;
+        match most < flips {
+            .Yes { mutable most = flips; }
+            .No { }
+        };
+        match permutations % 2 == 0 {
+            .Yes { mutable checksum = wrapping_sum(a = checksum, b = flips).sum; }
+            .No { mutable checksum = wrapping_difference(a = checksum, b = flips).difference; }
+        };
+        // The next permutation: turn the first `r + 1` items until a count
+        // is left.
+        rotated: (
+            how: Rotated,
+            low: 1 <= natural(r),
+            high: natural(r) <= natural(n),
+            q_cells: ghost Array(Item, 16),
+            q_filled: Filled(q_cells),
+            q_access: Access(q, q_cells),
+            c_cells: ghost Array(u64, 16),
+            c_filled: Filled(c_cells),
+            c_access: Access(c, c_cells),
+        ) = loop rotating (
+            low: 1 <= natural(r),
+            high: natural(r) <= natural(n),
+            q_cells: ghost Array(Item, 16),
+            q_filled: Filled(q_cells),
+            q_access: Access(q, q_cells),
+            c_cells: ghost Array(u64, 16),
+            c_filled: Filled(c_cells),
+            c_access: Access(c, c_cells),
+        ) {
+            .Yes = r < n else { .No { (how = .Ended, q_cells = q_cells, c_cells = c_cells) } };
+            (cells = turned, filled = turned_filled) = rotate(perm = q, r);
+            left = wrapping_difference(a = c[r], b = 1).difference;
+            mutable c[r] = left;
+            .No = 0 < left else { .Yes { (how = .Left, q_cells = turned, c_cells = _) } };
+            mutable r = r + 1;
+            rotating(q_cells = turned, q_filled = turned_filled)
+        };
+        (how, q_cells = next_q, q_filled = next_q_filled, c_cells = next_c, c_filled = next_c_filled) = rotated;
+        .Left = how else { .Ended { permuting.break() } };
+        mutable permutations = wrapping_sum(a = permutations, b = 1).sum;
+        permuting(
+            p_cells = after_flips, p_filled = after_flips_filled,
+            q_cells = next_q, q_filled = next_q_filled,
+            c_cells = next_c, c_filled = next_c_filled,
+        )
+    };
+    (checksum, most)
+};
+
+main = function (effects: Effects(.Nil)) -> Exited {
+    inputs: Array(u64, 1) = [10];
+    n = inputs[0];
+    .Yes = 1 <= n else { .No { exit(status = 1) } };
+    .Yes = n <= 16 else { .No { exit(status = 1) } };
+    (checksum, most) = fannkuch(n);
+    report.print_hex(value = checksum);
+    report.print_hex(value = most);
+    exit(status = 0)
+};

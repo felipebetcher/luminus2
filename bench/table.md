@@ -21,6 +21,12 @@ about 10.5 million instructions of the loader, in both columns.
 | `buckets`: 65,536 keys counted by a power of two, 2,000 times | 1,061,875,186 | 1,061,697,301 | 1.00 |
 | `trees`: a tree of depth 16 made, walked and freed, 80 times | 3,887,722,296 | 3,923,963,166 | 0.99 |
 | `chain`: a million pushes and pops, 15 times | 5,135,082,060 | 5,119,849,280 | 1.00 |
+| `prefix`: running sums of 65,536 words into another block, 12,000 times | 4,731,809,359 | 4,732,107,038 | 1.00 |
+| `copy`: a block of 65,536 words set, then copied over, 20,000 times | 2,962,719,603 | 2,962,858,966 | 1.00 |
+| `jump`: pointer jumping over 65,536 nodes, 500 turns of two rounds | 570,345,684 | 570,296,463 | 1.00 |
+| `matmul`: the product of two matrices of 128 by 128 words, 600 times | 3,873,952,394 | 3,873,221,926 | 1.00 |
+| `scatter`: 65,536 words to their places by a table, 500 turns of two rounds | 504,073,952 | 504,168,033 | 1.00 |
+| `fannkuch`: the flips of every permutation of 10 items | 1,005,934,515 | 1,002,898,926 | 1.00 |
 
 What each row found:
 
@@ -60,5 +66,39 @@ What each row found:
   jumps to its arm. The pop counts down where C tests the pointer, as
   the program is written: one instruction a pop.
 
-Not measured yet: `prefix`, `copy`, `jump`, `matmul`, `scatter` and
-`fannkuch`, which write two blocks in one loop.
+The six below write two blocks in one loop. In both builds of each,
+LLVM inlines every function into `main`, where each block is the result
+of a `malloc`, which LLVM tells apart from any other: no loop of the
+six stands behind a test of overlap, in either build. So these rows
+measure no `noalias` (`scratchpad/backend/facts.md`, part 1): it would
+tell LLVM what the inlining already told it.
+
+- `prefix`: the running sum is a chain from one cell to the next, so
+  neither build vectorizes it, and the two loops are the same. The sum
+  is `add nuw` here, by the bound the loop carries.
+- `copy`: the copy is `memcpy` in both, and the set a loop of vector
+  stores in both.
+- `jump`: each generation of weights and of successors is a block of
+  its own, in both. As first written, two generations shared a block,
+  each in a half; the halves of the block of successors, whose items
+  hold a proof, cost the check their count (`failing.md`, E6). The C
+  over halves retires 799,649,560: LLVM cannot tell the halves apart,
+  where it tells four blocks apart. The reads at a successor are
+  gathers, so the round is scalar, unrolled by two, in both.
+- `matmul`: the inner loop is scalar, unrolled by four, in both: arm64
+  has no vector multiply of 64-bit words. The count of a block is read
+  from the inputs: written as a number, it costs the check its cells
+  (`failing.md`, E6).
+- `scatter`: the two halves of the block of words are slices, as in C.
+  The store at a place read from the table keeps the round scalar in
+  both.
+- `fannkuch`: 3,035,589 more here, under one instruction a permutation
+  of 3,628,800. The frame's arrays start as zeros here, two `memset`s,
+  where C leaves them; C copies a permutation by `memcpy`, and here
+  LLVM vectorizes the loop that copies it. The flips and the run
+  through the permutations are `unbounded`. As first written, the loop
+  that turns the items jumped to the next permutation from its branch;
+  the compiler faulted there (`failing.md`, B37), and the type declared
+  for the loop's value read the count as before the loop when the loop
+  left the outer one by `break` (B36). The loop now exits with how it
+  ended.

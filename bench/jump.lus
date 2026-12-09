@@ -1,0 +1,169 @@
+// jump.lus
+// Pointer jumping: 500 turns of two rounds over 65,536 nodes, each with a
+// successor and a weight, as jump.c. A round gives each node the weight of
+// its own and of its successor, and the successor of its successor, as list
+// ranking does. A round reads two arrays and writes two others, and the two
+// rounds of a turn swap them. Each generation is a block of its own: halves
+// of one block of successors cost the check their count (failing.md, E6).
+//
+// What the types say and C does not: a successor read from memory is a node,
+// so the reads at it are inside their blocks.
+
+memory = std.memory;
+(Pointer, Access) = std.memory;
+(Effects, Exited, exit, open_heap, close_heap) = std.effects;
+data = bench.data;
+report = bench.report;
+
+// A successor: a node, below `n`. The bound is erased, and a link is one word.
+Link = function (n: Natural) -> Type {
+    (to: u64, to_ok: to < n)
+};
+
+// `count` successors from `seed`, whole. The loop is the one of data.lus.
+links = function (
+    count: u64,
+    some: 0 < natural(count) = _,
+    values: Pointer(Array(Link(count), count)),
+    access: Access(values, [.Uninitialized; count]) = _,
+    seed: u64,
+) -> (cells: ghost Array(Link(count), count), filled: Filled(cells), access: Access(values, cells)) {
+    i: u64 = 0;
+    x = seed;
+    loop filling (
+        xs: ghost List(Link(count)) = .Nil,
+        xs_ok: i == length(xs),
+        i_ok: natural(i) <= natural(count),
+        cells: ghost Array(Link(count), count),
+        cells_ok: Equal(T = List(Content(Link(count))), cells, append(contents(xs), replicate(truncated_difference(count, i), .Uninitialized))),
+        access: Access(values, cells),
+    ) {
+        .Yes = i < count else {
+            .No {
+                spare = data.no_spare(contents(xs), k = truncated_difference(count, i), _);
+                filled: Filled(cells) = data.filled_of(xs, _, transitivity(cells_ok, spare), _);
+                (cells)
+            }
+        };
+        y = data.next(x);
+        (result = high) = shift_right(a = y, b = 33);
+        to = high % count;
+        below = data.rem_below(high, count, some);
+        value: Link(count) = (to);
+        mutable values[i] = value;
+        after = i + 1;
+        grown = length_of_append_is_sum_of_lengths(xs, .Prepend(value, .Nil));
+        added = data.snoc_at(xs, value, i, _, spare = truncated_difference(count, i), rest = truncated_difference(count, after), _);
+        mutable i = after;
+        mutable x = y;
+        filling(xs = with_last(xs, value))
+    }
+};
+
+// One round: from the weights and successors of `weight` and `next`, those of
+// `weight2` and `next2`.
+round = function (
+    count: u64,
+    weight: Pointer(Array(u64, count)),
+    w: ghost Array(u64, count),
+    w_filled: Filled(w),
+    w_read: Access(weight, w) = _,
+    next: Pointer(Array(Link(count), count)),
+    s: ghost Array(Link(count), count),
+    s_filled: Filled(s),
+    s_read: Access(next, s) = _,
+    weight2: Pointer(Array(u64, count)),
+    w2: ghost Array(u64, count) = _,
+    w2_filled: Filled(w2) = _,
+    w2_access: Access(weight2, w2) = _,
+    next2: Pointer(Array(Link(count), count)),
+    s2: ghost Array(Link(count), count) = _,
+    s2_filled: Filled(s2) = _,
+    s2_access: Access(next2, s2) = _,
+) -> (
+    w_read,
+    s_read,
+    w2: ghost Array(u64, count),
+    w2_filled: Filled(w2),
+    w2_access: Access(weight2, w2),
+    s2: ghost Array(Link(count), count),
+    s2_filled: Filled(s2),
+    s2_access: Access(next2, s2),
+) {
+    i: u64 = 0;
+    loop nodes (
+        w2: ghost Array(u64, count),
+        w2_filled: Filled(w2),
+        w2_access: Access(weight2, w2),
+        s2: ghost Array(Link(count), count),
+        s2_filled: Filled(s2),
+        s2_access: Access(next2, s2),
+    ) {
+        .Yes = i < count else { .No { (w2 = w2, s2 = s2) } };
+        (to = k) = next[i];
+        mutable weight2[i] = wrapping_sum(a = weight[i], b = weight[k]).sum;
+        mutable next2[i] = next[k];
+        mutable i = i + 1;
+        nodes()
+    }
+};
+
+main = function (effects: Effects(.Nil)) -> Exited {
+    open_heap();
+    inputs: Array(u64, 2) = [65536, 500];
+    count = inputs[0];
+    turns = inputs[1];
+    .Yes = 0 < count else { .No { exit(status = 1) } };
+    .Some(value = (at = weight)) = memory.allocate_array(T = u64, count).made else {
+        .None { exit(status = 1) }
+    };
+    .Some(value = (at = weight2)) = memory.allocate_array(T = u64, count).made else {
+        .None { exit(status = 1) }
+    };
+    .Some(value = (at = next)) = memory.allocate_array(T = Link(count), count).made else {
+        .None { exit(status = 1) }
+    };
+    .Some(value = (at = next2)) = memory.allocate_array(T = Link(count), count).made else {
+        .None { exit(status = 1) }
+    };
+    (cells = w1, filled = w1_filled) = data.random_u64(count, values = weight2, seed = 2);
+    (cells = w0, filled = w0_filled) = data.random_u64(count, values = weight, seed = 1);
+    (cells = s1, filled = s1_filled) = links(count, values = next2, seed = 4);
+    (cells = s0, filled = s0_filled) = links(count, values = next, seed = 3);
+    // A turn is two rounds: from the low halves to the high ones, and back.
+    r: u64 = 0;
+    total: u64 = 0;
+    loop turning (
+        w: ghost Array(u64, count),
+        w_filled: Filled(w),
+        w_access: Access(weight, w),
+        s: ghost Array(Link(count), count),
+        s_filled: Filled(s),
+        s_access: Access(next, s),
+        w2: ghost Array(u64, count),
+        w2_filled: Filled(w2),
+        w2_access: Access(weight2, w2),
+        s2: ghost Array(Link(count), count),
+        s2_filled: Filled(s2),
+        s2_access: Access(next2, s2),
+    ) {
+        .Yes = r < turns else { .No { } };
+        (w2 = high_w, w2_filled = high_w_filled, s2 = high_s, s2_filled = high_s_filled) =
+            round(count, weight, w, w_filled, next, s, s_filled, weight2, next2);
+        (w2 = low_w, w2_filled = low_w_filled, s2 = low_s, s2_filled = low_s_filled) =
+            round(count, weight = weight2, w = high_w, w_filled = high_w_filled, next = next2, s = high_s, s_filled = high_s_filled, weight2 = weight, next2 = next);
+        mutable total = wrapping_sum(a = total, b = weight[r % count]).sum;
+        mutable r = r + 1;
+        turning(
+            w = low_w, w_filled = low_w_filled, s = low_s, s_filled = low_s_filled,
+            w2 = high_w, w2_filled = high_w_filled, s2 = high_s, s2_filled = high_s_filled,
+        )
+    };
+    memory.deallocate_array(at = weight);
+    memory.deallocate_array(at = weight2);
+    memory.deallocate_array(at = next);
+    memory.deallocate_array(at = next2);
+    close_heap();
+    report.print_hex(value = total);
+    exit(status = 0)
+};

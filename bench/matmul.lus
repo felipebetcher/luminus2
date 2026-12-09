@@ -1,0 +1,124 @@
+// matmul.lus
+// Dense matrix product: 128 by 128 words, 600 times, as matmul.c. Each pass
+// writes one word of the left matrix, so no product is the one before.
+//
+// A matrix is one block of 128 rows of 128 words. Each index, `i * 128 + j`
+// with `i` and `j` below 128, is inside it by arithmetic, so no read has a
+// check. The count of a block is read from the inputs and is 16,384: a
+// count written as a number costs the check its cells (failing.md, E6).
+
+memory = std.memory;
+(Pointer, Access) = std.memory;
+(Effects, Exited, exit, open_heap, close_heap) = std.effects;
+data = bench.data;
+report = bench.report;
+
+// `out` is the product of `left` and `right`, wrapping.
+product = function (
+    count: u64,
+    square: natural(count) == 16384 = _,
+    out: Pointer(Array(u64, count)),
+    cells: ghost Array(u64, count) = _,
+    filled: Filled(cells) = _,
+    access: Access(out, cells) = _,
+    left: Pointer(Array(u64, count)),
+    l: ghost Array(u64, count),
+    l_filled: Filled(l),
+    l_read: Access(left, l) = _,
+    right: Pointer(Array(u64, count)),
+    r: ghost Array(u64, count),
+    r_filled: Filled(r),
+    r_read: Access(right, r) = _,
+) -> (cells: ghost Array(u64, count), filled: Filled(cells), access: Access(out, cells), l_read, r_read) {
+    z: u64 = 0;
+    zeroed: (cells: ghost Array(u64, count), filled: Filled(cells), access: Access(out, cells)) = loop zeros (
+        cells: ghost Array(u64, count),
+        filled: Filled(cells),
+        access: Access(out, cells),
+    ) {
+        .Yes = z < count else { .No { (cells) } };
+        mutable out[z] = 0;
+        mutable z = z + 1;
+        zeros()
+    };
+    (cells = start, filled = start_filled) = zeroed;
+    i: u64 = 0;
+    loop rows (
+        cells: ghost Array(u64, count),
+        filled: Filled(cells),
+        access: Access(out, cells),
+    ) {
+        .Yes = i < 128 else { .No { (cells) } };
+        k: u64 = 0;
+        summed: (cells: ghost Array(u64, count), filled: Filled(cells), access: Access(out, cells)) = loop terms (
+            cells: ghost Array(u64, count),
+            filled: Filled(cells),
+            access: Access(out, cells),
+        ) {
+            .Yes = k < 128 else { .No { (cells) } };
+            factor = left[i * 128 + k];
+            j: u64 = 0;
+            added: (cells: ghost Array(u64, count), filled: Filled(cells), access: Access(out, cells)) = loop columns (
+                cells: ghost Array(u64, count),
+                filled: Filled(cells),
+                access: Access(out, cells),
+            ) {
+                .Yes = j < 128 else { .No { (cells) } };
+                at = i * 128 + j;
+                term = wrapping_product(a = factor, b = right[k * 128 + j]).product;
+                mutable out[at] = wrapping_sum(a = out[at], b = term).sum;
+                mutable j = j + 1;
+                columns()
+            };
+            (cells = term_cells, filled = term_filled) = added;
+            mutable k = k + 1;
+            terms(cells = term_cells, filled = term_filled)
+        };
+        (cells = row, filled = row_filled) = summed;
+        mutable i = i + 1;
+        rows(cells = row, filled = row_filled)
+    }
+};
+
+main = function (effects: Effects(.Nil)) -> Exited {
+    open_heap();
+    inputs: Array(u64, 2) = [16384, 600];
+    count = inputs[0];
+    passes = inputs[1];
+    .Yes = count == 16384 else { .No { exit(status = 1) } };
+    .Some(value = (at = left)) = memory.allocate_array(T = u64, count).made else {
+        .None { exit(status = 1) }
+    };
+    .Some(value = (at = right)) = memory.allocate_array(T = u64, count).made else {
+        .None { exit(status = 1) }
+    };
+    .Some(value = (at = out)) = memory.allocate_array(T = u64, count).made else {
+        .None { exit(status = 1) }
+    };
+    (cells = l, filled = l_filled) = data.random_u64(count, values = left, seed = 1);
+    (cells = r, filled = r_filled) = data.random_u64(count, values = right, seed = 2);
+    (cells = o, filled = o_filled) = data.random_u64(count, values = out, seed = 3);
+    p: u64 = 0;
+    total: u64 = 0;
+    loop passing (
+        l: ghost Array(u64, count),
+        l_filled: Filled(l),
+        l_access: Access(left, l),
+        o: ghost Array(u64, count),
+        o_filled: Filled(o),
+        o_access: Access(out, o),
+    ) {
+        .Yes = p < passes else { .No { } };
+        (cells = made, filled = made_filled) = product(count, out, left, l, l_filled, right, r, r_filled);
+        mutable total = xor(a = total, b = out[p * 7919 % count]).result;
+        mutable left[p % count] = total;
+        mutable p = p + 1;
+        passing(o = made, o_filled = made_filled)
+    };
+    memory.deallocate_array(at = left);
+    memory.deallocate_array(at = right);
+    memory.deallocate_array(at = out);
+    close_heap();
+    report.print_hex(value = total);
+    exit(status = 0)
+};

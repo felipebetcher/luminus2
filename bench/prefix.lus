@@ -1,0 +1,86 @@
+// prefix.lus
+// Prefix sums: 12,000 passes over a block of 65,536 words of 32 bits, each of
+// which writes the running sums into a block of 64-bit words, then reads one
+// and changes one input, as prefix.c.
+//
+// What the types say and C does not: no sum wraps. Each input is below 2^32
+// by its type, and there are fewer than 2^32 of them, so the running sum is at
+// most i * (2^32 - 1): the loop carries that bound, and the `+` is `add nuw`.
+
+memory = std.memory;
+(Pointer, Access) = std.memory;
+(Effects, Exited, exit, open_heap, close_heap) = std.effects;
+data = bench.data;
+report = bench.report;
+
+// The running sums of `values` into `sums`.
+prefix = function (
+    count: u64,
+    small: count < power_of_two(32) = _,
+    values: Pointer(Array(u32, count)),
+    v: ghost Array(u32, count),
+    v_filled: Filled(v),
+    v_read: Access(values, v) = _,
+    sums: Pointer(Array(u64, count)),
+    cells: ghost Array(u64, count) = _,
+    filled: Filled(cells) = _,
+    access: Access(sums, cells) = _,
+) -> (v_read, cells: ghost Array(u64, count), filled: Filled(cells), access: Access(sums, cells)) {
+    i: u64 = 0;
+    total: u64 = 0;
+    loop summing (
+        total_ok: natural(total) <= natural(i) * 4294967295,
+        i_ok: natural(i) <= natural(count),
+        cells: ghost Array(u64, count),
+        filled: Filled(cells),
+        access: Access(sums, cells),
+    ) {
+        .Yes = i < count else { .No { (cells) } };
+        (to = value) = convert(sign = .Unsigned, width = .Bits64, x = values[i]);
+        sum = total + value;
+        mutable sums[i] = sum;
+        mutable i = i + 1;
+        mutable total = sum;
+        summing()
+    }
+};
+
+main = function (effects: Effects(.Nil)) -> Exited {
+    open_heap();
+    inputs: Array(u64, 2) = [65536, 12000];
+    count = inputs[0];
+    passes = inputs[1];
+    .Some(value = (at = values)) = memory.allocate_array(T = u32, count).made else {
+        .None { exit(status = 1) }
+    };
+    .Some(value = (at = sums)) = memory.allocate_array(T = u64, count).made else {
+        .None { exit(status = 1) }
+    };
+    (cells = v, filled = v_filled) = data.random_u32(count, values, seed = 1);
+    (cells = s, filled = s_filled) = data.random_u64(count, values = sums, seed = 2);
+    // Each pass changes one input, so no pass is the one before.
+    r: u64 = 0;
+    total: u64 = 0;
+    loop passing (
+        v: ghost Array(u32, count),
+        v_filled: Filled(v),
+        v_access: Access(values, v),
+        s: ghost Array(u64, count),
+        s_filled: Filled(s),
+        s_access: Access(sums, s),
+    ) {
+        .Yes = r < passes else { .No { } };
+        (cells = summed, filled = summed_filled) = prefix(count, values, v, v_filled, sums);
+        at = r * 7919 % count;
+        mutable total = xor(a = total, b = sums[at]).result;
+        (to = changed) = convert(sign = .Unsigned, width = .Bits32, x = r % 4294967296);
+        mutable values[at] = changed;
+        mutable r = r + 1;
+        passing(s = summed, s_filled = summed_filled)
+    };
+    memory.deallocate_array(at = values);
+    memory.deallocate_array(at = sums);
+    close_heap();
+    report.print_hex(value = total);
+    exit(status = 0)
+};

@@ -1,0 +1,93 @@
+// copy.lus
+// Copy and set: 20,000 passes over two blocks of 65,536 words, as copy.c.
+// Each pass sets the target to the number of the pass, reads one word, copies
+// the source over it and reads another.
+
+memory = std.memory;
+(Pointer, Access) = std.memory;
+(Effects, Exited, exit, open_heap, close_heap) = std.effects;
+data = bench.data;
+report = bench.report;
+
+// Every word of the block is `value`.
+set = function (
+    count: u64,
+    values: Pointer(Array(u64, count)),
+    cells: ghost Array(u64, count) = _,
+    filled: Filled(cells) = _,
+    access: Access(values, cells) = _,
+    value: u64,
+) -> (cells: ghost Array(u64, count), filled: Filled(cells), access: Access(values, cells)) {
+    i: u64 = 0;
+    loop setting (
+        cells: ghost Array(u64, count),
+        filled: Filled(cells),
+        access: Access(values, cells),
+    ) {
+        .Yes = i < count else { .No { (cells) } };
+        mutable values[i] = value;
+        mutable i = i + 1;
+        setting()
+    }
+};
+
+// Each word of `source` into the same cell of `target`.
+copy = function (
+    count: u64,
+    target: Pointer(Array(u64, count)),
+    cells: ghost Array(u64, count) = _,
+    filled: Filled(cells) = _,
+    access: Access(target, cells) = _,
+    source: Pointer(Array(u64, count)),
+    s: ghost Array(u64, count),
+    s_filled: Filled(s),
+    s_read: Access(source, s) = _,
+) -> (cells: ghost Array(u64, count), filled: Filled(cells), access: Access(target, cells), s_read) {
+    i: u64 = 0;
+    loop copying (
+        cells: ghost Array(u64, count),
+        filled: Filled(cells),
+        access: Access(target, cells),
+    ) {
+        .Yes = i < count else { .No { (cells) } };
+        mutable target[i] = source[i];
+        mutable i = i + 1;
+        copying()
+    }
+};
+
+main = function (effects: Effects(.Nil)) -> Exited {
+    open_heap();
+    inputs: Array(u64, 2) = [65536, 20000];
+    count = inputs[0];
+    passes = inputs[1];
+    .Some(value = (at = source)) = memory.allocate_array(T = u64, count).made else {
+        .None { exit(status = 1) }
+    };
+    .Some(value = (at = target)) = memory.allocate_array(T = u64, count).made else {
+        .None { exit(status = 1) }
+    };
+    (cells = s, filled = s_filled) = data.random_u64(count, values = source, seed = 1);
+    (cells = t, filled = t_filled) = data.random_u64(count, values = target, seed = 2);
+    r: u64 = 0;
+    total: u64 = 0;
+    loop passing (
+        t: ghost Array(u64, count),
+        t_filled: Filled(t),
+        t_access: Access(target, t),
+    ) {
+        .Yes = r < passes else { .No { } };
+        (cells = set_cells, filled = set_filled) = set(count, values = target, value = r);
+        a = target[r % count];
+        (cells = copied, filled = copied_filled) = copy(count, target, cells = set_cells, filled = set_filled, source, s, s_filled);
+        b = target[r * 7 % count];
+        mutable total = xor(a = xor(a = total, b = a).result, b).result;
+        mutable r = r + 1;
+        passing(t = copied, t_filled = copied_filled)
+    };
+    memory.deallocate_array(at = source);
+    memory.deallocate_array(at = target);
+    close_heap();
+    report.print_hex(value = total);
+    exit(status = 0)
+};

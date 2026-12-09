@@ -1,0 +1,131 @@
+// scatter.lus
+// A shuffle: 500 turns of two rounds over 65,536 words, as scatter.c. A round
+// writes each word, mixed with itself shifted, to the place a table gives,
+// and the two rounds of a turn go from one half of a block to the other and
+// back.
+//
+// What the types say and C does not: a place read from the table is inside
+// the half it writes.
+
+memory = std.memory;
+(Pointer, Access) = std.memory;
+(Effects, Exited, exit, open_heap, close_heap) = std.effects;
+data = bench.data;
+report = bench.report;
+
+// A place: an index below `n`. The bound is erased, and a place is one word.
+Place = function (n: Natural) -> Type {
+    (at: u64, at_ok: at < n)
+};
+
+// The place of each word: `i * 40503 % count`, which is a permutation where
+// `count` is a power of two, since 40,503 is odd.
+places = function (
+    count: u64,
+    some: 0 < natural(count) = _,
+    values: Pointer(Array(Place(count), count)),
+    access: Access(values, [.Uninitialized; count]) = _,
+) -> (cells: ghost Array(Place(count), count), filled: Filled(cells), access: Access(values, cells)) {
+    i: u64 = 0;
+    loop filling (
+        xs: ghost List(Place(count)) = .Nil,
+        xs_ok: i == length(xs),
+        i_ok: natural(i) <= natural(count),
+        cells: ghost Array(Place(count), count),
+        cells_ok: Equal(T = List(Content(Place(count))), cells, append(contents(xs), replicate(truncated_difference(count, i), .Uninitialized))),
+        access: Access(values, cells),
+    ) {
+        .Yes = i < count else {
+            .No {
+                spare = data.no_spare(contents(xs), k = truncated_difference(count, i), _);
+                filled: Filled(cells) = data.filled_of(xs, _, transitivity(cells_ok, spare), _);
+                (cells)
+            }
+        };
+        product = wrapping_product(a = i, b = 40503).product;
+        at = product % count;
+        below = data.rem_below(product, count, some);
+        value: Place(count) = (at);
+        mutable values[i] = value;
+        after = i + 1;
+        grown = length_of_append_is_sum_of_lengths(xs, .Prepend(value, .Nil));
+        added = data.snoc_at(xs, value, i, _, spare = truncated_difference(count, i), rest = truncated_difference(count, after), _);
+        mutable i = after;
+        filling(xs = with_last(xs, value))
+    }
+};
+
+// One round: each word of `from`, mixed, to its place in `to`.
+round = function (
+    count: u64,
+    from: Pointer(Array(u64, count)),
+    f: ghost Array(u64, count),
+    f_filled: Filled(f),
+    f_read: Access(from, f) = _,
+    table: Pointer(Array(Place(count), count)),
+    t: ghost Array(Place(count), count),
+    t_filled: Filled(t),
+    t_read: Access(table, t) = _,
+    to: Pointer(Array(u64, count)),
+    cells: ghost Array(u64, count) = _,
+    filled: Filled(cells) = _,
+    access: Access(to, cells) = _,
+) -> (f_read, t_read, cells: ghost Array(u64, count), filled: Filled(cells), access: Access(to, cells)) {
+    i: u64 = 0;
+    loop words (
+        cells: ghost Array(u64, count),
+        filled: Filled(cells),
+        access: Access(to, cells),
+    ) {
+        .Yes = i < count else { .No { (cells = cells) } };
+        x = from[i];
+        (at = place) = table[i];
+        mutable to[place] = xor(a = x, b = shift_right(a = x, b = 7).result).result;
+        mutable i = i + 1;
+        words()
+    }
+};
+
+main = function (effects: Effects(.Nil)) -> Exited {
+    open_heap();
+    inputs: Array(u64, 2) = [65536, 500];
+    count = inputs[0];
+    turns = inputs[1];
+    .Yes = 0 < count else { .No { exit(status = 1) } };
+    .Yes = count < 4294967296 else { .No { exit(status = 1) } };
+    size = 2 * count;
+    .Some(value = (at = words)) = memory.allocate_array(T = u64, count = size).made else {
+        .None { exit(status = 1) }
+    };
+    .Some(value = (at = table)) = memory.allocate_array(T = Place(count), count).made else {
+        .None { exit(status = 1) }
+    };
+    (piece = low) = memory.slice(at = words, from = 0, count);
+    (piece = high) = memory.slice(at = words, from = count, count);
+    (cells = h, filled = h_filled) = data.random_u64(count, values = high, seed = 2);
+    (cells = l, filled = l_filled) = data.random_u64(count, values = low, seed = 1);
+    (cells = t, filled = t_filled) = places(count, values = table);
+    // A turn is two rounds: from the low half to the high one, and back.
+    r: u64 = 0;
+    total: u64 = 0;
+    loop turning (
+        l: ghost Array(u64, count),
+        l_filled: Filled(l),
+        l_access: Access(low, l),
+        h: ghost Array(u64, count),
+        h_filled: Filled(h),
+        h_access: Access(high, h),
+    ) {
+        .Yes = r < turns else { .No { } };
+        (cells = up, filled = up_filled) = round(count, from = low, f = l, f_filled = l_filled, table, t, t_filled, to = high);
+        (cells = down, filled = down_filled) = round(count, from = high, f = up, f_filled = up_filled, table, t, t_filled, to = low);
+        mutable total = wrapping_sum(a = total, b = low[r % count]).sum;
+        mutable r = r + 1;
+        turning(l = down, l_filled = down_filled, h = up, h_filled = up_filled)
+    };
+    memory.deallocate_array(at = words);
+    memory.deallocate_array(at = table);
+    close_heap();
+    report.print_hex(value = total);
+    exit(status = 0)
+};
