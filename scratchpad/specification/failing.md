@@ -28,7 +28,7 @@ would touch, a guess from the reading, not a fix tried.
 | E2 | `an_address_moved_back...` decides again a goal a hole proved before | 7.09G as written | read: four of five holes of the law decided twice; the first repetition, a call that computes nothing read again, is removed | the driver and `SearchKept` | designed in the entry | a cache, as E1 |
 | E3 | A part asked of several pieces, compared by `q <= p` | `arc.lus` 39.2G | read: a goal that fails runs its whole tree of cases; the certificate of the other side, at hand, may not end it | none: the tree is the one the text asks | read and left; each comparison is asked four times at its node, not read | neither |
 | E5 | A search that nests a hypothesis a level | LUS9002 at 225.6G instructions, 840 a step | measured: the levels share one reading of their hypotheses; what is left is flat | none: the depth the steps reach is the program's | built | neither |
-| E6 | Two halves of a block whose count computes to a number, cut by `slice` | LUS9002 at 65,536 nodes in `bench/jump.lus` written with halves: 566G, 5.5 GB | probed: `product(k, x)` of the closed count by an operand that waits is unfolded by its definition, `k` levels; the products, sums and orders unfolded grow about 12,000 a node | `luminus_values`, `numbers.rs` and the machine; the reading of a product by the arithmetic | needs a design: a product of a closed number by a value that waits read by its head, never unfolded | `bench/jump.lus`, written in four blocks around it |
+| E6 | Two halves of a block, each holding `take` and `drop` of a repeat | `bench/jump.lus` written with halves checks in 111.0G at 1,024 nodes and 265.8G, 1.1 GB at 65,536 | probed: `replicate` unfolded by its definition one copy at a time, in casts whose types hold the cells of a half: 7.35M openings at 65,536 against 127K at 1,024 | the cells of a range of an array: `take`, `drop` and `replicate` of the prelude, conversion of a repeat with a list | needs a design: the cells of a half of a repeat read by their count | `bench/jump.lus`, written in four blocks around it |
 | F2 | X: writers that announced the subject after the part | no program, before the fix or after | read | done | fixed at each writer | neither |
 | F5 | `merged` reads `natural_sum` as offered | no program | read | small | a run without the role grows unbounded first | neither |
 | F7 | A meeting decided before its ends, all of which turn out refuted, gives no `Empty` | no program | by report | `decided_early.rs`, `decision.rs` | not read | neither |
@@ -474,41 +474,35 @@ each level holds about 105 KB either way (`one_constructor_built`,
 **The constant.** The rest is flat: the machine's loop, the lookups of
 kept answers, and allocation.
 
-### E6. Two halves of a block whose count computes to a number
+### E6. Two halves of a block, each holding `take` and `drop` of a repeat
 
-At `dc30564d0` and the change that compares two literals by their values
-as written. A block allocated and freed at a count written as a number
-no longer costs its count: 25.2G at 4 cells and at 2^32, within 100,000
-steps (`luminus_cli/tests/depth.rs`). `bench/matmul.lus` is written with
-its count a number. What is left is a block cut in two by `slice`, as
-`bench/jump.lus` was first written: one block of `2 * count` weights and
-one of `2 * count` successors, each cut at `count`, the count read from
-`inputs[0]`, which the check computes. Checked over the library:
+A block cut in two by `slice`, as `bench/jump.lus` was first written: one
+block of `2 * count` weights and one of `2 * count` successors, each cut
+at `count`, the count read from `inputs[0]`, which the check computes.
+Its arithmetic no longer costs the count: a product by the closed count
+of the size of a `Link(count)`, which only a rule computes, waits whole
+on the size (`luminus_values`, `numbers.rs`, `waits_past_a_unit`), and
+the sums, products and orders the check opens are the same at 1,024
+nodes and at 65,536. Checked over the library:
 
 | Nodes | Instructions | Resident |
 |---:|---:|---:|
-| 16 | 112.9G | 255 MB |
-| 256 | 172.0G | 551 MB |
-| 1,024 | 360.5G | 1.6 GB |
-| 65,536 | LUS9002 `steps` at 566.5G | 5.5 GB |
+| 16 | 108.7G | 250 MB |
+| 256 | 109.3G | 252 MB |
+| 1,024 | 111.0G | 252 MB |
+| 65,536 | 265.8G | 1.1 GB |
 
-In four blocks, as it is written, it is 104.8G. The cost is about 245M
-instructions and 1.4 MB a node. It is not the cells: decided equality
-interns 168,589 values at 16 nodes and at 256, and reads 16 lists as
-their constructors at each. It is the arithmetic of `Natural`, unfolded
-by its definitions: at 256 nodes against 16, a sum is unfolded 3.1M
-times against 0.2M, a product 2.3M against 0.15M, an order 1.6M
-against 0.09M. A product unfolded has a closed first operand, 256, 255,
-511, 512, and down, and a second not forced yet: `product(k, x)` with
-`x` open is `sum(x, product(k - 1, x))` by its definition, so a reading
-of it whole takes `k` levels. `numbers.rs` computes a product in one
-step only where the other operand is closed (a product of `k + x` by a
-closed `b`). Lean's kernel computes `Nat.mul` only on two literals
-(`type_checker.cpp`, `reduce_nat`), and its arithmetic reads `x * y` by
-its head as a linear combination and never unfolds it (`omega`,
-`Frontend.lean`, `HMul.hMul`). Probed, not read: which reading asks the
-product whole, and why its second operand stays open where the count is
-closed.
+In four blocks, as it is written, it is 104.8G. What still grows is the
+cells: `replicate` is opened 7.35M times at 65,536 nodes against 127K at
+1,024, and 1.84M of those open its definition, one copy at a time. Six
+weak heads of a `cast` each open about 65,536 of them. The types of the
+cast hold the cells of a half, which `slice` gives as `take` and `drop`
+of the cells of the block, `[.Uninitialized; 2 * count]` where nothing
+runs, the call `replicate(2 * count, .Uninitialized)`. `take`, `drop` and
+`replicate` compute by their definitions, a copy at a time; the prelude
+proves `take_of_replicate_is_shorter_replicate` and
+`drop_of_replicate_is_shorter_replicate` as lemmas, which conversion
+does not read. Probed, not read: which two types the cast compares.
 
 ```
 size = 2 * count;

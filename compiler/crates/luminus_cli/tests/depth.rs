@@ -34,6 +34,8 @@
 //!   as they do;
 //! - a block of the heap allocated and freed at a count written as a
 //!   number, at four cells and at 2^32, within the same steps;
+//! - the sizes of two arrays of a type of a count computed to a number,
+//!   compared, at four cells and at 2^16, within the same steps;
 //! - two definitions of one cycle, one under a larger budget that grows
 //!   the stack and one refused for the stack, the same in either order.
 //!
@@ -559,6 +561,37 @@ fn a_block_of_a_count_written_as_a_number_costs_what_four_cells_do() {
             ..Limits::default()
         };
         assert_eq!(diagnostics_within("block", &text, limits), 0, "{count}");
+    }
+}
+
+#[test]
+fn a_product_by_a_count_computed_to_a_number_costs_what_four_do() {
+    // The size of `Array(Link(count), count)` is `count` times the size of
+    // a `Link(count)`, whose layout only a rule computes, so evaluation
+    // leaves it waiting (`luminus_values`, `numbers.rs`,
+    // `waits_past_a_unit`). The call waits whole on it, and is computed in
+    // one step where a rule opens it. Opened by its definition, it was a
+    // sum of the size and of the product one fewer time, which each
+    // reading that opened the size took again, a unit of `count` at a
+    // time: past the steps here at 2^16.
+    for count in [4_u64, 1 << 16] {
+        let text = format!(
+            "memory = std.memory;\n\
+             (Effects, Exited, exit) = std.effects;\n\
+             Link = function (n: u64) -> Type {{ (to: u64, to_ok: to < n) }};\n\
+             main = function (effects: Effects(.Nil)) -> Exited {{\n\
+                 inputs: Array(u64, 2) = [{count}, 3];\n\
+                 count = inputs[0];\n\
+                 same: memory.size(Array(Link(count), 2 * count)) == memory.size(Array(Link(count), count)) + memory.size(Array(Link(count), count)) = .Reflexivity;\n\
+                 fits: memory.size(Array(Link(count), count)) <= memory.size(Array(Link(count), 2 * count)) = _;\n\
+                 exit(status = 0)\n\
+             }};\n"
+        );
+        let limits = Limits {
+            steps: 100_000,
+            ..Limits::default()
+        };
+        assert_eq!(diagnostics_within("sizes", &text, limits), 0, "{count}");
     }
 }
 

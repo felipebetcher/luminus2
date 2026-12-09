@@ -50,7 +50,10 @@
 //! zero or `d` is closed, and drops from `a` and from a countdown `j + y`
 //! the lesser of their closed parts. A value `k + x` is one node, so none
 //! of this costs `k`: where the definition went on, it would take `k`
-//! steps, one unit at a time.
+//! steps, one unit at a time. A product by a closed `c` of a value that
+//! only a rule opens waits whole on it, and is computed in one step where
+//! the rule opens it (`waits_past_a_unit`): its definition would take `c`
+//! a unit at a time, the rule opening the value again at each.
 //!
 //! The number of an integer of a fixed type, `natural(x)` and
 //! `integer(x)`, is declared with no body: on a literal it is the
@@ -803,8 +806,8 @@ impl<'s> State<'s> {
     /// `operate` gives nothing. The definition then waits on it too, as
     /// its equations hold of variables, so the call is opened by its
     /// definition and the other operands are not opened: `sum(x, y)`
-    /// with `x` waiting opens nothing of `y`, and a product by a closed
-    /// `c` of a value that waits costs a step, not `c`. O(1).
+    /// with `x` waiting opens nothing of `y`, and a product of a value
+    /// that waits by a closed `c` costs a step, not `c`. O(1).
     pub(crate) fn waits_on_taken_apart(
         &mut self,
         work: &TermBuilder<'s>,
@@ -820,6 +823,68 @@ impl<'s> State<'s> {
         };
         let layer = self.layer(work, value);
         layer.closed.is_empty() && layer.rest.is_some()
+    }
+
+    /// Whether the equations of a call that `operate` did not step, its
+    /// operands opened in `opened`, take apart a closed operand a unit at
+    /// a time, each unit a call on one fewer under an operation that
+    /// waits on another operand: then the call waits whole on that
+    /// operand. Opened by its definition, it would be the operation over
+    /// the call on one fewer, which waits on the same operand: every
+    /// reading that opened the operand would take the next unit, and the
+    /// closed one would cost its value in steps. Whole, it is computed in
+    /// one step wherever the operand opens (`luminus_rules_conversion`,
+    /// `operands.rs`), and is read as a number by its role
+    /// (`polynomials.rs`).
+    ///
+    /// Of the table above only the product has such an equation: `f(S a,
+    /// b) = sum(b, f(a, b))`. So `product(c, x)`, `c` closed and above
+    /// zero and `x` a value that waits with no closed part, waits whole
+    /// on `x`, and as a number it is `c` times the atom `x`
+    /// (`language/theory.md`, Arithmetic). Where `x` has a closed part
+    /// the sum steps; where the first is a closed part more than a value
+    /// that waits, the definition goes on to a sum the reader of numbers
+    /// reads further than the product whole. Every other equation takes
+    /// apart a unit and then waits, or steps: its definition goes on.
+    ///
+    /// The units are taken again only where a rule opens `x` and
+    /// evaluation does not: `x` a neutral whose head is no variable and
+    /// no unknown, as the size of a layout the rules compute. A variable
+    /// or an unknown, at its head or alone, no rule opens
+    /// (`luminus_rules_conversion`, `spine.rs`), and evaluation reads it
+    /// in each refinement: there the definition goes on.
+    /// O(the words of the operands).
+    pub(crate) fn waits_past_a_unit(
+        &mut self,
+        work: &TermBuilder<'s>,
+        call: &Call,
+        opened: Arguments,
+    ) -> bool {
+        if !matches!(
+            call.computed,
+            Computed::Operation(Operation::Product { .. })
+        ) {
+            return false;
+        }
+        let layer_at = |state: &mut Self, position: u32| {
+            let at = Self::operand_at(call, opened, position);
+            state
+                .region
+                .argument(at.run, at.slot)
+                .map(|value| state.layer(work, value))
+        };
+        let closed =
+            layer_at(self, 0).is_some_and(|layer| layer.rest.is_none() && layer.is_positive());
+        closed
+            && layer_at(self, 1).is_some_and(|layer| {
+                layer.closed.is_empty()
+                    && layer.rest.is_some_and(|rest| {
+                        rest.as_it_stands().neutral().is_some_and(|neutral| {
+                            let head = self.region[neutral].head;
+                            head.local().is_none() && head.unknown().is_none()
+                        })
+                    })
+            })
     }
 
     /// The same function called on other numbers.

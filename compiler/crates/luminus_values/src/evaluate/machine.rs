@@ -1077,6 +1077,12 @@ impl<'s> State<'s> {
                             self.region.keep_step(neutral, computed, since);
                             Control::Return(computed)
                         }
+                        // Where the equations would take a closed operand
+                        // a unit at a time, each unit waiting on another,
+                        // the call waits whole (`waits_past_a_unit`).
+                        None if self.waits_past_a_unit(work, &call, opened) => {
+                            Control::Kept(neutral)
+                        }
                         None => self.unfold(work, neutral, 0, false, self.region.since())?,
                     }
                 }
