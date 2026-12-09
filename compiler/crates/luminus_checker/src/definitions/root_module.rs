@@ -15,7 +15,8 @@
 //! the program, the module's and those of the modules below it
 //! (`luminus_names`, `Below::cells`), with the content it starts with,
 //! are binders of `main` with no name, after its `effects` (`entered`):
-//! nothing makes them, so none can be made twice. The rules decide which binders the type of `main` may have
+//! nothing makes them, so none can be made twice. A declaration of
+//! `main` ahead writes the type of `main`, which is given them too. The rules decide which binders the type of `main` may have
 //! (`Check::main_fits`); the checker proposes those the run plays. At
 //! each exit of the body, a path that leaves it, the checker asks the
 //! search for each token `main` may leave, the `Mask` at `.Top`, the
@@ -206,10 +207,13 @@ pub(crate) fn starts_here(
 }
 
 /// Whether a function of the source is the whole value of `main` of the
-/// root module of a build, as the statement in work writes it.
+/// root module of a build, as the statement in work writes it, or the
+/// type a declaration of `main` ahead writes: either is the type of
+/// `main`, and is given the same binders.
 fn is_main_function(check: &Walking<'_>, function: Node) -> bool {
     let main = check.checker.main_of_build();
     main.and_then(|main| main.value()) == Some(function)
+        || check.checker.main_declared_ahead() == Some(function)
 }
 
 /// What the body of `main` is entered under, after the binders its
