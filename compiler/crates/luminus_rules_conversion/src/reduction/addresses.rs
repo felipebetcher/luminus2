@@ -155,6 +155,7 @@ impl<'s> Converting<'_, 's> {
             | Known::Exited
             | Known::Result
             | Known::Replicate
+            | Known::ListFunction { .. }
             | Known::Whole
             | Known::SizeOf
             | Known::ArrayLength

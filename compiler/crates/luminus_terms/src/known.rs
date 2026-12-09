@@ -200,6 +200,18 @@ pub enum Known {
     /// which an array that repeats an item a count that is no closed
     /// number is (`language/values.md`, Lists and arrays).
     Replicate,
+    /// `take(T, count, items)`, `drop(T, count, items)` and
+    /// `length(T, items)`, definitions of a type, a `Natural` and a
+    /// `List(T)` to a `List(T)`, and of a type and a `List(T)` to a
+    /// `Natural`: the first `count` items of a list, the items after
+    /// them, and how many there are. Of a repeat of a closed count
+    /// (`Replicate`), at a closed count, the rules read each by the count
+    /// (`language/values.md`, Lists and arrays). `list` is the `List`
+    /// beside it.
+    ListFunction {
+        function: ListFunction,
+        list: Target,
+    },
     /// `whole(layout)`, a definition of a `Layout` to a `Bool`: whether
     /// the bytes of a value give all of it, which the rules compute where
     /// they trust the walk of `Plain` to prove its definition.
@@ -517,6 +529,10 @@ impl Known {
             Self::Result => Self::Result,
             Self::ArrayLength => Self::ArrayLength,
             Self::Replicate => Self::Replicate,
+            Self::ListFunction { function, list } => Self::ListFunction {
+                function,
+                list: target(list),
+            },
             Self::Whole => Self::Whole,
             Self::SizeOf => Self::SizeOf,
             Self::StaticCell => Self::StaticCell,
@@ -616,6 +632,7 @@ impl Judgment {
             | Known::Exited
             | Known::Result
             | Known::Replicate
+            | Known::ListFunction { .. }
             | Known::Whole
             | Known::SizeOf
             | Known::ArrayLength
@@ -868,6 +885,7 @@ impl Known {
             | Self::NumberOf { .. }
             | Self::View
             | Self::Opened
+            | Self::ListFunction { .. }
             | Self::Mask { .. }
             | Self::Device
             | Self::Instruction(_) => return None,
@@ -1096,6 +1114,15 @@ where
             }
         }
     }
+}
+
+/// A function of a list the rules read by the count of a repeat
+/// (`Known::ListFunction`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum ListFunction {
+    Take,
+    Drop,
+    Length,
 }
 
 /// An operation of a number system (`Known::Operation`), whatever the

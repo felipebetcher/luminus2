@@ -33,8 +33,8 @@ use luminus_rules_typing::rules_only::ShapeForRules;
 use std::sync::Arc;
 
 use luminus_terms::{
-    Class, Declaration, Instruction, Judgment, Known, Member, Memory, NumberOf, Operation, Read,
-    Stating, Table, Target, Term,
+    Class, Declaration, Instruction, Judgment, Known, ListFunction, Member, Memory, NumberOf,
+    Operation, Read, Stating, Table, Target, Term,
 };
 
 use crate::admission::check::Check;
@@ -637,6 +637,16 @@ impl<'s> Check<'s> {
             Known::Result => self.is_former_of(global, 2)?,
             Known::ArrayLength => self.is_array_length(global)?,
             Known::Replicate => self.is_replicate(global)?,
+            Known::ListFunction { function, list } => {
+                let list = self.converting().companion(global, list)?;
+                self.converting()
+                    .is_known(list, |known| known == Known::List)
+                    && match function {
+                        ListFunction::Take => self.is_cut_of_a_list(global, true, list)?,
+                        ListFunction::Drop => self.is_cut_of_a_list(global, false, list)?,
+                        ListFunction::Length => self.is_length(global, list)?,
+                    }
+            }
             Known::Whole | Known::SizeOf => self.is_definition(global),
             Known::Frame => self.is_frame(global)?,
             Known::StaticCell => self.is_static_cell(global)?,
@@ -1442,6 +1452,178 @@ impl<'s> Check<'s> {
             &[element, item, fewer],
         )?;
         Ok(self.same(none, empty)? && self.same(more, prepended)?)
+    }
+
+    /// `length`: a definition of a type and a `List(T)` to a `Natural`,
+    /// that is the count of the items: `.Zero` at the empty list, and at
+    /// `.Prepend(x, xs)` the `.Successor` of the length of `xs`, each
+    /// compared on variables by conversion. With the equations of
+    /// `replicate`, the length of a repeat at a closed count is the
+    /// count, which is what evaluation reads it as (`luminus_values`,
+    /// `lists.rs`).
+    fn is_length(&mut self, global: Global, list: Global) -> Rule<bool> {
+        if !self
+            .machine
+            .declaration(&self.writer, global)
+            .and_then(Declaration::definition)
+            .is_some()
+        {
+            return Ok(false);
+        }
+        let type_ = self.machine.type_by_rule(&self.writer, global)?;
+        let Some((types, own, result)) = self.opened_binders(type_, 2)? else {
+            return Ok(false);
+        };
+        if self
+            .converting()
+            .settled_head(types[0])?
+            .sort_parts()
+            .is_none()
+            || self.converting().known_head(result)? != Some(Known::Natural)
+        {
+            return Ok(false);
+        }
+        let element = own[0];
+        if !self.is_at(types[1], list, &[element])? {
+            return Ok(false);
+        }
+        let (natural, list) = (
+            self.converting().settled_head(result)?,
+            self.converting().settled_head(types[1])?,
+        );
+        let region = self.machine.region();
+        let (Some(natural), Some(list)) =
+            (natural.member_applied(region), list.member_applied(region))
+        else {
+            return Ok(false);
+        };
+        let item = Value::from(self.state_mut().values().local(element));
+        let items = Value::from(self.state_mut().values().local(types[1]));
+        let function = self.state_mut().defined(global)?;
+        let at = |check: &mut Self, values: &[Value]| {
+            let arguments = check.state_mut().run_of(values);
+            check.machine.applied(&check.writer, function, arguments)
+        };
+        let built = |check: &mut Self, of, number, values: &[Value]| {
+            let arguments = check.state_mut().run_of(values);
+            check
+                .machine
+                .constructed(&check.writer, of, number, arguments)
+        };
+        let zero = built(self, natural, NaturalForm::Zero.number(), &[])?;
+        let empty = built(self, list, ListForm::Nil.number(), &[element])?;
+        let prepended = built(
+            self,
+            list,
+            ListForm::Prepend.number(),
+            &[element, item, items],
+        )?;
+        let fewer = at(self, &[element, items])?;
+        let after = built(self, natural, NaturalForm::Successor.number(), &[fewer])?;
+        let equations = [
+            (at(self, &[element, empty])?, zero),
+            (at(self, &[element, prepended])?, after),
+        ];
+        for (left, right) in equations {
+            if !self.same(left, right)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// `take` (`front`) or `drop`: a definition of a type, a `Natural`
+    /// and a `List(T)` to a `List(T)`, that is the first `count` items of
+    /// the list, or the items after them. At `.Zero`, the empty list or
+    /// the list; at `.Successor(m)` of the empty list, the empty list; and
+    /// at `.Successor(m)` of `.Prepend(x, xs)`, `x` before the cut of `xs`
+    /// at `m`, or that cut alone, each compared on variables by
+    /// conversion. With the equations of `replicate`, a cut of a repeat
+    /// at a closed count is the repeat of the count it keeps, which is
+    /// what evaluation reads it as (`luminus_values`, `lists.rs`).
+    fn is_cut_of_a_list(&mut self, global: Global, front: bool, list: Global) -> Rule<bool> {
+        if !self
+            .machine
+            .declaration(&self.writer, global)
+            .and_then(Declaration::definition)
+            .is_some()
+        {
+            return Ok(false);
+        }
+        let type_ = self.machine.type_by_rule(&self.writer, global)?;
+        let Some((types, own, result)) = self.opened_binders(type_, 3)? else {
+            return Ok(false);
+        };
+        if self
+            .converting()
+            .settled_head(types[0])?
+            .sort_parts()
+            .is_none()
+            || self.converting().known_head(types[1])? != Some(Known::Natural)
+        {
+            return Ok(false);
+        }
+        let element = own[0];
+        if !(self.is_at(types[2], list, &[element])? && self.is_at(result, list, &[element])?) {
+            return Ok(false);
+        }
+        let (natural, list) = (
+            self.converting().settled_head(types[1])?,
+            self.converting().settled_head(result)?,
+        );
+        let region = self.machine.region();
+        let (Some(natural), Some(list)) =
+            (natural.member_applied(region), list.member_applied(region))
+        else {
+            return Ok(false);
+        };
+        let count = Value::from(self.state_mut().values().local(types[1]));
+        let item = Value::from(self.state_mut().values().local(element));
+        let items = Value::from(self.state_mut().values().local(types[2]));
+        let function = self.state_mut().defined(global)?;
+        let at = |check: &mut Self, values: &[Value]| {
+            let arguments = check.state_mut().run_of(values);
+            check.machine.applied(&check.writer, function, arguments)
+        };
+        let built = |check: &mut Self, of, number, values: &[Value]| {
+            let arguments = check.state_mut().run_of(values);
+            check
+                .machine
+                .constructed(&check.writer, of, number, arguments)
+        };
+        let zero = built(self, natural, NaturalForm::Zero.number(), &[])?;
+        let after = built(self, natural, NaturalForm::Successor.number(), &[count])?;
+        let empty = built(self, list, ListForm::Nil.number(), &[element])?;
+        let prepended = built(
+            self,
+            list,
+            ListForm::Prepend.number(),
+            &[element, item, items],
+        )?;
+        let fewer = at(self, &[element, count, items])?;
+        let (none, kept) = match front {
+            true => {
+                let kept = built(
+                    self,
+                    list,
+                    ListForm::Prepend.number(),
+                    &[element, item, fewer],
+                )?;
+                (empty, kept)
+            }
+            false => (items, fewer),
+        };
+        let equations = [
+            (at(self, &[element, zero, items])?, none),
+            (at(self, &[element, after, empty])?, empty),
+            (at(self, &[element, after, prepended])?, kept),
+        ];
+        for (left, right) in equations {
+            if !self.same(left, right)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// `Frame`: a declared former of a type and an address of it to the

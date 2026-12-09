@@ -59,7 +59,8 @@ use luminus_abstract_syntax::Statement;
 use luminus_copies::Row;
 use luminus_rules::enumerations;
 use luminus_rules::terms::{
-    FractionLaw, Instruction, Judgment, Known, Memory, NumberOf, Operation, RepWord, Table, Target,
+    FractionLaw, Instruction, Judgment, Known, ListFunction, Memory, NumberOf, Operation, RepWord,
+    Table, Target,
 };
 use luminus_rules::{LayoutNode, ScalarKind, Value};
 use luminus_structures::Map;
@@ -557,12 +558,15 @@ roles! {
     Accessible = "Accessible": "ghost function (T: Type = _, less: function (small: T, big: T) -> ghost Type, x: T) -> ghost Type",
     EveryNaturalIsAccessible = "every_natural_is_accessible": "function (n: Natural = _) -> Accessible(Less, n)",
     NaturalFirstPairsAreAccessible = "natural_first_pairs_are_accessible": "function (B: Type = _, less_b: function (small: B, big: B) -> ghost Type = _, all_b: function (b: B = _) -> Accessible(less_b, b), objective_b: Objective(B)) -> function (pair: (first: Natural, second: B) = _) -> Accessible(function (small, big) { Lexicographic(Less, less_b, small, big) }, pair)",
-    Length = "length": "function (T: Type = _, items: List(T)) -> Natural",
+    Length = "length": "function (T: Type = _, items: List(T)) -> Natural"
+        known(list = List => Known::ListFunction { function: ListFunction::Length, list }),
     // The lists of the cells of an array (`language/proofs.md`,
     // Contents).
     Append = "append": "function (T: Type = _, left: List(T), right: List(T)) -> List(T)",
-    Take = "take": "function (T: Type = _, count: Natural, items: List(T)) -> List(T)",
-    Drop = "drop": "function (T: Type = _, count: Natural, items: List(T)) -> List(T)",
+    Take = "take": "function (T: Type = _, count: Natural, items: List(T)) -> List(T)"
+        known(list = List => Known::ListFunction { function: ListFunction::Take, list }),
+    Drop = "drop": "function (T: Type = _, count: Natural, items: List(T)) -> List(T)"
+        known(list = List => Known::ListFunction { function: ListFunction::Drop, list }),
     Update = "update": "function (T: Type = _, c: List(Content(T)), i: Natural, value: Content(T)) -> List(Content(T))",
     Contents = "contents": "function (T: Type = _, items: List(T)) -> List(Content(T))",
     ContentAt = "content_at": "function (T: Type = _, c: List(Content(T)), i: Natural) -> Content(T)",

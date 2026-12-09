@@ -223,12 +223,14 @@ PINS = [
      "cycles of modules not cut yet; the move of typing into folders by concept and the split of "
      "its long files put their modules in the cycle they were in, and the shared reads of the "
      "parts of work (`kernel::reads`) name the shapes of `shape.rs`, whose rules read the view"),
-    ("modules_in_cycles", "luminus_values", 19,
+    ("modules_in_cycles", "luminus_values", 20,
      "cycles of modules not cut yet; the split of value.rs and evaluate.rs put their modules in "
      "the cycle they were in. The parts of the region are modules of their own, so that their "
      "fields are private to them. The nodes hold values and a value's form names the handles of "
      "the nodes (`nodes` and `value`, a recursive data type), and the node of a refinement names "
-     "the readings, which reach the region (`nodes`, `readings`, `region`)"),
+     "the readings, which reach the region (`nodes`, `readings`, `region`). A repeat read by its "
+     "count (`lists`) is a step of the machine that has the machine open what it waits for first, "
+     "as an operation of numbers is (`numbers`)"),
     ("modules_in_cycles", "luminus_rules_block_in_work", 2,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
     ("modules_in_cycles", "luminus_rules_writer", 2,

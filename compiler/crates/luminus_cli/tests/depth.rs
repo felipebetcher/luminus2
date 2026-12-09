@@ -36,6 +36,8 @@
 //!   number, at four cells and at 2^32, within the same steps;
 //! - the sizes of two arrays of a type of a count computed to a number,
 //!   compared, at four cells and at 2^16, within the same steps;
+//! - the lengths of the halves of a repeat of a count computed to a
+//!   number, at four copies and at 2^16, within the same steps;
 //! - two definitions of one cycle, one under a larger budget that grows
 //!   the stack and one refused for the stack, the same in either order.
 //!
@@ -592,6 +594,36 @@ fn a_product_by_a_count_computed_to_a_number_costs_what_four_do() {
             ..Limits::default()
         };
         assert_eq!(diagnostics_within("sizes", &text, limits), 0, "{count}");
+    }
+}
+
+#[test]
+fn cuts_of_a_repeat_cost_what_cuts_of_four_do() {
+    // The halves of a repeat of `2 * count` copies, and the length of
+    // each, at a count computed to a number. A `take`, a `drop` and a
+    // `length` of a repeat at closed counts are each read by the count in
+    // one step, the count opened first and a cut of a cut stepped first
+    // (`luminus_values`, `lists.rs`). Opened by their definitions, they
+    // took a copy at a time: past the steps here at 2^16.
+    for count in [4_u64, 1 << 16] {
+        let text = format!(
+            "(Effects, Exited, exit) = std.effects;\n\
+             main = function (effects: Effects(.Nil)) -> Exited {{\n\
+                 inputs: Array(u64, 2) = [{count}, 3];\n\
+                 read = inputs[0];\n\
+                 count = natural(read);\n\
+                 whole = replicate(T = u64, 2 * count, 0);\n\
+                 low: length(take(count, whole)) == count = .Reflexivity;\n\
+                 high: length(drop(count, whole)) == count = .Reflexivity;\n\
+                 inner: length(take(count, drop(count, whole))) == count = .Reflexivity;\n\
+                 exit(status = 0)\n\
+             }};\n"
+        );
+        let limits = Limits {
+            steps: 100_000,
+            ..Limits::default()
+        };
+        assert_eq!(diagnostics_within("cuts", &text, limits), 0, "{count}");
     }
 }
 

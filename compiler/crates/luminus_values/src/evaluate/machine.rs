@@ -70,6 +70,7 @@
 
 use crate::evaluate::state::State;
 use crate::limits::{Shortcut, Wrong};
+use crate::lists::Awaited;
 use crate::nodes::tables::collect::Visitor;
 use crate::value::ValueForm;
 use crate::value::{
@@ -174,6 +175,16 @@ pub(super) enum Pending {
         opened: Arguments,
         position: OperandPlace,
         since: Since,
+    },
+    /// The count of a call of `take`, `drop` or `length` opened, or its
+    /// items forced or stepped at `count` (`lists.rs`, `Awaited`): the
+    /// call is read again at the value, by the count of a repeat or by
+    /// its definition. `since` is where its opening began.
+    ByCount {
+        neutral: Neutral,
+        since: Since,
+        awaited: Awaited,
+        count: Option<Value>,
     },
     /// Gives the value forced.
     Forcing,
@@ -288,6 +299,12 @@ impl Pending {
                 visitor.neutral(neutral);
                 visitor.arguments(opened);
             }
+            Self::ByCount { neutral, count, .. } => {
+                visitor.neutral(neutral);
+                if let Some(count) = count {
+                    visitor.value(count);
+                }
+            }
             Self::Forcing => {}
         }
     }
@@ -304,7 +321,8 @@ impl Pending {
             | Self::Through { .. }
             | Self::Unfolded { .. }
             | Self::Piece { .. }
-            | Self::Operand { .. } => false,
+            | Self::Operand { .. }
+            | Self::ByCount { .. } => false,
         }
     }
 }
@@ -530,6 +548,7 @@ impl<'s> State<'s> {
                         | Pending::Unfolded { .. }
                         | Pending::Piece { .. }
                         | Pending::Operand { .. }
+                        | Pending::ByCount { .. }
                         | Pending::Forcing) => self.resume(work, top, Value::neutral(neutral))?,
                     }
                 }
@@ -1087,6 +1106,17 @@ impl<'s> State<'s> {
                     }
                 }
             }
+            // The call is read again at what it waited for, and opened by
+            // its definition where that reads nothing.
+            Pending::ByCount {
+                neutral,
+                since,
+                awaited,
+                count,
+            } => match self.by_count(work, neutral, since, (awaited, count), Some(value))? {
+                Some(control) => control,
+                None => self.unfold(work, neutral, 0, false, since)?,
+            },
             Pending::Forcing => Control::Deliver(value),
         })
     }

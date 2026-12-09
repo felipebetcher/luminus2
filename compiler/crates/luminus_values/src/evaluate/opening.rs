@@ -25,6 +25,7 @@
 use crate::evaluate::machine::{Control, OperandPlace, Pending};
 use crate::evaluate::state::State;
 use crate::limits::{Shortcut, Wrong};
+use crate::lists::{Awaited, ByCount};
 use crate::value::ValueForm;
 use crate::value::{
     Arguments, ClosureNode, Elimination, Environment, Head, Neutral, ReadingStart, Since, Value,
@@ -269,6 +270,16 @@ impl<'s> State<'s> {
             }
             return Ok(Control::Return(unfolded));
         }
+        // A cut or the length of a repeat at closed counts is read by
+        // its count, in one step (`lists.rs`).
+        if computed
+            && self.computing
+            && self.takes(Shortcut::Computing)
+            && let Some(control) =
+                self.by_count(work, neutral, since, (Awaited::Count, None), None)?
+        {
+            return Ok(control);
+        }
         // A call of a function the rules compute: its operands are
         // opened first, each on the stack of the machine.
         // A function computed with no definition has no other way.
@@ -426,6 +437,69 @@ impl<'s> State<'s> {
                 _ => return Err(Wrong::malformed()),
             },
         })
+    }
+
+    /// A call of `take`, `drop` or `length` read by the count of a repeat
+    /// (`lists.rs`): the step it is, or the count opened, the items
+    /// forced or the cut they are stepped first, each under
+    /// `Pending::ByCount`, which reads the call again at what it waited
+    /// for (`awaited`, `given`), at the count opened before. None where
+    /// the definition opens the call.
+    pub(super) fn by_count(
+        &mut self,
+        work: &TermBuilder<'s>,
+        neutral: Neutral,
+        since: Since,
+        (awaited, count): (Awaited, Option<Value>),
+        given: Option<Value>,
+    ) -> Result<Option<Control>, Wrong> {
+        let (count, items) = match awaited {
+            Awaited::Count => (given, None),
+            Awaited::Forced | Awaited::Stepped => (count, given),
+        };
+        let stepped = awaited == Awaited::Stepped;
+        Ok(Some(
+            match self.repeat_by_count(work, neutral, count, items, stepped)? {
+                ByCount::Read(read) => {
+                    self.step()?;
+                    self.region.keep_step(neutral, read, since);
+                    Control::Return(read)
+                }
+                ByCount::Open(count) => {
+                    self.pending.push(Pending::ByCount {
+                        neutral,
+                        since,
+                        awaited: Awaited::Count,
+                        count: None,
+                    });
+                    self.pending.push(self.opening());
+                    Control::Return(count)
+                }
+                ByCount::Force(suspended) => {
+                    self.pending.push(Pending::ByCount {
+                        neutral,
+                        since,
+                        awaited: Awaited::Forced,
+                        count,
+                    });
+                    self.pending.push(Pending::Forced {
+                        suspended,
+                        since: self.region.since(),
+                    });
+                    Control::Enter(self.region[suspended].closure)
+                }
+                ByCount::Step(inner) => {
+                    self.pending.push(Pending::ByCount {
+                        neutral,
+                        since,
+                        awaited: Awaited::Stepped,
+                        count,
+                    });
+                    Control::Unfold(inner)
+                }
+                ByCount::No => return Ok(None),
+            },
+        ))
     }
 
     /// What a reading that began at `start` read that may change, the

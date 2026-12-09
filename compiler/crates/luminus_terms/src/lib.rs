@@ -34,8 +34,8 @@ pub use form::{BranchForm, EachTerm, Form, Inferables, Terms};
 pub use handles::{Branch, ConstructorNumber, Import, Member, Never, Site, Target, Term, Unknown};
 pub use inferable::{Checkable, Inferable};
 pub use known::{
-    AskedBy, AtDeclared, FractionLaw, Instruction, Judgment, Known, LawKind, Memory, NumberOf,
-    Operation, Primitive, RepWord, Stating, Table, TagWidth, WrittenPrimitive,
+    AskedBy, AtDeclared, FractionLaw, Instruction, Judgment, Known, LawKind, ListFunction, Memory,
+    NumberOf, Operation, Primitive, RepWord, Stating, Table, TagWidth, WrittenPrimitive,
 };
 pub use levels::{Atom, Edge, Levels, Link, One, OneKind, Place, Variance};
 pub use luminus_structures::Name;
