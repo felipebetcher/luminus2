@@ -1,7 +1,7 @@
-# The structs, enums and unions whose methods are written in more than one module: their home module, methods, the modules the methods sit in, the pairs inside the type that cross modules, and the modules other than home (12 at most). Measured on 3ce34f709+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
+# The structs, enums and unions whose methods are written in more than one module: their home module, methods, the modules the methods sit in, the pairs inside the type that cross modules, and the modules other than home (12 at most). Measured on e8044a452. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
 unit	type	home	methods	method_modules	crossing_pairs	other_modules
-luminus_rules_conversion	layer::Converting	layer	576	56	1296	arithmetic::atom_keys,arithmetic::depth,arithmetic::fractions,arithmetic::held_reading,arithmetic::number_layers,arithmetic::numbers,arithmetic::polynomials,arithmetic::propositions,arithmetic::reader,arithmetic::stated_laws,comparison::arguments,comparison::level,…
-luminus_rules_typing	kernel::layer::Typing	kernel::layer	476	43	669	cells::access,cells::cut_and_mend,cells::divided,cells::fields,cells::frame,cells::known,cells::lists_and_arrays,cells::tags,cells::views,finished::given,finished::walk,forms::at_once,…
+luminus_rules_conversion	layer::Converting	layer	578	56	1316	arithmetic::atom_keys,arithmetic::depth,arithmetic::fractions,arithmetic::held_reading,arithmetic::number_layers,arithmetic::numbers,arithmetic::polynomials,arithmetic::propositions,arithmetic::reader,arithmetic::stated_laws,comparison::arguments,comparison::level,…
+luminus_rules_typing	kernel::layer::Typing	kernel::layer	477	43	672	cells::access,cells::cut_and_mend,cells::divided,cells::fields,cells::frame,cells::known,cells::lists_and_arrays,cells::tags,cells::views,finished::given,finished::walk,forms::at_once,…
 luminus_rules_use_count	log::CountKept	log	179	7	416	log::kept,log::rules,log::writes,logged,paths::questions,replay
 luminus_values	evaluate::state::State	evaluate::state	195	11	308	evaluate::eliminate,evaluate::machine,evaluate::opening,evaluate::program,evaluate::sequences,floats,holds,numbers,reads,shape
 luminus_rules	admission::check::Check	admission::check	218	15	255	admission::ends,copies,copies::build,copies::cases,copies::computed,copies::demand,copies::walk,crossing,declaring,known,path_index,positive,…
@@ -15,7 +15,7 @@ luminus_backend	code::builder::FunctionBuilder	code::builder	21	2	29	code::build
 luminus_syntax	tree::Statement	tree	31	2	28	form
 luminus_values	nodes::LiteralNode	nodes	5	2	18	nodes::tables::collect
 luminus_checker_state	members::Members	members	46	4	16	main_of_build,resolve,roles
-luminus_values	region::Region	region	46	3	14	levels,readings
+luminus_values	region::Region	region	47	3	15	levels,readings
 luminus_terms	builder::TermBuilder	builder	108	2	11	block
 luminus_checker_state	checker::Checker	checker	26	4	9	main_of_build,resolve,roles
 luminus_terms	block::Block	block	33	2	9	bytes

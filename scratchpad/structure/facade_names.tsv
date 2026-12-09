@@ -1,4 +1,4 @@
-# Each name a facade re-exports, and the packages that name it. Measured on 3ce34f709+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
+# Each name a facade re-exports, and the packages that name it. Measured on e8044a452. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
 facade	name	item	kind	defined_in	consumers	source_users	test_users
 luminus_abstract_syntax	Mark	luminus_syntax::form::Mark	enum	luminus_syntax	1	luminus_names	luminus_cli
 luminus_checker	MAIN	luminus_checker_state::main_of_build::MAIN	constant	luminus_checker_state	1	luminus_cli	
@@ -63,6 +63,7 @@ luminus_rules	KindStated	luminus_rules_typing::forms::binders::KindStated	enum	l
 luminus_rules	Neutral	luminus_values::nodes::Neutral	struct	luminus_values	3	luminus_checker_asking,luminus_checker_state,luminus_checker_theories	
 luminus_rules	Next	luminus_rules_typing::kernel::steps::waiting::Next	enum	luminus_rules_typing	3	luminus_checker,luminus_checker_asking,luminus_checker_tokens	
 luminus_rules	ProofCase	luminus_rules_writer::proof::ProofCase	struct	luminus_rules_writer	3	luminus_checker,luminus_checker_propositions,luminus_checker_search	
+luminus_rules	ReadingStart	luminus_values::readings::ReadingStart	struct	luminus_values	3	luminus_checker_asking,luminus_checker_search,luminus_checker_state	
 luminus_rules	Refinement	luminus_values::nodes::Refinement	struct	luminus_values	3	luminus_checker_asking,luminus_checker_goals,luminus_checker_state	
 luminus_rules	Spot	luminus_rules_block_in_work::run::Spot	struct	luminus_rules_block_in_work	3	luminus_checker,luminus_checker_state,luminus_names	
 luminus_rules	Step	luminus_rules_typing::kernel::readback::shape::Step	enum	luminus_rules_typing	3	luminus_checker,luminus_checker_asking,luminus_checker_tokens	
@@ -106,7 +107,6 @@ luminus_rules	Probe	luminus_rules_typing::kernel::search::Probe	struct	luminus_r
 luminus_rules	Prototype	luminus_copies::prototype::Prototype	struct	luminus_copies	2	luminus_cli,luminus_names	luminus_cli
 luminus_rules	QuoteTarget	luminus_rules_typing::kernel::readback::quote::Target	enum	luminus_rules_typing	2	luminus_checker,luminus_checker_report	
 luminus_rules	ReadUnder	luminus_values::readings::ReadUnder	enum	luminus_values	2	luminus_checker_search,luminus_checker_state	
-luminus_rules	ReadingStart	luminus_values::readings::ReadingStart	struct	luminus_values	2	luminus_checker_search,luminus_checker_state	
 luminus_rules	Reason	luminus_rules_use_count::action::Reason	enum	luminus_rules_use_count	2	luminus_checker_asking,luminus_checker_state	
 luminus_rules	Region	luminus_values::region::Region	struct	luminus_values	2	luminus_checker,luminus_cli	luminus_checker
 luminus_rules	RestStep	luminus_rules_typing::forms::matching::RestStep	enum	luminus_rules_typing	2	luminus_checker,luminus_checker_tokens	

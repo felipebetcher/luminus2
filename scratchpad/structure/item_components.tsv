@@ -1,4 +1,4 @@
-# Each item component: its least cut (places and edges), how many shared edges, removed one by one, leave no component of more than half its items (for components of 10 items or more), the sizes left then, and the modules it spans. Measured on 3ce34f709+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. Edges as in `function_cycles.tsv`. The cut is exact where the column says so. The unravelling is greedy: each step takes the edge most cycles of a cover share (Falleri et al.'s cover, CycleTable's shared edge, OZONE's choice), not the fewest edges that halve the component.
+# Each item component: its least cut (places and edges), how many shared edges, removed one by one, leave no component of more than half its items (for components of 10 items or more), the sizes left then, and the modules it spans. Measured on e8044a452. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. Edges as in `function_cycles.tsv`. The cut is exact where the column says so. The unravelling is greedy: each step takes the edge most cycles of a cover share (Falleri et al.'s cover, CycleTable's shared edge, OZONE's choice), not the fewest edges that halve the component.
 unit	component	items	edges	cut	cut_is	lower_bound	cut_edges	edges_to_halve	sizes_left	modules
 luminus_backend	1	7	11	3	exact	3	1			lower::laid:7
 luminus_backend	2	2	2	4	exact	4	1			lower::laid:2
@@ -21,7 +21,7 @@ luminus_cli	1	2	2	3	exact	3	1			parallel:2
 luminus_copies	1	4	5	4	exact	4	2			copies:4
 luminus_names	1	6	8	2	exact	2	1			names:6
 luminus_rules	1	10	19	6	exact	6	2	1	4	positive:10
-luminus_rules_conversion	1	239	567	66	exact	66	18	2	117,28,4,3	types::equality:25,types::walk:19,reduction::equation:17,comparison::machine:15,arithmetic::atom_keys:12,types::telescope:10
+luminus_rules_conversion	1	241	579	67	exact	67	19	2	119,28,4,3	types::equality:26,types::walk:19,reduction::equation:17,comparison::machine:15,arithmetic::atom_keys:12,types::telescope:11
 luminus_rules_conversion	2	5	10	4	exact	4	4			types::mentions:5
 luminus_rules_conversion	3	4	4	2	exact	2	1			reduction::equation:2,kept:1,layer:1
 luminus_rules_conversion	4	3	4	4	exact	4	1			types::judgment:3
