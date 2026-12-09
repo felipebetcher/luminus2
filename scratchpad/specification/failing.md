@@ -28,7 +28,6 @@ would touch, a guess from the reading, not a fix tried.
 | B31 | A loop on a path the hypotheses refute, whose body adds to a log | LUS4001 of `effects` and LUS9003, "the search's reading of the path and the count's parted" | probed: the loop's exit is read as an end no value reaches, so nothing crosses its meeting, and the count reads `effects` unused on the path; since `16aadc4b0` | `meeting.rs`, `reached`, `ended_since` | in the work on D1 | 8 meetings of `loops/an_exit_reads_the_log_once_the_head_is_decided.lus`, `under-default`, `under-waiting-match` and `binding-with-else` paired |
 | B32 | `main` declared ahead at a type written elsewhere, a name or a block | LUS2001 at `main`'s value: the type declared has none of the tokens `main` is given | read: the tokens are binders added where `main`'s function type is walked (`root_module.rs`, `entered`); a type that reaches the declaration as a value has no walk to add them to | `root_module.rs`, the declaration's signature | needs a design | 2 meetings of `externals/a_symbol_of_the_root_module_is_called_from_c.lus`, `declared-ahead` with `type-named` and `type-bound-local` |
 | B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | decided equality built (a call cast along a position its result reads); the search not: the type asked holds the content at the other count, and a cut piece's content escapes from the proof of the whole type | `address.rs`, `sliced.rs`, `proof_casts.rs` | needs a design of the search's cast (in the entry) | neither |
-| B9 | A turn that ticks a log of the program's own monoid, then `spend` | LUS2001, the same | read in part: `log_entries.rs`, `as_join` | 2 or 3 files, unknown | needs a design | a cache: one term, two values by when it was evaluated |
 | C7 | A request in a loop's body that asks the index at a log as it was at the entry, where a call of the loop adds to the log | LUS2001 at the call that adds | read: the end of the request's statement keeps the part (`kept_where_requests_wait`); a request left to wait leaves a token of no type, and the next request finds none (probed) | `waiting.rs`, `heads.rs` | needs a design | neither |
 | D1 | `Gate(k)`, a type empty only by cases | LUS4023 | read: rule 5 of `g` waits on the entry `n` of `stop`, which only the last step of unification fixes; the meeting reads a rule 5 that waits as "reached" (`meeting.rs`, `ended_since`), which is what syntax.md, Where paths meet, What waits says | none while the text stands | a question of the text: "What waits" against "What reads an unknown not fixed yet waits for it" (in the entry) | neither |
 | E1 | What the plain tuning holds on `examples/lanes.lus` and `examples/tagged.lus` | not compared: a budget passed under a tuning is no answer, and the run names the definitions (4 under the plain tuning, 9 where binary answers by its definition) | measured: about 20 bytes resident a step under the plain tuning; two defects in the entry | `machine.rs`, `opening.rs`, the region's tables | two defects, not fixed | a cache: answers written that nothing reads |
@@ -107,26 +106,6 @@ whole_token = function (n: Natural, at: Pointer(Array(u64, n)), c: ghost Array(u
     consume(at = at_offset(at, 0, count = .Successor(i)));
     .()
 };
-```
-
-### B9. A turn that ticks a log of the program's own monoid, then `spend`
-
-LUS2001 at the call of the loop, "a log only grows: the index
-`add(add(add(count, _(counted✝, _)), .More(.Nought)), _.spent)` does not
-hold `count`", where syntax.md, Where paths meet, Logs, accepts it. Read
-in part: `as_join` (`log_entries.rs`) makes `add(a, s)` again over its
-arguments, which does not convert with the index though both print the
-same: one term, two values by when and where it was evaluated, the
-binding of the result opening to a projection of a call of an `external`,
-no piece of a variable (the class of the defect fixed for an unknown,
-`luminus_values`, `evaluate.rs`, `waits_by_its_list`).
-
-The program is `tests/loops/log_of_its_own_in_a_loop.lus` with this
-declaration beside `tick`, and `spend();` in place of the second `tick();`:
-
-```
-external spend: function (count: Count = _, tally: Tally(count) = _)
-    -> (spent: Count, tally: Tally(add(count, spent)));
 ```
 
 ### B21. A part of two types of one shape past a binder cast

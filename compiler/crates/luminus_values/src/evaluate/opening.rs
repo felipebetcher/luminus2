@@ -575,6 +575,27 @@ impl<'s> State<'s> {
         Control::Return(Value::neutral(of))
     }
 
+    /// Whether `neutral` is a definition alone that the call whose head
+    /// is being opened applies (`towards_weak_head`, `Pending::Weak`). Its
+    /// body is not entered there: the call is made of the definition
+    /// itself, and opens through its list (`unfold`, `Pending::Piece`;
+    /// `language/syntax.md`, When a definition unfolds), as a call
+    /// written by its name does. Opened past it, the body would be
+    /// applied whatever the list reads: `sum(t).join(a, b)` would unfold
+    /// `add` on a piece that `add(a, b)` waits on, and the two would not
+    /// convert. O(1).
+    pub(super) fn called_alone(&self, neutral: Neutral) -> bool {
+        let node = self.region[neutral];
+        node.head.definition().is_some()
+            && node.of.is_none()
+            && node.elimination.is_none()
+            && matches!(
+                self.pending.last(),
+                Some(&Pending::Weak { neutral: call, .. })
+                    if self.region[call].elimination.and_then(Elimination::arguments).is_some()
+            )
+    }
+
     /// What a neutral eliminates is opened to a value: the neutral's own
     /// elimination runs on it, and what that gives is kept as the
     /// neutral opened.

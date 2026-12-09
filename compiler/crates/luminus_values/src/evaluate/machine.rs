@@ -971,6 +971,13 @@ impl<'s> State<'s> {
                 Control::Return(value)
             }
             Pending::Opening { first, since } => match value.blocking() {
+                // A definition alone that a call waits on is called as it
+                // is: its call goes through its list (`unfold`).
+                crate::value::Blocking::OnAVariable(crate::value::StuckOn::Neutral(neutral))
+                    if self.called_alone(neutral) =>
+                {
+                    Control::Deliver(value)
+                }
                 crate::value::Blocking::OnAVariable(crate::value::StuckOn::Neutral(neutral)) => {
                     self.step()?;
                     let first = first.or(Some(neutral));

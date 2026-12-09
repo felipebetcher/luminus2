@@ -1,0 +1,55 @@
+// syntax.md, Termination, When a definition unfolds: a call of a function
+// whose list holds a parameter does not unfold where the argument there is
+// a projection of a variable, however the function is reached. The join of
+// the monoid is `add` reached through the field `join` of `sum()`, and
+// `spend` gives a count that is a projection of what it gave: the index
+// `add(t, spent)` the call writes and the one the join makes are one call,
+// held alike, so the turn's log holds the count at the entry.
+//~ RULE syntax.md#termination/when-a-definition-unfolds
+//~ RULE syntax.md#where-paths-meet/logs
+Count = type { Nought, More(less: Self) };
+add = function (left: Count, right: Count) -> Count {
+    match right {
+        .Nought { left }
+        .More(less) { .More(self(left, less)) }
+    }
+};
+add_nought_left = function (n: Count = _) -> add(.Nought, n) == n {
+    match n {
+        .Nought { .Reflexivity }
+        .More(less) { congruence(function (m) { .More(m) }, self()) }
+    }
+};
+add_associative = function (a: Count, b: Count, c: Count)
+    -> add(add(a, b), c) == add(a, add(b, c)) {
+    match c {
+        .Nought { .Reflexivity }
+        .More(less) { congruence(function (m) { .More(m) }, self(a, b, less)) }
+    }
+};
+sum = function () -> Monoid(Count) {
+    .(
+        unit = .Nought,
+        join = add,
+        unit_left = function (item) { add_nought_left() },
+        unit_right = function (item) { .Reflexivity },
+        associative = add_associative,
+    )
+};
+#[log(count = sum())]
+external Tally: function (count: Count) -> tracked Type;
+external tick: function (count: Count = _, tally: Tally(count) = _) -> (tally: Tally(add(count, .More(.Nought))));
+external spend: function (count: Count = _, tally: Tally(count) = _)
+    -> (spent: Count, tally: Tally(add(count, spent)));
+counting = function (limit: u64, count: ghost Count, tally: Tally(count))
+    -> (tally: Tally(add(count, _)) = _) {
+    counted: u64 = 0;
+    loop again {
+        .Yes = counted < limit else { .No { } };
+        tick();
+        spend();
+        mutable counted = counted + 1;
+        again()
+    };
+    (tally = _)
+};
