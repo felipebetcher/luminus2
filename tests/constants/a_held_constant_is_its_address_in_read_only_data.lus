@@ -1,0 +1,31 @@
+// A constant of a held type is its bytes in read-only data, once, and
+// a mention of it is their address: its block is never written, so no
+// mention copies it (`language/compilation.md`, Values).
+//~ RULE compilation.md#values
+(Effects, puts) = std.effects;
+(wrapping_sum) = std.fixed_integers;
+
+Row = Array(u64, 65);
+Table = type { (rows: Array(Row, 65), last: u64) };
+
+row: Row = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65];
+
+table: Table = .(rows = [row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row], last = 7);
+
+// A field of the constant read in place.
+corner = function (table: Table) -> u64 {
+    rows = table.rows;
+    last_row = rows[64];
+    wrapping_sum(a = last_row[64], b = table.last).sum
+};
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
+    match corner(table = table) == 72 {
+        .Yes { puts(text = "read in place"); } //~ PRINTS read in place
+        .No { puts(text = "wrong"); }
+    };
+    match corner(table = table) == 72 {
+        .Yes { puts(text = "mentioned twice"); } //~ PRINTS mentioned twice
+        .No { puts(text = "wrong"); }
+    };
+};

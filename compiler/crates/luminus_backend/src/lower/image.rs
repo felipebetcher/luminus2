@@ -50,6 +50,53 @@ pub(super) fn image(
 ) -> Result<Vec<u8>, NotLowered> {
     let (size, _) = copies.layouts().size_and_align(layout);
     let laid = laids.of_layout(copies.layouts(), layout)?;
+    image_of(copies, laids, (laid, size), value)
+}
+
+/// Whether a value is a held value's bytes in read-only data, laid once,
+/// its value their address (`language/compilation.md`, Values): a
+/// number, a tuple, a constructor or the items of an array, each of
+/// them closed, with no `[e; n]`, which is `n` stores of `e` and stays
+/// so. Its bytes then follow the nodes written.
+pub(super) fn closed(copies: &Copies, value: Id<Node>) -> bool {
+    let mut pending = vec![value];
+    while let Some(node) = pending.pop() {
+        match copies.read(node) {
+            Node::Number { .. } | Node::Erased => {}
+            Node::Tuple(parts) | Node::Constructed { fields: parts, .. } | Node::Items(parts) => {
+                pending.extend_from_slice(copies.items(parts));
+            }
+            Node::Unwritten
+            | Node::Local(_)
+            | Node::Data(_)
+            | Node::Repeated { .. }
+            | Node::Code(_)
+            | Node::Field { .. }
+            | Node::FieldAddress { .. }
+            | Node::Call { .. }
+            | Node::CallValue { .. }
+            | Node::Function { .. }
+            | Node::Sequence { .. }
+            | Node::Bind { .. }
+            | Node::Match { .. }
+            | Node::Arm { .. }
+            | Node::Take { .. }
+            | Node::Join { .. }
+            | Node::Label { .. }
+            | Node::Jump { .. }
+            | Node::Assume { .. } => return false,
+        }
+    }
+    true
+}
+
+/// The bytes of `value` at the shape `laid` of `size` bytes.
+pub(super) fn image_of(
+    copies: &Copies,
+    laids: &Laids,
+    (laid, size): (Id<crate::lower::laid::Laid>, u64),
+    value: Id<Node>,
+) -> Result<Vec<u8>, NotLowered> {
     let size = usize::try_from(size).map_err(|_| waits(Form::Memory))?;
     let mut bytes = vec![0; size];
     let mut pending = vec![Pending::Value(value, laid, 0)];

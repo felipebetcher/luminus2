@@ -219,8 +219,15 @@ never a block a value still being read lives in.
 
 Not held yet: a held value that crosses to C, a held state of a thread,
 and a variant of the niche shape or with no tag, which wait (LUS9004). A
-static cell or a constant of a held type is laid as its bytes, as any
-other. Not elided yet: a parameter a result names is
+static cell of a held type is laid as its bytes, as any other. A held
+value that is closed, a number, a tuple, a constructor or the items of
+an array, each closed, as a constant is at each mention, is its bytes
+in read-only data, once, and its value their address: its block is
+never written, so no mention copies it. One that holds `[e; n]` stays
+`n` stores of `e` (`compilation.md`, Values), so its bytes in the
+program follow the nodes written: clang copies a large initializer of
+a local from a private constant, and sets one of a repeated byte by
+`memset` (`CGDecl.cpp`, `emitStoresForConstant`, recalled). Not elided yet: a parameter a result names is
 copied into the result's block, where the text gives it back in place
 (`compilation.md`, Values), since the copies do not say which field of a
 result names a parameter.

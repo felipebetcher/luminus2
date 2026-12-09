@@ -69,6 +69,7 @@ use crate::lower::calls;
 use crate::lower::constructions;
 use crate::lower::facts;
 use crate::lower::held::{self, Own};
+use crate::lower::image;
 use crate::lower::laid::{Laid, Laids};
 use crate::lower::memory::{self, Access, Cell};
 use crate::lower::not_lowered::{Form, NotLowered, waits};
@@ -703,11 +704,11 @@ impl<'a, 'program> Walk<'a, 'program> {
                     self.push(vec![constant], Some(laid));
                 }
             },
-            Node::Tuple(fields) => self.made_of_parts(copies.items(fields), Some(0), expect)?,
+            Node::Tuple(fields) => self.made_of_parts((node, fields), Some(0), expect)?,
             Node::Constructed {
                 constructor,
                 fields,
-            } => self.made_of_parts(copies.items(fields), Some(constructor), expect)?,
+            } => self.made_of_parts((node, fields), Some(constructor), expect)?,
             Node::Field { value, field } => {
                 self.work.push(Work::Select { field });
                 self.work.push(Work::Lower(value, Expect::Own, Exit::Push));
@@ -734,7 +735,7 @@ impl<'a, 'program> Walk<'a, 'program> {
                 (self.around, &mut *self.laids, &mut self.work),
                 (callee, copies.items(arguments)),
             )?,
-            Node::Items(items) => self.made_of_parts(copies.items(items), None, expect)?,
+            Node::Items(items) => self.made_of_parts((node, items), None, expect)?,
             Node::Repeated { item, count } => {
                 let count = number_of(copies.words(count))?;
                 constructions::repeated(self.laids, &mut self.work, (item, count), expect)?;
@@ -816,13 +817,26 @@ impl<'a, 'program> Walk<'a, 'program> {
 
     /// A tuple or a value of a constructor, or with no constructor the
     /// items of an array, at the expected shape (`constructions.rs`): a
-    /// held one in the block it goes into, or in a slot of its place.
+    /// held one in the block it goes into, or in a slot of its place; a
+    /// closed one its bytes in read-only data (`image.rs`).
     fn made_of_parts(
         &mut self,
-        parts: &[Id<Node>],
+        (node, parts): (Id<Node>, List),
         constructor: Option<u32>,
         expect: Expect,
     ) -> Result<(), NotLowered> {
+        let copies = self.around.copies;
+        if let Expect::Laid(laid) = expect
+            && let Some(held) = self.laids.held(laid)
+            && image::closed(copies, node)
+        {
+            let bytes = image::image_of(copies, self.laids, (laid, held.size), node)?;
+            let align = held.align;
+            let address = self.write(|writer| writer.address_of_bytes(&bytes, align))?;
+            self.push(vec![address], Some(laid));
+            return Ok(());
+        }
+        let parts = copies.items(parts);
         let into = self.destination();
         let paused = self.paused()?;
         let mut writer = self.builder.resume(paused);
@@ -979,25 +993,13 @@ impl<'a, 'program> Walk<'a, 'program> {
         &mut self,
         address: &[Id<Value>],
         laid: Id<Laid>,
-        (constructor, field): (usize, usize),
+        at: (usize, usize),
     ) -> Result<Made, NotLowered> {
-        let [address] = address[..] else {
-            return Err(NotLowered::Fault("a held value of other than one leaf"));
-        };
-        let Some(part) = self.laids.part(laid, constructor, field)? else {
-            return Ok(Made {
-                leaves: Vec::new(),
-                laid: None,
-            });
-        };
         let paused = self.paused()?;
-        let (paused, leaves) =
-            held::read(&mut self.builder, paused, self.laids, (address, laid), part)?;
+        let (paused, (leaves, laid)) =
+            held::field(&mut self.builder, paused, self.laids, (address, laid), at)?;
         self.current = Some(paused);
-        Ok(Made {
-            leaves,
-            laid: Some(part.1),
-        })
+        Ok(Made { leaves, laid })
     }
 
     /// A `match`: the arm of each constructor, in place where one arm

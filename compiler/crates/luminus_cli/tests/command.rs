@@ -646,6 +646,34 @@ fn a_held_field_is_made_in_its_place_with_no_copy() {
 }
 
 #[test]
+fn a_held_constant_is_its_address_in_read_only_data() {
+    let text = temporary("held_constant.ll");
+    let path = text.display().to_string();
+    let (status, written) = run(
+        &["build"],
+        &["--emit-ir", "-o", path.as_str()],
+        "../tests/constants/a_held_constant_is_its_address_in_read_only_data.lus",
+    );
+    assert_eq!(status, 0, "{written}");
+    let ir = std::fs::read_to_string(&text).expect("the text is written");
+    // The table is laid once, and each mention in `main` passes its
+    // address with no copy and no store.
+    let laid = ir
+        .lines()
+        .filter(|line| line.contains("private unnamed_addr constant [33808 x i8]"))
+        .count();
+    assert_eq!(laid, 1, "{ir}");
+    let main = ir
+        .split("\ndefine ")
+        .find(|function| function.contains("@\"main\""))
+        .expect("main is defined");
+    assert!(
+        !main.contains("memcpy") && !main.contains("store "),
+        "{main}"
+    );
+}
+
+#[test]
 fn a_call_bound_and_then_matched_continues_in_place() {
     let text = temporary("bound_matched.ll");
     let path = text.display().to_string();

@@ -28,7 +28,7 @@ use crate::code::function::Value;
 use crate::code::{Binary, BlockWriter, HeldParameter, Passed};
 use crate::code::{Comparison, FunctionBuilder, MachineType, NoWrap, Paused, Width};
 use crate::lower::built::number_bits;
-use crate::lower::laid::{Held, Inside, Laid, Laids, Parts};
+use crate::lower::laid::{FieldLeaves, Held, Inside, Laid, Laids, Parts};
 use crate::lower::memory::{self, Place, align_word, aligned};
 use crate::lower::not_lowered::NotLowered;
 use luminus_structures::Id;
@@ -244,16 +244,22 @@ fn put(
     )
 }
 
-/// The field at `offset` of the shape `part` in the held value at
-/// `address` of the shape `laid`: a view where the field is held, else
-/// its leaves.
-pub(super) fn read(
+/// The field `field` of the constructor `constructor` in the held value
+/// at `address` of the shape `laid`: a view where the field is held,
+/// else its leaves; none for a field of no byte.
+pub(super) fn field(
     builder: &mut FunctionBuilder<'_>,
     paused: Paused,
     laids: &Laids,
-    (address, laid): (Id<Value>, Id<Laid>),
-    (offset, part): (u64, Id<Laid>),
-) -> Result<(Paused, Vec<Id<Value>>), NotLowered> {
+    (address, laid): (&[Id<Value>], Id<Laid>),
+    (constructor, field): (usize, usize),
+) -> Result<(Paused, FieldLeaves), NotLowered> {
+    let [address] = address[..] else {
+        return Err(NotLowered::Fault("a held value of other than one leaf"));
+    };
+    let Some((offset, part)) = laids.part(laid, constructor, field)? else {
+        return Ok((paused, (Vec::new(), None)));
+    };
     let align = laids
         .held(laid)
         .ok_or(NotLowered::Fault("a field read of no held value"))?
@@ -261,7 +267,7 @@ pub(super) fn read(
     let mut writer = builder.resume(paused);
     let at = writer.offset(address, offset);
     if laids.held(part).is_some() {
-        return Ok((writer.pause(), vec![at]));
+        return Ok((writer.pause(), (vec![at], Some(part))));
     }
     let place = Place {
         address: at,
@@ -269,7 +275,8 @@ pub(super) fn read(
         volatile: false,
     };
     let paused = writer.pause();
-    memory::load(builder, paused, laids.get(part), place)
+    let (paused, leaves) = memory::load(builder, paused, laids.get(part), place)?;
+    Ok((paused, (leaves, Some(part))))
 }
 
 /// The tag of a held variant at `address`.
