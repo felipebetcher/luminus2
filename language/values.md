@@ -118,7 +118,11 @@ expected type. `[]` is the empty one. `[e; n]` is the list of `n` copies of
 `zero: Vector(u32, 4) = [0; 4]` is the vector `[0, 0, 0, 0]`. `e` is of class
 `free`, or `.Uninitialized` ([A cell and its content](memory.md#a-cell-and-its-content)). One of class
 `linear` is used `n` times, which [Classes](theory.md#classes) refuses where `n`
-is not 1.
+is not 1. Of `[e; n]` with `n` closed, `take(m, ...)` at a closed `m` is
+`[e; min(m, n)]`, `drop(m, ...)` is `[e; n - m]`, the empty list where `m`
+passes `n`, and `length` is `n`, each computed from the counts in one step, as
+an operation of numbers is; the rules check `take`, `drop` and `length`
+against the definitions that play their roles.
 
 **`Natural`.** `Natural` has two constructors, `.Zero` and `.Successor`. `3`
 is `.Successor(.Successor(.Successor(.Zero)))`. Where both sides of an order

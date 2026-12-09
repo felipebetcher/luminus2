@@ -72,7 +72,8 @@ The checker is trusted too. Beyond the rules of [Core theory](theory.md), its
 trusted parts are:
 
 - the operations of the number systems computed in binary on closed values,
-  and a repeat of a closed count read by its count
+  a repeat of a closed count read by its count, and a `take`, a `drop` and a
+  `length` of such a repeat at a closed count read by the counts
   ([Literals](values.md#literals)); the rules check each operation against
   the definition that plays its role ([Roles](library.md#roles));
 - a declared function that reduces where its type names its value, as the
