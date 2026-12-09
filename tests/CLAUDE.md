@@ -103,7 +103,10 @@ program again with each field of `Tuning` at its extremes
 check runs: the whole run puts the fields that are no values of one
 another in one check, two checks in all, and the closing run checks
 each field in a check of its own, so that a difference names its field.
-A memo or a shortcut added to the rules gets its switch in `Shortcuts`.
+A budget passed under a tuning, where the check as written passed none,
+is no answer and is not compared; the run lists those definitions at its
+end, by tuning. A memo or a shortcut added to the rules gets its switch
+in `Shortcuts`.
 The second net is the test of meetings, below. `net=` names one.
 
 The whole run tunes what each program of `tests/` writes, over the

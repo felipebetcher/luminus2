@@ -354,6 +354,7 @@ fn main() -> ExitCode {
     for failure in &twice {
         eprintln!("{failure}");
     }
+    eprint!("{}", runner::unanswered_said());
     if run.twice {
         eprint!("{}", runner::twice::said());
     }

@@ -698,25 +698,66 @@ pub(crate) fn write(sources: &Sources, diagnostic: &Diagnostic<Location>, how: &
     }
 }
 
+/// The definitions a tuning of the run did not answer: each budget
+/// passed under it where the check as written passed none there, with
+/// the tuning, the program and where it was said, in the order found.
+pub(crate) static UNANSWERED: Mutex<Vec<(&'static str, String)>> = Mutex::new(Vec::new());
+
+/// What the run says of `UNANSWERED` at its end: for each tuning, how
+/// many definitions it did not answer, and which. Nothing where every
+/// tuning answered.
+pub(crate) fn unanswered_said() -> String {
+    let unanswered = UNANSWERED.lock().expect("no piece panics under the lock");
+    let mut tunings: Vec<&'static str> = Vec::new();
+    for (tuning, _) in unanswered.iter() {
+        if !tunings.contains(tuning) {
+            tunings.push(tuning);
+        }
+    }
+    let mut said = String::new();
+    for tuning in tunings {
+        let mut places: Vec<&str> = unanswered
+            .iter()
+            .filter(|(of, _)| *of == tuning)
+            .map(|(_, place)| place.as_str())
+            .collect();
+        places.sort_unstable();
+        writeln!(
+            said,
+            "unanswered {tuning}: {} definitions, each a budget passed",
+            places.len()
+        )
+        .unwrap();
+        for place in places {
+            writeln!(said, "  {place}").unwrap();
+        }
+    }
+    said
+}
+
 /// Checks a program again under one tuning of a run, on a thread of the
 /// room its stacks are said to have, over the base of the tuning in that
 /// run (`tuned_base`), against the report of its check as written: no
-/// answer depends on how a check runs, so the report is the same. Where
-/// the tuning runs within a smaller bound, a budget passed may stand for
-/// an answer: a bound only refuses.
+/// answer depends on how a check runs, so the report is the same. A
+/// budget passed is no answer (`errors.md`, Limits): a tuning changes the
+/// work a check does, so where one passes a budget the check as written
+/// did not, its report is not compared, and the definition is noted as
+/// one the tuning did not answer (`UNANSWERED`). The check as written
+/// must answer: its report is the one the marks are read against.
 pub(crate) fn tuning_holds(
     program: &Program,
     sources: &Sources,
     report: &Report,
     (limits, run): (Limits, Tunings),
-    said: &str,
+    said: &'static str,
 ) -> Result<(), String> {
-    let passed = |report: &Report| {
+    let passed = |report: &Report| -> Vec<Location> {
         report
             .diagnostics()
             .iter()
             .filter(|diagnostic| diagnostic.code == Code::BudgetPassed)
-            .count()
+            .map(|diagnostic| diagnostic.place)
+            .collect()
     };
     // Named after the program: a walk that nests with no guard
     // overflows the thread, and the message names the program.
@@ -731,7 +772,24 @@ pub(crate) fn tuning_holds(
             .join()
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
     });
-    if limits.steps < Limits::default().steps && passed(&tuned) > passed(report) {
+    let written = passed(report);
+    let unanswered: Vec<Location> = passed(&tuned)
+        .into_iter()
+        .filter(|place| !written.contains(place))
+        .collect();
+    if !unanswered.is_empty() {
+        let repository = real(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.."));
+        let mut noted = UNANSWERED.lock().expect("no piece panics under the lock");
+        for place in unanswered {
+            let source = sources.source(place.file);
+            let line = source.line_column(place.start).line;
+            let file = real(Path::new(source.path));
+            let file = file.strip_prefix(&repository).unwrap_or(&file);
+            let at = (said, format!("{}:{line}", file.display()));
+            if !noted.contains(&at) {
+                noted.push(at);
+            }
+        }
         return Ok(());
     }
     if tuned.diagnostics() != report.diagnostics() || tuned.not_checked() != report.not_checked() {
