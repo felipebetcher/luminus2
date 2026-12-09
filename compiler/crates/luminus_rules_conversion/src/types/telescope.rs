@@ -42,12 +42,12 @@ use luminus_terms::Kind;
 use luminus_terms::Kinded;
 use luminus_values::value::ValueForm;
 
-/// A type read as a tuple type: one a term wrote, or the tuple type of
-/// the indices of a `type` (`RowNode::Indices`), which no term writes.
+/// A type read as a tuple type: one a term wrote, or a tuple type of
+/// binders of a closure (`RowNode::Binders`), which no term writes.
 #[derive(Clone, Copy, Debug)]
 pub enum TupleType {
     Written(Closure),
-    Indices(crate::value::Over),
+    Binders(crate::value::Over),
 }
 
 impl<'s> Converting<'_, 's> {
@@ -57,8 +57,8 @@ impl<'s> Converting<'_, 's> {
         match head.into() {
             ValueForm::TupleType(closure) => Some(TupleType::Written(closure)),
             ValueForm::Over(over) => self.machine.region()[over]
-                .indices()
-                .map(|_| TupleType::Indices(over)),
+                .binders()
+                .map(|_| TupleType::Binders(over)),
             ValueForm::Sort(..)
             | ValueForm::FunctionType(_)
             | ValueForm::Function(_)
@@ -74,12 +74,12 @@ impl<'s> Converting<'_, 's> {
     }
 
     /// The fields of a tuple type, what stands before them given: nothing
-    /// for a tuple type a term wrote, the parameters of the `type` for
-    /// the tuple type of its indices. O(1) beside those parameters.
+    /// for a tuple type a term wrote, the values given before the
+    /// binders of a closure read as one. O(those values).
     pub fn tuple_telescope(&mut self, tuple: TupleType) -> Result<Telescope, Wrong> {
         match tuple {
             TupleType::Written(closure) => self.telescope_of(closure),
-            TupleType::Indices(over) => self.over_telescope(over),
+            TupleType::Binders(over) => self.over_telescope(over),
         }
     }
 
@@ -455,8 +455,8 @@ impl<'s> TelescopeForRules<'s> for Converting<'_, 's> {
     fn telescope_or(&mut self, type_: Value, wrong: Wrong) -> Rule<Telescope> {
         match self.settled_head(type_)?.head() {
             SettledHead::FunctionType(closure) => Ok(self.telescope_of(closure)?),
-            // The tuple type of the indices of a `type` is no function type.
-            SettledHead::Over(over) if self.machine.region()[over].indices().is_none() => {
+            // A tuple type of binders is no function type.
+            SettledHead::Over(over) if self.machine.region()[over].binders().is_none() => {
                 Ok(self.over_telescope(over)?)
             }
             other @ (SettledHead::Sort(..)
@@ -583,8 +583,13 @@ impl<'s> TelescopeForRules<'s> for Converting<'_, 's> {
 
     fn over_telescope(&mut self, over: crate::value::Over) -> Result<Telescope, Wrong> {
         let node = self.machine.region()[over];
-        if let Some(of) = node.indices() {
-            let mut telescope = self.indices_binders(of)?;
+        if let Some((closure, given, count)) = node.binders() {
+            let mut telescope = self.telescope_of(closure)?;
+            for position in 0..given.count() {
+                let value = self.machine.region().argument(given, position);
+                self.give(&mut telescope, value.ok_or(Wrong::malformed())?)?;
+            }
+            telescope.count = given.count() + count;
             telescope.kind = Some(Kind::Runs);
             return Ok(telescope);
         }

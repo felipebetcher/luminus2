@@ -908,7 +908,7 @@ impl RowNode {
                 left,
                 right,
             } => Some((former, left, right)),
-            Self::Shape { .. } | Self::Sides { .. } | Self::Over { .. } | Self::Indices { .. } => {
+            Self::Shape { .. } | Self::Sides { .. } | Self::Over { .. } | Self::Binders { .. } => {
                 None
             }
         }
@@ -928,7 +928,7 @@ impl RowNode {
             Self::Pointwise { .. }
             | Self::Sides { .. }
             | Self::Over { .. }
-            | Self::Indices { .. } => None,
+            | Self::Binders { .. } => None,
         }
     }
 
@@ -945,7 +945,7 @@ impl RowNode {
             Self::Pointwise { .. }
             | Self::Shape { .. }
             | Self::Over { .. }
-            | Self::Indices { .. } => None,
+            | Self::Binders { .. } => None,
         }
     }
 
@@ -966,16 +966,20 @@ impl RowNode {
             Self::Pointwise { .. }
             | Self::Shape { .. }
             | Self::Sides { .. }
-            | Self::Indices { .. } => None,
+            | Self::Binders { .. } => None,
         }
     }
 
-    /// The tuple type of the indices of an application of a `type`: the
-    /// type applied. O(1).
+    /// A tuple type of binders of a closure: the closure, the values
+    /// given to the binders before them, and how many there are. O(1).
     #[must_use]
-    pub fn indices(self) -> Option<Value> {
+    pub fn binders(self) -> Option<(Closure, Arguments, u32)> {
         match self {
-            Self::Indices { of } => Some(of),
+            Self::Binders {
+                closure,
+                given,
+                count,
+            } => Some((closure, given, count)),
             Self::Pointwise { .. }
             | Self::Shape { .. }
             | Self::Sides { .. }
@@ -987,8 +991,8 @@ impl RowNode {
 /// What a telescope that shows the row of an `Equal` adds to the
 /// binders it is over (`equality.rs`), and the types no term writes
 /// that are read through a telescope: a part of the equality of two
-/// types of one shape, read as a function type, and the tuple type of
-/// the indices of a `type`, read as a tuple type.
+/// types of one shape, read as a function type, and a tuple type of
+/// binders of a closure, read as a tuple type.
 #[derive(Clone, Copy, Debug)]
 // tidy(asked_whole): a question of `RowNode`
 pub enum RowNode {
@@ -1040,12 +1044,18 @@ pub enum RowNode {
         part: Part,
         proofs: Arguments,
     },
-    /// The tuple type of the indices of an application of a `type`, at
-    /// its parameters: the binders of the former past its parameters,
-    /// read as the fields of a tuple type. The equation of several
-    /// indices is the `Equal` of two tuples at it (`equality.rs`,
-    /// `index_equation`). No term writes it, so it is a value of its own.
-    Indices { of: Value },
+    /// A tuple type of binders of a closure, which no term writes: the
+    /// `count` binders past those `given` values, read as the fields of
+    /// a tuple type. The indices of a `type` at its parameters, whose
+    /// equation is the `Equal` of two tuples at it (`equality.rs`,
+    /// `index_equation`), and the fields of a row of two sides before a
+    /// field, over which the cast of the field is written
+    /// (`luminus_rules_typing`, `quote.rs`, `cast_of_row`).
+    Binders {
+        closure: Closure,
+        given: Arguments,
+        count: u32,
+    },
 }
 
 /// Which part of the equality of two types of one shape a row type is
@@ -1067,7 +1077,7 @@ pub enum Part {
     /// constructor holds: the indices of each type against those the
     /// constructor gives at the fields (Fordism), as two tuples at the
     /// tuple type of the indices where there are several
-    /// (`RowNode::Indices`).
+    /// (`RowNode::Binders`).
     Index { constructor: ConstructorNumber },
     /// Over two values of the first quotient's type, the `Equal` of the
     /// two equalities of classes: the first relation's at the values,

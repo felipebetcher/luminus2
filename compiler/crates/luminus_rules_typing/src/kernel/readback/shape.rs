@@ -679,9 +679,9 @@ impl<'s> Typing<'_, 's> {
         }
         let shape = match value.as_it_stands() {
             ValueForm::Sort(class, level) => Shape::Sort(class, level),
-            // A row type is read as the function type it is, and the tuple
-            // type of the indices of a `type` as a tuple type.
-            ValueForm::Over(over) if self.machine.region()[over].indices().is_some() => {
+            // A row type is read as the function type it is, and a tuple
+            // type of binders as a tuple type.
+            ValueForm::Over(over) if self.machine.region()[over].binders().is_some() => {
                 Shape::TupleType
             }
             ValueForm::FunctionType(_) | ValueForm::Over(_) => Shape::FunctionType,

@@ -73,7 +73,7 @@
 //! more, the equation of the indices it gives with those of the type, so
 //! the row holds under all the fields the equality of the two equations
 //! (`Part::Index`). The equation of several indices is the `Equal` of
-//! two tuples at the tuple type of the indices (`RowNode::Indices`),
+//! two tuples at the tuple type of the indices (`RowNode::Binders`),
 //! whose row is that of any tuple: each equation under those before
 //! it. A quotient's classes are one by its relation, which no field
 //! holds: its row holds, over two values, the equality of
@@ -120,7 +120,7 @@ use crate::comparison::undecided::Conversion;
 use crate::comparison::values_of::{ByConstructors, ValuesOf};
 use crate::layer::Aside;
 use crate::layer::Converting;
-use crate::types::telescope::Telescope;
+use crate::types::telescope::{Telescope, TupleType};
 use crate::value::{Arguments, AsItStands, Environment, Global, Part, RigidNode, RowNode, Value};
 use luminus_rules_block_in_work::layer::Nesting;
 use luminus_rules_block_in_work::run::Rule;
@@ -877,7 +877,7 @@ impl<'s> Converting<'_, 's> {
 
     /// The equation of the indices a constructor holds (Fordism, TOPLAS
     /// 2025, section 5.2): the equality of two tuples at the tuple type of
-    /// the indices (`RowNode::Indices`), the indices of `type_` and those
+    /// the indices (`RowNode::Binders`), the indices of `type_` and those
     /// of `result`, the type the constructor gives. One index gives
     /// `Equal(X, x, y)`. Several give the `Equal` of the two tuples, whose
     /// row is the tuple of the equations, each under those before it: an
@@ -904,22 +904,24 @@ impl<'s> Converting<'_, 's> {
         if of_one.count() != of_other.count() {
             return Err(Wrong::malformed());
         }
+        let indices = self.indices_of(type_)?;
+        let indices = self.machine.values().row(indices);
         if of_one.count() == 1 {
-            let telescope = self.indices_binders(type_)?;
+            let telescope = self.tuple_telescope(TupleType::Binders(indices))?;
             let of = self.parameter(&telescope)?;
             let (x, y) = (self.argument_at(of_one, 0)?, self.argument_at(of_other, 0)?);
             return self.equal_at(former, of, x, y);
         }
-        let indices = Value::over(self.machine.values().row(RowNode::Indices { of: type_ }));
+        let indices = Value::over(indices);
         let one = self.machine.values().tuple(of_one);
         let other = self.machine.values().tuple(of_other);
         self.equal_at(former, indices, one, other)
     }
 
-    /// The binders of the indices of an application of a `type`, its
-    /// parameters given: the fields of the tuple type of its indices
-    /// (`RowNode::Indices`). O(the parameters).
-    pub(super) fn indices_binders(&mut self, of: Value) -> Answer<Telescope> {
+    /// The tuple type of the indices of an application of a `type`, at
+    /// its parameters (`RowNode::Binders`): the binders of its former
+    /// past its parameters. O(1).
+    fn indices_of(&mut self, of: Value) -> Answer<RowNode> {
         let Some(node) = self
             .weak_head(of)?
             .as_it_stands_or_fault()?
@@ -929,6 +931,10 @@ impl<'s> Converting<'_, 's> {
         };
         let parameters = self.machine.parameters(self.writer, node.global())?;
         let given = node.arguments().ok_or(Wrong::malformed())?;
+        let (Some(before), Some(indices)) = (given.first(parameters), given.skipping(parameters))
+        else {
+            return Err(Wrong::malformed());
+        };
         let declared = self.machine.declared_type(self.writer, node.mention())?;
         let Some(closure) = self
             .weak_head(declared)?
@@ -937,12 +943,11 @@ impl<'s> Converting<'_, 's> {
         else {
             return Err(Wrong::malformed());
         };
-        let mut telescope = self.telescope_of(closure)?;
-        for position in 0..parameters {
-            let argument = self.argument_at(given, position)?;
-            self.give(&mut telescope, argument)?;
-        }
-        Ok(telescope)
+        Ok(RowNode::Binders {
+            closure,
+            given: before,
+            count: indices.count(),
+        })
     }
 
     /// `Equivalent(T, Related, objective, x, y)` of a quotient type: the

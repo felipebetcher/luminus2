@@ -1315,8 +1315,8 @@ impl<'s> Converting<'_, 's> {
         // A row type against a function type, or another row type: binder
         // by binder, then the two results.
         if left.as_it_stands().over().is_some() || right.as_it_stands().over().is_some() {
-            // The tuple type of the indices of a `type` against another
-            // tuple type: field by field.
+            // A tuple type of binders against another tuple type: field
+            // by field.
             let tuples = (
                 self.tuple_type_read(left.as_it_stands()),
                 self.tuple_type_read(right.as_it_stands()),

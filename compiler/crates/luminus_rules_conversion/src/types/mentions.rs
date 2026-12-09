@@ -557,15 +557,19 @@ impl<'s> MentionsForRules<'s> for Converting<'_, 's> {
                     }
                 },
                 // A row type mentions what its two types and the proofs of its
-                // casts mention, and the tuple type of the indices of a
-                // `type` what the type mentions.
+                // casts mention, and a tuple type of binders what its
+                // binders and the values given before them mention.
                 ValueForm::Over(over) => {
                     let node = check.machine.region()[over];
-                    let (sides, proofs) = match (node.over(), node.indices()) {
-                        (Some((_, _, left, right, _, proofs)), _) => (vec![left, right], proofs),
-                        (None, Some(of)) => (vec![of], Arguments::NONE),
-                        (None, None) => return Err(Wrong::malformed()),
+                    if let Some((closure, given, _)) = node.binders() {
+                        let binders = check.machine.region()[closure];
+                        let mentions = check.mentions_term(walk, binders)?;
+                        return Ok(mentions.and(check.mentions_arguments(walk, given, false)?));
+                    }
+                    let Some((_, _, left, right, _, proofs)) = node.over() else {
+                        return Err(Wrong::malformed());
                     };
+                    let sides = [left, right];
                     let mut mentions = check.mentions_arguments(walk, proofs, false)?;
                     for side in sides {
                         mentions = mentions.and(match check.mentions(walk, side, false)? {

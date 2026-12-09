@@ -1811,11 +1811,14 @@ impl Quote {
     /// to the field's type there, at the tuples of the two sides' fields
     /// before it, along the tuple of the equalities given for them. No
     /// rule made the term, so the quote asks the premises of `ap` and of
-    /// `cast` of the family it wrote, evaluated: the equalities prove the
-    /// two tuples equal, and the family at each is the type cast from and
-    /// the type cast to. It is written in the scope now: in the scope of
-    /// an unknown it escapes, as a cast with no proof does. O(the fields
-    /// before the field, each written, and two comparisons).
+    /// `cast` of the values the term is written from: the equalities
+    /// prove the two tuples equal at the tuple type of the fields before
+    /// the field (`RowNode::Binders`), and the field's type, read off the
+    /// telescope of the fields given each side's fields before it, is the
+    /// type cast from and the type cast to. No term written is evaluated,
+    /// so the cast is written in any scope its parts are in, the scope of
+    /// an unknown among them. O(the fields before the field, each
+    /// written, and two comparisons).
     // tidy(decides bound_with_type): the family of the `ap` of a cast of a row, at its function type,
     // and the tuple of the equalities before the field, at their `Equal`
     fn cast_of_row<'s>(
@@ -1824,9 +1827,6 @@ impl Quote {
         (from, to, value): (Value, Value, Value),
         (row, fields, given): (crate::value::Over, crate::value::Closure, Arguments),
     ) -> Result<Term, Escape> {
-        if !matches!(self.target, Target::Here) || self.defines || self.read.is_some() {
-            return Err(Escape::OutOfScope);
-        }
         let Some((former, sides, parameters)) = check.machine.region()[row].sides() else {
             return Err(Wrong::malformed().into());
         };
@@ -1834,6 +1834,7 @@ impl Quote {
             .count()
             .checked_sub(parameters)
             .ok_or(Wrong::malformed())?;
+        let before_given = given.first(parameters).ok_or(Wrong::malformed())?;
         let held = |check: &mut Typing<'_, 's>, run, position| {
             check
                 .machine
@@ -1841,56 +1842,41 @@ impl Quote {
                 .argument(run, position)
                 .ok_or(Wrong::malformed())
         };
-        let opened = |check: &mut Typing<'_, 's>| -> Result<luminus_rules_conversion::telescope::Telescope, Escape> {
+        // The telescope of the fields, the parameters given, then the
+        // fields before the field each read by `before`: the field's type
+        // there.
+        let field_type_at = |check: &mut Typing<'_, 's>,
+                             before: &dyn Fn(&mut Typing<'_, 's>, u32) -> Result<Value, Wrong>|
+         -> Result<Value, Escape> {
             let mut telescope = check.converting().telescope_of(fields)?;
             for position in 0..parameters {
                 let parameter = held(check, given, position)?;
                 check.converting().give(&mut telescope, parameter)?;
             }
-            Ok(telescope)
+            for position in 0..field {
+                let value = before(check, position)?;
+                check.converting().give(&mut telescope, value)?;
+            }
+            Ok(check.converting().parameter(&telescope)?)
         };
-        // The tuple type of the fields before the field.
-        let mut telescope = opened(check)?;
-        let bound = self.bound.len();
-        let mut binders = Vec::with_capacity(field as usize);
-        for _ in 0..field {
-            let shape = check.binder_shape(&telescope)?;
-            let type_ = check.converting().parameter(&telescope)?;
-            let type_ = check.nested(|check| self.value(check, type_));
-            let local = check.converting().bind(&mut telescope)?;
-            let builder = Self::builder(check);
-            let variable = builder.bind();
-            self.bound.push((local, variable.level()));
-            let name = shape.name.map(|name| builder.name(&name));
-            binders.push((
-                variable,
-                Binder {
-                    type_: type_?,
-                    name,
-                    mark: shape.mark,
-                    constant: shape.constant,
-                    default: Default::Written,
-                },
-            ));
-        }
-        self.bound.truncate(bound);
-        let before = Self::builder(check).tuple_type(&binders).term();
-        let environment = check.environment_naming(&self.bound)?;
-        let before_type = check.working().evaluate(before, environment)?;
-        // The family, over a variable of that type: the field's type with
-        // the fields before read from the variable.
+        // The tuple type of the fields before the field, and the family
+        // over a variable of that type: the field's type with the fields
+        // before read from the variable.
+        let before_type = Value::over(check.machine.values().row(crate::value::RowNode::Binders {
+            closure: fields,
+            given: before_given,
+            count: field,
+        }));
         let tuple = check.machine.values().local(before_type);
-        let mut inside = opened(check)?;
-        for position in 0..field {
-            let projected = check
+        let field_type = field_type_at(check, &|check, position| {
+            Ok(check
                 .machine
-                .project(check.writer, Value::local(tuple), position)?;
-            check.converting().give(&mut inside, projected)?;
-        }
-        let field_type = check.converting().parameter(&inside)?;
+                .project(check.writer, Value::local(tuple), position)?)
+        })?;
         let Some(sort) = check.type_of_value(field_type)? else {
             return Err(Wrong::malformed().into());
         };
+        let before = check.nested(|check| self.value(check, before_type))?;
         let binder = |type_| Binder {
             type_,
             name: None,
@@ -1899,6 +1885,7 @@ impl Quote {
             default: Default::Written,
         };
         let erased = luminus_terms::Kinded::Is(Kind::Erased);
+        let bound = self.bound.len();
         let mut over_tuple = |check: &mut Typing<'_, 's>, value| {
             let variable = Self::builder(check).bind();
             self.bound.push((tuple, variable.level()));
@@ -1908,7 +1895,6 @@ impl Quote {
         };
         let (variable, body) = over_tuple(check, field_type)?;
         let family = Self::builder(check).function(erased, &[(variable, binder(before))], body);
-        let family_value = check.working().evaluate(family, environment)?;
         let sort_value = sort;
         let (variable, sort) = over_tuple(check, sort)?;
         let builder = Self::builder(check);
@@ -1930,15 +1916,16 @@ impl Quote {
             .converting()
             .equal_at(former, before_type, left, right)?;
         // The premises of `ap` and of `cast` (`forms/equality.rs`), asked
-        // of the family written: the tuple of the equalities proves the
-        // two tuples equal, and the family at each is the type cast from
-        // and the type cast to.
+        // of the values the term is written from: the tuple of the
+        // equalities proves the two tuples equal, and the family at each
+        // is the type cast from and the type cast to.
         check.converting().proves_equal(proved, left, right)?;
-        let at = |check: &mut Typing<'_, 's>, side| {
-            let given = check.converting().values(&[side]);
-            check.machine.applied(check.writer, family_value, given)
-        };
-        let (at_left, at_right) = (at(check, left)?, at(check, right)?);
+        let at_left = field_type_at(check, &|check, position| {
+            held(check, sides, 4 * position + 2)
+        })?;
+        let at_right = field_type_at(check, &|check, position| {
+            held(check, sides, 4 * position + 3)
+        })?;
         let along = check
             .converting()
             .equal_at(former, sort_value, at_left, at_right)?;

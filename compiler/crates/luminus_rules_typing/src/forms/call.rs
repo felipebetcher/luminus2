@@ -1403,10 +1403,10 @@ impl<'s> Typing<'_, 's> {
         let asked = self.asked_at(expected)?;
         let telescope = match self.converting().settled_head(asked)?.head() {
             SettledHead::TupleType(closure) => self.converting().telescope_of(closure)?,
-            // The tuple type of the indices of a `type`.
-            SettledHead::Over(over) if self.machine.region()[over].indices().is_some() => {
-                let indices = luminus_rules_conversion::telescope::TupleType::Indices(over);
-                self.converting().tuple_telescope(indices)?
+            // A tuple type of binders of a closure.
+            SettledHead::Over(over) if self.machine.region()[over].binders().is_some() => {
+                let binders = luminus_rules_conversion::telescope::TupleType::Binders(over);
+                self.converting().tuple_telescope(binders)?
             }
             // A proof of an equality that stands for a tuple of them.
             other @ (SettledHead::Sort(..)

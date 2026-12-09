@@ -1,0 +1,60 @@
+// The equality of two tuples written out gives, past a field whose type
+// reads the fields before it, the `Equal` of the left field cast along
+// `ap` of its type over the fields before, and the right field. Given
+// where an unknown takes its side, the unknown is solved to that cast,
+// written with its proof in the unknown's scope.
+//~ RULE theory.md#conversion-and-equality/cast
+
+Pair = type (T: Type, F: function (t: T) -> Type) {
+    Pair(first: T, second: F(first)),
+};
+
+look = function (T: Type = _, a: T = _, b: T = _, p: Equal(a, b)) -> Unit { .() };
+
+// The second field of a tuple of two.
+solved = function (P: function (n: Natural) -> Type, r: Natural, m: Natural, x: P(r), y: P(m),
+    w: Equal(T = (k: Natural, v: P(k)), (k = r, v = x), (k = m, v = y))) -> Unit {
+    (k, v) = w;
+    look(p = v)
+};
+
+// A tuple of three, the third field reading the two before it.
+of_three = function (P: function (n: Natural) -> Type, R: function (n: Natural, p: P(n)) -> Type,
+    r: Natural, m: Natural, x: P(r), y: P(m), s: R(r, x), t: R(m, y),
+    w: Equal(T = (k: Natural, v: P(k), u: R(k, v)), (k = r, v = x, u = s), (k = m, v = y, u = t))) -> Unit {
+    (k, v, u) = w;
+    look(p = v);
+    look(p = u)
+};
+
+// The fields of a constructor, after its parameters.
+of_a_constructor = function (P: function (n: Natural) -> Type, r: Natural, m: Natural, x: P(r), y: P(m),
+    w: Equal(T = Pair(Natural, P), Pair(Natural, P).Pair(first = r, second = x), Pair(Natural, P).Pair(first = m, second = y))) -> Unit {
+    (first, second) = w;
+    look(p = second)
+};
+
+// Unknowns of the call's scope, solved under the binder of a function
+// given to it: the cast reads nothing of that binder.
+pick = function (T: Type = _, a: T = _, b: T = _, f: function (u: Unit) -> Equal(a, b)) -> Unit { .() };
+
+of_an_older_scope = function (P: function (n: Natural) -> Type, r: Natural, m: Natural, x: P(r), y: P(m),
+    w: Equal(T = (k: Natural, v: P(k)), (k = r, v = x), (k = m, v = y))) -> Unit {
+    (k, v) = w;
+    pick(f = function (u) { v })
+};
+
+// Where the equalities the cast is along are the binder's, the unknown's
+// scope does not hold them, and the cast is no solution of it.
+Row = function (P: function (n: Natural) -> Type, r: Natural, m: Natural, x: P(r), y: P(m)) -> Type {
+    Equal(T = (k: Natural, v: P(k)), (k = r, v = x), (k = m, v = y))
+};
+
+choose = function (T: Type = _, a: T = _, b: T = _, E: Type, f: function (e: E) -> Equal(a, b)) -> Unit { .() };
+
+of_the_binder = function (P: function (n: Natural) -> Type, r: Natural, m: Natural, x: P(r), y: P(m)) -> Unit {
+    choose(E = Row(P, r, m, x, y), f = function (w) { //~ ERROR LUS2002
+        (k, v) = w;
+        v
+    })
+};

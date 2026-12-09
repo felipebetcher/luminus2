@@ -79,8 +79,8 @@ pub enum ValueForm<Waiting, Unforced> {
     Neutral(Neutral),
     Suspended(Unforced),
     /// A type no term wrote: the binders a row of an `Equal` is over,
-    /// then an equality (`equality.rs`, `RowNode::Over`), or the tuple
-    /// type of the indices of a `type` (`RowNode::Indices`).
+    /// then an equality (`equality.rs`, `RowNode::Over`), or a tuple
+    /// type of binders of a closure (`RowNode::Binders`).
     Over(Over),
     /// A number in binary or the values of a list (Literals).
     Literal(Literal),
