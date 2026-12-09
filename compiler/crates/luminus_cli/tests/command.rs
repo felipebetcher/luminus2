@@ -528,6 +528,24 @@ fn every_way_out_of_a_block_of_alloca_restores_the_stack() {
 }
 
 #[test]
+fn a_call_while_a_cell_lives_is_no_tail_call() {
+    let text = temporary("cell_live.ll");
+    let path = text.display().to_string();
+    let (status, written) = run(
+        &["build"],
+        &["--emit-ir", "-o", path.as_str()],
+        "../tests/memory/a_call_while_a_cell_lives_uses_the_stack.lus",
+    );
+    assert_eq!(status, 0, "{written}");
+    let ir = std::fs::read_to_string(&text).expect("the text is written");
+    // `deeper` calls itself with its own cell, which lives past the call:
+    // a call. `past` calls itself after the block of its cell has ended:
+    // a jump. A `musttail` of the first would free the cell its callee
+    // reads.
+    assert_eq!(ir.matches("musttail call").count(), 1, "{ir}");
+}
+
+#[test]
 fn run_prints_what_the_program_prints_and_gives_its_status() {
     if luminus_target::Target::host().is_none() {
         return;

@@ -1,0 +1,57 @@
+// A call that stands in a block one of whose cells is still live is not in
+// tail position, and uses the stack (compilation.md, Control): the cell ends
+// at the `}`, after the call comes back, and the call reads it. Where the
+// block of the cell has ended before the call, the call is in tail position,
+// a jump.
+//~ RULE compilation.md#control
+
+(Effects, puts) = std.effects;
+(Pointer, Access, read) = std.memory;
+
+// Reads the cell it is given; where `n` is not zero, makes a cell of its own
+// holding what it read, and calls itself on that cell at the end of the
+// block: the callee reads the caller's cell.
+deeper = function (n: u64, at: Pointer(u64), seen: ghost u64 = _, access: Access(at, .Initialized(seen)) = _)
+    -> (got: u64, access: Access(at, .Initialized(seen)) = _) {
+    (got = here) = read(at = at);
+    match n == 0 {
+        .Yes { (got = here) }
+        .No {
+            cell: u64 = here;
+            (got = found) = self(n = n - 1, at = cell.pointer);
+            (got = found)
+        }
+    }
+};
+
+// The same, where the block of the cell ends before the call: the call is
+// a jump.
+past = function (n: u64, at: Pointer(u64), seen: ghost u64 = _, access: Access(at, .Initialized(seen)) = _)
+    -> (got: u64, access: Access(at, .Initialized(seen)) = _) {
+    (got = here) = read(at = at);
+    match n == 0 {
+        .Yes { (got = here) }
+        .No {
+            again = {
+                cell: u64 = here;
+                (got = copied) = read(at = cell.pointer);
+                copied
+            };
+            self(n = n - 1, at = at)
+        }
+    }
+};
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
+    first: u64 = 7;
+    (got = deep) = deeper(n = 1000, at = first.pointer);
+    (got = flat) = past(n = 1000000, at = first.pointer);
+    match deep == 7 {
+        .Yes { puts(text = "the callee read the cell"); }
+        .No { puts(text = "wrong"); }
+    }; //~ PRINTS the callee read the cell
+    match flat == 7 {
+        .Yes { puts(text = "a million jumps"); }
+        .No { puts(text = "wrong"); }
+    }; //~ PRINTS a million jumps
+};

@@ -62,6 +62,7 @@ mod memory;
 mod not_lowered;
 mod rows;
 mod runs;
+mod scopes;
 mod threads;
 mod work;
 

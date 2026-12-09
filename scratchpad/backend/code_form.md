@@ -260,7 +260,11 @@ calls, so a callee put in place is already finished.
    meets in one block, with a flag, and that block goes to the top or out.
    1.10 to 1.00 (`design.md`, 4). It is how the lowering writes a loop.
 3. **The tail calls of a cycle** are `musttail` under `tailcc`: the
-   language promises constant stack, so no optimization may decide it. A
+   language promises constant stack, so no optimization may decide it.
+   A call while a block that holds a cell is open, of a local with an
+   address or of `alloca`, is no tail call (`compilation.md`, Control):
+   the cell ends after the call comes back, and the callee may read it,
+   which `musttail` would leave undefined. A
    function's tail call of itself is written the same way: LLVM turns it
    into a loop and vectorizes it (`self_tail_call.ll`, this round).
 4. **The facts of the proofs** (table below).

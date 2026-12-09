@@ -28,12 +28,15 @@
 //! value, as one that leaves the loop does.
 //!
 //! **The stack** (`language/library.md`, The stack): a sequence, an
-//! arm's body, a loop's body and the function's body are each a scope.
+//! arm's body, a loop's body and the function's body are each a scope. A
+//! cell made in a scope, of a local with an address or of `alloca`, lives
+//! to its end, so a return while a scope that holds one is open makes no
+//! tail call: the callee may read the cell (`compilation.md`, Control).
 //! The first cell of `alloca` in a scope saves the stack pointer before
 //! it, and every way out of the scope sets it back: its end, a turn of a
 //! loop bound outside it, a jump to a join point made outside it, a
-//! return, so that a call before it is no tail call. The copies write no
-//! end of a scope: it is where the walk leaves the node.
+//! return. The copies write no end of a scope: it is where the walk
+//! leaves the node.
 //!
 //! **A match** reads the tag, or the leaf of the niche, and jumps: a
 //! switch, the cases of the constructors of one arm going to its block;
@@ -68,6 +71,7 @@ use crate::lower::memory::{self, Access, Cell};
 use crate::lower::not_lowered::{Form, NotLowered, waits};
 use crate::lower::rows;
 use crate::lower::runs::Runs;
+use crate::lower::scopes::Scopes;
 use crate::lower::threads;
 use crate::lower::work::{
     Around, Exit, Expect, Made, Matched, Point, Scrutinee, Target, Work, leaves,
@@ -97,7 +101,7 @@ pub(super) struct Walk<'a, 'program> {
     targets: Map<Id<Node>, Target>,
     /// The stack pointer saved in each block open, from the outermost:
     /// none where no cell of the stack was made in it yet.
-    scopes: Vec<Option<Id<Value>>>,
+    scopes: Scopes,
 }
 
 impl<'a, 'program> Walk<'a, 'program> {
@@ -126,7 +130,7 @@ impl<'a, 'program> Walk<'a, 'program> {
             work: Vec::new(),
             points: Vec::new(),
             targets: Map::default(),
-            scopes: Vec::new(),
+            scopes: Scopes::default(),
         };
         let writer = walk.builder.open(entry);
         let parameters = writer.parameters();
@@ -255,15 +259,11 @@ impl<'a, 'program> Walk<'a, 'program> {
         match next {
             Work::Lower(node, expect, exit) => self.lower(node, expect, exit),
             Work::OpenScope => {
-                self.scopes.push(None);
+                self.scopes.open();
                 Ok(())
             }
             Work::CloseScope => {
-                let saved = self
-                    .scopes
-                    .pop()
-                    .ok_or(NotLowered::Fault("a scope closed that is not open"))?;
-                if let (Some(saved), Some(_)) = (saved, &self.current) {
+                if let (Some(saved), Some(_)) = (self.scopes.close()?, &self.current) {
                     self.write(|writer| writer.stack_restore(saved))?;
                 }
                 Ok(())
@@ -447,18 +447,14 @@ impl<'a, 'program> Walk<'a, 'program> {
         laid: Option<Id<Laid>>,
     ) -> Result<(), NotLowered> {
         let given = leaves(self.take(arguments)?);
-        // The first cell of the stack of a block saves the stack pointer
-        // there, which every way out of the block restores.
-        if matches!(access, Access::Stack) {
-            let scope = self
-                .scopes
-                .len()
-                .checked_sub(1)
-                .ok_or(NotLowered::Fault("a cell of the stack in no block"))?;
-            if self.scopes[scope].is_none() {
-                let saved = self.write(|writer| writer.stack_save())?;
-                self.scopes[scope] = Some(saved);
-            }
+        // A cell lives to the end of the block it is made in. The first
+        // cell of the stack of a block saves the stack pointer there,
+        // which every way out of the block restores.
+        if matches!(access, Access::Cell | Access::Stack)
+            && self.scopes.cell(matches!(access, Access::Stack))?
+        {
+            let saved = self.write(|writer| writer.stack_save())?;
+            self.scopes.save(saved);
         }
         let paused = self
             .current
@@ -494,12 +490,18 @@ impl<'a, 'program> Walk<'a, 'program> {
                 Ok(())
             }
             Exit::Return => {
-                // The cells of the stack end before the function gives its
-                // value, so a call before them is no tail call: the callee
-                // may read them.
+                // A cell ends at the `}` of its block, after a call there
+                // comes back, so the call may read it: while a block that
+                // holds one is open, no call is in tail position
+                // (`compilation.md`, Control).
+                let cells_live = self.scopes.cells_live();
                 self.restore_to(0)?;
                 let writer = self.writer()?;
-                writer.give(&made.leaves);
+                if cells_live {
+                    writer.give_with_cells_live(&made.leaves);
+                } else {
+                    writer.give(&made.leaves);
+                }
                 Ok(())
             }
             Exit::Point(point) => self.jump_to_point(point, &made.leaves),
@@ -547,7 +549,7 @@ impl<'a, 'program> Walk<'a, 'program> {
         self.current = Some(writer.pause());
         self.points.push(Point {
             dominator,
-            depth: self.scopes.len(),
+            depth: self.scopes.depth(),
             parameters,
             reserved: None,
             block: None,
@@ -831,7 +833,7 @@ impl<'a, 'program> Walk<'a, 'program> {
                         body,
                         head: None,
                         turn: None,
-                        depth: self.scopes.len(),
+                        depth: self.scopes.depth(),
                     },
                 );
             }
@@ -1254,14 +1256,7 @@ impl<'a, 'program> Walk<'a, 'program> {
     /// `depth` began, where any of them made a cell of the stack: before
     /// a jump out of them.
     fn restore_to(&mut self, depth: usize) -> Result<(), NotLowered> {
-        let saved = self
-            .scopes
-            .get(depth..)
-            .unwrap_or_default()
-            .iter()
-            .flatten()
-            .next();
-        if let Some(&saved) = saved {
+        if let Some(saved) = self.scopes.saved_past(depth) {
             self.write(|writer| writer.stack_restore(saved))?;
         }
         Ok(())

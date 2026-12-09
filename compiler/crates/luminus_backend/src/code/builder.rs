@@ -989,6 +989,13 @@ impl BlockWriter<'_, '_> {
         self.end(End::Return(operands));
     }
 
+    /// Returns `values` where a cell of the frame is still live: no call
+    /// before the return is in tail position, since it may read the cell.
+    pub(crate) fn give_with_cells_live(self, values: &[Id<Value>]) {
+        let operands = self.builder.operands(values);
+        self.end(End::Return(operands));
+    }
+
     fn call_in_tail_position(
         &self,
         values: &[Id<Value>],
