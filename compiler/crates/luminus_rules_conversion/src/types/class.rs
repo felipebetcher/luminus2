@@ -93,7 +93,7 @@ use crate::rules_only::KnownForRules;
 use crate::rules_only::QuestionsForRules;
 use crate::rules_only::TelescopeForRules;
 use crate::rules_only::WalkForRules;
-use luminus_terms::{Class, Declaration, Kind, Known};
+use luminus_terms::{Class, Declaration, Kind, Known, Unknown};
 use luminus_values::value::ValueForm;
 
 use crate::layer::{Aside, Converting, Gives};
@@ -610,33 +610,57 @@ impl<'s> Converting<'_, 's> {
             }
             chain.push(from);
         }
-        let mut held = Held::Linear;
+        // How the value around is held, or the unknown that waits on.
+        // Where it waits, a field is held as every way the value may be
+        // held holds it (`language/syntax.md`, Taking a value apart): the
+        // value has the field, so it is used once where the field is
+        // (`language/theory.md`, The class), and is no `ghost` by its
+        // class; a field `tracked` is then held `tracked`, and one `ghost`
+        // `ghost`, whatever the value comes to. Any other waits with it.
+        let mut held: Result<Held, Unknown> = Ok(Held::Linear);
         for &local in chain.iter().rev() {
             let node = self.machine.region()[local];
-            held = match node.origin() {
+            let (mark, tracked) = match node.origin() {
                 Origin::Bound(Holding::Erased)
                 | Origin::Field {
                     holding: Holding::Erased,
                     ..
-                } => Held::Ghost,
+                } => {
+                    held = Ok(Held::Ghost);
+                    continue;
+                }
                 Origin::Bound(Holding::Held { mark, tracked })
                 | Origin::Field {
                     holding: Holding::Held { mark, tracked },
                     ..
-                } => {
-                    let inside = if tracked && held != Held::Ghost {
+                } => (mark, tracked),
+                Origin::Made | Origin::Constant | Origin::Allocated | Origin::Join { .. } => {
+                    (None, false)
+                }
+            };
+            held = match held {
+                Ok(around) => {
+                    let inside = if tracked && around != Held::Ghost {
                         Held::Tracked
                     } else {
-                        held
+                        around
                     };
-                    self.held(mark, node.type_(), inside)?
+                    match self.held(mark, node.type_(), inside) {
+                        Ok(held) => Ok(held),
+                        Err(Refusal::Stuck(unknown)) => Err(unknown),
+                        Err(refusal) => return Err(refusal),
+                    }
                 }
-                Origin::Made | Origin::Constant | Origin::Allocated | Origin::Join { .. } => {
-                    self.held(None, node.type_(), held)?
+                Err(unknown) => {
+                    let inside = if tracked { Held::Tracked } else { Held::Linear };
+                    match self.held(mark, node.type_(), inside)? {
+                        own @ (Held::Tracked | Held::Ghost) => Ok(own),
+                        Held::Free | Held::Linear => Err(unknown),
+                    }
                 }
             };
         }
-        Ok(held)
+        held.map_err(Refusal::Stuck)
     }
 
     /// Whether a type is of class `ghost` at its declaration: a tuple type
