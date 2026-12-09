@@ -175,6 +175,14 @@ branch, is LUS6008. How many instances a cycle may make is in
   is given back in place: nothing is copied. `f(x)` copies a `free` value of
   any size, and `f(at = x.pointer)` passes one word. A call through a
   function value gets such a binder back in its result.
+- A proof in scope at a point holds there whenever that point runs, of the
+  values it names that run, and the compilation may assume it there: a bound
+  proved of an index, the fact of a field (Layout), an alignment. It is
+  assumed where the proof comes into scope and on no path that does not
+  pass there, and nothing is assumed of a value that does not run. What a
+  declared function gives is assumed as its type says
+  (Declared functions, below); what calls a symbol from outside proves
+  nothing, so nothing is assumed of a symbol's parameters.
 - `[e; n]` is `n` stores of `e`, and `[.Uninitialized; n]` is nothing.
 - A function value is a code address, and a lambda a top-level function
   ([Functions](syntax.md#functions)). Every function used as a value follows
