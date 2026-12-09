@@ -741,18 +741,22 @@ requests of one call are answered one after another (`search.rs`,
 second is asked with three more binders in scope, the pieces joined by
 the first and what the join gave, and under a new refinement.
 
-Which scope decides them is not settled by the text. "A request is
-answered where its statement stands, with the hypotheses in scope
-there" (tokens.md, Where the search runs), and its moves stand in front
-of its statement; it does not say whether a request sees the moves of
-the requests of its call answered before it. If it does not, the four
-are one question in one scope, and the answer of the first is the
-answer of each: the fix is where they are asked. If it does, a joined
+So the four are four questions. A request taken after another of its
+call is answered after the moves of that one, and what they stated is in
+scope for its goals (tokens.md, Where the search runs): a joined
 `Access` states its fact 1 of the goal's atoms (`mine + before <= 1`),
-so a later request is asked under a hypothesis the first did not have,
-and a failure can be held only with what its whole tree read: the
-hypotheses and the token facts of each goal of the tree, which the
-driver does not collect.
+which the first request did not have. The answer of the first is not
+the answer of the second.
+
+The cost is a constant factor, and it waits for the phase of costs. To
+hold a failed goal once, the failure would be kept with what its whole
+tree read: the hypotheses each goal of the tree read, the token facts
+stated of them, and the refinement. It holds at a later goal of the same
+shape where the scope of that goal gives the same reads: no hypothesis
+of a head the tree looked up entered since, no fact stated of a token of
+an atom the tree read, and the refinement in force. The driver collects
+none of these today; each decider would report what it read, as decided
+arithmetic does in the words of its failure.
 
 ## With no program
 
