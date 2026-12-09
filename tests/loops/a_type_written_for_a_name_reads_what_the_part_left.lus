@@ -35,6 +35,21 @@ by_match = function (k: u64) -> u64 {
     holds(n = count, zero = done.zero)
 };
 
+// An end whose value is itself a part gives it at the type at each of
+// that part's ends: through a block, an arm, a loop's `break` and a
+// `match` given by it.
+through_the_ends = function (k: u64) -> u64 {
+    count: u64 = 3;
+    done: (zero: count == 0) = match k == 0 {
+        .Yes { { loop step {
+            mutable count = 0;
+            step.break(match k == 1 { .Yes { (zero = _) } .No { { mutable count = 0; (zero = _) } } })
+        } } }
+        .No { mutable count = 0; { loop step { step.break((zero = _)) } } }
+    };
+    holds(n = count, zero = done.zero)
+};
+
 // The old value is not what the type names: `count` is 0 at the end.
 the_old_value = function () -> u64 {
     count: u64 = 3;

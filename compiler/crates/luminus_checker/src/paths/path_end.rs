@@ -156,7 +156,10 @@ pub(crate) fn leave<'s>(
                         .get::<crate::loops::in_work::InWork>(jump.of)
                         .ends();
                     let asked = crate::writes::asked_at_end(check, ends)?;
-                    broken(check, broken_value, asked.type_())
+                    let after = crate::writes::at_an_end(check, ends, broken_value);
+                    crate::writes::typed_after(check, after, |check| {
+                        broken(check, broken_value, asked.type_())
+                    })
                 }
                 false => Ok(Given::Nothing),
             })?;
@@ -179,19 +182,25 @@ pub(crate) fn leave<'s>(
                 crate::writes::hand_on(check, value, ends);
                 return Ok(crate::walk::entries::check_against(check, value, expected)?);
             }
-            if check
-                .frames
-                .get::<crate::writes::Ends>(ends)
-                .meeting()
-                .is_some()
-            {
-                return crate::meetings::meeting::end(check, end, (ends, value), expected);
-            }
-            let asked = crate::writes::asked_at_end(check, ends)?.type_();
-            let closed = closed(check, end, value, |check, _| {
-                name(check, value, Some(asked))
-            })?;
-            crate::writes::exit(check, node, ends, closed, expected)
+            // An end of a part whose value is bound at a type read after it
+            // gives its own value at that type at each of its own ends
+            // (`language/syntax.md`, Blocks).
+            let after = crate::writes::at_an_end(check, ends, value);
+            crate::writes::typed_after(check, after, |check| {
+                if check
+                    .frames
+                    .get::<crate::writes::Ends>(ends)
+                    .meeting()
+                    .is_some()
+                {
+                    return crate::meetings::meeting::end(check, end, (ends, value), expected);
+                }
+                let asked = crate::writes::asked_at_end(check, ends)?.type_();
+                let closed = closed(check, end, value, |check, _| {
+                    name(check, value, Some(asked))
+                })?;
+                crate::writes::exit(check, node, ends, closed, expected)
+            })
         }
         Way::Value(_) => valued(check, end, value, expected),
     }

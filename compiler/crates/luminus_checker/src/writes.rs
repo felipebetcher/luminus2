@@ -39,9 +39,14 @@
 //! local a write rebinds, is read where the name comes into scope: each
 //! end asks its value at it over what the written locals hold there
 //! (`asked_at_end`), and the name is bound at it as the part left them
-//! (`expected_after`). A type expected by anything else names them as
-//! they were before the part ran, and no end reads it again: not the
-//! binders of a loop, nor the fields of the part's result.
+//! (`expected_after`). An end whose value is itself a block, a `match` or
+//! a loop gives it so at each end of that part, at any depth. Whoever
+//! hands a part that type says so for the extent of its walk, beside the
+//! type (`typed_after`): the binding, the write, and an end of a part so
+//! read, at its value or at the value of a `break` (`at_an_end`). A type
+//! expected by anything else names them as they were before the part
+//! ran, and no end reads it again: not the binders of a loop, nor the
+//! fields of the part's result, nor a part anywhere else in the value.
 //!
 //! The reading is made once, where the part begins (`reading`), and held
 //! twice. The part's `Ends` hold the one its ends read, read again under
@@ -217,41 +222,35 @@ pub(crate) fn reading<'s>(
 
 /// Whether the part at `node` is the value of a name whose type is read
 /// where the name comes into scope, after the part (`language/syntax.md`,
-/// Blocks): `name: T = part;`, or `mutable name = part;` where the write
-/// rebinds the local, at the type of the local it hides (Writes). A write
-/// through a path, or to a local with an address, writes a place and
-/// rebinds nothing. O(1), beside the parents of the statement, read once.
-fn typed_by_its_name(check: &mut Walking<'_>, node: Node) -> bool {
-    let statement = check.checker.here.statement();
-    let (_, parents) = check.statement_walk.name_places(|| places_of(statement));
-    let Some(parent) = parents[node.index()] else {
-        return false;
-    };
-    if !matches!(
-        statement.kind(parent),
-        NodeKind::Definition | NodeKind::Write
-    ) {
-        return false;
-    }
-    match statement.statement(parent) {
-        luminus_abstract_syntax::StatementForm::Definition {
-            declared_type,
-            value,
-            ..
-        } => declared_type.is_some() && value == node,
-        luminus_abstract_syntax::StatementForm::Write { name, steps, value } => {
-            value == node
-                && steps.is_empty()
-                && local_of(&check.checker.scope, statement.text(name)).is_some_and(|(local, _)| {
-                    crate::places::cells::cell_of(&check.cells, local).is_none()
-                })
-        }
-        luminus_abstract_syntax::StatementForm::Declaration { .. }
-        | luminus_abstract_syntax::StatementForm::External { .. }
-        | luminus_abstract_syntax::StatementForm::Binding { .. }
-        | luminus_abstract_syntax::StatementForm::Expression(_)
-        | luminus_abstract_syntax::StatementForm::Error => false,
-    }
+/// Blocks): told by whoever hands the part that type, for the extent of
+/// its walk (`typed_after`). O(1).
+fn typed_by_its_name(check: &Walking<'_>, node: Node) -> bool {
+    check.statement_walk.typed_after() == Some(node)
+}
+
+/// Walks the value at `value`, of a name whose type is read where the
+/// name comes into scope, after the value (`language/syntax.md`, Blocks):
+/// `name: T = value;`, or `mutable name = value;` where the write rebinds
+/// the local, at the type of the local it hides (Writes), or an end of a
+/// part so bound, whose value is given at that type at each of its own
+/// ends (`at_an_end`). The part at `value` reads its type so
+/// (`Reading::Bound`); a part anywhere else in it reads it as any type
+/// expected of it. O(1).
+pub(crate) fn typed_after<'s, T>(
+    check: &mut Walking<'s>,
+    value: Option<Node>,
+    walk: impl FnOnce(&mut Walking<'s>) -> T,
+) -> T {
+    let typed = crate::walk::statement::TypedAfter(value);
+    luminus_structures::setting::with(check, typed, walk)
+}
+
+/// The value of an end of the part in work `ends`, where it is bound at
+/// a type read after it: where the part's own value is (`typed_after`).
+/// O(1).
+pub(crate) fn at_an_end(check: &Walking<'_>, ends: usize, value: Option<Node>) -> Option<Node> {
+    let reading = check.frames.get::<Ends>(ends).reading;
+    value.filter(|_| matches!(reading, Reading::Bound(_)))
 }
 
 /// The type the value of an end of the part in work `ends` is asked at:
@@ -1343,7 +1342,11 @@ pub(crate) fn write<'s>(
     let type_ = telescoped(check, type_)?;
     let constant = check.checker.rules.is_constant(local);
     let origin = check.checker.scope.origin_of(local);
-    let written = crate::blocks::binding::bind_written(check, name, (type_, constant), value)?;
+    // The type of the local it hides is read where the new local comes
+    // into scope, after the value (`language/syntax.md`, Blocks).
+    let written = typed_after(check, Some(value), |check| {
+        crate::blocks::binding::bind_written(check, name, (type_, constant), value)
+    })?;
     // The new local stands for what the local it writes stood for, so a
     // binding that hides the name after it hides no write (`current`).
     check.checker.scope.stands_for(written, origin);

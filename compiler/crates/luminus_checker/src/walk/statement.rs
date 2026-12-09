@@ -78,6 +78,11 @@ pub(crate) struct StatementWalk<'s> {
     /// whose ends meet (`meeting.rs`, `named_value`; `path_end.rs`,
     /// `name`): nothing after it reads what it waits on.
     value_of_an_end: bool,
+    /// The part that is the value of a name whose type is read where the
+    /// name comes into scope, after the part, by its node, for the extent
+    /// of the walk of that value (`writes.rs`, `Reading`): set where the
+    /// value is handed its type, by the binding and by an end.
+    typed_after: Option<Node>,
 }
 
 type Items = Vec<luminus_checker_asking::function_drivers::Item>;
@@ -137,6 +142,10 @@ impl<'s> StatementWalk<'s> {
 
     pub(crate) fn value_of_an_end(&self) -> bool {
         self.value_of_an_end
+    }
+
+    pub(crate) fn typed_after(&self) -> Option<Node> {
+        self.typed_after
     }
 
     /// What `self` and its label name in the definition the statement in
@@ -269,6 +278,7 @@ impl luminus_structures::Part for StatementWalk<'_> {
             uses: _,
             name_places: _,
             value_of_an_end: _,
+            typed_after: _,
         } = self;
         StatementWalkMark {
             result_parameters: *result_parameters,
@@ -346,6 +356,11 @@ statement_setting!(
     /// The statement ended next is the value of an end of a path.
     ValueOfAnEnd(bool),
     value_of_an_end
+);
+statement_setting!(
+    /// The part whose type is read after it, where it is bound.
+    TypedAfter(Option<Node>),
+    typed_after
 );
 luminus_structures::field_setting!(
     /// All the walk holds for the statement in work, new for a statement

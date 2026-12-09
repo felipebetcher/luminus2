@@ -269,12 +269,16 @@ fn name_bound<'s>(
     {
         return Ok(());
     }
-    let (_, binding) = bind(
-        check,
-        Some(name),
-        Some(Declared::Written(declared_type)),
-        value,
-    )?;
+    // The type written for the name is read where the name comes into
+    // scope, after its value (`language/syntax.md`, Blocks).
+    let (_, binding) = crate::writes::typed_after(check, Some(value), |check| {
+        bind(
+            check,
+            Some(name),
+            Some(Declared::Written(declared_type)),
+            value,
+        )
+    })?;
     addressed(check, item, name, binding)
 }
 

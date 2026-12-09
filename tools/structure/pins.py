@@ -235,7 +235,7 @@ PINS = [
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
     ("pub_items_only_own_crate", "luminus_cache", 26,
      "the interface of a crate no crate uses yet, which its root re-exports"),
-    ("pub_items_only_own_crate", "luminus_checker", 9,
+    ("pub_items_only_own_crate", "luminus_checker", 10,
      "fields the field_setting! macro of luminus_structures writes for each call"),
     ("pub_items_only_own_crate", "luminus_checker_asking", 2,
      "what rustc asks to be public: a type or a trait in the interface of a public item"),
