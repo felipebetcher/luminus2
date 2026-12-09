@@ -20,6 +20,7 @@ would touch, a guess from the reading, not a fix tried.
 | B20 | A loop bound with no type whose value nothing reads, carrying a token | LUS4018 at the token after it | probed: the token comes back where the loop's result is opened, and nothing opens it | unknown | needs reading | neither |
 | B21 | A part of the equality of two types of one shape, past a binder whose two types differ as written | LUS9003 at `writes.rs:512` where the part is bound | read: the binder is cast with no proof (`equality.rs`, `give_cast`); the parts are a tuple whose later part does not see the earlier | `equality.rs`, `telescope.rs`, the rows of parts | needs a design | neither |
 | B22 | The cast of a field of a row of two sides, quoted as the solution of an unknown | LUS2002 of the unknown | read: the quote writes it in the scope now only (`quote.rs`, `cast_of_row`), since its premises are asked of the family evaluated there | `quote.rs`, `writes.rs` | needs a design | neither |
+| B23 | A loop whose invariants hold two tokens | LUS3002 at the loop, "the content `_` is asked", of the second token | probed: one token as an invariant and the other carried passes; two fail at the entry, the content given or found, the token written or found | unknown | needs reading | the benchmarks of B.13: every loop that writes two blocks |
 | B3 | R: a record opened into names before a loop that reads it whole | LUS4018, the same | read: `loops/handed.rs`, `handed_locals` | 2 files, about 100 lines | needs a design | neither |
 | B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | read: `sliced.rs`, `cut_by`, and `request.rs`, `decided`: no equation of two addresses of two types | 4 or 5 files, past 400 lines by the reading | designed in decided equality (`b6-design.md`); stops on a question of the text: a cast compared with a call across a position the result reads | neither |
 | B9 | A turn that ticks a log of the program's own monoid, then `spend` | LUS2001, the same | read in part: `log_entries.rs`, `as_join` | 2 or 3 files, unknown | needs a design | a cache: one term, two values by when it was evaluated |
@@ -231,6 +232,44 @@ solved = function (P: function (n: Natural) -> Type, r: Natural, m: Natural, x: 
     w: Equal(T = (k: Natural, v: P(k)), (k = r, v = x), (k = m, v = y))) -> Unit {
     (k, v) = w;
     look(p = v)   // LUS2002, `a`
+};
+```
+
+### B23. A loop whose invariants hold two tokens
+
+values.md, `loop`, Invariants: "At the entry and at every call, an
+invariant left out is found as a binder with `= _` is, a token by the
+search". With two tokens among the invariants the search fails at the
+entry, for the second: LUS3002, "the content `_` is asked, and `rb` at
+that address holds `Content.Initialized(y)`". Probed: the same with each
+content given at the entry (`xs: ghost u32 = x`), with each token
+written `= _`, and with arrays for scalars. With `rb` the one invariant
+and `ra` carried, it passes. A loop that writes two blocks, as most of
+the benchmarks of B.13 do, cannot be written.
+
+```
+(Pointer, Access) = std.memory;
+
+two = function (
+    count: u64,
+    a: Pointer(u32),
+    x: ghost u32,
+    ra: Access(a, x) = _,
+    b: Pointer(u64),
+    y: ghost u64,
+    rb: Access(b, y) = _,
+) -> (xs: ghost u32 = _, ra: Access(a, xs) = _, ys: ghost u64 = _, rb: Access(b, ys) = _) {
+    r: u64 = 0;
+    loop turns (     // LUS3002
+        xs: ghost u32,
+        ra: Access(a, xs),
+        ys: ghost u64,
+        rb: Access(b, ys),
+    ) {
+        .Yes = r < 10 else { .No { turns.break() } };
+        mutable r = r + 1;
+        turns()
+    }
 };
 ```
 
