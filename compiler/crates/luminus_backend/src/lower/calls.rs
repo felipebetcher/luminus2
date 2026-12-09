@@ -165,11 +165,7 @@ pub(super) fn call(
             ));
         }
         Some(Runs::InMemory) => return Err(refused(Form::CrossesInMemory)),
-        Some(Runs::Neither) | None => {
-            return Err(NotLowered::Fault(
-                "a call of a declared function with neither a row nor a C symbol",
-            ));
-        }
+        Some(Runs::NoRow) | None => return Err(refused(Form::NoRow)),
     };
     if operands.len() != prototype.parameters().len() {
         return Err(NotLowered::Fault(

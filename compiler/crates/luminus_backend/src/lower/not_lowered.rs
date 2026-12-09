@@ -14,6 +14,10 @@ use std::fmt;
 pub enum Form {
     /// A node the walk of copies left unwritten.
     Unwritten,
+    /// A call of a declared function that plays a role of no row of the
+    /// backend's table: `at_offset` of the address of a constant,
+    /// `table[1].pointer`, whose offset the copies erase.
+    NoRow,
     /// A tuple or a value of a constructor where nothing says its shape.
     Record,
     /// A variant of no tag crossing from C, whose niche its C type does
@@ -48,6 +52,11 @@ impl Form {
                 "a form the walk of copies does not write",
                 "compilation.md",
                 "B.4.1",
+            ),
+            Self::NoRow => (
+                "a declared function that plays a role of no row of the backend's table",
+                "values.md#constants-and-keys",
+                "B.14",
             ),
             Self::Record => (
                 "a tuple or a value of a constructor of no shape the copies keep",

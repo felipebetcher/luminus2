@@ -205,7 +205,7 @@ macro_rules! roles {
 
             /// The instruction of the backend's table a declared function
             /// that plays the role is.
-            pub fn row(self) -> Option<Row> {
+            pub(crate) fn row(self) -> Option<Row> {
                 match self {
                     $(Self::$variant => roles!(@row $($row)?),)*
                 }

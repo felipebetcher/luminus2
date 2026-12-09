@@ -17,7 +17,6 @@
 
 use luminus_diagnostics::{Code, Diagnostic, Message};
 use luminus_names::names::Place;
-use luminus_names::role_table::Role;
 use luminus_rules::{
     BuildWalked, CopiesWalked, CopyFails, CopyStopped, Crossed, CrossingRefused, Wrong,
 };
@@ -75,14 +74,14 @@ fn crossed_said<'s, C: crate::printer::Says<'s>>(
 ) {
     // A C function a copy calls has a C type there, which the table of
     // the run compares with its other ones (LUS6006). A declared function
-    // that plays a row of the backend's table is an instruction, which
-    // the table holds none of (`compilation.md`, Declared functions).
+    // that plays a role is an instruction of the backend's table, or no
+    // code, and the table holds none of them (`compilation.md`, Declared
+    // functions).
     for (crossed, place) in crossed {
-        let row = check
+        let role = check
             .members
-            .played_by(crossed.block.as_ref(), crossed.member)
-            .and_then(Role::row);
-        if row.is_some() {
+            .played_by(crossed.block.as_ref(), crossed.member);
+        if role.is_some() {
             continue;
         }
         let member = Some(crossed.member);

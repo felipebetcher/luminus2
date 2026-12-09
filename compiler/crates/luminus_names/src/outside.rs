@@ -186,8 +186,9 @@ pub fn symbol<'a>(
 }
 
 /// How a declared function of a block runs (`language/compilation.md`,
-/// Declared functions): the row of the backend's table of the role it
-/// plays, or else its C symbol. O(1) expected.
+/// Declared functions): one that plays a role is the row of the
+/// backend's table of its role, none where the role has no row; one that
+/// plays none is its C symbol. O(1) expected.
 #[must_use]
 pub fn implementation(
     names: &Names,
@@ -200,8 +201,8 @@ pub fn implementation(
             .home(Arc::as_ptr(block) as usize)
             .and_then(|module| module.names.role_of(block, member))
     });
-    if let Some(row) = role.and_then(Role::row) {
-        return Some(Implementation::Row(row));
+    if let Some(role) = role {
+        return role.row().map(Implementation::Row);
     }
     symbol(names, program, block, member).map(|symbol| Implementation::Symbol(symbol.to_vec()))
 }
