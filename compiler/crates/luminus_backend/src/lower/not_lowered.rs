@@ -20,8 +20,9 @@ pub enum Form {
     NoRow,
     /// A tuple or a value of a constructor where nothing says its shape.
     Record,
-    /// A variant of no tag crossing from C, whose niche its C type does
-    /// not say.
+    /// A variant of no tag crossing from C whose members share no byte:
+    /// of the niche shape or of no tag, which its C type does not tell
+    /// apart.
     VariantOfNoTag,
     /// A function written in a body, a function value, or a call of one.
     FunctionValue,
@@ -29,16 +30,9 @@ pub enum Form {
     /// yet: a variant a device reads or writes, or a value of more bytes
     /// than the compiler's own numbers count.
     Memory,
-    /// A value crossing to C that the code form does not pass yet: a
-    /// variant whose slots share bytes.
-    CrossesInMemory,
     /// A static cell whose value is no number, tuple, constructor or
     /// array of them, or holds an address.
     DataNotLaid,
-    /// A value of a type with no tag written to memory whole, its
-    /// constructor told by nothing at the copy, where two leaves of its
-    /// layout share a byte at two types.
-    UntaggedWrite,
 }
 
 impl Form {
@@ -77,20 +71,10 @@ impl Form {
                 "compilation.md#values",
                 "B.14",
             ),
-            Self::CrossesInMemory => (
-                "a value crossing to C as the bytes of a union whose members share them",
-                "compilation.md#declared-functions",
-                "B.14",
-            ),
             Self::DataNotLaid => (
                 "a static cell whose value is no number, tuple, constructor or array of them, or holds an address",
                 "compilation.md#values",
                 "B.10",
-            ),
-            Self::UntaggedWrite => (
-                "a value of a type with no tag written whole where two leaves of its layout share a byte at two types",
-                "compilation.md#values",
-                "B.14",
             ),
         }
     }

@@ -849,11 +849,42 @@ fn a_held_value_is_read_from_a_device_and_written_to_one() {
 }
 
 #[test]
+fn a_variant_whose_members_share_bytes_crosses_to_c() {
+    // `Either` crosses to `take` and `flipped`, its `u32` and its `f32`
+    // in the same bytes beside its tag: 40, and 1.0 doubled in C.
+    let program = "externals/a_variant_whose_members_share_bytes_crosses";
+    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests");
+    let c_file = tests.join(format!("{program}.c"));
+    let (status, written) = run(
+        &["run"],
+        &[&c_file.display().to_string()],
+        &format!("{program}.lus"),
+    );
+    assert_eq!(status, 42, "{written}");
+}
+
+#[test]
+fn a_value_of_no_tag_crosses_to_c_as_its_bytes() {
+    // A union of a `u32` and a `u64` crosses to C and back, through a
+    // function value and to entries C calls: 10 + 10 + 10 + 6 + 6.
+    let program = "externals/a_value_of_no_tag_crosses_to_c_as_its_bytes";
+    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests");
+    let c_file = tests.join(format!("{program}.c"));
+    let (status, written) = run(
+        &["run"],
+        &[&c_file.display().to_string()],
+        &format!("{program}.lus"),
+    );
+    assert_eq!(status, 42, "{written}");
+}
+
+#[test]
 fn a_form_the_lowering_does_not_write_yet_is_lus9004() {
-    // A variant whose members share bytes crosses to C, which the
-    // lowering does not write yet (row B.14 of the plan).
-    let path = temporary("shared_bytes.ll").display().to_string();
-    let program = "externals/a_variant_whose_members_share_bytes_crosses.lus";
+    // A function written in a body gives a variant of the niche shape,
+    // whose shape the lowering does not read off its C type yet (row
+    // B.14 of the plan).
+    let path = temporary("niche_result.ll").display().to_string();
+    let program = "externals/a_function_written_in_a_body_gives_a_variant_of_the_niche_shape.lus";
     let (status, written) = run(&["build"], &["--emit-ir", "-o", &path], program);
     assert_eq!(status, 1, "{written}");
     assert!(written.contains("error[LUS9004]"), "{written}");

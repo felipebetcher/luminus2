@@ -86,7 +86,7 @@ impl Program {
         if let Some(&found) = self.c_type_of_prototype.get(&prototype) {
             return found;
         }
-        let leaves = |c_type: &CType| c_layout(c_type).and_then(|layout| layout.leaves());
+        let leaves = |c_type: &CType| c_layout(c_type).map(|layout| layout.leaves());
         let mut parameters = Vec::new();
         let mut crosses = true;
         for c_type in prototype.parameters() {
@@ -102,7 +102,7 @@ impl Program {
                 parameters.insert(0, MachineType::Address);
                 Some(Vec::new())
             }
-            Some(layout) => layout.leaves(),
+            Some(layout) => Some(layout.leaves()),
             None if prototype.result().is_some() => None,
             None => Some(Vec::new()),
         };

@@ -1,0 +1,31 @@
+// compilation.md, Values: a value of no tag whose leaves share a byte at
+// two types, `x: u32` and `y: u64` at offset 0, is moved as its bytes,
+// and crosses to C as C's union of its members. `applied` gives one to a
+// function value and takes one back, not knowing which member it holds:
+// to C's `narrow_doubled` and `long_doubled`, and to `narrow_next` of
+// the root module. C calls `long_made` and `narrow_next`, which give and
+// take one, from `through_c` in the C file beside this one, which
+// `luminus_cli/tests/command.rs` links and runs: 10 for each value C
+// doubled and for the one C made, and 6 for each of 20 and one.
+//~ RULE compilation.md#values
+//~ RULE compilation.md#declared-functions
+(Effects, exit, Exited) = std.effects;
+(wrapping_sum) = std.fixed_integers;
+Side = free type { Left, Right };
+Wide = type (on: Side) { Narrow(x: u32): Self(.Left), Long(y: u64): Self(.Right) };
+external narrow_doubled: function (v: Wide(.Left)) -> Wide(.Left);
+external long_doubled: function (v: Wide(.Right)) -> Wide(.Right);
+external through_c: function (narrow: Wide(.Left), long: Wide(.Right), next: Wide(.Left)) -> u64;
+applied = function (on: Side, f: function (v: Wide(on)) -> Wide(on), v: Wide(on)) -> Wide(on) {
+    f(v)
+};
+public long_made = function (y: u64) -> Wide(.Right) { .Long(y) };
+public narrow_next = function (v: Wide(.Left)) -> Wide(.Left) {
+    match v { .Narrow(x) { .Narrow(x = wrapping_sum(a = x, b = 1).sum) } }
+};
+main = function (effects: Effects(.Nil)) -> Exited { //~ BUILD
+    narrow = applied(on = .Left, f = narrow_doubled, v = .Narrow(x = 10));
+    long = applied(on = .Right, f = long_doubled, v = .Long(y = 0x1_0000_0002));
+    next = applied(on = .Left, f = narrow_next, v = narrow);
+    exit(status = through_c(narrow, long, next))
+};

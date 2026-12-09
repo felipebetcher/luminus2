@@ -1,12 +1,19 @@
 // "a tuple or a variant is the C struct of its layout": the two members of
-// `Either` share their four bytes, which C reads as one union. The copies
-// write the call; the code form does not pass such a value yet, so a build
-// of it says LUS9004 (`luminus_cli/tests/command.rs`).
+// `Either` share their four bytes, which C reads as one union beside the
+// tag. The program keeps a slot for each, and writes only the one of the
+// constructor the tag says into C's bytes. `take` and `flipped` are in
+// the C file beside this one, which `luminus_cli/tests/command.rs` links
+// and runs: 40 of `.Whole(value = 40)`, and 2 of `.Real(value = 1.0)`
+// doubled in C.
 //~ RULE compilation.md#declared-functions
-(Effects) = std.effects;
+(Effects, exit, Exited) = std.effects;
 (f32) = std.floats;
+(wrapping_sum) = std.fixed_integers;
 Either = free type { Whole(value: u32), Real(value: f32) };
-external take: function (value: Either) -> i32;
-main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ BUILD
-    got = take(value = .Whole(value = 1));
+external take: function (value: Either) -> u64;
+external flipped: function (value: Either) -> Either;
+main = function (effects: Effects(.Nil)) -> Exited { //~ BUILD
+    whole = take(value = .Whole(value = 40));
+    real = take(value = flipped(value = .Real(value = 1.0)));
+    exit(status = wrapping_sum(a = whole, b = real).sum)
 };

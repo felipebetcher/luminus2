@@ -210,9 +210,9 @@ pub fn lower(
             }
         }
         let c_type = program.c_type(copies.prototype(prototype).clone());
-        let signature = program
-            .c_signature(c_type)
-            .ok_or(waits(Form::VariantOfNoTag))?;
+        let signature = program.c_signature(c_type).ok_or(NotLowered::Fault(
+            "a prototype of a C type of no layout of the machine",
+        ))?;
         if signature.parameters() != leaves {
             return Err(NotLowered::Fault(
                 "a function written in a body whose prototype has other leaves than its binders",
@@ -465,9 +465,9 @@ fn declare_entry(
         results,
         held,
     } = signature(copies, laids, copy, convention)?;
-    let leaves = program
-        .c_signature(c_type)
-        .ok_or(waits(Form::VariantOfNoTag))?;
+    let leaves = program.c_signature(c_type).ok_or(NotLowered::Fault(
+        "a prototype of a C type of no layout of the machine",
+    ))?;
     if leaves.parameters() != parameters || leaves.results() != results {
         return Err(NotLowered::Fault(
             "a copy used as a value whose prototype has other leaves than its binders",

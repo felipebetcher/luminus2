@@ -1,0 +1,16 @@
+// "Every function used as a value follows the C convention of the target":
+// the lambda given to `given` gives an `Option(Span)`, which crosses as the
+// C struct of its layout, of the niche shape. The copies write it; the
+// code form reads the shape of its result off its C type, where the niche
+// shape and no tag are one union, so a build of it says LUS9004
+// (`luminus_cli/tests/command.rs`).
+//~ RULE compilation.md#values
+(Effects, exit, Exited) = std.effects;
+(Pointer) = std.memory;
+Span = free type { (at: Pointer(u8), n: u64) };
+given = function (f: function (n: u64) -> Option(Span)) -> u64 {
+    match f(n = 3) { .None { 0 } .Some(value) { value.n } }
+};
+main = function (effects: Effects(.Nil)) -> Exited { //~ BUILD
+    exit(status = given(f = function (n) { .None }))
+};

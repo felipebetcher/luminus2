@@ -1,0 +1,32 @@
+// compilation.md, Values: a value of no tag whose leaves share a byte at
+// two types, `x: u32` and `y: u64` at offset 0, is moved whole as its
+// bytes, each once. `through`, which is given one of either and does not
+// know which, moves it through a cell, as C's `wide cell = v; return
+// cell;` of `union { struct { uint32_t x; } narrow; struct { uint64_t y;
+// } long; }` gives back 42 of the `narrow` it was given and 2^32 + 2 of
+// the `long`. Each is built of a number the program computes, and read
+// by the arm of its constructor.
+//~ RULE compilation.md#values
+(Effects, puts) = std.effects;
+(wrapping_sum) = std.fixed_integers;
+
+Side = free type { Left, Right };
+Wide = type (on: Side) { Narrow(x: u32): Self(.Left), Long(y: u64): Self(.Right) };
+
+through = function (on: Side, v: Wide(on)) -> Wide(on) {
+    cell: Wide(on) = v;
+    cell.pointer.dereference
+};
+
+made = function (on: Side, x: u32, y: u64) -> Wide(on) {
+    match on { .Left { .Narrow(x) } .Right { .Long(y) } }
+};
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
+    x = wrapping_sum(a = 40, b = 2).sum;
+    y = wrapping_sum(a = 0x1_0000_0000, b = 2).sum;
+    narrow = match through(on = .Left, v = made(on = .Left, x, y)) { .Narrow(x) { x } };
+    long = match through(on = .Right, v = made(on = .Right, x, y)) { .Long(y) { y } };
+    match narrow == 42 { .Yes { puts(text = "narrow"); } .No { puts(text = "not narrow"); } }; //~ PRINTS narrow
+    match long == 0x1_0000_0002 { .Yes { puts(text = "long"); } .No { puts(text = "not long"); } } //~ PRINTS long
+};

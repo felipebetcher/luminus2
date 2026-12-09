@@ -476,7 +476,7 @@ impl Laids {
                     Some(self.slotted(None, 0, &records))
                 };
                 match slotted {
-                    Some(laid) if laid.leaves.len() <= MOST_LEAVES => laid,
+                    Some(laid) if laid.leaves.len() <= MOST_LEAVES && !shares_bytes(&laid) => laid,
                     Some(_) | None => held(
                         layouts.size_and_align(layout),
                         Inside::Variant {
@@ -689,10 +689,29 @@ impl Laids {
                 }
                 self.record(parts, || whole(c_type))?
             }
-            CType::Variant { records, tag, .. } => {
-                if *tag == 0 {
+            // A union of no tag is of the niche shape or of no tag, which
+            // its C type does not tell apart, but where its members share
+            // a byte, which no niche's do: then it is held.
+            CType::Variant {
+                records, tag: 0, ..
+            } => {
+                let laid = records
+                    .iter()
+                    .map(|record| self.of_c(record))
+                    .collect::<Result<Vec<_>, _>>()?;
+                if self.any_held(&laid) || !shares_bytes(&self.slotted(None, 0, &laid)) {
                     return Err(waits(Form::VariantOfNoTag));
                 }
+                held(
+                    whole(c_type)?,
+                    Inside::Variant {
+                        records: laid,
+                        start: 0,
+                        says: Says::Nothing,
+                    },
+                )
+            }
+            CType::Variant { records, tag, .. } => {
                 let mut align = 1;
                 let mut laid = Vec::with_capacity(records.len());
                 for record in records {
@@ -960,4 +979,17 @@ fn machine_type(machine: Machine) -> Result<MachineType, NotLowered> {
 /// An alignment as the code form writes it.
 pub(super) fn align_word(align: u64) -> Result<u32, NotLowered> {
     u32::try_from(align).map_err(|_| NotLowered::Fault("an alignment past 2^32"))
+}
+
+/// Whether two leaves of a shape share a byte: two slots of two
+/// constructors at two types, which no store of the one leaves the other.
+fn shares_bytes(laid: &Laid) -> bool {
+    let mut spans: Vec<(u64, u64)> = laid
+        .leaves
+        .iter()
+        .zip(&laid.offsets)
+        .map(|(machine_type, &offset)| (offset, offset + machine_type.bytes().unwrap_or(0)))
+        .collect();
+    spans.sort_unstable();
+    spans.windows(2).any(|pair| pair[1].0 < pair[0].1)
 }

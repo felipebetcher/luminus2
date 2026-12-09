@@ -16,7 +16,8 @@
 //!   stores the record of the constructor the copy says it holds, by its
 //!   type or a test that ran (`TypeArgument::held`); where the copy says
 //!   none, it is moved whole: every leaf of its layout stored, frozen
-//!   (`whole`). Where two leaves share a byte at two types, it waits.
+//!   (`whole`). One whose leaves share a byte at two types is held, and
+//!   its block is copied.
 //!
 //! - `index` and `slice` are the address of a cell, `retype` the address
 //!   it is given, and `with_address` the address stepped by the
@@ -49,7 +50,7 @@ use crate::code::{
     Binary, BlockWriter, Comparison, FunctionBuilder, MachineType, NoWrap, Paused, Width,
 };
 use crate::lower::built::number_bits;
-use crate::lower::laid::{Inside, Kind, Laid, Laids, Shaped, align_word};
+use crate::lower::laid::{Inside, Kind, Laid, Laids, Says, Shaped, align_word};
 use crate::lower::not_lowered::{Form, NotLowered, waits};
 use luminus_copies::{CType, Copies, Layout, Prototype, Row, TypeArgument};
 use luminus_structures::Id;
@@ -562,18 +563,46 @@ pub(super) fn store(
         ));
     }
     match &shaped.shape {
-        Shaped::Held(held) => {
+        Shaped::Held(block) => {
+            let from = Place {
+                address: leaves[0],
+                align: block.align,
+                volatile: false,
+            };
             if place.volatile {
-                let from = Place {
-                    address: leaves[0],
-                    align: held.align,
-                    volatile: false,
-                };
                 return each_leaf(builder, paused, laids, laid, (from, place));
             }
+            // Where the copy tells the constructor of a part with no tag,
+            // the parts are written, and of that part its constructor's
+            // record alone.
+            let told = !held.as_slice().is_empty();
+            match &block.inside {
+                Inside::Variant {
+                    records,
+                    start,
+                    says: Says::Nothing,
+                } if told => {
+                    if let Some(&record) = held
+                        .next()
+                        .and_then(|&constructor| records.get(constructor as usize))
+                    {
+                        let part = (record, *start);
+                        return store_part(builder, paused, (laids, held), part, (from, place));
+                    }
+                }
+                Inside::Record(parts) if told => {
+                    let mut paused = paused;
+                    for &(offset, part) in parts.iter().flatten() {
+                        let part = (part, offset);
+                        paused = store_part(builder, paused, (laids, held), part, (from, place))?;
+                    }
+                    return Ok(paused);
+                }
+                Inside::Variant { .. } | Inside::Record(_) | Inside::Array { .. } => {}
+            }
             let mut writer = builder.resume(paused);
-            let align = align_word(held.align)?;
-            writer.copy_block(place.address, leaves[0], held.size, align);
+            let align = align_word(block.align)?;
+            writer.copy_block(place.address, leaves[0], block.size, align);
             Ok(writer.pause())
         }
         Shaped::Scalar => {
@@ -747,13 +776,35 @@ pub(super) fn store(
     }
 }
 
+/// Stores the part of the shape `laid` at `offset` of a held value at
+/// `from`, at the same offset of `place`: its leaves loaded from the
+/// block, or the view of it where it is held.
+// tidy(bounded): the levels of `store`, which calls it
+fn store_part(
+    builder: &mut FunctionBuilder<'_>,
+    paused: Paused,
+    (laids, held): (&Laids, &mut std::slice::Iter<'_, u32>),
+    (laid, offset): (Id<Laid>, u64),
+    (from, place): (Place, Place),
+) -> Result<Paused, NotLowered> {
+    let (paused, view) = at(builder, paused, from, offset);
+    let (paused, target) = at(builder, paused, place, offset);
+    let (paused, leaves) = if laids.held(laid).is_some() {
+        (paused, vec![view.address])
+    } else {
+        let mut writer = builder.resume(paused);
+        let leaves = leaves_at(&mut writer, laids.get(laid), view)?;
+        (writer.pause(), leaves)
+    };
+    store(builder, paused, laids, (laid, held), target, &leaves)
+}
+
 /// A value of no tag whose constructor the copy does not tell, moved
 /// whole (`language/compilation.md`, Values): one store for each leaf of
 /// its layout, those of every constructor, each frozen, since the leaves
 /// of a constructor it does not hold have no value. As C copies a union,
-/// every byte of a field of a member. Where two leaves share a byte at two
-/// types, the store of one would write over the other the value holds:
-/// it waits.
+/// every byte of a field of a member, each once: a value of no tag whose
+/// leaves share a byte is held (`laid.rs`), and its block is copied.
 fn whole(
     builder: &mut FunctionBuilder<'_>,
     paused: Paused,
@@ -761,17 +812,6 @@ fn whole(
     place: Place,
     leaves: &[Id<Value>],
 ) -> Result<Paused, NotLowered> {
-    let mut spans = Vec::with_capacity(shaped.leaves.len());
-    for (&machine_type, &offset) in shaped.leaves.iter().zip(&shaped.offsets) {
-        let bytes = machine_type
-            .bytes()
-            .ok_or(NotLowered::Fault("a leaf of memory of no size"))?;
-        spans.push((offset, offset + bytes));
-    }
-    spans.sort_unstable();
-    if spans.windows(2).any(|pair| pair[1].0 < pair[0].1) {
-        return Err(waits(Form::UntaggedWrite));
-    }
     let mut writer = builder.resume(paused);
     for (&leaf, &offset) in leaves.iter().zip(&shaped.offsets) {
         let address = writer.offset(place.address, offset);

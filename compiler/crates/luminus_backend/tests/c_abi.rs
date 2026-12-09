@@ -21,11 +21,15 @@
 //! whole and by its leaves, and gives back the maker's result, which C
 //! checks. On the other target the same text is
 //! compiled. A variant crosses as its slots, its leaves in the code
-//! form, so a leaf checker of one is given the slots; one whose slots
-//! share a byte is declared and not called, as its call waits. A value
-//! past `MOST_LEAVES` is held, one leaf that is the address of its block,
-//! so its checker of leaves takes that address and reads each scalar
-//! through it.
+//! form, so a leaf checker of one is given the slots. Each maker sets
+//! every tag to the number of a member, and a checker of a value whole
+//! reads the tag and the scalars of the member it says, the only ones a
+//! value of that member holds: where slots of two members share a byte,
+//! the code form writes only the member's. A value past `MOST_LEAVES`
+//! is held, one leaf that is the address of its block, and so is one
+//! that holds a variant of no tag whose members share a byte; its
+//! checker of leaves takes that address and reads each scalar through
+//! it.
 //!
 //! What `clang` writes goes under `compiler/target/tmp`.
 
@@ -232,11 +236,37 @@ fn prototypes() -> Vec<Prototype> {
             same(&number(2, false), 1),
             CType::Record(vec![number(4, false), F32]),
         ],
+        vec![same(&number(4, false), 1), same(&number(8, false), 1)],
+        vec![
+            same(&number(8, false), 1),
+            CType::Record(vec![number(8, false), number(4, false)]),
+        ],
+        vec![same(&CType::Address, 1), same(&number(8, false), 2)],
     ];
     for records in records {
         for tag in [0, 1, 2, 4, 8] {
             prototypes.push(both(variant(records.clone(), tag)));
         }
+    }
+    // Variants inside others whose slots share bytes: in a member of a
+    // variant with a tag, and as the cells of an array in a struct.
+    let shared = variant(vec![same(&number(4, false), 1), same(&F32, 1)], 1);
+    let untagged = variant(
+        vec![same(&number(4, false), 1), same(&number(8, false), 1)],
+        0,
+    );
+    for inner in [shared, untagged] {
+        prototypes.push(both(variant(
+            vec![
+                CType::Record(vec![number(2, false), inner.clone()]),
+                same(&F64, 1),
+            ],
+            1,
+        )));
+        prototypes.push(both(CType::Record(vec![
+            number(1, false),
+            CType::Array(Box::new(inner), 3),
+        ])));
     }
     // Values past the leaves a value holds: a struct and a tagged variant
     // as both, a struct as a parameter among scalars and as the result.
@@ -307,22 +337,26 @@ fn prototypes() -> Vec<Prototype> {
     prototypes
 }
 
-/// The scalars of a value of a C type, each with its path in C: a
-/// variant's are its slots, the tag, then the scalars of its members
-/// with one for each offset and machine type, as the lowering lays a
-/// variant (`lower/laid.rs`).
-fn leaves(c_type: &CType, path: &str, out: &mut Vec<(CType, String)>) {
-    let mut placed = Vec::new();
-    place(c_type, (path, 0), &mut placed);
-    out.extend(placed.into_iter().map(|(leaf, path, _)| (leaf, path)));
+/// The scalars of a value of a C type, each with its path in C and the
+/// condition in C under which the value `e` holds it: a variant's are its
+/// slots, the tag, then the scalars of its members with one for each
+/// offset and machine type, as the lowering lays a variant
+/// (`lower/laid.rs`), held where any member of the slot is.
+fn leaves(c_type: &CType, path: &str, out: &mut Vec<(CType, String, String)>) {
+    out.extend(
+        placed(c_type, path, 0)
+            .into_iter()
+            .map(|placed| (placed.c_type, placed.path, placed.held)),
+    );
 }
 
 /// Whether a value of the type is held: past `MOST_LEAVES` leaves, each
-/// slot of a variant once.
+/// slot of a variant once, or holding a variant of no tag whose members
+/// share a byte.
 fn held(c_type: &CType) -> bool {
     let mut scalars = Vec::new();
     leaves(c_type, "", &mut scalars);
-    scalars.len() > MOST_LEAVES
+    scalars.len() > MOST_LEAVES || shares_untagged(c_type)
 }
 
 /// The leaves of a value of the type in the code form: its scalars, or
@@ -333,21 +367,52 @@ fn code_leaves(c_type: &CType) -> Vec<MachineType> {
     }
     let mut scalars = Vec::new();
     leaves(c_type, "", &mut scalars);
-    scalars.iter().map(|(leaf, _)| machine(leaf)).collect()
+    scalars.iter().map(|(leaf, _, _)| machine(leaf)).collect()
 }
 
-/// The scalars of a C type with their paths and their offsets from `at`.
-fn place(c_type: &CType, (path, at): (&str, u64), out: &mut Vec<(CType, String, u64)>) {
+/// The tag a maker of prototype `k` writes at a path, of a variant of
+/// `count` members.
+fn told(k: usize, path: &str, count: usize) -> usize {
+    (k + path.len()) % count
+}
+
+/// A slot of a value of a C type.
+struct Placed {
+    c_type: CType,
+    path: String,
+    offset: u64,
+    /// The condition in C under which `e` holds it.
+    held: String,
+    /// Whether a member that holds it is the one the maker of prototype
+    /// `k` tells.
+    live: bool,
+}
+
+/// The slots of a value of a C type at a path, made by the maker of
+/// prototype `k`.
+fn placed(c_type: &CType, path: &str, k: usize) -> Vec<Placed> {
+    let mut out = Vec::new();
+    place(c_type, (path, 0), ("1", true, k), &mut out);
+    out
+}
+
+/// The slots of a C type with their paths, their offsets from `at` and
+/// their conditions inside `held`, where `live` says whether the maker
+/// of prototype `k` writes the member around.
+fn place(
+    c_type: &CType,
+    (path, at): (&str, u64),
+    (held, live, k): (&str, bool, usize),
+    out: &mut Vec<Placed>,
+) {
+    let inside = (held, live, k);
     match c_type {
-        CType::Unaligned(inner) => place(inner, (path, at), out),
+        CType::Unaligned(inner) => place(inner, (path, at), inside, out),
         CType::Array(element, count) => {
             let size = size_align(element).0;
             for index in 0..*count {
-                place(
-                    element,
-                    (&format!("{path}[{index}]"), at + index * size),
-                    out,
-                );
+                let cell = format!("{path}[{index}]");
+                place(element, (&cell, at + index * size), inside, out);
             }
         }
         CType::Record(fields) => {
@@ -355,7 +420,8 @@ fn place(c_type: &CType, (path, at): (&str, u64), out: &mut Vec<(CType, String, 
             for (index, field) in fields.iter().enumerate() {
                 let (size, align) = size_align(field);
                 let offset = end.div_ceil(align) * align;
-                place(field, (&format!("{path}.f{index}"), at + offset), out);
+                let field_path = format!("{path}.f{index}");
+                place(field, (&field_path, at + offset), inside, out);
                 end = offset + size;
             }
         }
@@ -363,7 +429,13 @@ fn place(c_type: &CType, (path, at): (&str, u64), out: &mut Vec<(CType, String, 
             let tag_type = number(*tag, false);
             let tag = u64::from(*tag);
             let members = if tag > 0 {
-                out.push((tag_type, format!("{path}.tag"), at));
+                out.push(Placed {
+                    c_type: tag_type,
+                    path: format!("{path}.tag"),
+                    offset: at,
+                    held: held.to_owned(),
+                    live,
+                });
                 format!("{path}.u")
             } else {
                 path.to_owned()
@@ -374,15 +446,37 @@ fn place(c_type: &CType, (path, at): (&str, u64), out: &mut Vec<(CType, String, 
                 .max()
                 .unwrap_or(1);
             let start = at + tag.div_ceil(largest) * largest;
-            let mut seen = Vec::new();
+            let mut seen: Vec<((u64, MachineType), usize)> = Vec::new();
             for (index, record) in records.iter().enumerate() {
-                let mut placed = Vec::new();
-                place(record, (&format!("{members}.m{index}"), start), &mut placed);
-                for leaf in placed {
-                    let key = (leaf.2, machine(&leaf.0));
-                    if !seen.contains(&key) {
-                        seen.push(key);
-                        out.push(leaf);
+                let tag_path = format!("{path}.tag");
+                let (member, member_live) = if tag > 0 {
+                    (
+                        format!("{held} && e{tag_path} == {index}"),
+                        live && told(k, &tag_path, records.len()) == index,
+                    )
+                } else {
+                    (held.to_owned(), live)
+                };
+                let mut slots = Vec::new();
+                let member_path = format!("{members}.m{index}");
+                place(
+                    record,
+                    (&member_path, start),
+                    (&member, member_live, k),
+                    &mut slots,
+                );
+                for slot in slots {
+                    let key = (slot.offset, machine(&slot.c_type));
+                    match seen.iter().find(|(kept, _)| *kept == key) {
+                        Some(&(_, at)) => {
+                            let kept = &mut out[at];
+                            kept.held = format!("({}) || ({})", kept.held, slot.held);
+                            kept.live |= slot.live;
+                        }
+                        None => {
+                            seen.push((key, out.len()));
+                            out.push(slot);
+                        }
                     }
                 }
             }
@@ -391,7 +485,85 @@ fn place(c_type: &CType, (path, at): (&str, u64), out: &mut Vec<(CType, String, 
         | CType::Byte
         | CType::Float { .. }
         | CType::Vector { .. }
-        | CType::Address => out.push((c_type.clone(), path.to_owned(), at)),
+        | CType::Address => out.push(Placed {
+            c_type: c_type.clone(),
+            path: path.to_owned(),
+            offset: at,
+            held: held.to_owned(),
+            live,
+        }),
+    }
+}
+
+/// Whether each slot of a value made by the maker of prototype `k` is
+/// one the code form replaces before it crosses: a slot that shares a
+/// byte with another, of no member the maker tells, which the code form
+/// must not write.
+fn junked(c_type: &CType, k: usize) -> Vec<bool> {
+    let slots = placed(c_type, "", k);
+    let span = |slot: &Placed| (slot.offset, slot.offset + size_align(&slot.c_type).0);
+    slots
+        .iter()
+        .enumerate()
+        .map(|(place, slot)| {
+            let (start, end) = span(slot);
+            !slot.live
+                && slots.iter().enumerate().any(|(other, kept)| {
+                    let (from, to) = span(kept);
+                    other != place && from < end && start < to
+                })
+        })
+        .collect()
+}
+
+/// The tag of each variant of a C type, by its path, with the count of
+/// its members.
+fn tags(c_type: &CType, path: &str, out: &mut Vec<(String, usize)>) {
+    match c_type {
+        CType::Unaligned(inner) => tags(inner, path, out),
+        CType::Array(element, count) => {
+            for index in 0..*count {
+                tags(element, &format!("{path}[{index}]"), out);
+            }
+        }
+        CType::Record(fields) => {
+            for (index, field) in fields.iter().enumerate() {
+                tags(field, &format!("{path}.f{index}"), out);
+            }
+        }
+        CType::Variant { records, tag, .. } => {
+            let members = if *tag > 0 {
+                out.push((format!("{path}.tag"), records.len()));
+                format!("{path}.u")
+            } else {
+                path.to_owned()
+            };
+            for (index, record) in records.iter().enumerate() {
+                tags(record, &format!("{members}.m{index}"), out);
+            }
+        }
+        CType::Number { .. }
+        | CType::Byte
+        | CType::Float { .. }
+        | CType::Vector { .. }
+        | CType::Address => {}
+    }
+}
+
+/// Whether a variant of no tag in the type has two members whose slots
+/// share a byte, which the code form holds as its bytes.
+fn shares_untagged(c_type: &CType) -> bool {
+    match c_type {
+        CType::Unaligned(inner) | CType::Array(inner, _) => shares_untagged(inner),
+        CType::Record(fields) => fields.iter().any(shares_untagged),
+        CType::Variant { records, tag, .. } => {
+            records.iter().any(shares_untagged) || (*tag == 0 && shares_bytes(c_type))
+        }
+        CType::Number { .. }
+        | CType::Byte
+        | CType::Float { .. }
+        | CType::Vector { .. }
+        | CType::Address => false,
     }
 }
 
@@ -425,11 +597,9 @@ fn machine(scalar: &CType) -> MachineType {
 /// Whether two slots of a variant in the type share a byte, which C
 /// reads as one union and the code form holds as two values.
 fn shares_bytes(c_type: &CType) -> bool {
-    let mut placed = Vec::new();
-    place(c_type, ("", 0), &mut placed);
-    let mut spans: Vec<(u64, u64)> = placed
+    let mut spans: Vec<(u64, u64)> = placed(c_type, "", 0)
         .iter()
-        .map(|(leaf, _, at)| (*at, at + size_align(leaf).0))
+        .map(|slot| (slot.offset, slot.offset + size_align(&slot.c_type).0))
         .collect();
     spans.sort_unstable();
     spans.windows(2).any(|pair| pair[0].1 > pair[1].0)
@@ -455,18 +625,40 @@ fn c_calls(called: &[(usize, &Prototype)], target: Target) -> String {
         }
         for (j, c_type) in &values {
             let name = writer.type_name(c_type);
+            // Each tag says the member `told` gives.
+            let mut variants = Vec::new();
+            tags(c_type, "", &mut variants);
+            let written: String = variants
+                .iter()
+                .map(|(path, count)| format!("x{path} = {}; ", told(k, path, *count)))
+                .collect();
             let _ = writeln!(
                 functions,
                 "{name} m{k}_{j}(void) {{ {name} x; unsigned char *b = (unsigned char *)&x; \
-                 for (unsigned i = 0; i < sizeof x; i++) b[i] = (unsigned char)({k} * 31 + {} * 17 + i * 7 + 1); return x; }}",
+                 for (unsigned i = 0; i < sizeof x; i++) b[i] = (unsigned char)({k} * 31 + {} * 17 + i * 7 + 1); {written}return x; }}",
                 j.len() * 3 + j.parse::<usize>().unwrap_or(0)
             );
+            // A junk of each slot the code form replaces.
+            if !held(c_type) {
+                let slots = placed(c_type, "", k);
+                for (place, junk) in junked(c_type, k).into_iter().enumerate() {
+                    if junk {
+                        let scalar = writer.type_name(&slots[place].c_type);
+                        let _ = writeln!(
+                            functions,
+                            "{scalar} z{k}_{j}_{place}(void) {{ {scalar} v; memset(&v, 0xA5, sizeof v); return v; }}"
+                        );
+                    }
+                }
+            }
             let mut scalars = Vec::new();
             leaves(c_type, "", &mut scalars);
             let checks: String = scalars
                 .iter()
-                .map(|(_, path)| {
-                    format!("if (memcmp(&x{path}, &e{path}, sizeof x{path})) bad[{k}] = 1; ")
+                .map(|(_, path, held)| {
+                    format!(
+                        "if (({held}) && memcmp(&x{path}, &e{path}, sizeof x{path})) bad[{k}] = 1; "
+                    )
                 })
                 .collect();
             let _ = writeln!(
@@ -476,7 +668,7 @@ fn c_calls(called: &[(usize, &Prototype)], target: Target) -> String {
             let (parameters, checks): (Vec<String>, String) = if held(c_type) {
                 let checks = scalars
                     .iter()
-                    .map(|(_, path)| {
+                    .map(|(_, path, _)| {
                         format!("if (memcmp(&(*x){path}, &e{path}, sizeof e{path})) bad[{k}] = 1; ")
                     })
                     .collect();
@@ -485,12 +677,12 @@ fn c_calls(called: &[(usize, &Prototype)], target: Target) -> String {
                 let parameters = scalars
                     .iter()
                     .enumerate()
-                    .map(|(place, (scalar, _))| format!("{} l{place}", writer.type_name(scalar)))
+                    .map(|(place, (scalar, _, _))| format!("{} l{place}", writer.type_name(scalar)))
                     .collect();
                 let checks = scalars
                     .iter()
                     .enumerate()
-                    .map(|(place, (_, path))| {
+                    .map(|(place, (_, path, _))| {
                         format!("if (memcmp(&l{place}, &e{path}, sizeof l{place})) bad[{k}] = 1; ")
                     })
                     .collect();
@@ -596,9 +788,26 @@ fn calls(called: &[(usize, &Prototype)]) -> Program {
             values.push(("r".to_owned(), result));
         }
         let mut symbols = BTreeMap::new();
+        let mut junks = BTreeMap::new();
         for (j, c_type) in &values {
             let mut scalars = Vec::new();
             leaves(c_type, "", &mut scalars);
+            let junk: Vec<Option<Id<Symbol>>> = if held(c_type) {
+                Vec::new()
+            } else {
+                junked(c_type, k)
+                    .into_iter()
+                    .zip(&scalars)
+                    .enumerate()
+                    .map(|(place, (junk, (scalar, _, _)))| {
+                        junk.then(|| {
+                            let made = Prototype::new(Vec::new(), None, Some(scalar.clone()));
+                            program.symbol(format!("z{k}_{j}_{place}").as_bytes(), made)
+                        })
+                    })
+                    .collect()
+            };
+            junks.insert(j.clone(), junk);
             let maker = Prototype::new(Vec::new(), None, Some((*c_type).clone()));
             let whole = Prototype::new(vec![(*c_type).clone()], None, None);
             let scalars = if held(c_type) {
@@ -643,7 +852,13 @@ fn calls(called: &[(usize, &Prototype)]) -> Program {
             let (maker, _, by_leaves) = symbols[&j.to_string()];
             let made = made(&mut writer, maker, c_type, &[]);
             let _ = writer.call_symbol(by_leaves, &made);
-            arguments.extend(made);
+            arguments.extend(replaced(made, &junks[&j.to_string()], |symbol| {
+                writer
+                    .call_symbol(symbol, &[])
+                    .iter()
+                    .next()
+                    .expect("a junk")
+            }));
         }
         let result = match prototype.result() {
             Some(c_type) => made(&mut writer, called_symbol, c_type, &arguments),
@@ -660,7 +875,7 @@ fn calls(called: &[(usize, &Prototype)]) -> Program {
         let body = builder.finish().expect("every block written");
         define(&mut program, test, body).expect("verified");
         if prototype.variadic().is_none() {
-            called_entry(&mut program, (k, prototype), &symbols);
+            called_entry(&mut program, (k, prototype), (&symbols, &junks));
         }
     }
     program
@@ -670,13 +885,33 @@ fn calls(called: &[(usize, &Prototype)]) -> Program {
 /// by its leaves.
 type Checkers = (Id<Symbol>, Id<Symbol>, Id<Symbol>);
 
+/// Of each value, the C function that gives a junk of each slot the code
+/// form replaces (`junked`).
+type Junks = BTreeMap<String, Vec<Option<Id<Symbol>>>>;
+
+/// The leaves of a value, each slot of a member the value does not hold
+/// that shares a byte with another replaced by a junk, which a store of
+/// the value must not write.
+fn replaced<Leaf>(
+    mut leaves: Vec<Leaf>,
+    junks: &[Option<Id<Symbol>>],
+    mut junk: impl FnMut(Id<Symbol>) -> Leaf,
+) -> Vec<Leaf> {
+    for (leaf, symbol) in leaves.iter_mut().zip(junks) {
+        if let Some(symbol) = symbol {
+            *leaf = junk(*symbol);
+        }
+    }
+    leaves
+}
+
 /// `g{k}`, an entry C calls by its code address at the prototype, which
 /// checks each argument whole and by its leaves and gives back the
 /// maker's result; and `p{k}`, which gives that address to C.
 fn called_entry(
     program: &mut Program,
     (k, prototype): (usize, &Prototype),
-    symbols: &BTreeMap<String, Checkers>,
+    (symbols, junks): (&BTreeMap<String, Checkers>, &Junks),
 ) {
     let c_type = program.c_type(prototype.clone());
     // A held result is given in the block C passes first.
@@ -707,8 +942,16 @@ fn called_entry(
     for (j, c_type) in prototype.parameters().iter().enumerate() {
         let count = code_leaves(c_type).len();
         let (_, whole, by_leaves) = symbols[&j.to_string()];
-        let _ = writer.call_symbol(whole, &given[taken..taken + count]);
-        let _ = writer.call_symbol(by_leaves, &given[taken..taken + count]);
+        let leaves = given[taken..taken + count].to_vec();
+        let _ = writer.call_symbol(by_leaves, &leaves);
+        let leaves = replaced(leaves, &junks[&j.to_string()], |symbol| {
+            writer
+                .call_symbol(symbol, &[])
+                .iter()
+                .next()
+                .expect("a junk")
+        });
+        let _ = writer.call_symbol(whole, &leaves);
         taken += count;
     }
     let result: Vec<_> = match symbols.get("r") {
@@ -716,7 +959,16 @@ fn called_entry(
             let _ = writer.call_symbol(maker, &given[..1]);
             Vec::new()
         }
-        Some(&(maker, _, _)) => writer.call_symbol(maker, &[]).iter().collect(),
+        Some(&(maker, _, _)) => {
+            let made = writer.call_symbol(maker, &[]).iter().collect();
+            replaced(made, &junks["r"], |symbol| {
+                writer
+                    .call_symbol(symbol, &[])
+                    .iter()
+                    .next()
+                    .expect("a junk")
+            })
+        }
         None => Vec::new(),
     };
     writer.give(&result);
@@ -755,17 +1007,7 @@ fn every_generated_prototype_crosses_as_clang_declares_it() {
 #[test]
 fn every_call_passes_each_value_where_c_reads_it() {
     let prototypes = prototypes();
-    let called: Vec<(usize, &Prototype)> = prototypes
-        .iter()
-        .enumerate()
-        .filter(|(_, prototype)| {
-            !prototype
-                .parameters()
-                .iter()
-                .chain(prototype.result())
-                .any(shares_bytes)
-        })
-        .collect();
+    let called: Vec<(usize, &Prototype)> = prototypes.iter().enumerate().collect();
     let program = calls(&called);
     let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
     for target in Target::ALL {

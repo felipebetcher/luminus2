@@ -24,7 +24,7 @@ mod clang;
 mod written;
 
 use clang::printed;
-use luminus_backend::lower::{Form, NotLowered};
+use luminus_backend::lower::NotLowered;
 use luminus_copies::{
     CType, FieldAt, Layout, Machine, Node, Prototype, Row, Shape, Slot, TypeArgument,
 };
@@ -640,35 +640,43 @@ fn untagged_write(held: Vec<u32>) -> Result<luminus_backend::code::Program, NotL
 
 /// A value with no tag is written as the record of the constructor its
 /// copy says it holds, as C's `u.x = 3` of the union stores its four
-/// bytes and no other. Where the copy does not say, it is moved whole,
-/// which waits here: its `uint32_t` and its `uint64_t` share four bytes,
-/// and the store of the one it does not hold would write over the other.
+/// bytes and no other. Where the copy does not say, it is moved whole, as
+/// C copies the union: its `uint32_t` and its `uint64_t` share four bytes,
+/// so the value is its block, and its eight bytes are copied once.
 #[test]
 fn a_value_with_no_tag_is_written_as_the_constructor_it_holds() {
-    let program = untagged_write(vec![0]).expect("lowered");
     let host = luminus_target::Target::host().unwrap_or(luminus_target::Target::ALL[0]);
-    let text =
+    let text_of = |held| {
+        let program = untagged_write(held).expect("lowered");
         luminus_backend::llvm::llvm_text(&program, host, luminus_backend::llvm::Facts::Written)
-            .expect("emitted");
-    let stores: Vec<&str> = text
-        .lines()
-        .filter(|line| line.trim_start().starts_with("store "))
-        .collect();
-    assert_eq!(stores.len(), 1, "{text}");
+            .expect("emitted")
+    };
+    // The writes into the address `somewhere` gives.
+    let writes = |text: &str| -> Vec<String> {
+        let target = text
+            .lines()
+            .find_map(|line| line.trim().strip_suffix(" = call ptr @\"somewhere\"()"))
+            .expect("the address is given")
+            .to_owned();
+        text.lines()
+            .map(str::trim)
+            .filter(|line| {
+                line.starts_with("store ") && line.contains(&format!("ptr {target},"))
+                    || line.contains("llvm.memcpy") && line.contains(&format!("{target},"))
+            })
+            .map(str::to_owned)
+            .collect()
+    };
+    let told = text_of(vec![0]);
+    let stores = writes(&told);
+    assert_eq!(stores.len(), 1, "{told}");
+    assert!(stores[0].starts_with("store i32 "), "{told}");
+    let whole = text_of(Vec::new());
+    let copies = writes(&whole);
+    assert_eq!(copies.len(), 1, "{whole}");
     assert!(
-        stores[0].trim_start().starts_with("store i32 3, ptr"),
-        "{text}"
-    );
-    let refused = untagged_write(Vec::new()).err().expect("refused");
-    assert!(
-        matches!(
-            refused,
-            NotLowered::Waits {
-                form: Form::UntaggedWrite,
-                ..
-            }
-        ),
-        "{refused:?}"
+        copies[0].contains("llvm.memcpy") && copies[0].contains("i64 8,"),
+        "{whole}"
     );
 }
 

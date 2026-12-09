@@ -66,9 +66,6 @@ pub(super) enum Runs {
     Constant(Option<Id<Layout>>),
     /// A C symbol whose prototype the copies do not keep.
     NoPrototype,
-    /// A C symbol of a prototype the code form does not pass yet: a value
-    /// C reads as the bytes of a union whose slots share them.
-    InMemory,
     /// `spawn` or `join`.
     Thread(Thread),
     /// A declared function that plays a role of no row.
@@ -85,16 +82,10 @@ pub(super) fn declare_symbols(
     implementations: &[Option<Implementation>],
     (program, laids): (&mut Program, &mut Laids),
 ) -> Result<Vec<Runs>, NotLowered> {
-    let call = |program: &mut Program, name: &[u8], prototype: &Prototype, kept| {
-        let c_type = program.c_type(prototype.clone());
-        if program.c_signature(c_type).is_none() {
-            return Runs::InMemory;
-        }
-        Runs::Call {
-            symbol: program.symbol(name, prototype.clone()),
-            prototype: prototype.clone(),
-            kept,
-        }
+    let call = |program: &mut Program, name: &[u8], prototype: &Prototype, kept| Runs::Call {
+        symbol: program.symbol(name, prototype.clone()),
+        prototype: prototype.clone(),
+        kept,
     };
     let mut threads = None;
     (0..copies.declared_count())

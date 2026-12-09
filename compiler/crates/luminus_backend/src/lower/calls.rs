@@ -164,7 +164,6 @@ pub(super) fn call(
                 "a call of a declared function whose prototype the copies do not keep",
             ));
         }
-        Some(Runs::InMemory) => return Err(refused(Form::CrossesInMemory)),
         Some(Runs::NoRow) | None => return Err(refused(Form::NoRow)),
     };
     if operands.len() != prototype.parameters().len() {

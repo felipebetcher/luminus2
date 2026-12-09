@@ -19,12 +19,12 @@
 //! address, stores what crosses as a struct into a slot of the entry
 //! block, scalar by scalar at its offset, and loads from it the parts the
 //! ABI passes, or passes its address; a result comes back through a slot
-//! the same way. This is what `clang` writes for C, and LLVM keeps the
-//! scalars in registers (SROA). An entry of a C type, which C calls
-//! through its address, is the same crossing turned around: it takes
-//! what the ABI passes, makes its leaves through a slot or loads them
-//! from the address it is given, and gives its result back as the ABI
-//! reads it.
+//! the same way. This is what `clang` writes for C, and
+//! LLVM keeps the scalars in registers (SROA). An entry of a C type,
+//! which C calls through its address, is the same crossing turned
+//! around: it takes what the ABI passes, makes its leaves through a slot
+//! or loads them from the address it is given, and gives its result back
+//! as the ABI reads it.
 //!
 //! What is not written yet is refused, never guessed: `main` with an
 //! integer narrower than 32 bits, whose sign the C convention reads
@@ -38,13 +38,14 @@
 mod arm64;
 mod atomics;
 mod c_abi;
+mod declaration;
 mod facts;
 mod memory;
 mod scalars;
 mod text;
 mod x86_64;
 
-use crate::code::c_layout::{CLayout, c_layout};
+use crate::code::c_layout::{CLayout, Guard};
 use crate::code::declarations::{
     CFunctionType, Convention, Data, Function, Held, HeldParameter, Passed, Symbol,
 };
@@ -52,10 +53,10 @@ use crate::code::function::{Body, End, Operands, Operation, Value, Values};
 use crate::code::program::Program;
 use crate::code::types::{MachineType, Width};
 use crate::target::{data_layout, triple};
-use c_abi::{Crossed, Crossing, Part, Shape};
+use c_abi::{Crossing, Part, Shape};
+use declaration::{Declaration, entry_names, parts_type, shape};
 use facts::Fact;
 pub use facts::Facts;
-use luminus_copies::{CType, Prototype};
 use luminus_structures::{Id, Map, Set};
 use luminus_target::Target;
 use std::fmt::Write as _;
@@ -189,157 +190,6 @@ pub fn llvm_text(program: &Program, target: Target, facts: Facts) -> Result<Stri
         let _ = writeln!(out, "{intrinsic}");
     }
     Ok(out)
-}
-
-/// How a call of a C function of `prototype` crosses on `target`, none
-/// where a type has no layout of the machine.
-fn shape(prototype: &Prototype, target: Target) -> Option<Shape> {
-    let laid = |c_type: &CType| c_layout(c_type);
-    let result = match prototype.result() {
-        Some(c_type) => Some((c_type, laid(c_type)?)),
-        None => None,
-    };
-    let parameters = prototype
-        .parameters()
-        .iter()
-        .map(|c_type| Some((c_type, laid(c_type)?)))
-        .collect::<Option<Vec<_>>>()?;
-    let (crossed, crossings) = match target {
-        Target::Arm64Apple => arm64::crossings(result.as_ref(), &parameters)?,
-        Target::X86_64Linux => x86_64::crossings(result.as_ref(), &parameters)?,
-    };
-    let named = prototype.variadic().unwrap_or(parameters.len());
-    let parameters = parameters
-        .into_iter()
-        .zip(crossings)
-        .map(|((_, layout), crossing)| Crossed { layout, crossing })
-        .collect();
-    Some(Shape {
-        parameters,
-        named,
-        variadic: prototype.variadic().is_some(),
-        result: result
-            .zip(crossed)
-            .map(|((_, layout), crossing)| Crossed { layout, crossing }),
-    })
-}
-
-/// What a declaration of a C function of a shape says of the types its
-/// convention passes.
-struct Declaration {
-    /// The attributes of the result: how it is widened.
-    attributes: &'static str,
-    result: String,
-    /// The type of each parameter, then its attributes.
-    parameters: Vec<(String, String)>,
-    variadic: bool,
-}
-
-impl Declaration {
-    fn of(shape: &Shape) -> Self {
-        let mut parameters = Vec::new();
-        let (attributes, result) = match shape
-            .result
-            .as_ref()
-            .map(|result| (result, &result.crossing))
-        {
-            None => ("", "void".to_owned()),
-            Some((_, Crossing::Scalar { text, extension })) => {
-                let attributes = match *extension {
-                    " signext" => "signext ",
-                    " zeroext" => "zeroext ",
-                    _ => "",
-                };
-                (attributes, (*text).to_owned())
-            }
-            Some((_, Crossing::Parts(parts))) => ("", parts_type(parts)),
-            Some((result, Crossing::Memory { align, .. })) => {
-                parameters.push((
-                    "ptr".to_owned(),
-                    format!(" sret([{} x i8]) align {align}", result.layout.size),
-                ));
-                ("", "void".to_owned())
-            }
-        };
-        for crossed in &shape.parameters[..shape.named] {
-            match &crossed.crossing {
-                Crossing::Scalar { text, extension } => {
-                    parameters.push(((*text).to_owned(), (*extension).to_owned()));
-                }
-                Crossing::Parts(parts) => {
-                    parameters.extend(parts.iter().map(|part| (part.text.clone(), String::new())));
-                }
-                Crossing::Memory { byval: true, align } => parameters.push((
-                    "ptr".to_owned(),
-                    format!(" byval([{} x i8]) align {align}", crossed.layout.size),
-                )),
-                Crossing::Memory { byval: false, .. } => {
-                    parameters.push(("ptr".to_owned(), String::new()));
-                }
-            }
-        }
-        Self {
-            attributes,
-            result,
-            parameters,
-            variadic: shape.variadic,
-        }
-    }
-
-    /// Each parameter, with its attributes or as its type alone, and
-    /// `...` where it stands.
-    fn parameters(&self, attributes: bool) -> Vec<String> {
-        let mut written: Vec<String> = self
-            .parameters
-            .iter()
-            .map(|(text, attribute)| {
-                if attributes {
-                    format!("{text}{attribute}")
-                } else {
-                    text.clone()
-                }
-            })
-            .collect();
-        if self.variadic {
-            written.push("...".to_owned());
-        }
-        written
-    }
-}
-
-/// The name of each parameter of an entry of a shape, in the order of
-/// its declaration: the address of the result where it is given through
-/// one, then `%cP` of the parameter `P`, or `%cP.K` of its part `K`.
-fn entry_names(shape: &Shape) -> Vec<String> {
-    let mut names = Vec::new();
-    if let Some(Crossed {
-        crossing: Crossing::Memory { .. },
-        ..
-    }) = &shape.result
-    {
-        names.push("%ret".to_owned());
-    }
-    for (place, crossed) in shape.parameters.iter().enumerate() {
-        match &crossed.crossing {
-            Crossing::Parts(parts) => {
-                names.extend((0..parts.len()).map(|part| format!("%c{place}.{part}")));
-            }
-            Crossing::Scalar { .. } | Crossing::Memory { .. } => names.push(format!("%c{place}")),
-        }
-    }
-    names
-}
-
-/// The type of parts given back together: the one, or the literal
-/// struct of several.
-fn parts_type(parts: &[Part]) -> String {
-    match parts {
-        [one] => one.text.clone(),
-        several => {
-            let texts: Vec<&str> = several.iter().map(|part| part.text.as_str()).collect();
-            format!("{{ {} }}", texts.join(", "))
-        }
-    }
 }
 
 /// The bytes a slot holds: the value's, and those the parts read past it.
@@ -958,19 +808,26 @@ impl Writer<'_> {
         let operands = self.body.operands(arguments);
         let mut given = Vec::new();
         let mut taken = 0;
+        // A held result is given back in the block the call's first
+        // operand is.
+        let mut result_block = None;
+        if let Some(result) = &shape.result
+            && result.layout.held()
+        {
+            let Some(&block) = operands.first() else {
+                return;
+            };
+            taken = 1;
+            result_block = Some(self.operand(block));
+        }
         if let Some(result) = &shape.result
             && let Crossing::Memory { align, .. } = result.crossing
         {
-            // A held result is given back in the block the call's first
-            // operand is; any other is read from a slot.
-            let block = if result.layout.held() {
-                let Some(&block) = operands.first() else {
-                    return;
-                };
-                taken = 1;
-                self.operand(block)
-            } else {
-                self.slot(index, "r", result.layout.size)
+            // Any result through memory but a held one is read from a
+            // slot.
+            let block = match &result_block {
+                Some(block) => block.clone(),
+                None => self.slot(index, "r", result.layout.size),
             };
             given.push(format!(
                 "ptr sret([{} x i8]) align {align} {block}",
@@ -978,7 +835,7 @@ impl Writer<'_> {
             ));
         }
         for (place, crossed) in shape.parameters.iter().enumerate() {
-            let count = crossed.layout.leaves().map_or(0, |leaves| leaves.len());
+            let count = crossed.layout.leaves().len();
             let Some(values) = operands.get(taken..taken + count) else {
                 return;
             };
@@ -1009,7 +866,15 @@ impl Writer<'_> {
                 }
                 Crossing::Parts(parts) => {
                     let slot = self.slot(index, &label, extent(&crossed.layout, parts));
-                    self.store((&slot, 16), &crossed.layout, values);
+                    // A held value's block is copied into the slot, whose
+                    // parts may read past the value.
+                    if crossed.layout.held() {
+                        let block = self.operand(values[0]);
+                        let layout = &crossed.layout;
+                        self.copy_block(&slot, &block, layout.size, layout.align);
+                    } else {
+                        self.store((&slot, 16), &crossed.layout, values);
+                    }
                     for (part_place, part) in parts.iter().enumerate() {
                         let at = self.address(&slot, part.offset, &format!("p{part_place}"));
                         let _ = writeln!(
@@ -1089,11 +954,17 @@ impl Writer<'_> {
                         alignment_at(part.offset)
                     );
                 }
-                self.load(
-                    (&slot, 16),
-                    &result.layout,
-                    &results.iter().collect::<Vec<_>>(),
-                );
+                match &result_block {
+                    Some(block) => {
+                        let layout = &result.layout;
+                        self.copy_block(block, &slot, layout.size, layout.align);
+                    }
+                    None => self.load(
+                        (&slot, 16),
+                        &result.layout,
+                        &results.iter().collect::<Vec<_>>(),
+                    ),
+                }
             }
             Crossing::Memory { .. } if result.layout.held() => {
                 let _ = writeln!(self.out, "  {call}");
@@ -1112,18 +983,25 @@ impl Writer<'_> {
 
     /// The leaves of an entry's parameters made of what C passes: a
     /// scalar as itself, parts through a slot, memory loaded, and a held
-    /// value the address C gives, which the entry never writes; first,
-    /// the block of a held result.
+    /// value the address C gives or of the slot of its parts, which the
+    /// entry never writes; first, the block of a held result, which C
+    /// gives or, where it is given back in registers, a slot of the
+    /// entry.
     fn prologue(&mut self, shape: &Shape, leaves: &[Id<Value>]) {
         let mut taken = 0;
-        if shape
-            .result
-            .as_ref()
-            .is_some_and(|result| result.layout.held())
+        if let Some(result) = &shape.result
+            && result.layout.held()
         {
             let Some(block) = leaves.first() else {
                 return;
             };
+            if let Crossing::Parts(parts) = &result.crossing {
+                let _ = writeln!(
+                    self.slots,
+                    "  %ret = alloca [{} x i8], align 16",
+                    extent(&result.layout, parts).div_ceil(16).max(1) * 16
+                );
+            }
             let _ = writeln!(
                 self.out,
                 "  %v{} = getelementptr i8, ptr %ret, i64 0",
@@ -1132,7 +1010,7 @@ impl Writer<'_> {
             taken = 1;
         }
         for (place, crossed) in shape.parameters.iter().enumerate() {
-            let count = crossed.layout.leaves().map_or(0, |leaves| leaves.len());
+            let count = crossed.layout.leaves().len();
             let Some(values) = leaves.get(taken..taken + count) else {
                 return;
             };
@@ -1164,7 +1042,16 @@ impl Writer<'_> {
                             alignment_at(part.offset)
                         );
                     }
-                    self.load((&slot, 16), &crossed.layout, values);
+                    match (crossed.layout.held(), values) {
+                        (true, [value]) => {
+                            let _ = writeln!(
+                                self.out,
+                                "  %v{} = getelementptr i8, ptr {slot}, i64 0",
+                                value.index()
+                            );
+                        }
+                        _ => self.load((&slot, 16), &crossed.layout, values),
+                    }
                 }
                 Crossing::Memory { .. } if crossed.layout.held() => {
                     for value in values {
@@ -1202,13 +1089,18 @@ impl Writer<'_> {
                 );
             }
             Crossing::Parts(parts) => {
+                // A held result was made in the slot the prologue gave it.
                 let slot = format!("%e.r{block}");
-                let _ = writeln!(
-                    self.slots,
-                    "  {slot} = alloca [{} x i8], align 16",
-                    extent(&result.layout, parts).div_ceil(16).max(1) * 16
-                );
-                self.store((&slot, 16), &result.layout, values);
+                if result.layout.held() {
+                    let _ = writeln!(self.out, "  {slot} = getelementptr i8, ptr %ret, i64 0");
+                } else {
+                    let _ = writeln!(
+                        self.slots,
+                        "  {slot} = alloca [{} x i8], align 16",
+                        extent(&result.layout, parts).div_ceil(16).max(1) * 16
+                    );
+                    self.store((&slot, 16), &result.layout, values);
+                }
                 let returned = parts_type(parts);
                 let mut built = "poison".to_owned();
                 for (place, part) in parts.iter().enumerate() {
@@ -1282,13 +1174,32 @@ impl Writer<'_> {
     /// Each scalar of a layout stored at its offset of memory whose
     /// first byte is at that alignment, 16 for a slot. A slot of a
     /// variant is frozen first: one its constructor does not write is
-    /// undefined, which C reads in the same word as the tag.
+    /// undefined, which C reads in the same word as the tag. A slot that
+    /// shares a byte with another is stored where its tags say a member
+    /// that holds it, and into a scratch slot elsewhere (`c_layout.rs`,
+    /// `guards`).
     fn store(&mut self, (slot, align): (&str, u64), layout: &CLayout, values: &[Id<Value>]) {
-        let slots = layout.slots().unwrap_or_default();
+        let slots = layout.slots();
+        let guards = layout.guards();
+        let mut tags = Set::default();
+        let mut scratched = false;
         for (place, (scalar, &value)) in slots.iter().zip(values).enumerate() {
-            let at = self.address(slot, scalar.offset, &format!("s{place}"));
+            let mut at = self.address(slot, scalar.offset, &format!("s{place}"));
+            if let Some(Some(guard)) = guards.get(place) {
+                let held = self.guard((slot, place), guard, values, &mut tags);
+                let scratch = format!("{slot}.x");
+                if !scratched {
+                    scratched = true;
+                    let _ = writeln!(self.slots, "  {scratch} = alloca [16 x i8], align 16");
+                }
+                let _ = writeln!(
+                    self.out,
+                    "  {slot}.g{place} = select i1 {held}, ptr {at}, ptr {scratch}"
+                );
+                at = format!("{slot}.g{place}");
+            }
             let stored = if layout.variant {
-                let frozen = format!("{at}.f");
+                let frozen = format!("{slot}.f{place}");
                 let _ = writeln!(self.out, "  {frozen} = freeze {}", self.typed(value));
                 format!("{} {frozen}", type_text(self.body.machine_type(value)))
             } else {
@@ -1302,10 +1213,55 @@ impl Writer<'_> {
         }
     }
 
+    /// Whether the slot `place` is stored: one of the ways of its guard,
+    /// each tag, frozen once for the store, equal to its value.
+    fn guard(
+        &mut self,
+        (slot, place): (&str, usize),
+        guard: &Guard,
+        values: &[Id<Value>],
+        tags: &mut Set<usize>,
+    ) -> String {
+        let mut ways = Vec::with_capacity(guard.len());
+        for (way_place, way) in guard.iter().enumerate() {
+            let mut all = "true".to_owned();
+            for (step, &(tag, number)) in way.iter().enumerate() {
+                let Some(&value) = values.get(tag) else {
+                    continue;
+                };
+                let frozen = format!("{slot}.t{tag}");
+                if tags.insert(tag) {
+                    let _ = writeln!(self.out, "  {frozen} = freeze {}", self.typed(value));
+                }
+                let text = type_text(self.body.machine_type(value));
+                let name = format!("{slot}.c{place}.{way_place}.{step}");
+                let _ = writeln!(self.out, "  {name} = icmp eq {text} {frozen}, {number}");
+                if all == "true" {
+                    all = name;
+                } else {
+                    let _ = writeln!(self.out, "  {name}.a = and i1 {all}, {name}");
+                    all = format!("{name}.a");
+                }
+            }
+            ways.push(all);
+        }
+        let mut any = "false".to_owned();
+        for (way_place, way) in ways.into_iter().enumerate() {
+            if any == "false" {
+                any = way;
+            } else {
+                let name = format!("{slot}.o{place}.{way_place}");
+                let _ = writeln!(self.out, "  {name} = or i1 {any}, {way}");
+                any = name;
+            }
+        }
+        any
+    }
+
     /// Each value loaded from its scalar's offset of memory whose first
     /// byte is at that alignment, 16 for a slot.
     fn load(&mut self, (slot, align): (&str, u64), layout: &CLayout, values: &[Id<Value>]) {
-        let slots = layout.slots().unwrap_or_default();
+        let slots = layout.slots();
         for (place, (scalar, value)) in slots.iter().zip(values).enumerate() {
             let at = self.address(slot, scalar.offset, &format!("v{place}"));
             let _ = writeln!(
