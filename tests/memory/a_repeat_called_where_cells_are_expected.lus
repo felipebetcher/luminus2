@@ -1,0 +1,52 @@
+// memory.md, Arrays: a list where the cells of an array are expected is
+// seen as the array where it is a list of cells, and is `contents` of it
+// where it is a list of values. Which one `replicate(count, e)` is reads
+// its `T`. `.Uninitialized` takes its type from where it stands, which is
+// that `T` (syntax.md, Constructors), so nothing fixes it: the reading
+// waits on it, and where the definition ends it is LUS2002 for it
+// (syntax.md, Unification). A count of `u64` stands for its `natural`
+// (values.md, Numbers). With `T` written, or the type of the list, it
+// checks, and `[.Uninitialized; count]` is read as cells where it stands.
+//~ RULE syntax.md#application/unification
+//~ RULE memory.md#arrays
+(Pointer, Access) = std.memory;
+
+// The `T` written: a list of cells, seen as the array.
+written = function (count: u64, values: Pointer(Array(u64, count)), access: Access(values, replicate(T = Content(u64), count, .Uninitialized)) = _)
+    -> (access: Access(values, [.Uninitialized; count])) {
+    (access)
+};
+
+// The type of the list written where it is bound.
+bound = function (count: u64, values: Pointer(Array(u64, count)), access: Access(values, [.Uninitialized; count]) = _)
+    -> (access: Access(values, [.Uninitialized; count])) {
+    cells: ghost List(Content(u64)) = replicate(count, .Uninitialized);
+    again: Access(values, cells) = access;
+    (access = again)
+};
+
+// A count of `u64`, or a `Natural`: nothing fixes `T`.
+words = function (count: u64, values: Pointer(Array(u64, count)), access: Access(values, replicate(count, .Uninitialized)) = _) -> u64 { //~ ERROR LUS2002
+    count
+};
+
+naturals = function (count: Natural, values: Pointer(Array(u64, count)), access: Access(values, replicate(count, .Uninitialized)) = _) -> Natural { //~ ERROR LUS2002
+    count
+};
+
+// In a result type, and in the type of a binding.
+given_back = function (count: u64, values: Pointer(Array(u64, count)), access: Access(values, [.Uninitialized; count]) = _)
+    -> (access: Access(values, replicate(count, .Uninitialized))) { //~ ERROR LUS2002
+    (access)
+};
+
+rebound = function (count: u64, values: Pointer(Array(u64, count)), access: Access(values, [.Uninitialized; count]) = _)
+    -> (access: Access(values, [.Uninitialized; count])) {
+    again: Access(values, replicate(count, .Uninitialized)) = access; //~ ERROR LUS2002
+    (access = again)
+};
+
+// Another function of lists around two repeats.
+appended = function (count: u64, values: Pointer(Array(u64, 2 * count)), access: Access(values, append(replicate(count, .Uninitialized), replicate(count, .Uninitialized))) = _) -> u64 { //~ ERROR LUS2002
+    count
+};

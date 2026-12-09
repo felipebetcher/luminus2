@@ -1000,6 +1000,15 @@ pub enum TokensStep {
     /// not compare yet, written in the statement reserved for them
     /// (`keep_moves`).
     Moves(Box<Moves>),
+    /// A list found where an array or a list of cells is expected, whose
+    /// element waits: met with its type again once the element is known,
+    /// which says whether it is a list of cells or of values
+    /// (`checked.rs`, `cells_where_array`).
+    Cells {
+        node: Node,
+        value: Typed,
+        expected: Expected,
+    },
 }
 
 impl TokensStep {
@@ -1023,6 +1032,11 @@ impl TokensStep {
                 values,
             } => crate::call::checked::view_at(check, node, value, expected, values),
             Self::Moves(moves) => moves_answered(check, *moves),
+            Self::Cells {
+                node,
+                value,
+                expected,
+            } => crate::call::checked::checked(check, node, value, expected),
         }
     }
 
@@ -1035,7 +1049,7 @@ impl TokensStep {
     pub(crate) fn waits_still(&self, rules: &luminus_rules::Check<'_>) -> Option<Unknown> {
         match self {
             Self::Moves(moves) => moves.then.iter().copied().find(|&on| open(rules, on)),
-            Self::Kept { .. } | Self::View { .. } => None,
+            Self::Kept { .. } | Self::View { .. } | Self::Cells { .. } => None,
         }
     }
 }
@@ -1218,7 +1232,7 @@ pub(crate) fn postpone(
 ) -> Stopping<Typed> {
     let in_front = match &step {
         TokensStep::Kept { text, .. } => Some((text.clone(), None)),
-        TokensStep::View { .. } | TokensStep::Moves(_) => None,
+        TokensStep::View { .. } | TokensStep::Moves(_) | TokensStep::Cells { .. } => None,
     };
     let (typed, postponed) = postponed(check, (step, in_front), type_, at)?;
     keep(check, postponed, on, at);

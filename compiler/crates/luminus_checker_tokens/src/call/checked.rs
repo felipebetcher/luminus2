@@ -41,6 +41,7 @@ use luminus_checker_state::checker::node as at_node;
 use luminus_checker_state::checker::{Answered as _, Reading as _};
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_checker_state::unknowns::Purpose;
+use luminus_checker_state::waited::{AnswerOrWait, Waited as _};
 use luminus_diagnostics::Code;
 use luminus_diagnostics::Message;
 use luminus_names::names::At;
@@ -470,7 +471,7 @@ fn met(
         Ok(checked) => return Ok(checked),
         Err(luminus_rules::Mismatched(typed, _)) => typed,
     };
-    let typed = match crate::call::checked::cells_where_array(check, node, typed, expected)? {
+    let typed = match cells_where_array(check, node, typed, expected)? {
         Ok(sized) => return Ok(sized),
         Err(typed) => typed,
     };
@@ -536,6 +537,52 @@ fn conversion_named(
     }
 }
 
+/// The element of a list type, as a list of cells reads it: a `Content`,
+/// or another type.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Element {
+    Cell,
+    Value,
+}
+
+/// The element of `list` where it is a `List`, or none; the unknown its
+/// reading waits on where the head of the list or of the element is not
+/// known yet. The one reader of an element here, so no reading of one
+/// lets a wait out of the meeting. O(the weak heads).
+fn element(check: &mut Tokens<'_, '_>, list: Value) -> Stopping<AnswerOrWait<Option<Element>>> {
+    let applied = match check
+        .checker
+        .rules
+        .converting()
+        .known_applied(list)
+        .keeping()?
+    {
+        AnswerOrWait::Answer(applied) => applied,
+        AnswerOrWait::Waits(on) => return Ok(AnswerOrWait::Waits(on)),
+    };
+    let Some((Known::List, arguments)) = applied else {
+        return Ok(AnswerOrWait::Answer(None));
+    };
+    let Some(&element) = arguments.last() else {
+        return Ok(AnswerOrWait::Answer(None));
+    };
+    Ok(
+        match check
+            .checker
+            .rules
+            .converting()
+            .known_applied(element)
+            .keeping()?
+        {
+            AnswerOrWait::Answer(Some((Known::Content, _))) => {
+                AnswerOrWait::Answer(Some(Element::Cell))
+            }
+            AnswerOrWait::Answer(_) => AnswerOrWait::Answer(Some(Element::Value)),
+            AnswerOrWait::Waits(on) => AnswerOrWait::Waits(on),
+        },
+    )
+}
+
 /// A list of cells where an array is expected: the list seen as the
 /// array, its length owed. The part back where the type expected is no
 /// array, or the part no list of its cells.
@@ -543,7 +590,10 @@ fn conversion_named(
 /// A `List(T)` of values where cells are expected, a `List(Content(T))`
 /// or an array, is `contents(items)`, the list of its full cells
 /// (`language/memory.md`, Arrays), which decided equality and
-/// unification invert.
+/// unification invert. Which of the two a list is reads its element:
+/// where that is not known yet, the meeting waits on it, kept with the
+/// part until it is known (`waiting.rs`, `TokensStep::Cells`;
+/// `language/syntax.md`, Unification).
 fn cells_where_array(
     check: &mut Tokens<'_, '_>,
     node: Node,
@@ -551,39 +601,23 @@ fn cells_where_array(
     asked: Expected,
 ) -> Stopping<Result<Typed, Typed>> {
     let expected = asked.type_();
-    let found = typed.type_();
-    let Some((Known::List, found_arguments)) =
-        check.checker.rules.converting().known_applied(found)?
-    else {
-        return Ok(Err(typed));
+    let found = match element(check, typed.type_())? {
+        AnswerOrWait::Answer(None) => return Ok(Err(typed)),
+        AnswerOrWait::Answer(Some(element)) => AnswerOrWait::Answer(element),
+        AnswerOrWait::Waits(on) => AnswerOrWait::Waits(on),
     };
     let array = array_type(&mut check.asking().checker.rules, expected)?;
-    let of_cells = |check: &mut Tokens<'_, '_>, list: Value| -> Stopping<bool> {
-        let Some((Known::List, arguments)) =
-            check.checker.rules.converting().known_applied(list)?
-        else {
-            return Ok(false);
+    let cells_expected = array.is_some()
+        || match element(check, expected)? {
+            AnswerOrWait::Answer(element) => element == Some(Element::Cell),
+            AnswerOrWait::Waits(on) => return cells_wait(check, node, typed, asked, on),
         };
-        Ok(match arguments.last() {
-            Some(&element) => matches!(
-                check.checker.rules.converting().known_applied(element)?,
-                Some((Known::Content, _))
-            ),
-            None => false,
-        })
-    };
-    let cells_expected = array.is_some() || of_cells(check, expected)?;
-    let typed = match found_arguments.last() {
-        Some(&element)
-            if cells_expected
-                && !matches!(
-                    check.checker.rules.converting().known_applied(element)?,
-                    Some((Known::Content, _))
-                ) =>
-        {
-            contents_of(check, node, typed)?
+    let typed = match found {
+        AnswerOrWait::Waits(on) if cells_expected => {
+            return cells_wait(check, node, typed, asked, on);
         }
-        _ => typed,
+        AnswerOrWait::Answer(Element::Value) if cells_expected => contents_of(check, node, typed)?,
+        AnswerOrWait::Answer(_) | AnswerOrWait::Waits(_) => typed,
     };
     let Some(array) = array else {
         return Ok(match crate::call::checked::by_rule(check, typed, asked)? {
@@ -593,6 +627,24 @@ fn cells_where_array(
     };
     // The rule of `Sized` asks that the array fit the list's type.
     sized(check, node, typed, array).map(Ok)
+}
+
+/// The meeting of a list with cells kept until `on` is known, with the
+/// part: it is met with its type again then (`waiting.rs`,
+/// `TokensStep::Cells`).
+fn cells_wait(
+    check: &mut Tokens<'_, '_>,
+    node: Node,
+    value: Typed,
+    expected: Expected,
+    on: Unknown,
+) -> Stopping<Result<Typed, Typed>> {
+    let step = crate::waits::waiting::TokensStep::Cells {
+        node,
+        value,
+        expected,
+    };
+    crate::waits::waiting::postpone(check, step, Some(expected), on, at_node(node)).map(Ok)
 }
 
 /// `contents(items)`: a list of values as the list of their full cells.
