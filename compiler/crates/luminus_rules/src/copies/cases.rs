@@ -466,13 +466,35 @@ impl<'s> Check<'s> {
         parts: &mut Vec<Part>,
     ) -> Result<CaseWalked, Refusal> {
         let length = parts.len();
-        let taken = self
+        let evaluated = self
             .machine
             .evaluate(&self.writer, instance, scrutinee, inside)?;
+        // What the copy knows, with no definition opened: a value that
+        // only running the program would give is not known here. But a
+        // top-level definition alone is its value form, which the checker
+        // computes, so a case on one whose value is a constructor is its
+        // branch and reads nothing where the program runs
+        // (`compilation.md`, Control): it is opened, and so is a
+        // definition alone it opens to.
+        let mut taken = self.converting().settled_forced(evaluated)?;
+        let mut opened = false;
+        while let Some(neutral) = taken.neutral()
+            && self.machine.region()[neutral].elimination().is_none()
+            && self.machine.region()[neutral].head().definition().is_some()
+            && let Some(value) = self.machine.unfolded(&self.writer, neutral)?
+        {
+            taken = self.converting().settled_forced(value)?;
+            opened = true;
+        }
+        let known = opened && self.machine.taken(&self.writer, taken.value())?.is_some();
         // Where the value taken apart is, for a build.
         let (taken_at, scrutinee_node) = match writing.as_deref_mut() {
             Some(writing) => {
-                let at = self.taken_at(writing, (instance, inside), scrutinee, taken)?;
+                let at = if known {
+                    Taken::Known
+                } else {
+                    self.taken_at(writing, (instance, inside), scrutinee, evaluated)?
+                };
                 let node = matches!(at, Taken::Runs(_)).then(|| writing.copies.reserve());
                 (Some(at), node)
             }
@@ -484,9 +506,6 @@ impl<'s> Check<'s> {
             stands: Stands::UNTYPED,
             fills: scrutinee_node,
         });
-        // What the copy knows, with no definition opened: a value that
-        // only running the program would give is not known here.
-        let taken = self.converting().settled_forced(taken)?;
         let count = arms.len() + usize::from(default.is_some()) + usize::from(into.is_some());
         if let Some(local) = taken.local()
             && erased.contains(&local)

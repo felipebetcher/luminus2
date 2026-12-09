@@ -1,0 +1,23 @@
+// A `match` on a top-level definition whose value is a constructor, such as
+// `target`, is its branch, and reads nothing where the program runs
+// (compilation.md, Control): the definition is its value form, which the
+// checker computes, and so is a definition that names it.
+//~ RULE compilation.md#control
+
+(Effects, puts) = std.effects;
+(Target, target) = std.target;
+
+Mode = type { Fast, Careful };
+mode: Mode = .Careful;
+chosen: Mode = mode;
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
+    match target {
+        .Arm64Apple { puts(text = "a target"); }
+        .X86_64Linux { puts(text = "a target"); }
+    }; //~ PRINTS a target
+    match chosen {
+        .Fast { puts(text = "fast"); }
+        .Careful { puts(text = "careful"); }
+    }; //~ PRINTS careful
+};
