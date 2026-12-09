@@ -96,6 +96,8 @@ pub(crate) fn construct<'s>(
             |check, asked| check.nested(|check| construct(check, node, asked, name, entries)),
         );
     }
+    let begins = luminus_checker_state::events::Event::Begins;
+    luminus_checker_state::checker::happened(&mut check.checker, node, begins);
     let Constructing {
         head,
         count,

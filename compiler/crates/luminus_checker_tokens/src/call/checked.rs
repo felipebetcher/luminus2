@@ -408,19 +408,27 @@ fn result_met(
     let tried = luminus_checker_state::checker::attempt(check, |check| {
         let ahead = asking.result_before(&mut check.typing(), written)?;
         let Some(luminus_rules::Ahead::Result { result, made }) = ahead else {
-            return Ok(luminus_checker_state::checker::Tried::Kept(None));
+            return Ok(luminus_checker_state::checker::Tried::GivenUp(false));
         };
         Ok(
             match crate::call::proof_casts::solved_beside(check, result, expected)? {
-                true => luminus_checker_state::checker::Tried::Kept(Some(made)),
-                false => luminus_checker_state::checker::Tried::GivenUp(()),
+                true => luminus_checker_state::checker::Tried::Kept(made),
+                false => luminus_checker_state::checker::Tried::GivenUp(true),
             },
         )
     })?;
     *meets = None;
-    if let luminus_checker_state::checker::Tried::Kept(Some(made)) = tried {
+    // The result was met where it reaches no binder with an entry
+    // written, whether what the meeting fixed stays or not.
+    let met = match &tried {
+        luminus_checker_state::checker::Tried::Kept(_) => true,
+        luminus_checker_state::checker::Tried::GivenUp(met) => *met,
+    };
+    if met {
         let met = luminus_checker_state::events::Event::ResultMet;
         luminus_checker_state::checker::happened(check.checker, call, met);
+    }
+    if let luminus_checker_state::checker::Tried::Kept(made) = tried {
         let last: Vec<usize> = made
             .iter()
             .map(|&(at, _)| at)
