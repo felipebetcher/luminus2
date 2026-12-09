@@ -15,6 +15,9 @@
 //!    with every definition opened from there on, so no part is tried as
 //!    written twice: at most twice the work of the opened comparison
 //!    (smalltt, `src/Unification.hs`, the states `Rigid`, `Flex`, `Full`).
+//!    Two literals are one as written where their values are
+//!    (`literals.rs`), so a count computed twice to one number does not
+//!    open the calls it is an argument of.
 //! 3. Of two different definitions the one of greater height is opened,
 //!    and both at equal heights (Lean, `reducibility_hints` in
 //!    `src/kernel/declaration.h`).
@@ -1292,9 +1295,8 @@ impl<'s> Converting<'_, 's> {
                 });
             }
         }
-        if mode != Mode::AsWritten
-            && let Some(next) = self.compare_literals(rests, left, right, mode)?
-        {
+        // Two literals are one by their values as written too.
+        if let Some(next) = self.compare_literals(rests, left, right, mode)? {
             return Ok(next);
         }
         let waits = |value: Value| match value.blocking() {

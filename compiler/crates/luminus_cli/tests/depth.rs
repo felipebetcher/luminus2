@@ -32,6 +32,8 @@
 //! - as many guarded facts the goal does not read, each split on once,
 //!   at a number of them and at twice it, within operations that grow
 //!   as they do;
+//! - a block of the heap allocated and freed at a count written as a
+//!   number, at four cells and at 2^32, within the same steps;
 //! - two definitions of one cycle, one under a larger budget that grows
 //!   the stack and one refused for the stack, the same in either order.
 //!
@@ -526,6 +528,37 @@ fn the_atoms_of_a_problem_are_found_by_their_keys() {
             ..Limits::default()
         };
         assert_eq!(diagnostics_within("atoms", &text, limits), 0, "{count}");
+    }
+}
+
+#[test]
+fn a_block_of_a_count_written_as_a_number_costs_what_four_cells_do() {
+    // The access `allocate_array` gives holds `[.Uninitialized; count]`,
+    // and `deallocate_array` asks it so: the two repeats are compared as
+    // written, and their counts are two literals of one number, which
+    // are one by their words (`luminus_rules_conversion`,
+    // `literals.rs`, `literals_alike`). Compared by node, the two calls
+    // of `replicate` were opened and their cells compared one at a time,
+    // between 60 and 240 steps a cell: past the steps here at 2^32 cells.
+    for count in [4_u64, 1 << 32] {
+        let text = format!(
+            "memory = std.memory;\n\
+             (Effects, Exited, exit, open_heap, close_heap) = std.effects;\n\
+             main = function (effects: Effects(.Nil)) -> Exited {{\n\
+                 open_heap();\n\
+                 .Some(value = (at = block)) = memory.allocate_array(T = u64, count = {count}).made else {{\n\
+                     .None {{ exit(status = 1) }}\n\
+                 }};\n\
+                 memory.deallocate_array(at = block);\n\
+                 close_heap();\n\
+                 exit(status = 0)\n\
+             }};\n"
+        );
+        let limits = Limits {
+            steps: 100_000,
+            ..Limits::default()
+        };
+        assert_eq!(diagnostics_within("block", &text, limits), 0, "{count}");
     }
 }
 
