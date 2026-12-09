@@ -7,6 +7,10 @@
 //!   stores it (`memory.rs`), a held field made in its place
 //!   (`constructions.rs`) or copied there. `[e; n]` is a loop of `n`
 //!   stores of `e` (`language/compilation.md`, Values).
+//! - What a row gives at a held shape is made the same way, in the
+//!   block it goes into: a record field by field, a constructor with its
+//!   tag, and one of two constructors in the arm of a branch that
+//!   chooses it.
 //! - A field of a held value is a view, the address stepped by its
 //!   offset, where the field is held; else its leaves loaded. A `match`
 //!   loads the tag, or the scalar of the niche.
@@ -27,9 +31,9 @@
 use crate::code::function::Value;
 use crate::code::{Binary, BlockWriter, HeldParameter, Passed};
 use crate::code::{Comparison, FunctionBuilder, MachineType, NoWrap, Paused, Width};
-use crate::lower::built::number_bits;
-use crate::lower::laid::{FieldLeaves, Held, Inside, Laid, Laids, Parts};
-use crate::lower::memory::{self, Place, align_word, aligned};
+use crate::lower::built::{Built, Given, field_leaves, number_bits};
+use crate::lower::laid::{FieldLeaves, Held, Inside, Laid, Laids, Parts, align_word};
+use crate::lower::memory::{self, Place, aligned};
 use crate::lower::not_lowered::NotLowered;
 use luminus_structures::Id;
 
@@ -151,6 +155,144 @@ pub(super) fn put_in(
         writer.copy_block(at, value, held.size, align_word(held.align)?);
     }
     Ok(())
+}
+
+/// What a row gives at a held shape, made in `into` or in a slot of its
+/// own: each field of a record at its offset, or a field alone as
+/// `field_given` makes it.
+pub(super) fn given(
+    builder: &mut FunctionBuilder<'_>,
+    paused: Paused,
+    laids: &Laids,
+    (laid, value): (Id<Laid>, Given),
+    into: Option<Id<Value>>,
+) -> Result<(Paused, Id<Value>), NotLowered> {
+    let held = laids
+        .held(laid)
+        .ok_or(NotLowered::Fault("a value given at no held shape"))?;
+    let mut writer = builder.resume(paused);
+    let block = match into {
+        Some(block) => block,
+        None => writer.slot(held.size, align_word(held.align)?),
+    };
+    let Given::Fields(fields) = value else {
+        let paused = writer.pause();
+        return Ok((
+            field_given(builder, paused, laids, (laid, value), block)?,
+            block,
+        ));
+    };
+    // A row gives every field, or those of a byte, in order.
+    let (parts, _) = fields_of(laids, laid, None)?;
+    let present: Vec<_> = parts.iter().flatten().copied().collect();
+    let pairs: Vec<_> = if parts.len() == fields.len() {
+        parts.into_iter().zip(fields).collect()
+    } else if present.len() == fields.len() {
+        present.into_iter().map(Some).zip(fields).collect()
+    } else {
+        return Err(NotLowered::Fault(
+            "a record given of other fields than its shape",
+        ));
+    };
+    let mut paused = writer.pause();
+    for (part, field) in pairs {
+        let Some((offset, part)) = part else {
+            continue;
+        };
+        let mut writer = builder.resume(paused);
+        paused = if laids.held(part).is_some() {
+            let at = writer.offset(block, offset);
+            let paused = writer.pause();
+            field_given(builder, paused, laids, (part, field), at)?
+        } else {
+            let leaves = field_leaves(&mut writer, Some(laids.get(part)), field)
+                .map_err(NotLowered::Fault)?;
+            let paused = writer.pause();
+            put(
+                builder,
+                paused,
+                laids,
+                (block, held),
+                (offset, part),
+                &leaves,
+            )?
+        };
+    }
+    Ok((paused, block))
+}
+
+/// A held value a row gives that is no record, made in `block`: a copy
+/// of its block, the record of a constructor and its tag, or one of two
+/// constructors, which a branch on the condition chooses.
+fn field_given(
+    builder: &mut FunctionBuilder<'_>,
+    paused: Paused,
+    laids: &Laids,
+    (laid, value): (Id<Laid>, Given),
+    block: Id<Value>,
+) -> Result<Paused, NotLowered> {
+    match value {
+        Given::Leaves(leaves) => {
+            let mut writer = builder.resume(paused);
+            put_in(&mut writer, laids, laid, &leaves, block)?;
+            Ok(writer.pause())
+        }
+        Given::Built(built) => constructed(builder, paused, laids, (laid, built), block),
+        Given::Chosen {
+            condition,
+            chosen,
+            other,
+        } => {
+            let mut writer = builder.resume(paused);
+            let (first, second) = (writer.reserve(&[]), writer.reserve(&[]));
+            let joined = writer.reserve(&[]);
+            writer.branch(condition, (first.block(), &[]), (second.block(), &[]));
+            for (start, built) in [(first, chosen), (second, other)] {
+                let paused = builder.open(start).pause();
+                let paused = constructed(builder, paused, laids, (laid, built), block)?;
+                builder.resume(paused).jump(joined.block(), &[]);
+            }
+            Ok(builder.open(joined).pause())
+        }
+        Given::Fields(_) => Err(NotLowered::Fault("a record inside a record a row gives")),
+    }
+}
+
+/// The record of a constructor and its tag, made in `block`: each field
+/// as `build` makes it, then each held field copied into its place.
+fn constructed(
+    builder: &mut FunctionBuilder<'_>,
+    paused: Paused,
+    laids: &Laids,
+    (laid, built): (Id<Laid>, Built),
+    block: Id<Value>,
+) -> Result<Paused, NotLowered> {
+    let short = || NotLowered::Fault("a record of other leaves than its constructor's");
+    let (parts, _) = fields_of(laids, laid, Some(built.constructor))?;
+    let mut rest = &built.leaves[..];
+    let mut fields = Vec::with_capacity(parts.len());
+    for part in &parts {
+        let count = part.map_or(0, |(_, part)| laids.get(part).leaves.len());
+        let (field, after) = rest.split_at_checked(count).ok_or_else(short)?;
+        fields.push(field.to_vec());
+        rest = after;
+    }
+    if !rest.is_empty() {
+        return Err(short());
+    }
+    let made = (laid, Some(built.constructor));
+    let mut paused = build(builder, paused, laids, made, &fields, block)?;
+    for (part, field) in parts.iter().zip(&fields) {
+        if let &Some((offset, part)) = part
+            && laids.held(part).is_some()
+        {
+            let mut writer = builder.resume(paused);
+            let at = writer.offset(block, offset);
+            put_in(&mut writer, laids, part, field, at)?;
+            paused = writer.pause();
+        }
+    }
+    Ok(paused)
 }
 
 /// `[item; count]` as a held array: a loop on the index of a store of

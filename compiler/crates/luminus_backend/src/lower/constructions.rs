@@ -131,7 +131,7 @@ fn build_held(
             "a held value made of other fields than its shape",
         ));
     }
-    let align = crate::lower::memory::align_word(held.align)?;
+    let align = crate::lower::laid::align_word(held.align)?;
     let block = into.unwrap_or_else(|| writer.slot(held.size, align));
     work.push(Work::Build {
         laid,

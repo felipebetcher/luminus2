@@ -231,7 +231,11 @@ alignment than the block has, and is passed by its address where
 `sret`, which is the call's destination, as for a call of the program.
 An entry C calls takes the block of a held argument at the address C
 gives, since it writes none, and gives a held result in C's `sret`
-block. Not held yet: a held state of a thread, which waits (LUS9004). A
+block. A held state of a thread is copied into the thread's block and
+read there by `run`, and a held result copied over it, which `join`
+copies out before it frees the block (`lower/threads.rs`). What a row
+gives at a held shape, as `spawn` gives the state back in its `.Error`,
+is made in the block it goes into, as a construction is. A
 static cell of a held type is laid as its bytes, as any other. A held
 value that is closed, a number, a tuple, a record or the items of an
 array, each closed, as a constant is at each mention, is its bytes in

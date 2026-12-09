@@ -152,7 +152,7 @@ pub(super) fn given_leaves(
 
 /// The leaves of one value a row gives at its shape, none where it has
 /// no byte: its own leaves, or a variant's.
-fn field_leaves(
+pub(super) fn field_leaves(
     writer: &mut BlockWriter<'_, '_>,
     shaped: Option<&Laid>,
     given: Given,

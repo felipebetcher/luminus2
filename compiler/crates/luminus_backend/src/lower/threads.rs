@@ -14,12 +14,16 @@
 //! C's `void *(void *)`: it loads `run` and the state from the block,
 //! calls `run` at the prototype the copies keep for it
 //! (`Declared::values`), stores the result in the block, and gives the
-//! null address.
+//! null address. A held state is not loaded: `run` reads it in the
+//! block. A held result is given in a slot of the entry, since C's `sret`
+//! is no argument's place, then copied over the state; `join` copies it
+//! out of the block before it frees it.
 //!
 //! A block is from `malloc`, aligned to 16 on both targets, so a state or
 //! a result aligned past 16 waits.
 //!
-//! Time: O(the leaves of the state and of the result). Space: the same.
+//! Time: O(the leaves of the state and of the result), and a copy of
+//! each held one. Space: the same.
 
 use crate::code::c_layout::c_layout;
 use crate::code::declarations::{CFunctionType, Function, Symbol};
@@ -29,6 +33,7 @@ use crate::code::{
     ScalarFacts, Width, define,
 };
 use crate::lower::built::{Built, Given};
+use crate::lower::held;
 use crate::lower::laid::Laids;
 use crate::lower::memory::{self, Place};
 use crate::lower::not_lowered::{Form, NotLowered, waits};
@@ -182,15 +187,28 @@ fn define_entry(
     let code_at = writer.offset(block, CODE_AT);
     let code = writer.load(code_at, MachineType::Code, 8);
     let address = writer.offset(block, state_at);
-    let paused = writer.pause();
-    let place = Place {
-        address,
-        align: state_align,
-        volatile: false,
+    // A held state is read in its place, which nothing writes until `run`
+    // ends; a held result is given in a slot, since C's `sret` is no
+    // argument's place, and copied over the state.
+    let (mut writer, given) = if laids.held(state_laid).is_some() {
+        (writer, vec![address])
+    } else {
+        let paused = writer.pause();
+        let place = Place {
+            address,
+            align: state_align,
+            volatile: false,
+        };
+        let (paused, given) = memory::load(&mut builder, paused, laids.get(state_laid), place)?;
+        (builder.resume(paused), given)
     };
-    let (paused, given) = memory::load(&mut builder, paused, laids.get(state_laid), place)?;
-    let mut writer = builder.resume(paused);
-    let results: Vec<Id<Value>> = writer.call_code(code, run, &given).iter().collect();
+    let result_block = laids.block(Some(result_laid))?;
+    let (given, slot) = held::with_result(&mut writer, given, result_block, None);
+    let made = writer.call_code(code, run, &given);
+    let results: Vec<Id<Value>> = match slot {
+        Some(slot) => vec![slot],
+        None => made.iter().collect(),
+    };
     let address = writer.offset(block, result_at);
     let paused = writer.pause();
     let place = Place {

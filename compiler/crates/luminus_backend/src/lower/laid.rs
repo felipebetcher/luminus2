@@ -297,6 +297,15 @@ impl Laids {
         }
     }
 
+    /// The bytes and the alignment of the block of a value of the shape
+    /// `laid`, where it is held.
+    pub(super) fn block(&self, laid: Option<Id<Laid>>) -> Result<Option<(u64, u32)>, NotLowered> {
+        match laid.and_then(|laid| self.held(laid)) {
+            Some(held) => Ok(Some((held.size, align_word(held.align)?))),
+            None => Ok(None),
+        }
+    }
+
     /// The offset and the shape of each field of a record, held or not:
     /// none for a field of no byte.
     pub(super) fn parts(&self, record: Id<Laid>) -> Result<Parts, NotLowered> {
@@ -940,4 +949,9 @@ fn machine_type(machine: Machine) -> Result<MachineType, NotLowered> {
         Machine::Address => Ok(MachineType::Address),
         Machine::Code => Ok(MachineType::Code),
     }
+}
+
+/// An alignment as the code form writes it.
+pub(super) fn align_word(align: u64) -> Result<u32, NotLowered> {
+    u32::try_from(align).map_err(|_| NotLowered::Fault("an alignment past 2^32"))
 }

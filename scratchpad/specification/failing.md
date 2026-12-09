@@ -6,9 +6,9 @@ program below was run there, with
 meetings with the net, `pairs=all`. Git keeps what was closed.
 
 The quick run passes: `programs: 921 programs, 0 failed, 0 owed`. `OWED`
-is empty, and so is `tests/meetings/waits.txt`. What fails is in two
-places: the closing run (B39), and the small
-programs below, which no test holds.
+is empty. What fails is in three places: the closing run (B39),
+`tests/meetings/waits.txt` (B40), and the small programs below, which
+no test holds.
 
 "Read" means the function named was read and the claim follows from it.
 "Probed" means small programs were run to narrow it. "Not read" means
@@ -24,6 +24,7 @@ would touch, a guess from the reading, not a fix tried.
 | B37 | A read of a cell in an inner loop whose branch jumps to the outer loop, the accesses carried by both | LUS9003 at the read: "the search's reading of the path and the count's parted" | probed, not reduced: two smaller programs of the same shape check | unknown | not read | `bench/fannkuch.lus`, written with the jump after the inner loop |
 | B38 | The tokens of `main` under `luminus check` | LUS4018 at the first call that asks the `Mask` or the `Obligations` of `main` | probed: `build` and the runner give them; `check` does not | the command `check` | not read | `tests/concurrency/main_holds.lus` fails under `check` |
 | B39 | A `match` on a token whose index a pattern refined, in a loop inside a loop | LUS9003 at the `match`, `quote.rs:174` | read: the end of the block decides a binding set aside (`luminus_checker_asking`, `actions.rs`, `settle`; `writes.rs`, `settle_late`), whose value names a local of a type that waits out of the scope of its unknown; the escape is said as a fault. With one loop, or with a binding `.Held = is;` in place of the `match`, it passes | unknown | needs reading | 2 meetings of `tokens/a_token_refined_by_a_pattern_in_the_body.lus`, `reduce-binding-pattern` with `through-loop` in either order |
+| B40 | `spawn` of a state bound to a value made in a block or a `match` | LUS4018 at the `spawn`: "no token in scope answers `_`: none of its former is in scope", the token gone to the value the block ends in | probed: with the state a literal bound directly it runs; the same with a `u64` state, so no layout is in it; not read | unknown | not read | 2 meetings of `tests/concurrency/a_held_state_crosses_to_a_thread.lus`, `bound-local` and `under-match` (`tests/meetings/waits.txt`) |
 | B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | decided equality built (a call cast along a position its result reads); the search not: the type asked holds the content at the other count, and a cut piece's content escapes from the proof of the whole type | `address.rs`, `sliced.rs`, `proof_casts.rs` | needs a design of the search's cast (in the entry) | neither |
 | C7 | A request in a loop's body that asks the index at a log as it was at the entry, where a call of the loop adds to the log | LUS2001 at the call that adds | read: the end of the request's statement keeps the part (`kept_where_requests_wait`); a request left to wait leaves a token of no type, and the next request finds none (probed) | `waiting.rs`, `heads.rs` | needs a design | neither |
 | E1 | What the plain tuning holds on `examples/lanes.lus` and `examples/tagged.lus` | not compared: a budget passed under a tuning is no answer, and the run names the definitions (4 under the plain tuning, 9 where binary answers by its definition) | measured: about 20 bytes resident a step under the plain tuning; two defects in the entry | `machine.rs`, `opening.rs`, the region's tables | two defects, not fixed | a cache: answers written that nothing reads |
@@ -38,6 +39,34 @@ would touch, a guess from the reading, not a fix tried.
 | G3 | What an order of the work still reaches | no program fails | read: no program found; nothing refuses the next reader or the next order | the door `as_it_stands`, `Readings`, the walk of 4 forms | designed in the entry | a cache: an answer read "no" of an unknown |
 
 ## Refused where the text accepts
+
+### B40. `spawn` of a state made in a block
+
+```lus
+threads = std.threads;
+(Event, Effects, exit, Exited) = std.effects;
+(Signal, Obligations) = std.threads;
+(ThreadId, Mask) = std.invariant;
+Same = function (state: u64) -> Type { u64 };
+same = function (state: u64, thread: ThreadId, end: Signal, done: List(Event), effects: Effects(done), root: Mask(thread, .Top), obligations: Obligations(thread, [end]))
+    -> (effects: Effects(append(_, done)) = _, root = _, obligations = _, result: Same(state)) {
+    (result = state)
+};
+main = function (effects: Effects(.Nil)) -> Exited {
+    state: u64 = { made: u64 = 5; made };
+    got: u64 = match threads.spawn(state, level = .(first = 1, second = 0), run = same).made {
+        .Ok(value = worker) { threads.join(thread = worker).result }
+        .Error(reason = (back)) { back }
+    };
+    exit(status = got)
+};
+```
+
+`luminus run` says LUS4018 at the `spawn`, the token gone to `made` at
+the end of the block. With `state: u64 = 5;` it runs and exits 5. The
+text gives a block the value of its last expression and keeps no token
+of a local past it (syntax.md, Blocks): nothing `spawn` asks is in
+`made` alone. Not read further.
 
 ### B6. A range that ends where the token ends only by arithmetic
 

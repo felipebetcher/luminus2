@@ -1,0 +1,36 @@
+// A thread is spawned with a state past the leaves a value holds, and
+// gives back a result as large: "with one block from `malloc` for each
+// thread", the state is copied into the block, `run` reads it there and
+// gives its result in a block of its own, copied over the state, and
+// `join` takes it out before the block is freed (`language/compilation.md`,
+// Declared functions, Values).
+//~ RULE compilation.md#declared-functions
+//~ RULE compilation.md#values
+threads = std.threads;
+(Event, Effects, exit, Exited) = std.effects;
+(Signal, Obligations) = std.threads;
+(ThreadId, Mask) = std.invariant;
+(wrapping_sum) = std.fixed_integers;
+
+Big = type { (head: u64, cells: Array(u64, 5000), tail: u64) };
+
+Turned = function (state: Big) -> Type { Big };
+
+// The ends swapped, the head told the last cell.
+turn = function (state: Big, thread: ThreadId, end: Signal, done: List(Event), effects: Effects(done), root: Mask(thread, .Top), obligations: Obligations(thread, [end]))
+    -> (effects: Effects(append(_, done)) = _, root = _, obligations = _, result: Turned(state)) {
+    (result = .(head = wrapping_sum(a = state.tail, b = state.cells[4999]).sum, cells = state.cells, tail = state.head))
+};
+
+// Where no thread could be made, the state is given back and turned here.
+main = function (effects: Effects(.Nil)) -> Exited { //~ RUN status=24
+    big: Big = .(head = 20, cells = [1; 5000], tail = 22);
+    got: Big = match threads.spawn(state = big, level = .(first = 1, second = 0), run = turn).made {
+        .Ok(value = worker) { threads.join(thread = worker).result }
+        .Error(reason = (back)) {
+            .(head = wrapping_sum(a = back.tail, b = back.cells[4999]).sum, cells = back.cells, tail = back.head)
+        }
+    };
+    // 22 + 1, and 1 from a cell of the result.
+    exit(status = wrapping_sum(a = got.head, b = got.cells[17]).sum)
+};

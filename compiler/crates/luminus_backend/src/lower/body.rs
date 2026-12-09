@@ -312,14 +312,6 @@ impl<'a, 'program> Walk<'a, 'program> {
         self.write(|writer| held::with_result(writer, given, result, into))
     }
 
-    /// The block of a value of the shape `laid`, where it is held.
-    fn block_of(&self, laid: Option<Id<Laid>>) -> Result<Option<(u64, u32)>, NotLowered> {
-        match laid.and_then(|laid| self.laids.held(laid)) {
-            Some(held) => Ok(Some((held.size, memory::align_word(held.align)?))),
-            None => Ok(None),
-        }
-    }
-
     /// The path where it goes, taken to be written on: the caller puts
     /// it back where the path goes on.
     fn paused(&mut self) -> Result<Paused, NotLowered> {
@@ -328,8 +320,6 @@ impl<'a, 'program> Walk<'a, 'program> {
             .ok_or(NotLowered::Fault("a value made where no path goes"))
     }
 
-    /// A writer where the path goes, and the shapes laid, which a value
-    /// is written at.
     fn step(&mut self, next: Work) -> Result<(), NotLowered> {
         match next {
             Work::Lower(node, expect, exit) => self.lower(node, expect, exit),
@@ -377,11 +367,8 @@ impl<'a, 'program> Walk<'a, 'program> {
                 let paused = self.paused()?;
                 let (paused, made) =
                     threads::call(&mut self.builder, paused, self.laids, thread, &given)?;
-                let mut writer = self.builder.resume(paused);
-                let results = given_leaves(&mut writer, self.laids, laid, made);
-                self.current = Some(writer.pause());
-                self.made.push(results.map_err(NotLowered::Fault)?, laid);
-                Ok(())
+                self.current = Some(paused);
+                self.give(made, laid)
             }
             Work::Instruction {
                 declared,
@@ -394,13 +381,9 @@ impl<'a, 'program> Walk<'a, 'program> {
                     return Err(NotLowered::Fault("an instruction of no row"));
                 };
                 let given = leaves(self.made.take(arguments)?);
-                let paused = self.paused()?;
-                let (mut writer, laids) = (self.builder.resume(paused), &*self.laids);
-                let results = rows::instruction(&mut writer, *row, prototype, &given, &keys)
-                    .and_then(|given| given_leaves(&mut writer, laids, laid, given));
-                self.current = Some(writer.pause());
-                self.made.push(results.map_err(NotLowered::Fault)?, laid);
-                Ok(())
+                let made =
+                    self.write(|writer| rows::instruction(writer, *row, prototype, &given, &keys));
+                self.give(made?.map_err(NotLowered::Fault)?, laid)
             }
             Work::Memory {
                 access,
@@ -511,9 +494,9 @@ impl<'a, 'program> Walk<'a, 'program> {
                 let [code] = leaves(vec![self.made.take_one()?])[..] else {
                     return Err(NotLowered::Fault("a function value of other than one word"));
                 };
-                (Some(code), self.block_of(laid)?)
+                (Some(code), self.laids.block(laid)?)
             }
-            Called::Symbol(_) => (None, self.block_of(laid)?),
+            Called::Symbol(_) => (None, self.laids.block(laid)?),
             Called::Copy(function) => (
                 None,
                 self.builder
@@ -962,17 +945,26 @@ impl<'a, 'program> Walk<'a, 'program> {
 
     /// The leaves of a variant from the record of its constructor.
     fn construct(&mut self, laid: Id<Laid>, constructor: usize) -> Result<(), NotLowered> {
-        let record = self.made.take_one()?;
-        let paused = self.paused()?;
-        let (mut writer, laids) = (self.builder.resume(paused), &*self.laids);
-        let built = Built {
-            constructor,
-            leaves: record.leaves,
-        };
-        let leaves = given_leaves(&mut writer, laids, Some(laid), Given::Built(built));
-        self.current = Some(writer.pause());
-        self.made
-            .push(leaves.map_err(NotLowered::Fault)?, Some(laid));
+        let leaves = self.made.take_one()?.leaves;
+        self.give(
+            Given::Built(Built {
+                constructor,
+                leaves,
+            }),
+            Some(laid),
+        )
+    }
+
+    /// What a row gives at the shape `laid`: made in its block where it
+    /// is held.
+    fn give(&mut self, made: Given, laid: Option<Id<Laid>>) -> Result<(), NotLowered> {
+        if let Some(laid) = laid.filter(|&laid| self.laids.held(laid).is_some()) {
+            return self.made_held(laid, |builder, paused, laids, into| {
+                held::given(builder, paused, laids, (laid, made), into)
+            });
+        }
+        let leaves = self.split(|writer, laids, _| given_leaves(writer, laids, laid, made))?;
+        self.made.push(leaves.map_err(NotLowered::Fault)?, laid);
         Ok(())
     }
 

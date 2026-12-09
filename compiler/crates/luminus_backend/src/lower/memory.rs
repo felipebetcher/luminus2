@@ -42,7 +42,7 @@ use crate::code::{
     Binary, BlockWriter, Comparison, FunctionBuilder, MachineType, NoWrap, Paused, Width,
 };
 use crate::lower::built::number_bits;
-use crate::lower::laid::{Kind, Laid, Laids, Shaped};
+use crate::lower::laid::{Kind, Laid, Laids, Shaped, align_word};
 use crate::lower::not_lowered::{Form, NotLowered, waits};
 use luminus_copies::{CType, Copies, Layout, Prototype, Row, TypeArgument};
 use luminus_structures::Id;
@@ -487,10 +487,6 @@ pub(super) fn aligned(align: u64, offset: u64) -> u64 {
     } else {
         align.min(1 << offset.trailing_zeros())
     }
-}
-
-pub(super) fn align_word(align: u64) -> Result<u32, NotLowered> {
-    u32::try_from(align).map_err(|_| NotLowered::Fault("an alignment past 2^32"))
 }
 
 /// Loads each leaf of a value of the shape `laid` at `place`, in order:
