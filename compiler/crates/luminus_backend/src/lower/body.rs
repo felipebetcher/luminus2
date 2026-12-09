@@ -44,8 +44,8 @@
 //! other number. Fields are bound from the leaves of
 //! the scrutinee, which every arm reads in scope; a projection is no
 //! instruction. A match of a call's result where the call returns
-//! continues in the callee's ends where it can, with no tag and no switch
-//! (`in_place.rs`). **An access of memory**
+//! continues in the callee's ends where the code form can, with no tag
+//! and no switch (`code/builder/in_place.rs`). **An access of memory**
 //! is a row of `memory.lus` at the layout of its `Type` argument
 //! (`memory.rs`).
 //!
@@ -63,11 +63,11 @@ use crate::code::Paused;
 use crate::code::declarations::Symbol;
 use crate::code::function::Value;
 use crate::code::{BlockWriter, FunctionBuilder, MachineType, NoWrap, Width};
+use crate::lower::arms::{self, WrittenArm, arm_of};
 use crate::lower::built::{Built, Given, bits, given_leaves, number_of};
 use crate::lower::calls;
 use crate::lower::constructions;
 use crate::lower::held::{self, Own};
-use crate::lower::in_place::{self, WrittenArm, arm_of};
 use crate::lower::laid::{Laid, Laids, Shaped};
 use crate::lower::memory::{self, Access, Cell};
 use crate::lower::not_lowered::{Form, NotLowered, waits};
@@ -75,9 +75,7 @@ use crate::lower::rows;
 use crate::lower::runs::Runs;
 use crate::lower::scopes::Scopes;
 use crate::lower::threads;
-use crate::lower::work::{
-    Around, Exit, Expect, Made, Matched, Point, Scrutinee, Target, Work, leaves,
-};
+use crate::lower::work::{Around, Exit, Expect, Made, Point, Scrutinee, Target, Work, leaves};
 use luminus_copies::{Callee, Copy, List, Node, Slot};
 use luminus_structures::{Id, Map};
 
@@ -424,7 +422,6 @@ impl<'a, 'program> Walk<'a, 'program> {
                 function,
                 arguments,
                 laid,
-                matched,
             } => {
                 let given = leaves(self.take(arguments)?);
                 let returning = self.returning();
@@ -432,20 +429,12 @@ impl<'a, 'program> Walk<'a, 'program> {
                 let (given, block) = self.split(|writer, _, own| {
                     own.call_arguments(writer, &callee, given, returning)
                 })?;
-                if let Some(matched) = matched
-                    && self.match_in_place(function, &given, laid, matched)?
-                {
-                    return Ok(());
-                }
                 let results = self.write(|writer| writer.call(function, &given))?;
                 self.push(
                     block.map_or_else(|| results.iter().collect(), |block| vec![block]),
                     laid,
                 );
-                match matched {
-                    Some(Matched { arms, expect, exit }) => self.branch(arms, expect, exit),
-                    None => Ok(()),
-                }
+                Ok(())
             }
             Work::Gather { count, laid } => {
                 let gathered = leaves(self.take(count)?);
@@ -669,17 +658,6 @@ impl<'a, 'program> Walk<'a, 'program> {
                 return Ok(());
             }
             Node::Match { scrutinee, arms } => {
-                if let Node::Call {
-                    callee: Callee::Copy(callee),
-                    arguments,
-                } = copies.read(scrutinee)
-                {
-                    return calls::call_copy(
-                        (self.around, &mut *self.laids, &mut self.work),
-                        (callee, copies.items(arguments)),
-                        Some(Matched { arms, expect, exit }),
-                    );
-                }
                 self.work.push(Work::Branch { arms, expect, exit });
                 self.work
                     .push(Work::Lower(scrutinee, Expect::Own, Exit::Push));
@@ -780,7 +758,6 @@ impl<'a, 'program> Walk<'a, 'program> {
             } => calls::call_copy(
                 (self.around, &mut *self.laids, &mut self.work),
                 (callee, copies.items(arguments)),
-                None,
             )?,
             Node::Items(items) => {
                 constructions::items(self.laids, &mut self.work, copies.items(items), expect)?;
@@ -1061,52 +1038,8 @@ impl<'a, 'program> Walk<'a, 'program> {
             return Ok(());
         }
         let scrutinee = self.scrutinee()?;
-        let written = in_place::arms(self.around.copies, arms)?;
+        let written = arms::arms(self.around.copies, arms)?;
         self.cases(&scrutinee, written, expect, exit)
-    }
-
-    /// Continues a call of `function`, given `given`, whose result
-    /// `matched` takes apart, in place where the code form can copy it
-    /// (`in_place.rs`); false where it cannot, and nothing is written.
-    fn match_in_place(
-        &mut self,
-        function: Id<crate::code::declarations::Function>,
-        given: &[Id<Value>],
-        laid: Option<Id<Laid>>,
-        matched: Matched,
-    ) -> Result<bool, NotLowered> {
-        let Some(laid) = laid.filter(|&laid| self.laids.held(laid).is_none()) else {
-            return Ok(false);
-        };
-        let arms = in_place::arms(self.around.copies, matched.arms)?;
-        let Some(planned) = in_place::plan(&self.builder, self.laids, (function, laid), &arms)?
-        else {
-            return Ok(false);
-        };
-        // Where the arms go on: the stack's value meets after them.
-        let exit = self.merge(matched.expect, matched.exit)?;
-        let paused = self
-            .current
-            .take()
-            .ok_or(NotLowered::Fault("a match where no path goes"))?;
-        let reached = in_place::put(&mut self.builder, paused, &planned, given, arms.len())?;
-        let height = self.made.len();
-        for (place, block) in reached.into_iter().rev() {
-            let (constructor, fields, body) = arms[place];
-            let scrutinee = Scrutinee {
-                leaves: self.builder.parameters_of(&block).iter().collect(),
-                laid,
-            };
-            self.work.push(Work::Arm {
-                block: Some(block),
-                scrutinee,
-                constructor,
-                fields,
-                body: body.map(|body| (body, matched.expect, exit)),
-                height,
-            });
-        }
-        Ok(true)
     }
 
     /// A case taken apart in a sequence: the rest of the sequence on the
@@ -1122,7 +1055,7 @@ impl<'a, 'program> Walk<'a, 'program> {
     ) -> Result<(), NotLowered> {
         let scrutinee = self.scrutinee()?;
         let mut written = vec![(Some(constructor), fields, None)];
-        written.extend(in_place::arms(self.around.copies, others)?);
+        written.extend(arms::arms(self.around.copies, others)?);
         self.cases(&scrutinee, written, expect, exit)
     }
 
@@ -1183,7 +1116,7 @@ impl<'a, 'program> Walk<'a, 'program> {
             )?],
             None => scrutinee.leaves.clone(),
         };
-        let mut blocks = in_place::switch(writer, &switched, kind, &arm_of, arms.len())?;
+        let mut blocks = arms::switch(writer, &switched, kind, &arm_of, arms.len())?;
         // The arm of no body goes on with the rest of the sequence, under
         // this work: it opens after every other arm has ended.
         let order = (0..arms.len())

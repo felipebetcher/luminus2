@@ -14,6 +14,17 @@
 //! call matched where it returns too, and its callee is copied in its
 //! place the same way.
 //!
+//! The rule reads the form after erasure, once the body is whole
+//! (`FunctionBuilder::finish`): a block whose last instruction is a call
+//! and whose end switches on one of its results is that call matched, by
+//! whatever path the result came: bound to a name, taken out of a record
+//! or a tuple, or cast, it is the same value here. It holds where every
+//! other read of the call's results is under a block of the switch in
+//! the claimed tree, and each block of the switch is reached from the
+//! switch alone. Each block of the switch then takes the results as its
+//! parameters, and each read under it is renamed to them; a block no
+//! return reaches is dropped, with every block only it reached.
+//!
 //! A callee is copied where it is in no cycle, is written, holds no slot
 //! of the frame and no tail call, each of its returns gives a constant at
 //! the leaf read, and the bodies copied for one call hold at most
@@ -23,11 +34,15 @@
 //! The plan reads the bodies and says how each return ends, in the order
 //! the copy meets them; the copy follows it and searches nothing.
 //!
-//! Time: O(the instructions, blocks and operands of the bodies copied),
-//! for the plan and for the copy. Space: a value and a block of the call
-//! for each of the callee's.
+//! Time: O(the blocks) to find the calls matched. Where one is, once for
+//! all: O(the blocks, edges, instructions and operands of the body) to
+//! check and rename the reads and to drop what no path reaches; and for
+//! each call, O(the instructions, blocks and operands of the bodies
+//! copied), for the plan and for the copy. Space: two numbers a value
+//! and a few a block, and a value and a block of the call for each of
+//! the callee's.
 
-use super::{BlockInWork, FunctionBuilder, Paused, word};
+use super::{BlockInWork, FunctionBuilder, Unfinished, word};
 use crate::code::declarations::{Convention, Function};
 use crate::code::function::{
     Block, Body, Cases, End, Instruction, Mask, Operands, Operation, Renumber, Target, Value,
@@ -43,14 +58,14 @@ const INSTRUCTIONS: usize = 45;
 /// How each return of the bodies copied for a call ends: the bodies in
 /// the order they are copied, the callee first, and an ending for each
 /// return in the order of its body and its block.
-pub(crate) struct InPlace {
+struct InPlace {
     bodies: Vec<Id<Function>>,
     endings: Vec<Ending>,
 }
 
 impl InPlace {
     /// The constants the returns give at the leaf read, each once.
-    pub(crate) fn constants(&self) -> Vec<u64> {
+    fn constants(&self) -> Vec<u64> {
         let mut constants: Vec<u64> = Vec::new();
         for ending in &self.endings {
             if let Ending::Arm(bits) = *ending
@@ -71,6 +86,49 @@ enum Ending {
     Further,
 }
 
+/// A call matched where it returns: the block it ends, its results,
+/// its plan, the block of the switch each constant returned goes to, and
+/// the blocks of the switch, each once.
+struct Site {
+    block: Id<Block>,
+    results: Values,
+    plan: InPlace,
+    arms: Vec<(u64, Id<Block>)>,
+    targets: Vec<Id<Block>>,
+}
+
+/// Where a walk of the claimed tree is at a block.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Walked {
+    Entered,
+    Left,
+}
+
+/// Renumbers through a function, each value read the one `each` gives,
+/// a list of operands in its place in the pool.
+struct Through<'a, F> {
+    operands: &'a mut Vec<Id<Value>>,
+    each: &'a mut F,
+}
+
+impl<F: FnMut(Id<Value>) -> Id<Value>> Renumber for Through<'_, F> {
+    fn value(&mut self, value: Id<Value>) -> Id<Value> {
+        (self.each)(value)
+    }
+
+    fn operands(&mut self, operands: Operands) -> Operands {
+        let start = operands.start as usize;
+        for value in &mut self.operands[start..start + operands.length as usize] {
+            *value = (self.each)(*value);
+        }
+        operands
+    }
+
+    fn mask(&mut self, mask: Mask) -> Mask {
+        mask
+    }
+}
+
 /// The callee of the call just before a return that gives back exactly
 /// its results.
 fn tail_callee(body: &Body, block: Id<Block>, returned: Operands) -> Option<Id<Function>> {
@@ -86,7 +144,7 @@ fn tail_callee(body: &Body, block: Id<Block>, returned: Operands) -> Option<Id<F
 impl FunctionBuilder<'_> {
     /// How a call of `function` whose result's leaf `place` is read is
     /// continued in place, where it can be.
-    pub(crate) fn in_place(&self, function: Id<Function>, place: usize) -> Option<InPlace> {
+    fn in_place(&self, function: Id<Function>, place: usize) -> Option<InPlace> {
         let program = &*self.program;
         let mut plan = InPlace {
             bodies: vec![function],
@@ -139,22 +197,311 @@ impl FunctionBuilder<'_> {
         Some(plan)
     }
 
-    /// Ends the block set aside with a jump to a copy of the callee the
-    /// plan is of, given `arguments`, and writes the copy, each return a
-    /// jump to the block `arm` gives for its constant with the values it
-    /// returns. Every block of the copy is written; none is left open.
+    /// The body, every block written, each call matched where it
+    /// returns put in place.
     ///
     /// # Errors
     ///
-    /// Where the plan is not of this program's bodies, or `arm` gives no
-    /// block for a constant of the plan.
-    pub(crate) fn put_in_place(
-        &mut self,
-        paused: Paused,
-        plan: &InPlace,
-        arguments: &[Id<Value>],
-        arm: impl Fn(u64) -> Option<Id<Block>>,
-    ) -> Result<(), &'static str> {
+    /// The first block reserved and never written.
+    pub fn finish(mut self) -> Result<Body, Unfinished> {
+        if let Some(index) = self.blocks.iter().position(|block| block.written.is_none()) {
+            return Err(Unfinished::Unwritten(Id::from_index(index)));
+        }
+        self.match_in_place().map_err(Unfinished::NotAsPlanned)?;
+        let mut blocks = Table::new();
+        let mut ends = Vec::with_capacity(self.blocks.len());
+        for (index, block) in self.blocks.into_iter().enumerate() {
+            let Some((instructions_start, instructions_length, end)) = block.written else {
+                return Err(Unfinished::Unwritten(Id::from_index(index)));
+            };
+            blocks.push(Block {
+                parameters: block.parameters,
+                instructions_start,
+                instructions_length,
+                dominator: block.dominator,
+            });
+            ends.push(end);
+        }
+        Ok(Body {
+            blocks,
+            ends,
+            instructions: self.instructions,
+            values: self.values,
+            operands: self.operands,
+            cases: self.cases,
+            masks: self.masks,
+        })
+    }
+
+    /// Each call matched where it returns put in place, and the blocks no
+    /// path reaches after that dropped.
+    ///
+    /// # Errors
+    ///
+    /// Where a body copied is not as its plan read it.
+    pub(super) fn match_in_place(&mut self) -> Result<(), &'static str> {
+        let mut sites = self.sites();
+        if sites.is_empty() {
+            return Ok(());
+        }
+        let order = self.claimed_order();
+        self.keep_read_under_arms(&mut sites, &order);
+        if sites.is_empty() {
+            return Ok(());
+        }
+        self.rename(&sites, &order);
+        for site in &sites {
+            self.put_in_place(site)?;
+        }
+        self.drop_unreached();
+        Ok(())
+    }
+
+    /// Each block whose last instruction is a call and whose switch is on
+    /// one of its results, where the call has a plan, each constant
+    /// returned goes to a block of the switch, and those blocks take no
+    /// parameter and are reached from the switch alone.
+    fn sites(&self) -> Vec<Site> {
+        let mut sites = Vec::new();
+        for (index, held) in self.blocks.iter().enumerate() {
+            let Some((
+                start,
+                length,
+                End::Switch {
+                    value,
+                    cases,
+                    default,
+                },
+            )) = held.written
+            else {
+                continue;
+            };
+            let Some(last) = (start + length).checked_sub(1).filter(|_| length > 0) else {
+                continue;
+            };
+            let instruction = self.instructions[Id::from_index(last as usize)];
+            let Operation::Call { function, .. } = instruction.operation else {
+                continue;
+            };
+            let Some(place) = instruction
+                .results
+                .iter()
+                .position(|result| result == value)
+            else {
+                continue;
+            };
+            let Some(plan) = self.in_place(function, place) else {
+                continue;
+            };
+            let switched = self.switched(cases);
+            let constants = plan.constants();
+            let mut arms = Vec::new();
+            for &bits in &constants {
+                let block = switched
+                    .iter()
+                    .find(|&&(number, _)| number == bits)
+                    .map(|&(_, block)| block)
+                    .or(default);
+                arms.extend(block.map(|block| (bits, block)));
+            }
+            if arms.len() != constants.len() {
+                continue;
+            }
+            let mut targets: Vec<Id<Block>> = switched
+                .iter()
+                .map(|&(_, block)| block)
+                .chain(default)
+                .collect();
+            targets.sort_unstable_by_key(|block| block.index());
+            targets.dedup();
+            if targets
+                .iter()
+                .any(|target| !self.blocks[target.index()].parameters.is_empty())
+            {
+                continue;
+            }
+            sites.push(Site {
+                block: Id::from_index(index),
+                results: instruction.results,
+                plan,
+                arms,
+                targets,
+            });
+        }
+        if sites.is_empty() {
+            return sites;
+        }
+        // The edges into each block, less those of the switches kept: a
+        // block of a switch is then reached from it alone where none is
+        // left. A block two switches go to keeps the edges of the second.
+        let mut entries = vec![0_u32; self.blocks.len()];
+        for held in &self.blocks {
+            if let Some((_, _, end)) = held.written {
+                end.successors(&self.cases, |block| entries[block.index()] += 1);
+            }
+        }
+        let mut taken = vec![false; self.blocks.len()];
+        let mut kept = vec![false; sites.len()];
+        for (place, site) in sites.iter().enumerate() {
+            if site.targets.iter().any(|target| taken[target.index()]) {
+                continue;
+            }
+            kept[place] = true;
+            for target in &site.targets {
+                taken[target.index()] = true;
+            }
+            if let Some((_, _, end)) = self.blocks[site.block.index()].written {
+                end.successors(&self.cases, |block| entries[block.index()] -= 1);
+            }
+        }
+        let mut place = 0;
+        sites.retain(|site| {
+            place += 1;
+            kept[place - 1]
+                && site
+                    .targets
+                    .iter()
+                    .all(|target| entries[target.index()] == 0)
+        });
+        sites
+    }
+
+    fn switched(&self, cases: Cases) -> &[(u64, Id<Block>)] {
+        let start = cases.start as usize;
+        &self.cases[start..start + cases.length as usize]
+    }
+
+    /// The blocks in the order of a walk of the claimed tree from the
+    /// entry, each when the walk enters it and when it leaves it.
+    fn claimed_order(&self) -> Vec<(Id<Block>, Walked)> {
+        let count = self.blocks.len();
+        let mut first_child: Vec<Option<Id<Block>>> = vec![None; count];
+        let mut next_sibling: Vec<Option<Id<Block>>> = vec![None; count];
+        for (index, held) in self.blocks.iter().enumerate().rev() {
+            if let Some(parent) = held.dominator {
+                next_sibling[index] = first_child[parent.index()];
+                first_child[parent.index()] = Some(Id::from_index(index));
+            }
+        }
+        let mut order = Vec::with_capacity(2 * count);
+        let mut stack = vec![(Id::from_index(0), Walked::Entered)];
+        while let Some((block, walked)) = stack.pop() {
+            order.push((block, walked));
+            if walked == Walked::Left {
+                continue;
+            }
+            stack.push((block, Walked::Left));
+            let mut child = first_child[block.index()];
+            while let Some(next) = child {
+                stack.push((next, Walked::Entered));
+                child = next_sibling[next.index()];
+            }
+        }
+        order
+    }
+
+    /// Keeps the calls whose results are read, past their switch, only
+    /// under a block of it.
+    fn keep_read_under_arms(&mut self, sites: &mut Vec<Site>, order: &[(Id<Block>, Walked)]) {
+        let mut owner: Vec<Option<usize>> = vec![None; self.values.len()];
+        let mut arm_of: Vec<Option<usize>> = vec![None; self.blocks.len()];
+        for (place, site) in sites.iter().enumerate() {
+            for result in site.results.iter() {
+                owner[result.index()] = Some(place);
+            }
+            for target in &site.targets {
+                arm_of[target.index()] = Some(place);
+            }
+        }
+        let switches: Vec<Id<Block>> = sites.iter().map(|site| site.block).collect();
+        let mut inside = vec![false; sites.len()];
+        let mut read_outside = vec![false; sites.len()];
+        for &(block, walked) in order {
+            let arm = arm_of[block.index()];
+            if walked == Walked::Left {
+                if let Some(site) = arm {
+                    inside[site] = false;
+                }
+                continue;
+            }
+            if let Some(site) = arm {
+                inside[site] = true;
+            }
+            self.renumber_block(block, &mut |value| {
+                if let Some(site) = owner[value.index()]
+                    && !inside[site]
+                    && switches[site] != block
+                {
+                    read_outside[site] = true;
+                }
+                value
+            });
+        }
+        let mut place = 0;
+        sites.retain(|_| {
+            place += 1;
+            !read_outside[place - 1]
+        });
+    }
+
+    /// Gives each block of the switches of `sites` the results of its
+    /// call as parameters, and renames each read under it to them.
+    fn rename(&mut self, sites: &[Site], order: &[(Id<Block>, Walked)]) {
+        let mut arm_of: Vec<Option<usize>> = vec![None; self.blocks.len()];
+        for (place, site) in sites.iter().enumerate() {
+            let types: Vec<MachineType> = site
+                .results
+                .iter()
+                .map(|result| self.values[result].machine_type)
+                .collect();
+            for target in &site.targets {
+                self.blocks[target.index()].parameters = self.new_values(&types);
+                arm_of[target.index()] = Some(place);
+            }
+        }
+        let mut renamed: Vec<Option<Id<Value>>> = vec![None; self.values.len()];
+        for &(block, walked) in order {
+            let Some(site) = arm_of[block.index()] else {
+                if walked == Walked::Entered {
+                    self.renumber_block(block, &mut |value| {
+                        renamed[value.index()].unwrap_or(value)
+                    });
+                }
+                continue;
+            };
+            let parameters = self.blocks[block.index()].parameters;
+            for (result, parameter) in sites[site].results.iter().zip(parameters.iter()) {
+                renamed[result.index()] = (walked == Walked::Entered).then_some(parameter);
+            }
+            if walked == Walked::Entered {
+                self.renumber_block(block, &mut |value| renamed[value.index()].unwrap_or(value));
+            }
+        }
+    }
+
+    /// Writes each instruction and the end of `block` again, each value
+    /// it reads the one `each` gives for it.
+    fn renumber_block(&mut self, block: Id<Block>, each: &mut impl FnMut(Id<Value>) -> Id<Value>) {
+        let Some((start, length, end)) = self.blocks[block.index()].written else {
+            return;
+        };
+        let mut through = Through {
+            operands: &mut self.operands,
+            each,
+        };
+        for index in start..start + length {
+            let instruction = &mut self.instructions[Id::from_index(index as usize)];
+            instruction.operation = instruction.operation.renumbered(&mut through);
+        }
+        let end = end.renumbered(&mut through);
+        self.blocks[block.index()].written = Some((start, length, end));
+    }
+
+    /// Ends the block of the call matched with a jump to a copy of the
+    /// callee the plan is of, given the call's arguments, and writes the
+    /// copy, each return a jump to the block of its constant with the
+    /// values it returns. The call is left out of its block.
+    fn put_in_place(&mut self, site: &Site) -> Result<(), &'static str> {
         let Self {
             program,
             blocks,
@@ -163,7 +510,6 @@ impl FunctionBuilder<'_> {
             operands,
             cases,
             masks,
-            open,
             ..
         } = self;
         let program = &**program;
@@ -172,18 +518,33 @@ impl FunctionBuilder<'_> {
                 .body(function)
                 .ok_or("a body put in place is not written")
         };
-        let mut copied: Vec<Vec<Id<Block>>> = Vec::with_capacity(plan.bodies.len());
-        let first = body_of(plan.bodies[0])?;
-        copied.push(reserve(first, paused.block, blocks, values));
+        let Some((start, length, _)) = blocks[site.block.index()].written else {
+            return Err("a call matched in a block not written");
+        };
+        let length = length
+            .checked_sub(1)
+            .ok_or("a call matched in a block of no instruction")?;
+        let Operation::Call { arguments, .. } =
+            instructions[Id::from_index((start + length) as usize)].operation
+        else {
+            return Err("a call matched that is not a call");
+        };
+        let mut copied: Vec<Vec<Id<Block>>> = Vec::with_capacity(site.plan.bodies.len());
+        let first = body_of(site.plan.bodies[0])?;
+        copied.push(reserve(first, site.block, blocks, values));
         let entry = Target {
             block: copied[0][0],
-            arguments: intern(operands, arguments),
+            arguments,
         };
-        let length = word(instructions.len()) - paused.start;
-        blocks[paused.block.index()].written = Some((paused.start, length, End::Jump(entry)));
-        *open = None;
-        let mut endings = plan.endings.iter();
-        for (number, &function) in plan.bodies.iter().enumerate() {
+        blocks[site.block.index()].written = Some((start, length, End::Jump(entry)));
+        let arm = |bits| {
+            site.arms
+                .iter()
+                .find(|&&(constant, _)| constant == bits)
+                .map(|&(_, block)| block)
+        };
+        let mut endings = site.plan.endings.iter();
+        for (number, &function) in site.plan.bodies.iter().enumerate() {
             let body = body_of(function)?;
             let mut into = Renumbering {
                 body,
@@ -309,6 +670,90 @@ impl FunctionBuilder<'_> {
     }
 }
 
+impl FunctionBuilder<'_> {
+    /// Drops the blocks no path from the entry reaches, the others in
+    /// their order, so a dominator keeps the smaller index.
+    fn drop_unreached(&mut self) {
+        let mut reached = vec![false; self.blocks.len()];
+        let mut stack = vec![Id::<Block>::from_index(0)];
+        reached[0] = true;
+        while let Some(block) = stack.pop() {
+            if let Some((_, _, end)) = self.blocks[block.index()].written {
+                end.successors(&self.cases, |next| {
+                    if !reached[next.index()] {
+                        reached[next.index()] = true;
+                        stack.push(next);
+                    }
+                });
+            }
+        }
+        if reached.iter().all(|&reached| reached) {
+            return;
+        }
+        let mut kept = 0;
+        let new: Vec<usize> = reached
+            .iter()
+            .map(|&reached| {
+                kept += usize::from(reached);
+                kept.saturating_sub(1)
+            })
+            .collect();
+        let renumber = |block: Id<Block>| Id::from_index(new[block.index()]);
+        let blocks = std::mem::take(&mut self.blocks);
+        for (held, _) in blocks
+            .into_iter()
+            .zip(&reached)
+            .filter(|(_, reached)| **reached)
+        {
+            let written = held.written.map(|(start, length, end)| {
+                let end = match end {
+                    End::Jump(target) => End::Jump(Target {
+                        block: renumber(target.block),
+                        ..target
+                    }),
+                    End::Branch {
+                        condition,
+                        then,
+                        otherwise,
+                    } => End::Branch {
+                        condition,
+                        then: Target {
+                            block: renumber(then.block),
+                            ..then
+                        },
+                        otherwise: Target {
+                            block: renumber(otherwise.block),
+                            ..otherwise
+                        },
+                    },
+                    End::Switch {
+                        value,
+                        cases,
+                        default,
+                    } => {
+                        let start = cases.start as usize;
+                        for case in &mut self.cases[start..start + cases.length as usize] {
+                            case.1 = renumber(case.1);
+                        }
+                        End::Switch {
+                            value,
+                            cases,
+                            default: default.map(renumber),
+                        }
+                    }
+                    End::Return(_) | End::TailCall { .. } | End::Unreachable => end,
+                };
+                (start, length, end)
+            });
+            self.blocks.push(BlockInWork {
+                parameters: held.parameters,
+                dominator: held.dominator.map(renumber),
+                written,
+            });
+        }
+    }
+}
+
 /// A block of the call for each of `body`'s, with parameters of their
 /// types, the entry's under `under` and each other under the copy of
 /// its own dominator.
@@ -347,15 +792,6 @@ fn new_values(values: &mut Table<Value>, types: impl Iterator<Item = MachineType
         count += 1;
     }
     Values { first, count }
-}
-
-fn intern(operands: &mut Vec<Id<Value>>, values: &[Id<Value>]) -> Operands {
-    let start = word(operands.len());
-    operands.extend_from_slice(values);
-    Operands {
-        start,
-        length: word(values.len()),
-    }
 }
 
 /// The call's own value for each of a body copied, and its pools.

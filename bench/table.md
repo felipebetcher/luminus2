@@ -7,7 +7,7 @@ about 10.5 million instructions of the loader, in both columns.
 
 | Program | Here | C | Here over C |
 |---|---:|---:|---:|
-| `found`: ten million searches of `binary_search.lus` | 398,942,898 | 409,014,841 | 0.98 |
+| `found`: ten million searches of `binary_search.lus` | 399,228,059 | 409,593,783 | 0.97 |
 | `address`: a cell's address read each turn of a loop that writes it | 100,939,984 | 100,886,864 | 1.00 |
 | `relaxed`: ten million relaxed loads of a cell that escapes | 51,035,492 | 50,903,148 | 1.00 |
 | `scan`: 1,000 counts of one byte over 1 MiB | 2,213,544,099 | 2,213,524,917 | 1.00 |
@@ -20,7 +20,7 @@ about 10.5 million instructions of the loader, in both columns.
 | `windows`: 4,096 windows of 64 words, 2,000 times | 463,333,552 | 593,760,636 | 0.78 |
 | `buckets`: 65,536 keys counted by a power of two, 2,000 times | 1,191,639,568 | 1,060,689,432 | 1.12 |
 | `trees`: a tree of depth 16 made, walked and freed, 80 times | 3,887,601,953 | 3,923,899,781 | 0.99 |
-| `chain`: a million pushes and pops, 15 times | 5,194,577,755 | 5,119,396,086 | 1.01 |
+| `chain`: a million pushes and pops, 15 times | 5,136,518,343 | 5,121,887,398 | 1.00 |
 
 What each row found:
 
@@ -52,12 +52,13 @@ What each row found:
   no fact of a field but the range of its niche (`compilation.md`,
   Layout), which says nothing of a power of two, and a tuple type keeps
   none. What the copies may keep of a field is a rule of the text.
-- `chain`: `push` gives its `Result` in a record, which the program
-  binds and then matches. After inlining, the two returns of `push` meet
-  in one phi of `{i8, ptr, i64}` that two `extractvalue` read, so LLVM
-  neither splits it nor threads the tag: three instructions a push. The
-  matched callee in place takes a `match` of a call, not of a field of
-  one bound to a name. The pop counts down where C tests the pointer, as
+- `chain`: 5,194,577,755 before. `push` gives its `Result` in a
+  record, which the program binds and then matches; the two returns of
+  `push` met in one phi of `{i8, ptr, i64}` that LLVM neither split nor
+  threaded, three instructions a push. The matched callee in place now
+  reads the switch on a call's result in the form after erasure, so a
+  field bound to a name is the call's result, and each return of `push`
+  jumps to its arm. The pop counts down where C tests the pointer, as
   the program is written: one instruction a pop.
 
 Not measured: `prefix`, `copy`, `jump`, `matmul`, `scatter` and

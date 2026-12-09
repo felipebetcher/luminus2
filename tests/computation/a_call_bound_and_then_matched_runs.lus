@@ -1,0 +1,104 @@
+// A `match` of a call's result that was bound first, to a name or as a
+// field of a record, reads the tag the call gave and jumps with the
+// fields of its constructor; the call's other fields keep their values
+// in the arms, and after the match. A constructor the call never gives
+// has an arm all the same.
+//~ RULE compilation.md#control
+(Effects, puts) = std.effects;
+(wrapping_sum) = std.fixed_integers;
+
+Shape = type { Point, Line(length: u64), Square(side: u64, corner: u64) };
+
+shape_of = function (n: u64) -> Shape {
+    match n % 3 == 0 {
+        .Yes { .Point }
+        .No {
+            match n % 3 == 1 {
+                .Yes { .Line(length = n) }
+                .No { .Square(side = n, corner = 5) }
+            }
+        }
+    }
+};
+
+// A shape, never a point, and a count beside it.
+counted = function (n: u64) -> (shape: Shape, count: u64) {
+    match n % 2 == 0 {
+        .Yes { (shape = .Line(length = n), count = 1) }
+        .No { (shape = .Square(side = n, corner = 5), count = 2) }
+    }
+};
+
+// Bound to a name.
+named = function (n: u64) -> u64 {
+    shape = shape_of(n);
+    match shape {
+        .Point { 1 }
+        .Line(length) { length }
+        .Square(side, corner) { wrapping_sum(a = side, b = corner).sum }
+    }
+};
+
+// A field of a record, the other field read in the arms.
+bound = function (n: u64) -> u64 {
+    (shape = s, count = c) = counted(n);
+    match s {
+        .Point { 0 }
+        .Line(length) { wrapping_sum(a = length, b = c).sum }
+        .Square(side, corner) { wrapping_sum(a = wrapping_sum(a = side, b = corner).sum, b = c).sum }
+    }
+};
+
+// The other field read after the match.
+after = function (n: u64) -> u64 {
+    (shape = s, count = c) = counted(n);
+    w = match s {
+        .Point { 0 }
+        .Line(length) { length }
+        .Square(side, corner = _) { side }
+    };
+    wrapping_sum(a = w, b = c).sum
+};
+
+// A call in an arm, given the other field, its result matched in turn.
+nested = function (n: u64) -> u64 {
+    (shape = s, count = c) = counted(n);
+    match s {
+        .Point { 0 }
+        .Line(length) {
+            t = shape_of(n = c);
+            match t {
+                .Point { 100 }
+                .Line(length = inner) { wrapping_sum(a = length, b = inner).sum }
+                .Square(side, corner = _) { side }
+            }
+        }
+        .Square(side = _, corner) { corner }
+    }
+};
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
+    inputs: Array(u64, 3) = [3, 4, 5];
+    // 1 + 4 + (5 + 5)
+    named_total = wrapping_sum(a = named(n = inputs[0]), b = named(n = inputs[1])).sum;
+    named_total = wrapping_sum(a = named_total, b = named(n = inputs[2])).sum;
+    match named_total == 15 {
+        .Yes { puts(text = "named"); } //~ PRINTS named
+        .No { puts(text = "wrong named"); }
+    };
+    // (4 + 1) + (5 + 5 + 2)
+    match wrapping_sum(a = bound(n = inputs[1]), b = bound(n = inputs[2])).sum == 17 {
+        .Yes { puts(text = "bound"); } //~ PRINTS bound
+        .No { puts(text = "wrong bound"); }
+    };
+    // (4 + 1) + (5 + 2)
+    match wrapping_sum(a = after(n = inputs[1]), b = after(n = inputs[2])).sum == 12 {
+        .Yes { puts(text = "after"); } //~ PRINTS after
+        .No { puts(text = "wrong after"); }
+    };
+    // (4 + 1) + 5
+    match wrapping_sum(a = nested(n = inputs[1]), b = nested(n = inputs[2])).sum == 10 {
+        .Yes { puts(text = "nested"); } //~ PRINTS nested
+        .No { puts(text = "wrong nested"); }
+    };
+};

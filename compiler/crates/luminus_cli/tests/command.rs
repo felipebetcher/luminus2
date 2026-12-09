@@ -607,6 +607,27 @@ fn a_held_value_crosses_a_tail_call_in_the_callers_blocks() {
 }
 
 #[test]
+fn a_call_bound_and_then_matched_continues_in_place() {
+    let text = temporary("bound_matched.ll");
+    let path = text.display().to_string();
+    let (status, written) = run(
+        &["build"],
+        &["--emit-ir", "-o", path.as_str()],
+        "../tests/computation/a_call_bound_and_then_matched_runs.lus",
+    );
+    assert_eq!(status, 0, "{written}");
+    let ir = std::fs::read_to_string(&text).expect("the text is written");
+    // Past `main`, the one call left is `after`'s, whose other field is
+    // read after the match: every other result matched is the callee's
+    // body in place.
+    let functions = ir.split("\ndefine internal").skip(1);
+    let calls: usize = functions
+        .map(|function| function.matches("call fastcc").count())
+        .sum();
+    assert_eq!(calls, 1, "{ir}");
+}
+
+#[test]
 fn run_prints_what_the_program_prints_and_gives_its_status() {
     if luminus_target::Target::host().is_none() {
         return;

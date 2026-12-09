@@ -27,22 +27,24 @@
 //! is that call in tail position. So the rule reads the form after
 //! erasure, with every cast and erased field gone.
 //!
+//! A call whose result is switched on is put in place where `finish`
+//! reads the whole body (`in_place.rs`), by the same reading.
+//!
 //! Time: O(1) for each value, instruction and end, beside copying its
-//! operands; `finish` is O(the blocks). Space: the body's tables.
+//! operands; `finish` is O(the blocks), beside the calls it puts in
+//! place. Space: the body's tables.
 
 use crate::code::declarations::{CFunctionType, Convention, Data, Function, HeldParameter, Symbol};
 use crate::code::function::{
-    Binary, Block, Body, Cases, Comparison, End, Float, FloatClass, FloatComparison, Instruction,
-    Mask, NoWrap, Operands, Operation, Order, Overflow, Reduction, Target, Unary, Update, Value,
-    Values, Wide,
+    Binary, Block, Cases, Comparison, End, Float, FloatClass, FloatComparison, Instruction, Mask,
+    NoWrap, Operands, Operation, Order, Overflow, Reduction, Target, Unary, Update, Value, Values,
+    Wide,
 };
 use crate::code::program::Program;
 use crate::code::types::{MachineType, Precision, Width};
 use luminus_structures::{Id, Table};
 
 mod in_place;
-
-pub(crate) use in_place::InPlace;
 
 /// A block reserved and not written yet. Opening it consumes it.
 #[must_use]
@@ -75,9 +77,15 @@ pub(crate) struct Paused {
     start: u32,
 }
 
-/// A block reserved and never written, which `finish` refuses.
+/// Why `finish` gives no body.
 #[derive(Debug, PartialEq, Eq)]
-pub struct Unwritten(pub Id<Block>);
+pub enum Unfinished {
+    /// A block reserved and never written.
+    Unwritten(Id<Block>),
+    /// A body copied in place is not as its plan read it, which a
+    /// verified body cannot be.
+    NotAsPlanned(&'static str),
+}
 
 /// Writes the body of a declared function of a program.
 pub struct FunctionBuilder<'program> {
@@ -219,47 +227,10 @@ impl<'program> FunctionBuilder<'program> {
         }
     }
 
-    /// The parameters of a block reserved.
-    pub(crate) fn parameters_of(&self, reserved: &Reserved) -> Values {
-        self.parameters(reserved.block)
-    }
-
     fn parameters(&self, block: Id<Block>) -> Values {
         self.blocks[block.index()].parameters
     }
-
-    /// The body, every block written.
-    ///
-    /// # Errors
-    ///
-    /// The first block reserved and never written.
-    pub fn finish(self) -> Result<Body, Unwritten> {
-        let mut blocks = Table::new();
-        let mut ends = Vec::with_capacity(self.blocks.len());
-        for (index, block) in self.blocks.into_iter().enumerate() {
-            let Some((instructions_start, instructions_length, end)) = block.written else {
-                return Err(Unwritten(Id::from_index(index)));
-            };
-            blocks.push(Block {
-                parameters: block.parameters,
-                instructions_start,
-                instructions_length,
-                dominator: block.dominator,
-            });
-            ends.push(end);
-        }
-        Ok(Body {
-            blocks,
-            ends,
-            instructions: self.instructions,
-            values: self.values,
-            operands: self.operands,
-            cases: self.cases,
-            masks: self.masks,
-        })
-    }
 }
-
 impl BlockWriter<'_, '_> {
     #[must_use]
     pub fn parameters(&self) -> Values {

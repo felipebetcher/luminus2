@@ -52,13 +52,13 @@ use crate::code::{
 use luminus_copies::{Callee, Copies, Copy, Implementation, Node, Slot};
 use luminus_structures::{Id, Map, Set, strongly_connected};
 
+mod arms;
 mod body;
 mod built;
 mod calls;
 mod constructions;
 mod held;
 mod image;
-mod in_place;
 mod laid;
 mod memory;
 mod not_lowered;
@@ -252,7 +252,7 @@ pub fn lower(
         cells: &cells,
     };
     // Callees before their callers, so a call matched where it returns
-    // finds its callee written (`body/in_place.rs`); `main` last.
+    // finds its callee written (`code/builder/in_place.rs`); `main` last.
     let callees_first = strongly_connected(&calls);
     for &copy in callees_first
         .iter()
@@ -282,9 +282,7 @@ pub fn lower(
                 "a path of a function that gives nothing back",
             ));
         }
-        let body = builder
-            .finish()
-            .map_err(|_| NotLowered::Fault("a block left unwritten"))?;
+        let body = builder.finish()?;
         define(&mut program, function, body).map_err(NotLowered::Refused)?;
     }
     {
@@ -308,9 +306,7 @@ pub fn lower(
             let status = writer.constant(int, 0);
             writer.give(&[status]);
         }
-        let body = builder
-            .finish()
-            .map_err(|_| NotLowered::Fault("a block left unwritten"))?;
+        let body = builder.finish()?;
         define(&mut program, entry, body).map_err(NotLowered::Refused)?;
     }
     for &(copy, node) in &lifted {
@@ -340,9 +336,7 @@ pub fn lower(
                 "a path of a function that gives nothing back",
             ));
         }
-        let body = builder
-            .finish()
-            .map_err(|_| NotLowered::Fault("a block left unwritten"))?;
+        let body = builder.finish()?;
         define(&mut program, function, body).map_err(NotLowered::Refused)?;
     }
     for (copy, entry) in entries
@@ -359,9 +353,7 @@ pub fn lower(
         let parameters: Vec<_> = writer.parameters().iter().collect();
         let results: Vec<_> = writer.call(function, &parameters).iter().collect();
         writer.give(&results);
-        let body = builder
-            .finish()
-            .map_err(|_| NotLowered::Fault("a block left unwritten"))?;
+        let body = builder.finish()?;
         define(&mut program, entry, body).map_err(NotLowered::Refused)?;
     }
     Ok(program)

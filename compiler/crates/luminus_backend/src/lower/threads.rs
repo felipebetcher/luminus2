@@ -209,9 +209,7 @@ fn define_entry(
     let mut writer = builder.resume(paused);
     let null = writer.constant(MachineType::Address, 0);
     writer.give(&[null]);
-    let body = builder
-        .finish()
-        .map_err(|_| NotLowered::Fault("a block left unwritten"))?;
+    let body = builder.finish()?;
     define(program, entry, body).map_err(NotLowered::Refused)
 }
 

@@ -866,6 +866,75 @@ impl Operation {
     }
 }
 
+impl End {
+    /// The end reading, for each value and list, the one `into` gives
+    /// for it; its blocks as they are.
+    pub(crate) fn renumbered<R: Renumber>(self, into: &mut R) -> Self {
+        let target = |target: Target, into: &mut R| Target {
+            block: target.block,
+            arguments: into.operands(target.arguments),
+        };
+        match self {
+            Self::Jump(to) => Self::Jump(target(to, into)),
+            Self::Switch {
+                value,
+                cases,
+                default,
+            } => Self::Switch {
+                value: into.value(value),
+                cases,
+                default,
+            },
+            Self::Branch {
+                condition,
+                then,
+                otherwise,
+            } => Self::Branch {
+                condition: into.value(condition),
+                then: target(then, into),
+                otherwise: target(otherwise, into),
+            },
+            Self::Return(returned) => Self::Return(into.operands(returned)),
+            Self::TailCall {
+                function,
+                arguments,
+            } => Self::TailCall {
+                function,
+                arguments: into.operands(arguments),
+            },
+            Self::Unreachable => Self::Unreachable,
+        }
+    }
+
+    /// Gives `each` every block the end goes to, a block once for each
+    /// case of it; `cases` is the function's pool.
+    pub(crate) fn successors(self, cases: &[(u64, Id<Block>)], mut each: impl FnMut(Id<Block>)) {
+        match self {
+            Self::Jump(to) => each(to.block),
+            Self::Switch {
+                cases: switched,
+                default,
+                ..
+            } => {
+                let start = switched.start as usize;
+                for &(_, block) in &cases[start..start + switched.length as usize] {
+                    each(block);
+                }
+                if let Some(default) = default {
+                    each(default);
+                }
+            }
+            Self::Branch {
+                then, otherwise, ..
+            } => {
+                each(then.block);
+                each(otherwise.block);
+            }
+            Self::Return(_) | Self::TailCall { .. } | Self::Unreachable => {}
+        }
+    }
+}
+
 /// An instruction: what it does and the values it defines.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Instruction {

@@ -5,7 +5,7 @@
 //!
 //! tidy(costless): the refusals and what each says, with no algorithm
 
-use crate::code::Refusal;
+use crate::code::{Refusal, Unfinished};
 use luminus_structures::Id;
 use std::fmt;
 
@@ -184,6 +184,15 @@ pub enum NotLowered {
     /// The verifier refused what the lowering wrote: a fault of the
     /// lowering.
     Refused(Refusal),
+}
+
+impl From<Unfinished> for NotLowered {
+    fn from(unfinished: Unfinished) -> Self {
+        match unfinished {
+            Unfinished::Unwritten(_) => Self::Fault("a block left unwritten"),
+            Unfinished::NotAsPlanned(why) => Self::Fault(why),
+        }
+    }
 }
 
 impl fmt::Display for NotLowered {

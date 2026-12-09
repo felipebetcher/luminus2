@@ -21,7 +21,7 @@ use crate::lower::memory::{self, Access};
 use crate::lower::not_lowered::{Form, NotLowered};
 use crate::lower::rows::key_values;
 use crate::lower::runs::{Runs, text_bytes};
-use crate::lower::work::{Around, Exit, Expect, Matched, Work};
+use crate::lower::work::{Around, Exit, Expect, Work};
 use luminus_copies::{Copy, Layout, Node, Prototype, Row};
 use luminus_structures::Id;
 
@@ -213,12 +213,10 @@ fn result_laid(
 }
 
 /// A call of a copy: its arguments in the program, each the shape of
-/// the callee's binder it fills, and the `match` of its result where it
-/// returns, if any.
+/// the callee's binder it fills.
 pub(super) fn call_copy(
     (around, laids, work): (&Around<'_>, &mut Laids, &mut Vec<Work>),
     (callee, arguments): (Id<Copy>, &[Id<Node>]),
-    matched: Option<Matched>,
 ) -> Result<(), NotLowered> {
     let copies = around.copies;
     let function = *around
@@ -252,7 +250,6 @@ pub(super) fn call_copy(
         function,
         arguments: given.len(),
         laid,
-        matched,
     });
     for (&argument, expect) in given.iter().zip(expected).rev() {
         work.push(Work::Lower(argument, expect, Exit::Push));

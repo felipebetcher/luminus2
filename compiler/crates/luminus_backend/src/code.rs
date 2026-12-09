@@ -22,8 +22,8 @@ pub(crate) mod program;
 pub(crate) mod types;
 mod verify;
 
-pub use builder::{BlockWriter, FunctionBuilder, Reserved, Unwritten};
-pub(crate) use builder::{InPlace, Paused};
+pub(crate) use builder::Paused;
+pub use builder::{BlockWriter, FunctionBuilder, Reserved, Unfinished};
 pub use declarations::{
     CFunctionType, Convention, Cycle, Declared, Function, FunctionFacts, Range, ScalarFacts, Symbol,
 };

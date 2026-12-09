@@ -342,7 +342,8 @@ is no name of ours: the linker reads it, so it is in the program's table
 of symbols.
 
 **Cost.** Building a function is O(the nodes of its erased copy + the
-instructions of each callee put in place). Space is about 24 bytes an
+instructions of each callee put in place), and once more O(its body)
+where a call is matched. Space is about 24 bytes an
 instruction, 4 a value, 4 an operand and 32 a block. Callees are lowered
 before their callers, in the order of the strongly connected parts of the
 calls, so a callee put in place is already finished.
@@ -352,11 +353,17 @@ calls, so a callee put in place is already finished.
 **Ours**, each because LLVM cannot know it:
 
 1. **A matched callee in place.** LLVM inlines `decide` but keeps the tag
-   it makes: 1.46 of C straight, 1.10 in place (`design.md`, 4). The
-   lowering copies the finished callee's arrays to the call, and each
-   return jumps to the arm of its constructor with that constructor's
-   leaves as arguments. An arm no return reaches is not written, which is
-   the old fix `a76862756` made a rule of construction. The callee's
+   it makes: 1.46 of C straight, 1.10 in place (`design.md`, 4). A
+   block whose last instruction is a call and whose end switches on one
+   of its results is that call matched, read in the form after erasure
+   once the body is whole, so a result bound to a name or taken out of a
+   record is the same value as one matched at once. Where every other
+   read of the call's results is under a block of the switch, the
+   finished callee's arrays are copied to the call, each block of the
+   switch takes the results as its parameters, and each return jumps to
+   the block of its constant with the leaves it returns. A block no
+   return reaches is dropped, which is the old fix `a76862756` made a
+   rule of construction. The callee's
    parameter facts that are facts of a value (nonnull, range) are stated
    on the arguments where it is put, in that one function (the old fix
    `3d3284cbf`). Only a callee in no cycle and under a size bound; the
@@ -533,7 +540,7 @@ fixes.
 | `822c046b2`, `801567dde` | two limits of nesting, a variant of many scalars refused | no nesting in the form and no variant type; one bound of leaves, in the lowering |
 | `e355b5b3d`, `693166a1b` | the verifier followed stack addresses into tail calls | a cell's token ends before the path gives its value (`architecture.md`, A sequence), so no address of a live cell reaches a tail call; nothing to follow |
 | `88426d776` | a tail call missed behind a bind | the rule reads the form after erasure (section 1) |
-| `a76862756` | unreached arms after a callee put in place | an arm is written only when a return reaches it |
+| `a76862756` | unreached arms after a callee put in place | a block no path reaches is dropped where a callee is put in place |
 | `3a7d7fb7c`, `b73642281`, `05c360044` | three fixes of `rir`'s text form and its reader | no parser: a test is a program (`tests/CLAUDE.md`) |
 
 Kept as a rule, in one place: `ac55137d0` (results of a cycle past three

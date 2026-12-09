@@ -5,7 +5,7 @@
 
 use luminus_backend::code::{
     Comparison, Convention, Cycle, Declared, FunctionBuilder, FunctionFacts, MachineType, Program,
-    ScalarFacts, Unwritten, Width, text_of_function,
+    ScalarFacts, Unfinished, Width, text_of_function,
 };
 
 const WORD: MachineType = MachineType::Integer(Width::Bits64);
@@ -64,7 +64,10 @@ fn a_block_reserved_and_never_written_is_refused() {
     let lost_block = lost.block();
     drop(lost);
     writer.unreachable();
-    assert_eq!(builder.finish().err(), Some(Unwritten(lost_block)));
+    assert_eq!(
+        builder.finish().err(),
+        Some(Unfinished::Unwritten(lost_block))
+    );
 }
 
 #[test]
