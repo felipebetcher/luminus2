@@ -161,6 +161,89 @@ the command builds at. The code form says how each held parameter is
 passed (`HeldParameter`): the result's block, copied, or by its address
 alone.
 
+**A value whose leaves share bytes.** `compilation.md`, Values: a value
+of no tag whose constructor the copy does not tell is moved whole, "a
+read and a write move the bytes of the layout that a leaf of some
+constructor covers, each once". Where two of its leaves share a byte at
+two types, as `x: u32` and `y: u64` at offset 0, no set of leaves stores
+each byte once.
+
+- *What it is.* Such a value is held: one leaf, the address of a block
+  of its bytes, its records at offset 0 and nothing in it that says the
+  constructor (`laid.rs`, `Says::Nothing`). Not scalars that cover its
+  bytes each once, for three reasons. A covering scalar joins two
+  types: an address and an integer at one offset make the address an
+  integer, which loses LLVM's provenance of it, and a float and an
+  integer cost a conversion at each construction and each arm. Covering
+  scalars cut the bytes at every edge of every member, so a
+  construction writes a field by pieces and an arm reads it by shifts:
+  a second layout, computed by the lowering. A block reuses all of held
+  values: a construction in place, a field as a view, the result in the
+  caller's block, the two blocks of a loop's variable, `byval` in a tail
+  call, and a move as one copy of its size, which writes each byte once.
+  LLVM's SROA splits a block whose bytes are read at one type into
+  scalars, and where two types read the same bytes it takes one integer
+  for them and converts, which is what clang relies on for a union. The
+  one program of the suite with such a value,
+  `matching/a_value_of_no_tag_takes_the_arm_its_type_leaves.lus`, is 7
+  instructions at `-O2` on arm64 with leaves and with the block.
+- *When.* A variant of no tag whose slots, one for each offset and
+  machine type, share a byte. The layout is the type's, so a value whose
+  copy tells its constructor is held too, at the cost measured above.
+  The tag and the niche shapes keep their leaves: a tag tells the
+  constructor at every copy, so no arm reads a byte at a type its
+  constructor did not write it at, and the niche's other constructors
+  have no bytes. As a held part makes its record held, a record, an
+  array or a variant around such a value is held. The C layout says the
+  same of a C type (`c_layout.rs`, `held`): a union of no tag whose
+  members share a byte, and whatever holds one.
+- *At a call of C.* The block is the bytes of C's union, so it crosses
+  as C passes the union. The ABI classifies the union by its layout, as
+  it does today. In memory, it is the block's address, `byval` or not,
+  as any held value. In registers, the block is copied into a slot of
+  the parts' extent, since a part may read past the value, `[2 x i64]`
+  of a union of 12 bytes, and each part is loaded from the slot. A call
+  through a function value is the same call to a code address.
+- *A result in registers* is stored part by part into a slot of their
+  extent, and the slot's first bytes, the size of the type, are copied
+  into the block the call is given, the result's block as `sret` is
+  given. SROA removes the slot, as it removes clang's own temporary of
+  the coercion.
+- *At an entry C calls*, a parameter in registers is stored part by part
+  into a slot of the entry, and its leaf is the slot's address; the
+  entry never writes it. A held result in registers is made in a slot of
+  the entry, and the return loads each part from it.
+- *A variant with a tag whose slots share a byte*, as `Either` of
+  `u32` and `f32`, keeps its leaves in the program. The emitter lays it
+  into the slot of C's bytes, as it lays every variant: it stores each
+  slot, frozen. A slot that shares a byte with another is stored where
+  its constructor is the one the tag says: for each variant around it,
+  the frozen tag equals the number of the member that holds the slot.
+  The store goes through `select` of the slot's address or of a scratch
+  slot, so no block is added. Read from C, every slot is loaded, as
+  today: each reads the bytes C wrote, and only the constructor's are
+  read by an arm. It is not held at the crossing: the C signature's
+  leaves would then differ from the program's at every entry and every
+  function written in a body, and the program that runs it today in
+  registers would pay a block.
+- *What the tests compare with clang.* `clang -S -emit-llvm` on both
+  targets is the oracle: `union { uint32_t x; uint64_t y; }` crosses as
+  `i64` on both; `struct { uint8_t tag; union { uint32_t w; float r; }
+  u; }` as `i64` on both; `union { uint64_t a; struct { uint64_t b;
+  uint32_t c; } p; }` as `[2 x i64]` on arm64 and `i64, i32` on x86-64.
+  `luminus_backend/tests/c_abi.rs` compares each declaration with
+  clang's, unions of no tag and with a tag whose members share bytes
+  among them, alone, in a member of another and as the cells of an
+  array, and calls each both ways: the C maker sets each tag to a
+  member's number, the code form replaces each slot of a member the
+  value does not hold that shares a byte with a junk from C before it
+  crosses, and each checker compares the tag and the scalars of the
+  member it says. A store of such a slot unguarded fails 26 of its
+  1,087 calls. Programs of `tests/externals` with a C file beside them,
+  run by `luminus_cli/tests/command.rs`, cross a union of `u32` and
+  `u64` both ways, through a function value and at an entry C calls,
+  and the tagged `Either`.
+
 **A fault of LLVM at `-O0`.** Apple clang 21.0.0 (clang-2100.4.1.1),
 arm64-apple-darwin: after a call of a `tailcc` function with a `byval`
 argument, which pops its argument area, the caller reloads a value it
