@@ -19,7 +19,6 @@ would touch, a guess from the reading, not a fix tried.
 | B29 | A loop whose body takes no token, after a record opened into names that is read whole after the loop | LUS4001 twice, at the loop and at the record | read: the loop hands every token of the scope (`loops/handed.rs`, `handed_locals`), the entry spends each, and one no path takes comes back with no name | the count of a join point (`luminus_rules_use_count`), the meeting of a loop's exits, `handed.rs` | designed in the entry, several pieces | neither |
 | B35 | An `else` branch that ends a block of the heap, in a function with no `Heap` | LUS9003 at the branch ("reads what is not known yet") where LUS4018 is due | not read: with the `Heap` taken and given back the function checks | unknown | not read | neither |
 | B37 | A read of a cell in an inner loop whose branch jumps to the outer loop, the accesses carried by both | LUS9003 at the read: "the search's reading of the path and the count's parted" | probed, not reduced: two smaller programs of the same shape check | unknown | not read | `bench/fannkuch.lus`, written with the jump after the inner loop |
-| B41 | A parameter whose content is `replicate(count, .Uninitialized)`, the type of the cells left to inference | LUS9003 at the call of `replicate` ("reads what is not known yet") | probed: `[.Uninitialized; count]` in its place checks, and so does `replicate` where the type of the list is written; not read | unknown | not read | neither |
 | B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | decided equality built (a call cast along a position its result reads); the search not: the type asked holds the content at the other count, and a cut piece's content escapes from the proof of the whole type | `address.rs`, `sliced.rs`, `proof_casts.rs` | needs a design of the search's cast (in the entry) | neither |
 | C7 | A request in a loop's body that asks the index at a log as it was at the entry, where a call of the loop adds to the log | LUS2001 at the call that adds | read: the end of the request's statement keeps the part (`kept_where_requests_wait`); a request left to wait leaves a token of no type, and the next request finds none (probed) | `waiting.rs`, `heads.rs` | needs a design | neither |
 | E1 | What the plain tuning holds on `examples/lanes.lus` and `examples/tagged.lus` | not compared: a budget passed under a tuning is no answer, and the run names the definitions (4 under the plain tuning, 9 where binary answers by its definition) | measured: about 20 bytes resident a step under the plain tuning; two defects in the entry | `machine.rs`, `opening.rs`, the region's tables | two defects, not fixed | a cache: answers written that nothing reads |
@@ -224,25 +223,6 @@ before the read, a branch that calls the outer loop) check.
             mutable r = r + 1;
             rotating(q_cells = turned, q_filled = turned_filled)
         }
-```
-
-### B41. A parameter whose content is a call of `replicate`
-
-At `b128610c8`, LUS9003 at the call of `replicate` in the type of
-`access` ("this reads what is not known yet, and the compiler did not
-wait for it"). `[e; n]` at a list is `replicate(n, e)` (values.md,
-Lists and arrays), and with `[.Uninitialized; count]` in its place the
-function checks, as the parameters of `slice` and the fills do. So do
-`cells == replicate(n, .Uninitialized)` and
-`Equal(T = List(Content(u64)), replicate(n, .Uninitialized), .Nil)`,
-where the type of the list is written. Not read: what reads the type of
-the cells before the `T` of the `Access`, left to inference, is known.
-
-```
-(Pointer, Access) = std.memory;
-fresh = function (count: u64, values: Pointer(Array(u64, count)), access: Access(values, replicate(count, .Uninitialized)) = _) -> u64 { // LUS9003
-    count
-};
 ```
 
 ## Where the text decided and the compiler does not follow
