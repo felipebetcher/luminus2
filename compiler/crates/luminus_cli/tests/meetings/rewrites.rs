@@ -371,15 +371,42 @@ impl Rewrite {
     /// but for what the file declares already: at the top of the file,
     /// or after the type where the file declares that.
     pub(super) fn preamble(self, tree: &SyntaxTree, equality: Option<&Equality>) -> Option<Site> {
+        let declared: String = self
+            .declarations(equality)
+            .iter()
+            .filter(|(name, _)| !defines(tree, name))
+            .map(|(_, declaration)| declaration.as_str())
+            .collect();
+        let after = tree
+            .statements()
+            .find(|statement| name_of(*statement) == Some(MEETING.0))
+            .map_or(0, |statement| statement.node_bytes(statement.root()).end);
+        (!declared.is_empty()).then(|| Site {
+            statement: 0,
+            more: 0,
+            edits: vec![Edit {
+                range: after..after,
+                pieces: vec![Piece::Text(if after == 0 {
+                    declared
+                } else {
+                    format!("\n{}", declared.trim_end())
+                })],
+            }],
+        })
+    }
+
+    /// What its sites read that it declares, each by its name and with
+    /// its declaration (`preamble`).
+    fn declarations(self, equality: Option<&Equality>) -> Vec<(&'static str, String)> {
+        let owned = |(name, text): (&'static str, &str)| (name, text.to_owned());
         let proof = equality.map(|equality| (PROOF, equality.proof()));
-        let proof = proof.as_ref().map(|(name, text)| (*name, text.as_str()));
-        let declarations: Vec<(&str, &str)> = match self {
-            Self::UnderMatch => vec![MEETING],
+        match self {
+            Self::UnderMatch => vec![owned(MEETING)],
             Self::UnderWaitingMatch
             | Self::UnderDefault
             | Self::UnderOrPattern
-            | Self::BindingWithElse => vec![MEETING, WAITING],
-            Self::UnderProof => [MEETING].into_iter().chain(proof).collect(),
+            | Self::BindingWithElse => vec![owned(MEETING), owned(WAITING)],
+            Self::UnderProof => [owned(MEETING)].into_iter().chain(proof).collect(),
             Self::RowsBehindName
             | Self::BoundLocal
             | Self::TypeBoundLocal
@@ -408,28 +435,7 @@ impl Rewrite {
             | Self::ReduceWrite
             | Self::ReduceTypedConstructor
             | Self::ReduceList => Vec::new(),
-        };
-        let declared: String = declarations
-            .iter()
-            .filter(|(name, _)| !defines(tree, name))
-            .map(|(_, declaration)| *declaration)
-            .collect();
-        let after = tree
-            .statements()
-            .find(|statement| name_of(*statement) == Some(MEETING.0))
-            .map_or(0, |statement| statement.node_bytes(statement.root()).end);
-        (!declared.is_empty()).then(|| Site {
-            statement: 0,
-            more: 0,
-            edits: vec![Edit {
-                range: after..after,
-                pieces: vec![Piece::Text(if after == 0 {
-                    declared
-                } else {
-                    format!("\n{}", declared.trim_end())
-                })],
-            }],
-        })
+        }
     }
 
     /// Whether its sites are taken one at a time, each a program of its
@@ -1141,6 +1147,33 @@ impl Place {
 /// The sites of a rewrite in a file, in the order of the source. `roots`
 /// are the names of the roots of the run, the library's among them.
 pub(super) fn sites(
+    rewrite: Rewrite,
+    tree: &SyntaxTree,
+    roots: &[&str],
+    prelude: bool,
+    named_elsewhere: &dyn Fn(&str) -> bool,
+    equality: Option<&Equality>,
+) -> Vec<Site> {
+    // A site reads the names the rewrite declares; where the file
+    // declares one itself, a statement before that declaration cannot
+    // read it, and holds no site.
+    let declared_at = rewrite
+        .declarations(equality)
+        .iter()
+        .filter_map(|(name, _)| {
+            tree.statements()
+                .position(|statement| name_of(statement) == Some(*name))
+        })
+        .max();
+    let mut found = sites_anywhere(rewrite, tree, roots, prelude, named_elsewhere, equality);
+    if let Some(declared_at) = declared_at {
+        found.retain(|site| site.statement > declared_at);
+    }
+    found
+}
+
+/// The sites of a rewrite in a file, wherever they are.
+fn sites_anywhere(
     rewrite: Rewrite,
     tree: &SyntaxTree,
     roots: &[&str],
