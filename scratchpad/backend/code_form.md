@@ -107,11 +107,22 @@ entry. Three facts carry the design:
    call, a read of a cell. A slot is written again only when its place
    runs again, so a value made there must be dead by then. Within one
    turn of the body that holds. A value that crosses a turn is the one
-   way an older value lives on: at each turn the walk copies each held
-   written variable into the loop's own block for it, `memmove`, since
-   the new value may be a view into the old. That copy is the one the
-   design keeps: a block is copied into another only where one of the
-   two is written while the other is still read.
+   way an older value lives on, so at each turn the walk copies each
+   held written variable into a block of the loop's. The copies of a
+   turn are a parallel move: two variables may trade places
+   (`mutable a = b; mutable b = a;`), or one's new value may be a part
+   of another's, so a copy into the one block of a variable could
+   overwrite what a later copy of the same turn reads. So each held
+   written variable has two blocks, and a turn copies its new value
+   into the one its current value is not in: one comparison of
+   addresses and a choice. A value of the turn is the current value of
+   a variable, a value made in the turn or before the loop, or a view
+   into one of them, and none of these is in the other block of any
+   variable, which holds a value of two turns before or nothing. So no
+   copy of a turn writes a block another copy of it reads, in any
+   order. That copy is the one the design keeps: a block is copied into
+   another only where one of the two is written while the other is
+   still read.
 3. *A result is given into a block its caller passes*, C's `sret`: the
    slot of the call's place. A construction that is the function's value
    is made in that block directly, the named return of C++ and the
