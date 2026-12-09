@@ -199,8 +199,10 @@ later request wait for it. A request that waits for the end of its
 statement on a default is pressed as that end answers it (Where the search
 runs): a token as it stands that alone answers it fixes the binder first,
 and the default is given only where none or several do. A request whose
-type is not known yet holds so whatever its type may come to. So the
-requests at one token are answered in the order they are written. Where
+type is not known yet holds so whatever its type may come to, and a call
+whose callee's type is not known yet holds so whatever its requests may come
+to: a later request presses it, and waits where the type is still not fixed.
+So the requests at one token are answered in the order they are written. Where
 paths meet, what each path leaves is read there, so a request on it that
 waits is pressed the same way, and where the unknown is still not fixed
 the error is LUS2002 for that unknown, where it was left out, as where the
