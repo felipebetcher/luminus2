@@ -532,9 +532,38 @@ for a request today. The certificate is read in placement order: the
 replay counts the uses that stand before the answer's point in the
 finished statement, and a difference is the fault at the request that
 asked. Then a kept answer of the index cannot depend on what was walked
-first. The question left to the text: whether a call whose callee waits
-"holds whatever its requests may come to"; the sentence of the order
-says it does, the sentence of a type not known names only a request.
+first. The text now answers it (tokens.md, A request that waits).
+
+**Built, and stopped by the rules.** The claim of a call whose callee's
+type is not known, taken back as its walk is taken up, and the
+claim not held inside its own walk, give `in_order` its `b` alone. But
+the walk of the call taken up after a later statement fails, with no
+request at all:
+
+```
+external F: function (n: Natural) -> free Type;
+external Tok: function (T: Type) -> tracked Type;
+Tag = type (n: Natural) { Make };
+Runner = tracked function (t: Tok(F(1)) = _) -> Unit;
+Pick = function (n: Natural) -> Type { match n { .Zero { Unit } .Successor(p) { Runner } } };
+external make: function (n: Natural) -> (f: Pick(n), tag: Tag(n));
+external seen: function (n: Natural, tag: Tag(n));
+external tick: tracked function () -> Unit;
+v3 = tracked function (a: Tok(F(1))) -> (x: u8) {
+    (f = g, tag = t) = make(n = _);
+    g();
+    tick();
+    seen(n = 1, tag = t);
+    (x = 0)
+};
+```
+
+is LUS9003, `NewValueInsideExpression`, at `g();`. The walk taken up
+(`luminus_rules_typing`, `brackets.rs`, `resume_begins`) does not bring
+the count's number of new values back to its mark, so `names_its_value`
+(`luminus_rules_use_count`, `log/rules.rs`) compares the subject's
+number, 0, with the 1 that `tick();` raised. The claim is on the local
+branch `f6-wip` of the session that built it, not on `main`.
 
 ## Costs and budgets
 
