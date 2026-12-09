@@ -7,7 +7,7 @@ meetings with the net, `pairs=all`. Git keeps what was closed.
 
 The quick run passes: `programs: 921 programs, 0 failed, 0 owed`. `OWED`
 is empty, and so is `tests/meetings/waits.txt`. What fails is in two
-places: the closing run (B30), and the small
+places: the closing run (B30 and B33), and the small
 programs below, which no test holds.
 
 "Read" means the function named was read and the claim follows from it.
@@ -21,6 +21,7 @@ would touch, a guess from the reading, not a fix tried.
 | B22 | The cast of a field of a row of two sides, quoted as the solution of an unknown | LUS2002 of the unknown | read: the quote writes it in the scope now only (`quote.rs`, `cast_of_row`), since its premises are asked of the family evaluated there | `quote.rs`, `writes.rs` | needs a design | neither |
 | B29 | A loop whose body takes no token, after a record opened into names that is read whole after the loop | LUS4001 twice, at the loop and at the record | read: the loop hands every token of the scope (`loops/handed.rs`, `handed_locals`), and one no path takes comes back with no name | `handed.rs`, the loop's meeting | needs a design | neither |
 | B30 | A `match` whose split waits on an unknown its statement fixes, a token used in its arms | LUS4001 at an arm, LUS4001 and LUS9003 after the `match`; in `main`, LUS4001 of `main`'s unnamed tokens at the scrutinee | read and probed: the meeting is decided before its ends with nothing crossing (`matches.rs`, `match_on`, `decided_before`; without that call `writes.rs`, `writing_part`, decides it with no end walked) | `decision.rs`, `writes.rs`, `in_front.rs` | needs a design: the meeting decided once its ends are walked (syntax.md, Where paths meet, What waits) | 21 meetings of `actions/a_value_that_acts_named_where_main_ends.lus`, `under-or-pattern` and its pairs |
+| B33 | A token whose type names a variable, refined by a pattern inside a loop | LUS2014 at `.Held = is`, "a constructor has no branch" | probed: the program out of a loop passes, and in the loop it fails on `main` before `6a40eb60d` too, with `p = p` written; not read | unknown | needs reading | 24 meetings of `tokens/the_type_expected_fixes_a_binder_before_the_search.lus`, each pair with `through-loop` |
 | B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | decided equality built (a call cast along a position its result reads); the search not: the type asked holds the content at the other count, and a cut piece's content escapes from the proof of the whole type | `address.rs`, `sliced.rs`, `proof_casts.rs` | needs a design of the search's cast (in the entry) | neither |
 | C7 | A request in a loop's body that asks the index at a log as it was at the entry, where a call of the loop adds to the log | LUS2001 at the call that adds | read: the end of the request's statement keeps the part (`kept_where_requests_wait`); a request left to wait leaves a token of no type, and the next request finds none (probed) | `waiting.rs`, `heads.rs` | needs a design | neither |
 | E1 | What the plain tuning holds on `examples/lanes.lus` and `examples/tagged.lus` | not compared: a budget passed under a tuning is no answer, and the run names the definitions (4 under the plain tuning, 9 where binary answers by its definition) | measured: about 20 bytes resident a step under the plain tuning; two defects in the entry | `machine.rs`, `opening.rs`, the region's tables | two defects, not fixed | a cache: answers written that nothing reads |
@@ -225,6 +226,44 @@ g = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
         .None { puts(text = "none"); }          // LUS4001
     };
     puts(text = "end");                         // LUS4001, LUS9003
+};
+```
+
+### B33. A token refined by a pattern inside a loop
+
+syntax.md, `match`, Refinement: "In each branch the scrutinee is its
+constructor in the whole context." After `.Some(value = p) = o`, `is:
+Is(o)` is at `Is(.Some(value = p))`, where `.Empty` gives no value, and
+`.Held = is` takes it apart. Out of a loop it does. Inside a loop, as the
+rewrite `through-loop` of the test of meetings puts the body, the
+pattern is refused: LUS2014, "a constructor has no branch". The token is
+handed into the loop, and the refinement of `o` there does not reach the
+type it is handed at, or the pattern reads it unrefined. Not read.
+
+```
+(Pointer, Access) = std.memory;
+
+Pair = type { (a: u64, b: u64) };
+
+Is = tracked type (o: Option(Pointer(Pair))) {
+    Empty: Self(.None),
+    Held(
+        p: ghost Pointer(Pair) = _,
+        a: ghost u64 = _,
+        b: ghost u64 = _,
+        access: Access(p, .(a, b)) = _,
+    ): Self(.Some(value = p)),
+};
+
+first = function (o: Option(Pointer(Pair)), is: Is(o)) -> (value: u64, is: Is(o)) {
+    meeting: (value: u64, is: Is(o)) = loop meeting_loop {
+        meeting_loop.break({
+            .Some(value = p) = o else { .None { (value = 0, is) } };
+            .Held = is;                  // LUS2014
+            (value = 0, is = .Held(p = p))
+        })
+    };
+    meeting
 };
 ```
 
