@@ -1,0 +1,37 @@
+//~ RUN status=5
+// library.md, main: what the first thread holds is in scope in `main`
+// from its first statement and may be left at its `}`. A block, a
+// `match` or a loop inside the body opens where the body does when
+// nothing is bound before it, and its end, or a branch after `else`
+// that gives its value, is no end of `main`: the `Mask` and the
+// `Obligations` are there after it.
+(Event, Effects, exit, Exited) = std.effects;
+(ThreadId, Mask) = std.invariant;
+(Obligations) = std.threads;
+idle = function (thread: ThreadId = _, obligations: Obligations(thread, .Nil) = _) -> (obligations) {
+    (obligations = obligations)
+};
+masked = function (thread: ThreadId = _, mask: Mask(thread, .Top) = _) -> (mask) {
+    (mask = mask)
+};
+five = function () -> u64 { 5 };
+main = function (effects: Effects(.Nil)) -> Exited { //~ RULE library.md#main
+    { made: u64 = five(); };
+    masked();
+    match five() == 5 {
+        .Yes { idle(); }
+        .No {}
+    };
+    idle();
+    {
+        one: u64 = five();
+        .Yes = one == 5 else { .No { } };
+    };
+    masked();
+    loop step { step.break() };
+    idle();
+    state: u64 = { made: u64 = five(); made };
+    masked();
+    idle();
+    exit(status = state)
+};

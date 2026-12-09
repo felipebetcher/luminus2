@@ -125,10 +125,11 @@ fn block_in<'s>(
     if items.is_empty() && owed.is_empty() && !starts {
         // What the value leaves out is answered by a hypothesis while the
         // scope of the block stands; the rest waits for the statement
-        // around the block.
+        // around the block. The block is not the body of `main`.
         let depth = check.checker.scope.entries().len();
+        let settings = (Lent(true), crate::walk::statement::MainBody(None));
         return settled_in_scope(check, |check| {
-            luminus_structures::setting::with(check, Lent(true), |check| {
+            luminus_structures::setting::with(check, settings, |check| {
                 leave(check, node, value, Leaves::Block(depth), expected)
             })
         });
@@ -140,12 +141,14 @@ fn block_in<'s>(
     writing.ends = crate::writes::ends_at(check, node);
     // A name the block binds to a module is bound to the end of the
     // block. A path that leaves the body of `main` leaves what `main` may
-    // leave (`root_module.rs`, `left`).
+    // leave (`root_module.rs`, `left`); a block inside it opens at the
+    // same depth where nothing is bound before it, and its paths leave
+    // to the body, not out of it.
     let (writing, walked) =
         luminus_checker_tokens::in_front::in_sequence(check, writing, |check| {
             let names = (
                 luminus_checker_state::checker::NamesOfBlock,
-                starts.then_some(crate::walk::statement::MainBody(Some(depth))),
+                crate::walk::statement::MainBody(starts.then_some(depth)),
             );
             luminus_structures::setting::with(check, names, |check| {
                 statements_and_value(check, (node, depth), (items, owed), value)

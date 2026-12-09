@@ -617,7 +617,8 @@ enum Asked {
 }
 
 /// Whether a path that leaves to `depth` of the scope leaves the body of
-/// `main`.
+/// `main`: only a path of the body itself does, not one of a block inside
+/// it (`StatementWalk::main_body`).
 pub(crate) fn leaves_main(
     statement_walk: &crate::walk::statement::StatementWalk<'_>,
     depth: usize,

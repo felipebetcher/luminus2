@@ -40,9 +40,12 @@ pub(crate) struct StatementWalk<'s> {
     /// stated apart: `self` names the definition inside it, as it does
     /// in a function whose signature gives the type.
     self_function: Option<Node>,
-    /// Where the body of `main` of a root module begins in the scope: a
-    /// path that leaves it to there or below leaves `main`, and leaves
-    /// what `main` may leave (`root_module.rs`, `left`).
+    /// Where the body of `main` of a root module begins in the scope,
+    /// while the block in work is that body: a path that leaves it to
+    /// there or below leaves `main`, and leaves what `main` may leave
+    /// (`root_module.rs`, `left`). A block inside the body sets none: it
+    /// opens at the same depth where nothing is bound before it, and a
+    /// path that leaves it goes on in the body.
     main_body: Option<usize>,
     /// The label of the function that is the value of the definition in
     /// work, which names the definition anywhere in its body, inside a
@@ -328,7 +331,8 @@ statement_setting!(
     self_function
 );
 statement_setting!(
-    /// Where the body of `main` begins in the scope.
+    /// Where the body of `main` begins in the scope, while the block in
+    /// work is that body: none in a block inside it.
     MainBody(Option<usize>),
     main_body
 );
