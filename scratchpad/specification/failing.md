@@ -30,15 +30,15 @@ would touch, a guess from the reading, not a fix tried.
 | D4 | A shell that crosses a meeting, its `taken` naming a token that crosses before it | LUS4018 at the mend after it | the text decided (syntax.md, Where paths meet, Parts that differ): the part is the token as it leaves, what leaves a telescope | `crossing.rs` and `decision.rs`, the tuple of the meeting a telescope over what crosses | needs a design | neither |
 | E1 | `examples/lanes.lus` and `examples/tagged.lus` under the plain tuning | LUS9002, the budget `steps` | measured: the plain path spends 626M steps on one definition of `tagged.lus`, 14.3M as written; `lanes.lus` 277 passes `space` too | the runner's rule, `runner/mod.rs` | designed in the entry: B, the count is the work done and a tuning is checked to its answer | a cache: a budget passed depends on the work a shortcut saves |
 | E2 | `an_address_moved_back...` decides again a goal a hole proved before | 7.09G as written | read: four of five holes of the law decided twice; the first repetition, a call that computes nothing read again, is removed | the driver and `SearchKept` | designed in the entry | a cache, as E1 |
-| E3 | A part asked of several pieces, compared by `q <= p` | `arc.lus` 42.5G | not read | unknown | needs reading | neither |
+| E3 | A part asked of several pieces, compared by `q <= p` | `arc.lus` 39.2G | read: a goal that fails runs its whole tree of cases; the certificate of the other side, at hand, may not end it | none: the tree is the one the text asks | read and left; each comparison is asked four times at its node, not read | neither |
 | F1 | U11: moves taken up that wait again inside their place | no program | read | unknown | needs a design | neither |
 | F2 | X: writers that announced the subject after the part | no program, before the fix or after | read | done | fixed at each writer | neither |
 | F3 | D: a call judged at its site that names a binder the goal opens | no program | read | unknown | needs a design | neither |
 | F5 | `merged` reads `natural_sum` as offered | no program | read | small | a run without the role grows unbounded first | neither |
-| F6 | A part walked later read where it is placed | no program | read | unknown | needs a design | a cache: the order of the log |
+| F6 | A request written after a call whose callee waits | LUS4020 where the text accepts; LUS9003 where it says LUS4018 | read and probed: a step that waits claims nothing, so a later search reads none of its uses (`path_index.rs`) | `waiting.rs`, `steps.rs`, the replay's `certify` | designed in the entry | a cache: the order of the log |
 | G1 | The marks of an attempt still written by hand | no program fails | read | unknown | needs a design | neither |
 | G2 | The layers of the rules after the ports | no program fails | read | unknown | needs a design | neither |
-| G3 | What an order of the work still reaches | no program fails | read | unknown | needs a design | a cache: an answer read "no" of an unknown |
+| G3 | What an order of the work still reaches | no program fails | read: no program found; nothing refuses the next reader or the next order | the door `as_it_stands`, `Readings`, the walk of 4 forms | designed in the entry | a cache: an answer read "no" of an unknown |
 
 ## Refused where the text accepts
 
@@ -419,6 +419,71 @@ branched = function (flag: Bool, at: Pointer(Locked), v: ghost Locked, whole: Ac
 };
 ```
 
+### F6. A request written after a call whose callee waits
+
+A call whose callee's type waits on an unknown is a step that waits
+(`steps.rs`, `postpone`). It is taken up where it stands once the
+unknown is fixed, and its requests are searched at its mark
+(`path_index.rs`, `StandingAt`). It claims nothing until then: a claim
+is made by a request that waits (`waiting.rs`, `kept_and_claimed`), and
+this call has no request yet. So a later request reads none of the uses
+the call will make, and takes a token the call will take. When the call
+is taken up, the later use stands after its mark, and the call takes
+the token again. The text answers in the order written: "So the
+requests at one token are answered in the order they are written"
+(tokens.md, A request that waits). The answer follows the order of the
+work.
+
+```
+external F: function (n: Natural) -> free Type;
+external Tok: function (T: Type) -> tracked Type;
+Tag = type (n: Natural) { Make };
+Runner = tracked function (t: Tok(F(1)) = _) -> Unit;
+Pick = function (n: Natural) -> Type { match n { .Zero { Unit } .Successor(p) { Runner } } };
+external make: function (n: Natural) -> (f: Pick(n), tag: Tag(n));
+external seen: function (n: Natural, tag: Tag(n));
+external take: tracked function (n: Natural = _, t: Tok(F(n)) = _) -> Unit;
+in_order = tracked function (a: Tok(F(1)), b: Tok(F(2))) -> (x: u8) {
+    (f = g, tag = t) = make(n = _);
+    g();                    // takes `a` once `seen` fixes `?n`
+    take();                 // LUS4020 of `a` and `b`; `b` alone in the text
+    seen(n = 1, tag = t);
+    (x = 0)
+};
+only = tracked function (a: Tok(F(1))) -> (x: u8) {
+    (f = g, tag = t) = make(n = _);
+    g();                    // LUS9003, NewValueInsideExpression
+    take(n = 1);            // LUS4018 in the text, as with `n = 1` above
+    seen(n = 1, tag = t);
+    (x = 0)
+};
+```
+
+With `make(n = 1)` both say what the text says. `g()` alone, with no
+request after it, is accepted.
+
+**Why the replay does not catch it.** An answer of the index is checked
+at the stamp it was given at, counting the uses logged by then
+(`paths/questions.rs`, The certificate). That is the order of the work
+again: the call's uses were logged after the stamp. In `only` the
+double use reaches the rules, which refuse the term the call writes.
+
+**The structure.** A part walked later stands in the order of the text
+from its mark, so a mark is made only with a claim. `Later` is made by
+the function that claims for it, and a step that waits claims whatever
+its requests may come to, as a request whose type is not known does.
+The claim ends when the part is walked: `Later` is taken by value by the
+walk that ends it (`Check::later` and its walk), so a mark with no claim
+cannot be written. A later request that the claim could answer presses
+it, and waits where it still holds (`claims_wait`, `pressed`), as it does
+for a request today. The certificate is read in placement order: the
+replay counts the uses that stand before the answer's point in the
+finished statement, and a difference is the fault at the request that
+asked. Then a kept answer of the index cannot depend on what was walked
+first. The question left to the text: whether a call whose callee waits
+"holds whatever its requests may come to"; the sentence of the order
+says it does, the sentence of a type not known names only a request.
+
 ## Costs and budgets
 
 Instructions are counted with `/usr/bin/time -l`; the base of the
@@ -559,13 +624,37 @@ taken back with the scope. Not built.
 
 ### E3. A part asked of several pieces, compared by `q <= p`
 
-Where several pieces are held and a request fixes its part, each piece is
-compared by the two decided goals of `part_compared` (`moves.rs`), equal
-and then below, so that two that each answer are LUS4020. Where a piece
-is short, the goal below fails, and a failed goal of decided arithmetic
-over fractions costs over half a billion instructions. `library/arc.lus`
-costs 42.5G with the base, where the single equality cost 33.0G. Not read
-further.
+`library/arc.lus` costs 39.2G with the base. Its request of
+`.Dropped(rest = mine + before)` asks part `mine + before` of the pieces
+`mine` and `before`, and `part_compared` (`moves.rs`) compares each:
+`Equal(before, mine + before)` fails in about 8 ms, then
+`mine + before < before` fails in 250 to 300 ms in the debug build. The
+goal of the other side, `before < mine + before`, is proved in 6 to 8 ms.
+
+A goal that fails costs its whole tree of cases. The decider of its head
+does not prove it at the root, so the driver splits what it waits on
+(`cases.rs`): one failing goal is 25 goals, 5 the goal itself, 19 the
+goal read over a new variable in the trials of a hypothesis alone, and
+one `Empty`. A trial whose branch is not proved is no answer, so every
+trial runs to its end. A goal that holds stops at its first proof.
+
+The certificate of the other side does not end the search. With
+`has < wanted` proved, the goal `wanted < has` holds only where the
+scope contradicts, so each branch the tree proves is one it refutes. But
+the text decides a goal by its own cases (proofs.md, Decided holes,
+Cases), and the integers are split by cases too (Decided arithmetic).
+Where the goal's own splits refute the scope and the arithmetic at the
+root does not, the goal is proved and the piece holds the part; the
+certificate would say short. Asking `Empty` in its place splits less,
+and so may answer otherwise as well. The cost is the tree the text asks
+for, and it stays.
+
+What repeats is elsewhere: each comparison at a node is asked four
+times, as are those of the two other requests of the file that compare
+a part. The eight failing goals are two goals asked four times each.
+Why the statement compares four times was not read. Holding a failed
+goal once, kept with what it read as a call that computes nothing is
+(`memos.rs`, `Uncomputed`), is E2's design.
 
 ## With no program
 
@@ -613,10 +702,6 @@ Each was tried once and no program reaches it.
   the entry of `main` say LUS1004 (`command.rs`, `a_measure_needs_the_fuel`
   and the three after it). `ToBytes` and `Full` are read by the head of
   the goal itself, so a run that plays neither has no such goal.
-- F6. The search's index of a path reads no part walked later where it
-  is placed (`path_index.rs`); the replay does. No part walked later ends
-  a path now: a refutation an end gives is written where it stands
-  (`meetings.rs`, `met`).
 
 ## The structure, where no program fails
 
@@ -655,14 +740,52 @@ and a view (`compiler/architecture.md`, Who runs the rules). What stays:
 
 ### G3. What an order of the work still reaches
 
-A reader of the rules that may say "no" of an unknown carries a mark of
-`as_it_stands` with its reason: 50 marks of items (34 of the rules, 16 of
-the checker) and 146 of modules (`tidy/src/counts.rs`). The 33 a program
-reaches were read against the text (`scratchpad/structure/designs/unrefused.md`,
-4). Nothing refuses the next one written but the reason its mark must
-give. A walk that reads in another order than the text is refused for two
-orders, the scrutinee's statement before the rows and the result of a
-call before its entries (`luminus_checker_state`, `events.rs`, under the
-plain tuning). The other forms whose events the text orders have no row:
-a label or a loop, a binding, a role's body, a refutation. For a cache
-this is where an answer could follow the order of the work.
+Two things let an answer follow the order of the work, and nothing
+refuses the next instance of either.
+
+**A reader that may say "no" of an unknown.** It carries a mark of
+`as_it_stands` with its reason: 52 marks of items (36 of the rules, 16
+of the checker) and 146 of modules (`tidy/src/counts.rs`). The 33 that a
+program reached were read against the text
+(`scratchpad/structure/designs/unrefused.md`, 4). One was false and was
+fixed; 23 hold; 9 are argued, with no program found either way. So no
+program shows one today. Nothing refuses the next one written but the
+reason its mark must give.
+
+A kept answer can follow the order through such a reader. An unknown met
+is noted where evaluation gives it back (`readings.rs`, `met`). A waiting
+answer hangs on it; a stable one does not ("The unknowns it met do not
+bound it", `answers.rs`). A stable answer read past a "no" of an unknown
+would outlive the solution that makes it "yes".
+
+The structure: the door gives three answers, not two. `as_it_stands` of
+an unknown gives `Waits(unknown)`, and a reader turns it into "no" only
+with a witness that no solution can change it. The witnesses are the
+reasons the 23 that hold give: the end of the definition, where no
+unknown is open; an unknown of an older scope, which holds no variable
+of this one (syntax.md, Refinement); and the receiver that waits itself,
+which takes the `Waits` as it is. A "no" with no witness cannot be
+written, and the door notes each `Waits` it gives in the readings, so a
+memo of either kind hangs on it. That last part is `readings.rs`, which
+another session holds.
+
+**The forms whose events the text orders and that have no row.** A walk
+that reads in another order than the text is refused for two orders,
+the scrutinee's statement before the rows and the result of a call
+before its entries (`luminus_checker_state`, `events.rs`, under the
+plain tuning). Four forms have none: a label or a loop (its entry, its
+ends, the meeting read), a binding (the value, then the names in binding
+order), a role's body (given, then checked) and a refutation (its end,
+then logged). Each is one function of the walk, written in the text's
+order since `designs/order.md`, and no program was found that reads them
+otherwise. A net would find the next one only under its tuning, and
+only for the orders written in its table.
+
+The structure: an order inside one form is a type. The event that comes
+first gives a value that only it makes, and the event after takes it.
+`meeting_read(ends: EndsRead)`, `bind_names(value: ValueWalked)`,
+`checked(given: Given)` and `logged(ended: RefutationEnded)` cannot be
+called out of turn, and they cost nothing at run time. The table of
+`events.rs` stays for the orders across crates, the result a call meets
+(`luminus_checker_tokens`) and its entries (`luminus_checker`), where no
+value is handed from one to the other.
