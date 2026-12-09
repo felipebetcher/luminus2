@@ -1,0 +1,35 @@
+// values.md, `loop`: a loop is a function called where it is written, and
+// may stand where any value stands. Where nothing is counted, in an
+// argument for a binder of one value or held `ghost`, or as the value of a
+// `ghost` binding, its join point binds nothing that runs: it stands in a
+// sequence of its own there, as in a block with statements, and not in
+// front of the statement around it, where something is counted.
+(Pointer, Access) = std.memory;
+of_one_value = function (x: Unit) -> Unit { x };
+held_ghost = function (x: ghost u64) -> Unit { .() };
+
+an_argument_of_one_value = function (at: Pointer(u64), v: ghost u64, whole: Access(at, v)) //~ RULE values.md#loop
+    -> (whole: Access(at, v)) {
+    u: Unit = of_one_value(x = loop inner { inner.break(.()) });
+    (whole = _)
+};
+
+an_argument_held_ghost = function (at: Pointer(u64), v: ghost u64, whole: Access(at, v)) -> (whole: Access(at, v)) {
+    u: Unit = held_ghost(x = loop inner { inner.break(1) });
+    (whole = _)
+};
+
+a_ghost_binding = function (at: Pointer(u64), v: ghost u64, whole: Access(at, v)) -> (whole: Access(at, v)) {
+    y: ghost u64 = loop inner { inner.break(1) };
+    (whole = _)
+};
+
+the_value_of_a_block = function (at: Pointer(u64), v: ghost u64, whole: Access(at, v)) -> (whole: Access(at, v)) {
+    u: Unit = held_ghost(x = { loop inner { inner.break(1) } });
+    (whole = _)
+};
+
+beside_statements = function (at: Pointer(u64), v: ghost u64, whole: Access(at, v)) -> (whole: Access(at, v)) {
+    u: Unit = held_ghost(x = { y = loop inner { inner.break(1) }; y });
+    (whole = _)
+};

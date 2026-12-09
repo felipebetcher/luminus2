@@ -45,12 +45,26 @@ use luminus_rules::{Expected, Fresh, Typed, Value};
 
 /// A `loop` (`language/values.md`, `loop`): its join point bound in front
 /// of the statement, and its call. `expected` is the type of its value.
+/// Where nothing is counted, in a statement where something is, the
+/// statement it stands in front of is one of a sequence of its own,
+/// which is its value: the join point, erased where the loop stands,
+/// binds nothing that runs, and stands where it is walked. Walked there,
+/// it stands where nothing is counted in a statement where nothing is.
+// tidy(bounded): one level: in its own sequence the loop stands in a statement where nothing is
+// counted, so it does not call itself again
 pub(crate) fn loop_<'s>(
     check: &mut Walking<'s>,
     node: Node,
     (name, invariants, unbounded, body): (Name, Option<Children<'s>>, bool, Node),
     expected: Option<Expected>,
 ) -> Stopping<Typed> {
+    if luminus_checker_tokens::in_front::erased_in_counted_statement(&check.tokens()) {
+        return luminus_checker_tokens::in_front::in_own_sequence(
+            check,
+            expected,
+            |check, expected| loop_(check, node, (name, invariants, unbounded, body), expected),
+        );
+    }
     let subject = check.checker.rules.counting().subject();
     let statement = check.checker.here.statement();
     let text = statement.text(name);

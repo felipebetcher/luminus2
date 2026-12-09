@@ -1,0 +1,21 @@
+// values.md, `loop`, Exits: with no type expected, a loop's value is an
+// unknown made outside it, which what follows fixes. A token the loop
+// carries comes back where its result is opened, which may be where its
+// value is read, at the end of the block that binds it: that end names
+// its value, so the token comes back beside it and crosses the block.
+(Pointer, Access) = std.memory;
+of_one_value = function (at: Pointer(u64), v: ghost u64, whole: Access(at, v)) //~ RULE values.md#loop
+    -> (whole: Access(at, v)) {
+    u: Unit = { x = loop inner { inner.break(.()) }; x };
+    (whole = _)
+};
+
+a_number = function (at: Pointer(u64), v: ghost u64, whole: Access(at, v)) -> (whole: Access(at, v)) {
+    u: u64 = { x = loop inner { inner.break(1) }; x };
+    (whole = _)
+};
+
+in_a_loop = function (at: Pointer(u64), v: ghost u64, whole: Access(at, v)) -> (whole: Access(at, v)) {
+    u: u64 = loop outer { x = loop inner { inner.break(1) }; outer.break(x) };
+    (whole = _)
+};

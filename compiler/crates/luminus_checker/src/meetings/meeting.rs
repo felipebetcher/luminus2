@@ -561,7 +561,12 @@ fn decided_asked(
 /// Whether an end of a meeting gives what is made of its value inside a
 /// tuple, or what it holds to a move of the search: where names are
 /// written or handed, a token crosses, or a token is live where the end
-/// is reached.
+/// is reached, or may be once the value is walked. It is asked before
+/// the value is walked, which it decides how to walk: what crosses a
+/// meeting begun inside this one, as a loop's exits, comes back live
+/// where its result is opened, which may be where the value reads it,
+/// and one not decided yet is decided where it is read. O(the meetings
+/// begun since).
 fn tuple_asked(check: &mut Walking<'_>, reach: Reach, meeting: usize) -> Stopping<bool> {
     let reached = reach == Reach::Reached;
     let at = &check.meetings[meeting];
@@ -570,9 +575,16 @@ fn tuple_asked(check: &mut Walking<'_>, reach: Reach, meeting: usize) -> Stoppin
             .crossing
             .as_ref()
             .is_some_and(|crossing| !crossing.is_empty());
+    let inner_crosses = check.meetings[meeting + 1..].iter().any(|inner| {
+        inner
+            .decided
+            .as_ref()
+            .is_none_or(|decided| !decided.crosses.is_empty())
+    });
     Ok(!at.written.is_empty()
         || !at.handed.is_empty()
         || asks
+        || (reached && inner_crosses)
         || (reached && !luminus_checker_asking::unify::live_held(&mut check.asking())?.is_empty()))
 }
 

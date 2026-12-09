@@ -691,6 +691,15 @@ impl CountKept {
         self.walk.positions().in_no_type_since(depth.1)
     }
 
+    /// Whether a part walked now, where nothing is counted, stands in
+    /// the statement that began at `depth`, one where something is: a
+    /// statement bound in front of it from here would run, and its events
+    /// stand nowhere (`front_begins`). O(1).
+    #[must_use]
+    pub fn erased_in_counted(&self, depth: &StatementDepth) -> bool {
+        depth.0.is_some() && !self.walk.positions().counted()
+    }
+
     /// A call compiled here, of a function with instance binders, in the
     /// body of `member`: the replay asks whether it demands a copy
     /// (`statements/copies.rs`).

@@ -95,6 +95,34 @@ pub fn erased_statement_here(check: &Tokens<'_, '_>) -> bool {
     check.checker.rules.count_kept().erased_in_front_of(depth)
 }
 
+/// Whether a part walked now, where nothing is counted, stands in a
+/// statement of the innermost front where something is
+/// (`Check::erased_in_counted`): it binds no statement in front of that
+/// one, and stands in a sequence of its own, as a block's value with
+/// statements of its own does.
+pub fn erased_in_counted_statement(check: &Tokens<'_, '_>) -> bool {
+    let depth = match check.tokens.frames.last::<Front>() {
+        Some(Front::Writing(writing)) => &writing.statement,
+        Some(Front::Body(_, begun, _, _)) => begun,
+        Some(Front::Closed) | None => return false,
+    };
+    check.checker.rules.count_kept().erased_in_counted(depth)
+}
+
+/// Walks a part in a sequence of its own, of the type `expected` where
+/// one is: what it binds in front stands in that sequence, and the
+/// sequence is the part's value. O(1) beside `walk`.
+pub fn in_own_sequence<'s, L: crate::view::HoldsTokens<'s>>(
+    check: &mut L,
+    expected: Option<Expected>,
+    walk: impl FnOnce(&mut L, Option<Expected>) -> Stopping<Typed>,
+) -> Stopping<Typed> {
+    let depth = check.tokens().checker.scope.entries().len();
+    let writing = Writing::new(&mut check.tokens(), 1, expected);
+    let (writing, walked) = in_sequence(check, writing, |check| walk(check, expected))?;
+    writing.finish(&mut check.tokens(), depth, walked?)
+}
+
 /// Runs `write` with the sequence in work taken out of its front, to
 /// write a statement in front of the statement in work, and puts it back
 /// once `write` answers, on every path (`take`, `put`, private to this

@@ -17,15 +17,14 @@ would touch, a guess from the reading, not a fix tried.
 
 | # | What | Today | Cause | Size | Difficulty | Matters for |
 |---|---|---|---|---|---|---|
-| B19 | A loop given as an argument of a call | LUS9003, "the checker gave a rule a part walked in another place" | read: the rows that open the loop's tuple in front take its part twice (`rows.rs`, `root`), one rule with B20 | unknown | needs a design | neither |
-| B20 | A loop bound with no type inside a block or a loop, its type fixed by what follows | LUS9003 at `decision.rs:407` in a block; LUS4018 in a loop | read: an end gives its value as a part before what crosses is known, then B19's rule | `meeting.rs`, `decision.rs`, `typed.rs`, then B19's | needs a design | neither |
+| B20 | A loop bound with no type whose value nothing reads, carrying a token | LUS4018 at the token after it | probed: the token comes back where the loop's result is opened, and nothing opens it | unknown | needs reading | neither |
 | B21 | A part of the equality of two types of one shape, past a binder whose two types differ as written | LUS9003 at `writes.rs:512` where the part is bound | read: the binder is cast with no proof (`equality.rs`, `give_cast`); the parts are a tuple whose later part does not see the earlier | `equality.rs`, `telescope.rs`, the rows of parts | needs a design | neither |
 | B22 | The cast of a field of a row of two sides, quoted as the solution of an unknown | LUS2002 of the unknown | read: the quote writes it in the scope now only (`quote.rs`, `cast_of_row`), since its premises are asked of the family evaluated there | `quote.rs`, `writes.rs` | needs a design | neither |
 | B3 | R: a record opened into names before a loop that reads it whole | LUS4018, the same | read: `loops/handed.rs`, `handed_locals` | 2 files, about 100 lines | needs a design | neither |
 | B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | read: `sliced.rs`, `cut_by`, and `request.rs`, `decided`: no equation of two addresses of two types | 4 or 5 files, past 400 lines by the reading | designed in decided equality (`b6-design.md`); stops on a question of the text: a cast compared with a call across a position the result reads | neither |
 | B9 | A turn that ticks a log of the program's own monoid, then `spend` | LUS2001, the same | read in part: `log_entries.rs`, `as_join` | 2 or 3 files, unknown | needs a design | a cache: one term, two values by when it was evaluated |
 | C5 | A value whose type waits, a token in scope at its meeting, and a later statement that asks the token | LUS4018 there, where the text says LUS2025 or LUS2002 of the value first | probed: the token waits at the meeting of the value until its type is known | unknown | needs reading | neither |
-| C6 | A `match` on a comparison of two numbers with no type, given to a `break` | LUS9003, "this reads what is not known yet", where the text says LUS2002 | not read | unknown | needs reading | neither |
+| C6 | A `match` on a comparison of numbers with no type, in a statement of a loop's body | LUS9003, "this reads what is not known yet", where the text says LUS2002 or accepts | probed: the wait on the numbers' type passes the end of the statement inside the loop to the statement around the loop | unknown | needs reading | neither |
 | C7 | A request in a loop's body that asks the index at a log as it was at the entry, where a call of the loop adds to the log | LUS2001 at the call that adds | read: the end of the request's statement keeps the part (`kept_where_requests_wait`); a request left to wait breaks the reading of the next call's path (probed) | 3 files or more | needs a design | neither |
 | D1 | `Gate(k)`, a type empty only by cases | LUS4023 | read: rule 5 of `g` waits on the entry `n` of `stop`, which only the last step of unification fixes; the meeting reads a rule 5 that waits as "reached" (`meeting.rs`, `ended_since`) | `meeting.rs`, `decision.rs` | the meeting's decision must wait on an end's reach, inside the decision; pressing the unknown at the end was built and refused other programs | neither |
 | D4 | A shell that crosses a meeting, its `taken` naming a token that crosses before it | LUS4018 at the mend after it | the text decided (syntax.md, Where paths meet, Parts that differ): the part is the token as it leaves, what leaves a telescope | `crossing.rs` and `decision.rs`, the tuple of the meeting a telescope over what crosses | needs a design | neither |
@@ -170,64 +169,21 @@ external spend: function (count: Count = _, tally: Tally(count) = _)
     -> (spent: Count, tally: Tally(add(count, spent)));
 ```
 
-### B19. A loop given as an argument of a call
-
-LUS9003, "the checker gave a rule a part walked in another place", at
-the definition. The text accepts it: a loop that holds no call of a loop
-around it may stand where any value stands (values.md, `loop`, Where a
-call stands), and an argument is checked against the binder's type.
-Inside a block given as the argument it is the same.
-
-Read, with B20: the loop's exits give a tuple, its value and `whole`,
-which crosses. A `match` in front of the statement opens it, and its
-rows take the scrutinee twice (`rows.rs`, `root`). They may only where
-the scrutinee is a path of a variable, or stood where nothing is counted
-(`again`). Here it is the loop's part, walked inside the argument where
-its uses count (`Counted(2)`), so the second take is refused. At the top
-of a body the loop is a statement of its own, named, and passes. The fix:
-a loop whose exits give a tuple, standing inside a part, is a statement
-of its own in front, as at the top of a body. Where that statement
-stands, and how the part reads it, is the design.
-
-```
-(Pointer, Access) = std.memory;
-idu = function (x: Unit) -> Unit { x };
-kept = function (at: Pointer(u64), v: ghost u64, whole: Access(at, v)) -> (whole: Access(at, v)) {
-    u: Unit = idu(x = loop inner { inner.break(.()) });   // LUS9003
-    (whole = _)
-};
-```
-
-### B20. A loop bound with no type, its type fixed by what follows
+### B20. A loop bound with no type, whose value nothing reads
 
 values.md, `loop`, Exits: "With none expected it is an unknown made
-outside the loop", which what follows may fix, as `y: u64 = x` does at
-the top of a body, where it passes. Inside a block it is LUS9003, "what
-the compiler reads at `luminus_checker/src/meetings/decision.rs:407` is
-malformed"; inside a loop whose `break` takes the value, LUS4018 at the
-token after them.
-
-Read: two causes. First, the end of the block decides whether to name
-its value before the value is walked (`meeting.rs`, `tuple_asked`,
-`live_held`). It finds no token live, and gives the part as walked. But
-reading `x` opens the loop's result, and `whole` with it, so the first
-end's `fixed` finds `whole` crossing, and the decision asks a tuple of a
-part (`decision.rs`, malformed). Taking the part into the tuple as its
-value was probed: then `carried_stands` (`typed.rs`) places the part's
-record where the tuple takes it but keeps the position it was walked at,
-so the tuple refuses it. Moving the position there for a counted part
-gets past that, to B19's rule: the rows that open the block's tuple in
-front take its part twice. So B20 is B19's rule, with the end's choice
-before it.
+outside the loop", which what follows may fix. Where nothing reads the
+value, the token the loop carries does not come back: LUS4018 at the
+token after it, at the top of a body as in a block or a loop. Where what
+follows reads the value, it passes
+(`tests/loops/a_loop_bound_with_no_type_in_a_block.lus`). Probed: the
+token comes back where the loop's result is opened, and here nothing
+opens it.
 
 ```
 (Pointer, Access) = std.memory;
-in_a_block = function (at: Pointer(u64), v: ghost u64, whole: Access(at, v)) -> (whole: Access(at, v)) {
-    u: Unit = { x = loop inner { inner.break(.()) }; x };   // LUS9003
-    (whole = _)
-};
-in_a_loop = function (at: Pointer(u64), v: ghost u64, whole: Access(at, v)) -> (whole: Access(at, v)) {
-    u: Unit = loop outer { x = loop inner { inner.break(.()) }; outer.break(x) };
+top = function (at: Pointer(u64), v: ghost u64, whole: Access(at, v)) -> (whole: Access(at, v)) {
+    x = loop inner { inner.break(.()) };
     (whole = _)   // LUS4018
 };
 ```
@@ -311,9 +267,13 @@ after_one = function (n: Natural, at: Pointer(Array(u64, n)), i: Natural, inside
 ### C6. A `match` on a comparison of numbers with no type, given to a `break`
 
 LUS9003, "this reads what is not known yet, and the compiler did not
-wait for it". Bound as a statement, the same `match` says LUS2002, "the
-comparison `<` says nothing of its operands" (values.md, Operators), as
-the text does. Not read.
+wait for it". Probed: the `match` given to the `break`, or bound by a
+statement of the loop's body and the name given, says it alike; at the
+top of a body or in a block the same `match` passes, and with an operand
+of a known type it passes in the loop too. So the wait on the type of
+the numbers passes the end of its statement inside the loop's body, and
+reaches the door of the statement around the loop, which keeps no wait
+(`blame.rs`, `wait_said`).
 
 ```
 (Pointer, Access) = std.memory;
@@ -390,6 +350,20 @@ it, and is read once it is fixed, as where it stands" (syntax.md,
 Unification): the end's reach waits on `n`, and the meeting's decision,
 which needs every end's reach, waits with it. That is a decision that
 waits (`decision.rs`), inside the work on the meetings.
+
+**What is there, and what is not.** An end can wait already: `met`
+keeps it as a step (`Step::Leaves`) where a request on its path waits on
+a part of a loop's head, and reads it where it stood once that is
+decided; there the head is decided before the meeting, so the step is
+taken up before `decide`. Here `n` is fixed only by the last step of
+unification, later than the part's walk, and `decide` runs at once after
+it (`writes.rs`, `writing_part`; `join_point.rs`, `loop_`), as does the
+statement in front that opens the tuple (`opened`). So the end that
+waits needs a meeting whose decision is a step that waits on what its
+ends wait on, and a statement reserved in front for the tuple, written
+once it is decided (`in_front.rs`, `reserved_local`). The hypotheses
+mark a binder stuck where rule 5 of it waits (`unify.rs`, `stuck_on`),
+but keep no unknown for that reading alone: the end needs it.
 
 ```
 (Effects, Event, puts, Exited, exit) = std.effects;
