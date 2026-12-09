@@ -199,7 +199,7 @@ fn define_entry(
             align: state_align,
             volatile: false,
         };
-        let (paused, given) = memory::load(&mut builder, paused, laids.get(state_laid), place)?;
+        let (paused, given) = memory::load(&mut builder, paused, (laids, state_laid), place)?;
         (builder.resume(paused), given)
     };
     let result_block = laids.block(Some(result_laid))?;
@@ -336,7 +336,7 @@ pub(super) fn call(
                 align: result_align,
                 volatile: false,
             };
-            let (paused, leaves) = memory::load(builder, paused, laids.get(result_laid), place)?;
+            let (paused, leaves) = memory::load(builder, paused, (laids, result_laid), place)?;
             let mut writer = builder.resume(paused);
             let _ = writer.call_symbol(symbols.free, &[handle]);
             Ok((writer.pause(), Given::Leaves(leaves)))

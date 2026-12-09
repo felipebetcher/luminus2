@@ -1,0 +1,21 @@
+// A held value read from a device and written to one: "A read is one load
+// for each leaf of its type, and a write one store for each", each at its
+// width and volatile, the cells of an array by a loop over them
+// (`language/compilation.md`, Values). `SCREEN` is a struct of the C file
+// beside this one, which `luminus_cli/tests/command.rs` links and runs:
+// `filled` writes it, and `checked` reads what the program wrote back.
+//~ RULE compilation.md#values
+(Effects, exit, Exited) = std.effects;
+(Pointer) = std.memory;
+(read, write) = std.device;
+(wrapping_sum) = std.fixed_integers;
+Big = type { (head: u64, cells: Array(u64, 5000), tail: u64) };
+external SCREEN: Pointer(Big);
+external filled: function () -> u64;
+external checked: function () -> u64;
+main = function (effects: Effects(.Nil)) -> Exited { //~ BUILD
+    zero = filled();
+    (got) = read(at = SCREEN);
+    write(at = SCREEN, value = .(head = got.tail, cells = got.cells, tail = wrapping_sum(a = got.head, b = zero).sum));
+    exit(status = checked())
+};

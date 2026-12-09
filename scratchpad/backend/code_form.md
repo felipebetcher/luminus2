@@ -237,7 +237,11 @@ block. A held state of a thread is copied into the thread's block and
 read there by `run`, and a held result copied over it, which `join`
 copies out before it frees the block (`lower/threads.rs`). What a row
 gives at a held shape, as `spawn` gives the state back in its `.Error`,
-is made in the block it goes into, as a construction is. A
+is made in the block it goes into, as a construction is. A held value
+a device reads or writes is moved one leaf at a time, a volatile load
+or store at the width of each, the cells of an array by a loop over
+them, since the text asks one access for each leaf; a held variant
+there waits (LUS9004). A
 static cell of a held type is laid as its bytes, as any other. A held
 value that is closed, a number, a tuple, a record or the items of an
 array, each closed, as a constant is at each mention, is its bytes in

@@ -31,8 +31,13 @@
 //! the largest power of two that divides both. So a field of
 //! `Unaligned(T)`, whose alignment is 1, is accessed at 1.
 //!
+//! A held value at a device's place is moved leaf by leaf, one volatile
+//! access at the width of each, the cells of an array by a loop
+//! (`each_leaf`); elsewhere its block is copied whole.
+//!
 //! Time: O(the leaves of the type) for a read; for a write the same, and
-//! a block for each constructor with leaves of each variant in it.
+//! a block for each constructor with leaves of each variant in it. A held
+//! value at a device's place: O(its fields, through its arrays) of code.
 //! Space: the leaves.
 
 use crate::code::declarations::Symbol;
@@ -42,7 +47,7 @@ use crate::code::{
     Binary, BlockWriter, Comparison, FunctionBuilder, MachineType, NoWrap, Paused, Width,
 };
 use crate::lower::built::number_bits;
-use crate::lower::laid::{Kind, Laid, Laids, Shaped, align_word};
+use crate::lower::laid::{Inside, Kind, Laid, Laids, Shaped, align_word};
 use crate::lower::not_lowered::{Form, NotLowered, waits};
 use luminus_copies::{CType, Copies, Layout, Prototype, Row, TypeArgument};
 use luminus_structures::Id;
@@ -349,7 +354,7 @@ pub(super) fn access(
     };
     match access {
         Access::Read | Access::ReadAt | Access::Device { writes: false } => {
-            load(builder, paused, laids.get(element), place)
+            load(builder, paused, (laids, element), place)
         }
         Access::Write | Access::WriteAt | Access::Device { writes: true } => {
             let paused = store(builder, paused, laids, (element, &mut held), place, rest)?;
@@ -490,30 +495,49 @@ pub(super) fn aligned(align: u64, offset: u64) -> u64 {
 }
 
 /// Loads each leaf of a value of the shape `laid` at `place`, in order:
-/// of a held value, a copy of its block into a slot of this place.
+/// of a held value, a copy of its block into a slot of this place, leaf
+/// by leaf where a device holds it (`each_leaf`).
 pub(super) fn load(
     builder: &mut FunctionBuilder<'_>,
     paused: Paused,
-    shaped: &Laid,
+    (laids, laid): (&Laids, Id<Laid>),
     place: Place,
 ) -> Result<(Paused, Vec<Id<Value>>), NotLowered> {
+    let shaped = laids.get(laid);
     let mut writer = builder.resume(paused);
     if let Shaped::Held(held) = &shaped.shape {
-        if place.volatile {
-            return Err(waits(Form::Memory));
-        }
         let align = align_word(held.align)?;
         let slot = writer.slot(held.size, align);
+        if place.volatile {
+            let into = Place {
+                address: slot,
+                align: held.align,
+                volatile: false,
+            };
+            let paused = writer.pause();
+            let paused = each_leaf(builder, paused, laids, laid, (place, into))?;
+            return Ok((paused, vec![slot]));
+        }
         writer.copy_block(slot, place.address, held.size, align);
         return Ok((writer.pause(), vec![slot]));
     }
+    let leaves = leaves_at(&mut writer, shaped, place)?;
+    Ok((writer.pause(), leaves))
+}
+
+/// Loads each leaf of a value not held at `place`, in order.
+fn leaves_at(
+    writer: &mut BlockWriter<'_, '_>,
+    shaped: &Laid,
+    place: Place,
+) -> Result<Vec<Id<Value>>, NotLowered> {
     let mut leaves = Vec::with_capacity(shaped.leaves.len());
     for (&machine_type, &offset) in shaped.leaves.iter().zip(&shaped.offsets) {
         let address = writer.offset(place.address, offset);
         let align = align_word(aligned(place.align, offset))?;
         leaves.push(writer.load_kept(address, machine_type, (align, place.volatile)));
     }
-    Ok((writer.pause(), leaves))
+    Ok(leaves)
 }
 
 /// Stores a value of the shape `laid`, its leaves `leaves`, at `place`:
@@ -538,7 +562,12 @@ pub(super) fn store(
     match &shaped.shape {
         Shaped::Held(held) => {
             if place.volatile {
-                return Err(waits(Form::Memory));
+                let from = Place {
+                    address: leaves[0],
+                    align: held.align,
+                    volatile: false,
+                };
+                return each_leaf(builder, paused, laids, laid, (from, place));
             }
             let mut writer = builder.resume(paused);
             let align = align_word(held.align)?;
@@ -736,4 +765,91 @@ fn at(
             volatile: place.volatile,
         },
     )
+}
+
+/// Each leaf of a held value of the shape `laid` moved from `from` to
+/// `to`, one load and one store at its width, volatile at a device's
+/// place (`language/compilation.md`, Values: "A read is one load for each
+/// leaf of its type, and a write one store for each"): a held record by
+/// its fields, a held array by a loop over its cells, and a part not held
+/// as `load` and `store` move its leaves. A held variant waits.
+// tidy(bounded): one level for each held type inside another, which the program's types bound
+fn each_leaf(
+    builder: &mut FunctionBuilder<'_>,
+    paused: Paused,
+    laids: &Laids,
+    laid: Id<Laid>,
+    (from, to): (Place, Place),
+) -> Result<Paused, NotLowered> {
+    let Some(held) = laids.held(laid) else {
+        let mut writer = builder.resume(paused);
+        let leaves = leaves_at(&mut writer, laids.get(laid), from)?;
+        let paused = writer.pause();
+        return store(builder, paused, laids, (laid, &mut [].iter()), to, &leaves);
+    };
+    match &held.inside {
+        Inside::Record(parts) => {
+            let mut paused = paused;
+            for &(offset, part) in parts.iter().flatten() {
+                let (moved, from) = at(builder, paused, from, offset);
+                let (moved, to) = at(builder, moved, to, offset);
+                paused = each_leaf(builder, moved, laids, part, (from, to))?;
+            }
+            Ok(paused)
+        }
+        &Inside::Array {
+            element,
+            count,
+            size,
+        } => each_index(builder, paused, count, |builder, paused, index| {
+            let mut writer = builder.resume(paused);
+            let cell = |writer: &mut BlockWriter<'_, '_>, place: Place| Place {
+                address: writer.element(place.address, index, size),
+                align: aligned(place.align, size),
+                volatile: place.volatile,
+            };
+            let cells = (cell(&mut writer, from), cell(&mut writer, to));
+            let paused = writer.pause();
+            each_leaf(builder, paused, laids, element, cells)
+        }),
+        Inside::Variant { .. } => Err(waits(Form::Memory)),
+    }
+}
+
+/// A loop of `body` over each index below `count`, from 0, which a count
+/// of 0 does not enter: where it ends is where the path goes on.
+pub(super) fn each_index(
+    builder: &mut FunctionBuilder<'_>,
+    paused: Paused,
+    count: u64,
+    mut body: impl FnMut(&mut FunctionBuilder<'_>, Paused, Id<Value>) -> Result<Paused, NotLowered>,
+) -> Result<Paused, NotLowered> {
+    let word = MachineType::Integer(Width::Bits64);
+    let mut writer = builder.resume(paused);
+    let zero = writer.constant(word, 0);
+    let header = writer.reserve(&[word]);
+    let head = header.block();
+    writer.jump(head, &[zero]);
+    let mut writer = builder.open(header);
+    let index = writer
+        .parameters()
+        .get(0)
+        .ok_or(NotLowered::Fault("a loop of no index"))?;
+    let total = writer.constant(word, count);
+    let more = writer.compare(Comparison::Less { signed: false }, index, total);
+    let inside = writer.reserve(&[]);
+    let exit = writer.reserve(&[]);
+    writer.branch(more, (inside.block(), &[]), (exit.block(), &[]));
+    let paused = builder.open(inside).pause();
+    let paused = body(builder, paused, index)?;
+    let mut writer = builder.resume(paused);
+    let one = writer.constant(word, 1);
+    // The index is below the count, so the next one is below 2^64.
+    let fits = NoWrap {
+        unsigned: true,
+        signed: false,
+    };
+    let next = writer.binary(Binary::Sum(fits), index, one);
+    writer.jump(head, &[next]);
+    Ok(builder.open(exit).pause())
 }

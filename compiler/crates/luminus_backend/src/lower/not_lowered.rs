@@ -36,8 +36,8 @@ pub enum Form {
     /// A function written in a body, a function value, or a call of one.
     FunctionValue,
     /// A value past the leaves a value holds that is not held in memory
-    /// yet: one a device reads or writes, or one of more bytes than the
-    /// compiler's own numbers count.
+    /// yet: a variant a device reads or writes, or a value of more bytes
+    /// than the compiler's own numbers count.
     Memory,
     /// The address of a field in a cell whose type stays stuck at the
     /// copy, so that its layout is not known.
@@ -120,7 +120,7 @@ impl Form {
                 "B.9",
             ),
             Self::Memory => (
-                "a value past the leaves a value holds that a device reads or writes, or past the bytes counted",
+                "a variant past the leaves a value holds that a device reads or writes, or a value past the bytes counted",
                 "compilation.md#values",
                 "B.14",
             ),

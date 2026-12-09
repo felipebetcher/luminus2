@@ -34,8 +34,8 @@
 //! held variable of a loop.
 
 use crate::code::function::Value;
-use crate::code::{Binary, BlockWriter, HeldParameter, Passed};
-use crate::code::{Comparison, FunctionBuilder, MachineType, NoWrap, Paused, Width};
+use crate::code::{BlockWriter, HeldParameter, Passed};
+use crate::code::{Comparison, FunctionBuilder, MachineType, Paused};
 use crate::lower::built::{Built, Given, field_leaves, number_bits};
 use crate::lower::laid::{FieldLeaves, Held, Inside, Laid, Laids, Parts, align_word};
 use crate::lower::memory::{self, Place, aligned};
@@ -322,49 +322,27 @@ pub(super) fn fill(
     else {
         return Err(NotLowered::Fault("a list filled of no array"));
     };
-    let word = MachineType::Integer(Width::Bits64);
     let mut writer = builder.resume(paused);
     let block = into.unwrap_or_else(|| writer.slot(held.size, held.align as u32));
-    let zero = writer.constant(word, 0);
-    let header = writer.reserve(&[word]);
-    let head = header.block();
-    writer.jump(head, &[zero]);
-    let mut writer = builder.open(header);
-    let index = writer
-        .parameters()
-        .get(0)
-        .ok_or(NotLowered::Fault("a loop of no index"))?;
-    let total = writer.constant(word, count);
-    let more = writer.compare(Comparison::Less { signed: false }, index, total);
-    let body = writer.reserve(&[]);
-    let exit = writer.reserve(&[]);
-    writer.branch(more, (body.block(), &[]), (exit.block(), &[]));
-    let mut writer = builder.open(body);
-    let cell = writer.element(block, index, size);
-    let place = Place {
-        address: cell,
-        align: aligned(held.align, size),
-        volatile: false,
-    };
     let paused = writer.pause();
-    let paused = memory::store(
-        builder,
-        paused,
-        laids,
-        (element, &mut [].iter()),
-        place,
-        item,
-    )?;
-    let mut writer = builder.resume(paused);
-    let one = writer.constant(word, 1);
-    // The index is below the count, so the next one is below 2^64.
-    let fits = NoWrap {
-        unsigned: true,
-        signed: false,
-    };
-    let next = writer.binary(Binary::Sum(fits), index, one);
-    writer.jump(head, &[next]);
-    Ok((builder.open(exit).pause(), block))
+    let paused = memory::each_index(builder, paused, count, |builder, paused, index| {
+        let mut writer = builder.resume(paused);
+        let place = Place {
+            address: writer.element(block, index, size),
+            align: aligned(held.align, size),
+            volatile: false,
+        };
+        let paused = writer.pause();
+        memory::store(
+            builder,
+            paused,
+            laids,
+            (element, &mut [].iter()),
+            place,
+            item,
+        )
+    })?;
+    Ok((paused, block))
 }
 
 /// Stores the leaves of a field at its offset in a held block, or
@@ -425,7 +403,7 @@ pub(super) fn field(
         volatile: false,
     };
     let paused = writer.pause();
-    let (paused, leaves) = memory::load(builder, paused, laids.get(part), place)?;
+    let (paused, leaves) = memory::load(builder, paused, (laids, part), place)?;
     Ok((paused, (leaves, Some(part))))
 }
 

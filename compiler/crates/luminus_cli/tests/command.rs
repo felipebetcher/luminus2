@@ -794,6 +794,42 @@ fn a_held_value_crosses_to_c() {
 }
 
 #[test]
+fn a_held_value_is_read_from_a_device_and_written_to_one() {
+    // `filled` writes `SCREEN` in C, the program reads it and writes it
+    // back with its ends swapped, and `checked` gives 22 + 20 where every
+    // cell is as C wrote it.
+    let program = "externals/a_held_value_is_read_from_a_device_and_written_to_one";
+    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests");
+    let c_file = tests.join(format!("{program}.c"));
+    let (status, written) = run(
+        &["run"],
+        &[&c_file.display().to_string()],
+        &format!("{program}.lus"),
+    );
+    assert_eq!(status, 42, "{written}");
+    // Each leaf is one access at its width, the cells a loop of one: a
+    // volatile load of the head, of a cell and of the tail, and a store
+    // of each, and no copy of the device's bytes as a block.
+    let text = temporary("device.ll");
+    let path = text.display().to_string();
+    let (status, written) = run(
+        &["build"],
+        &["--emit-ir", "-o", path.as_str()],
+        &format!("../tests/{program}.lus"),
+    );
+    assert_eq!(status, 0, "{written}");
+    let ir = std::fs::read_to_string(&text).expect("the text is written");
+    let main = ir
+        .split("\ndefine ")
+        .find(|function| function.starts_with("i32 @\"main\""))
+        .expect("main is defined");
+    assert_eq!(main.matches("load volatile i64").count(), 3, "{main}");
+    assert_eq!(main.matches("store volatile i64").count(), 3, "{main}");
+    let copied = |line: &str| line.contains("llvm.memcpy") && line.contains("@\"SCREEN\"");
+    assert!(!main.lines().any(copied), "{main}");
+}
+
+#[test]
 fn a_form_the_lowering_does_not_write_yet_is_lus9004() {
     // A variant whose members share bytes crosses to C, which the
     // lowering does not write yet (row B.14 of the plan).
