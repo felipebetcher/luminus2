@@ -71,8 +71,9 @@ pub(super) enum Runs {
     InMemory,
     /// `spawn` or `join`.
     Thread(Thread),
-    /// A declared function of the library with no row.
-    NoRow,
+    /// A declared function the run gives neither a row nor a C symbol,
+    /// which every declared function has: a fault.
+    Neither,
 }
 
 /// How each declared function runs, its C symbol declared in the program.
@@ -159,7 +160,7 @@ pub(super) fn declare_symbols(
                         call(program, &name, prototype, true)
                     }
                     (Some(Implementation::Symbol(_)), None) => Runs::NoPrototype,
-                    (None, _) => Runs::NoRow,
+                    (None, _) => Runs::Neither,
                 },
             )
         })

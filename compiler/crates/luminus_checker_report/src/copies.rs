@@ -17,6 +17,7 @@
 
 use luminus_diagnostics::{Code, Diagnostic, Message};
 use luminus_names::names::Place;
+use luminus_names::role_table::Role;
 use luminus_rules::{
     BuildWalked, CopiesWalked, CopyFails, CopyStopped, Crossed, CrossingRefused, Wrong,
 };
@@ -74,17 +75,24 @@ fn crossed_said<'s, C: crate::printer::Says<'s>>(
 ) {
     // A C function a copy calls has a C type there, which the table of
     // the run compares with its other ones (LUS6006). A declared function
-    // of the library is an instruction, which the table holds none of.
+    // that plays a row of the backend's table is an instruction, which
+    // the table holds none of (`compilation.md`, Declared functions).
     for (crossed, place) in crossed {
+        let row = check
+            .members
+            .played_by(crossed.block.as_ref(), crossed.member)
+            .and_then(Role::row);
+        if row.is_some() {
+            continue;
+        }
         let member = Some(crossed.member);
         let symbol = match &crossed.block {
-            None if !check.members.names().header().library => check
+            None => check
                 .members
                 .symbols()
                 .iter()
                 .find(|symbol| symbol.member == member)
                 .map(|symbol| symbol.symbol.clone()),
-            None => None,
             Some(block) => luminus_names::outside::symbol(
                 check.members.names(),
                 check.members.program(),

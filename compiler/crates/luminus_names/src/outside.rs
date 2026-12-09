@@ -163,9 +163,9 @@ pub fn shape<'a>(names: &'a Names, block: &Arc<Block>) -> Option<&'a Names> {
 }
 
 /// The C symbol of a declared function of another block: of an earlier
-/// block of the file, or of the module of its block, where neither is of
-/// the library, whose declared functions are instructions of the
-/// backend.
+/// block of the file, or of the module of its block. Where it plays a
+/// row of the backend's table it is that instruction and is not called
+/// by this symbol (`implementation`).
 #[must_use]
 pub fn symbol<'a>(
     names: &'a Names,
@@ -174,22 +174,20 @@ pub fn symbol<'a>(
     member: Member,
 ) -> Option<&'a [u8]> {
     let address = Arc::as_ptr(block) as usize;
-    match names.external_symbols.get(&(address, member)) {
-        Some(symbol) if !names.header.library => Some(symbol.as_slice()),
-        Some(_) => None,
-        None => program
-            .home(address)
-            .filter(|module| !module.names.header.library)
-            .and_then(|module| module.names.external_symbols.get(&(address, member)))
-            .map(Vec::as_slice),
-    }
+    names
+        .external_symbols
+        .get(&(address, member))
+        .or_else(|| {
+            program
+                .home(address)
+                .and_then(|module| module.names.external_symbols.get(&(address, member)))
+        })
+        .map(Vec::as_slice)
 }
 
 /// How a declared function of a block runs (`language/compilation.md`,
 /// Declared functions): the row of the backend's table of the role it
-/// plays, or else its C symbol. None for a declared function of the
-/// library that plays no row, which a build that calls it refuses as a
-/// fault of the compiler (LUS9003). O(1) expected.
+/// plays, or else its C symbol. O(1) expected.
 #[must_use]
 pub fn implementation(
     names: &Names,

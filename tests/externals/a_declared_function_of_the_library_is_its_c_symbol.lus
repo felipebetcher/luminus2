@@ -1,0 +1,14 @@
+// compilation.md, Declared functions: a declared function that runs is an
+// instruction where the backend's table has it, and a C symbol otherwise.
+// `getenv` of `std.system` plays no row, so `environment_variable` calls C's
+// `getenv`, which finds no variable of a name nobody sets.
+(Effects, puts) = std.effects;
+system = std.system;
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
+    (found) = system.environment_variable(name = "LUMINUS_NO_SUCH_VARIABLE");
+    match found {
+        .Some(value = _) { puts(text = "found"); }
+        .None { puts(text = "none"); } //~ PRINTS none
+    }
+};

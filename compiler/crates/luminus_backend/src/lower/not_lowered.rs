@@ -21,9 +21,6 @@ pub enum Form {
     ArgumentsUnpaired,
     /// A call of a C function whose prototype the copies do not keep.
     NoPrototype,
-    /// A call of a declared function of the library the backend's table
-    /// has no row for.
-    NoRow,
     /// A tuple or a value of a constructor where nothing says its shape.
     Record,
     /// A variant of no tag crossing from C, whose niche its C type does
@@ -88,11 +85,6 @@ impl Form {
                 "a call of a C function whose prototype the copies do not keep",
                 "compilation.md#declared-functions",
                 "B.4.2",
-            ),
-            Self::NoRow => (
-                "a declared function of the library with no row of the backend's table",
-                "compilation.md#declared-functions",
-                "B.9, B.10 or B.14, whichever adds its row",
             ),
             Self::Record => (
                 "a tuple or a value of a constructor of no shape the copies keep",

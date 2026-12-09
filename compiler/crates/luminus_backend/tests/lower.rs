@@ -133,6 +133,20 @@ fn refused(statement: impl FnOnce(&mut Written) -> Id<Node>) -> Form {
     }
 }
 
+/// Every declared function has a row of the backend's table or a C
+/// symbol (`compilation.md`, Declared functions): one with neither is a
+/// fault of the run that handed it.
+#[test]
+fn a_declared_function_with_neither_a_row_nor_a_symbol_is_a_fault() {
+    let mut written = Written::new();
+    let declared = written.declared(None, None);
+    let call = written.call(declared, &[]);
+    assert!(matches!(
+        lowered(written, &[(Some(Slot(0)), call)], 1),
+        Err(NotLowered::Fault(_))
+    ));
+}
+
 #[test]
 fn each_form_not_lowered_yet_is_refused_by_its_form() {
     assert_eq!(
@@ -168,13 +182,6 @@ fn each_form_not_lowered_yet_is_refused_by_its_form() {
             written.copies.node(Node::Items(list))
         }),
         Form::Record
-    );
-    assert_eq!(
-        refused(|written| {
-            let declared = written.declared(None, None);
-            written.call(declared, &[])
-        }),
-        Form::NoRow
     );
     assert_eq!(
         refused(|written| {
