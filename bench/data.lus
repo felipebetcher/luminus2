@@ -1,0 +1,183 @@
+// data.lus
+// The inputs of the programs: blocks of the heap filled from the first cell
+// to the last, and the numbers of one generator to fill them with. bench.h
+// has the same generator for C.
+//
+// A block comes from `allocate_array` empty. A loop that fills it carries the
+// items written so far, `xs`, and an equation: the content of the block is
+// `contents(xs)` and then the cells still empty (memory.md, Writes). Each
+// turn writes the first empty cell, and `snoc_at` says that the content is
+// then `contents(with_last(xs, item))` and one empty cell less. At the end
+// no cell is empty, and `filled_of` gives what a read asks of the block:
+// `Filled` of its content. After that, a write over a full cell keeps the
+// block full, and a loop that writes carries `Filled` alone.
+
+(Pointer, Access) = std.memory;
+
+// The numbers of the generator: a linear congruential generator of 64 bits,
+// Knuth's MMIX constants. It wraps by design.
+public next = function (x: u64) -> u64 {
+    wrapping_sum(a = wrapping_product(a = x, b = 6364136223846793005).product, b = 1442695040888963407).sum
+};
+
+// ---- Lemmas ------------------------------------------------------------------
+
+// A list followed by no empty cell is the list.
+public no_spare = function (T: Type = _, cells: List(Content(T)), k: Natural = _, none: k == 0)
+    -> append(cells, replicate(k, .Uninitialized)) == cells {
+    match none { .Reflexivity { append_with_empty_right_is_itself() } }
+};
+
+// A write to the first empty cell, at an index that is the length of what is
+// full, adds the item at the end: `writing_next_spare_cell_appends_item` of
+// the prelude with the index as a name of its own, as the loop writes at
+// `natural(i)`, not at `length(xs)`.
+public snoc_at = function (
+    T: Type = _,
+    items: List(T),
+    item: T,
+    i: Natural,
+    at: i == length(items),
+    spare: Natural = _,
+    rest: Natural = _,
+    room: spare == .Successor(rest),
+) -> update(append(contents(items), replicate(spare, .Uninitialized)), i, .Initialized(item)) == append(contents(with_last(items, item)), replicate(rest, .Uninitialized)) {
+    match at { .Reflexivity { writing_next_spare_cell_appends_item(items, item, room) } }
+};
+
+// An array that holds the values of a list is full.
+public filled_of = function (
+    T: free Type = _,
+    n: Natural = _,
+    xs: List(T),
+    long: length(xs) == n,
+    cells: ghost Array(T, n) = _,
+    whole: Equal(T = List(Content(T)), cells, contents(xs)),
+    solid: Solid(T),
+) -> Filled(cells) {
+    same = equal_contents_give_equal_arrays(a = cells, whole);
+    full: Filled(T = Array(T, n), contents(xs)) = _;
+    cast(Family = function (x) { Filled(x) }, value = full, equal = symmetry(same))
+};
+
+// A remainder is below its divisor.
+public rem_below = function (a: Natural, b: Natural, some: 0 < b) -> natural_total_remainder(a, b) < b {
+    match b {
+        .Zero { match some { } }
+        .Successor(d) { _ }
+    }
+};
+
+// ---- Filling -----------------------------------------------------------------
+
+// `count` numbers of the generator from `seed`, whole.
+public random_u64 = function (
+    count: u64,
+    values: Pointer(Array(u64, count)),
+    access: Access(values, [.Uninitialized; count]) = _,
+    seed: u64,
+) -> (cells: ghost Array(u64, count), filled: Filled(cells), access: Access(values, cells)) {
+    i: u64 = 0;
+    x = seed;
+    loop filling (
+        xs: ghost List(u64) = .Nil,
+        xs_ok: i == length(xs),
+        i_ok: natural(i) <= natural(count),
+        cells: ghost Array(u64, count),
+        cells_ok: Equal(T = List(Content(u64)), cells, append(contents(xs), replicate(truncated_difference(count, i), .Uninitialized))),
+        access: Access(values, cells),
+    ) {
+        .Yes = i < count else {
+            .No {
+                spare = no_spare(contents(xs), k = truncated_difference(count, i), _);
+                filled: Filled(cells) = filled_of(xs, _, transitivity(cells_ok, spare), _);
+                (cells)
+            }
+        };
+        y = next(x);
+        value = y;
+        mutable values[i] = value;
+        after = i + 1;
+        grown = length_of_append_is_sum_of_lengths(xs, .Prepend(value, .Nil));
+        added = snoc_at(xs, value, i, _, spare = truncated_difference(count, i), rest = truncated_difference(count, after), _);
+        mutable i = after;
+        mutable x = y;
+        filling(xs = with_last(xs, value))
+    }
+};
+
+// `count` bytes: the high byte of each number of the generator from `seed`,
+// whose bits are the most random of the number.
+public random_u8 = function (
+    count: u64,
+    values: Pointer(Array(u8, count)),
+    access: Access(values, [.Uninitialized; count]) = _,
+    seed: u64,
+) -> (cells: ghost Array(u8, count), filled: Filled(cells), access: Access(values, cells)) {
+    i: u64 = 0;
+    x = seed;
+    loop filling (
+        xs: ghost List(u8) = .Nil,
+        xs_ok: i == length(xs),
+        i_ok: natural(i) <= natural(count),
+        cells: ghost Array(u8, count),
+        cells_ok: Equal(T = List(Content(u8)), cells, append(contents(xs), replicate(truncated_difference(count, i), .Uninitialized))),
+        access: Access(values, cells),
+    ) {
+        .Yes = i < count else {
+            .No {
+                spare = no_spare(contents(xs), k = truncated_difference(count, i), _);
+                filled: Filled(cells) = filled_of(xs, _, transitivity(cells_ok, spare), _);
+                (cells)
+            }
+        };
+        y = next(x);
+        (result = high) = shift_right(a = y, b = 56);
+        (to = value) = convert(sign = .Unsigned, width = .Bits8, x = high);
+        mutable values[i] = value;
+        after = i + 1;
+        grown = length_of_append_is_sum_of_lengths(xs, .Prepend(value, .Nil));
+        added = snoc_at(xs, value, i, _, spare = truncated_difference(count, i), rest = truncated_difference(count, after), _);
+        mutable i = after;
+        mutable x = y;
+        filling(xs = with_last(xs, value))
+    }
+};
+
+// `count` words of 32 bits: the high half of each number of the generator
+// from `seed`.
+public random_u32 = function (
+    count: u64,
+    values: Pointer(Array(u32, count)),
+    access: Access(values, [.Uninitialized; count]) = _,
+    seed: u64,
+) -> (cells: ghost Array(u32, count), filled: Filled(cells), access: Access(values, cells)) {
+    i: u64 = 0;
+    x = seed;
+    loop filling (
+        xs: ghost List(u32) = .Nil,
+        xs_ok: i == length(xs),
+        i_ok: natural(i) <= natural(count),
+        cells: ghost Array(u32, count),
+        cells_ok: Equal(T = List(Content(u32)), cells, append(contents(xs), replicate(truncated_difference(count, i), .Uninitialized))),
+        access: Access(values, cells),
+    ) {
+        .Yes = i < count else {
+            .No {
+                spare = no_spare(contents(xs), k = truncated_difference(count, i), _);
+                filled: Filled(cells) = filled_of(xs, _, transitivity(cells_ok, spare), _);
+                (cells)
+            }
+        };
+        y = next(x);
+        (result = high) = shift_right(a = y, b = 32);
+        (to = value) = convert(sign = .Unsigned, width = .Bits32, x = high);
+        mutable values[i] = value;
+        after = i + 1;
+        grown = length_of_append_is_sum_of_lengths(xs, .Prepend(value, .Nil));
+        added = snoc_at(xs, value, i, _, spare = truncated_difference(count, i), rest = truncated_difference(count, after), _);
+        mutable i = after;
+        mutable x = y;
+        filling(xs = with_last(xs, value))
+    }
+};

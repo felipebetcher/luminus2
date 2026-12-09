@@ -48,11 +48,14 @@ pub(super) struct Point {
 
 /// What a jump goes to.
 pub(super) enum Target {
-    /// A loop: its parameters, its body, and its head once entered.
+    /// A loop: its parameters, its body, its head once entered, and the
+    /// one end of its turns once a turn is written, the block every turn
+    /// jumps to and that jumps to the head.
     Join {
         parameters: List,
         body: Id<Node>,
         head: Option<Id<Block>>,
+        turn: Option<Id<Block>>,
     },
     /// A label: its parameters and its join point.
     Label { point: usize },

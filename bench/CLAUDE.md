@@ -6,8 +6,11 @@ no runner reads this folder, so a change of the language is checked here
 by building each program again.
 
 - Build one from `compiler/`:
-  `./target/debug/luminus build --root std=../library --root examples=../examples ../bench/NAME.lus -o target/probe/NAME`,
-  and its C with `clang -O2 -ffp-contract=off ../bench/NAME.c -o target/probe/NAME_c`.
+  `./target/debug/luminus build --root std=../library --root examples=../examples --root bench=../bench ../bench/NAME.lus -o target/probe/NAME`,
+  and its C with `clang -O2 -ffp-contract=off -I../bench ../bench/NAME.c -o target/probe/NAME_c`.
+  `data.lus` and `report.lus` are what the programs share, as `bench.h`
+  is for C: the generator of the inputs, and the result printed as
+  sixteen hex digits. The two builds of a program print the same lines.
   A program that declares `keep` links `../bench/kept.c` in both, after
   the file, so that the address it is given escapes where LLVM cannot
   see.

@@ -1,0 +1,37 @@
+// report.lus
+// What a program of the suite prints: its result, a u64, as sixteen hex
+// digits, one to a line. The library prints only texts, so each digit is
+// one of sixteen literals. `print_hex` of report.h prints the same lines
+// from C.
+
+(Event, Effects, puts) = std.effects;
+
+digit = function (done: List(Event) = _, effects: Effects(done) = _, n: u64) -> (effects: Effects(append(_, done)) = _) {
+    .No = n == 0 else { .Yes { puts(text = "0"); } };
+    .No = n == 1 else { .Yes { puts(text = "1"); } };
+    .No = n == 2 else { .Yes { puts(text = "2"); } };
+    .No = n == 3 else { .Yes { puts(text = "3"); } };
+    .No = n == 4 else { .Yes { puts(text = "4"); } };
+    .No = n == 5 else { .Yes { puts(text = "5"); } };
+    .No = n == 6 else { .Yes { puts(text = "6"); } };
+    .No = n == 7 else { .Yes { puts(text = "7"); } };
+    .No = n == 8 else { .Yes { puts(text = "8"); } };
+    .No = n == 9 else { .Yes { puts(text = "9"); } };
+    .No = n == 10 else { .Yes { puts(text = "a"); } };
+    .No = n == 11 else { .Yes { puts(text = "b"); } };
+    .No = n == 12 else { .Yes { puts(text = "c"); } };
+    .No = n == 13 else { .Yes { puts(text = "d"); } };
+    .No = n == 14 else { .Yes { puts(text = "e"); } };
+    puts(text = "f");
+};
+
+// The digits from the highest.
+public print_hex = function (done: List(Event) = _, effects: Effects(done) = _, value: u64) -> (effects: Effects(append(_, done)) = _) {
+    k: u64 = 0;
+    loop digits (ran: List(Event) = .Nil, effects: Effects(append(ran, done))) {
+        .Yes = k < 16 else { .No { } };
+        digit(n = shift_right(a = value, b = 60 - 4 * k).result % 16);
+        mutable k = k + 1;
+        digits()
+    }
+};

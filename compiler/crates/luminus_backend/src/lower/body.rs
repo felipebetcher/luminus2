@@ -20,7 +20,9 @@
 //! Control): its first jump is the entry, which reserves the head of the
 //! loop with a parameter for each leaf of its written variables, and its
 //! body runs from there with the exit of the entry. Every later jump to
-//! it is a turn, the jump back to the head. **A label** is the rest of
+//! it is a turn: every turn jumps to one block, the one end of the turns,
+//! which jumps back to the head, so the loop has one latch, as LLVM's
+//! passes over loops ask (`code_form.md`, 3, item 2). **A label** is the rest of
 //! the sequence after it, entered by the jumps that end its entry; a
 //! path of the entry that ends in no such jump gives the sequence's
 //! value, as one that leaves the loop does.
@@ -769,6 +771,7 @@ impl<'a, 'program> Walk<'a, 'program> {
                         parameters,
                         body,
                         head: None,
+                        turn: None,
                     },
                 );
             }
@@ -1350,17 +1353,47 @@ impl<'a, 'program> Walk<'a, 'program> {
         let given = leaves(self.take(count)?);
         match self.targets.get_mut(&target) {
             Some(Target::Join {
-                head: Some(head), ..
+                head: Some(_),
+                turn: Some(turn),
+                ..
             }) => {
-                let head = *head;
+                let turn = *turn;
                 let writer = self.writer()?;
-                writer.jump(head, &given);
+                writer.jump(turn, &given);
+                Ok(())
+            }
+            Some(Target::Join {
+                head: Some(head),
+                turn,
+                ..
+            }) => {
+                // The first turn: the one end of every turn, under the
+                // head, which goes to the head (`code_form.md`, 3, item 2).
+                let head = *head;
+                let paused = self
+                    .current
+                    .take()
+                    .ok_or(NotLowered::Fault("a turn where no path goes"))?;
+                let writer = self.builder.resume(paused);
+                let types: Vec<MachineType> = given
+                    .iter()
+                    .map(|&leaf| writer.machine_type(leaf))
+                    .collect();
+                let paused = writer.pause();
+                let reserved = self.builder.reserve_under(head, &types);
+                let block = reserved.block();
+                *turn = Some(block);
+                self.builder.resume(paused).jump(block, &given);
+                let writer = self.builder.open(reserved);
+                let values: Vec<Id<Value>> = writer.parameters().iter().collect();
+                writer.jump(head, &values);
                 Ok(())
             }
             Some(Target::Join {
                 parameters,
                 body,
                 head,
+                ..
             }) => {
                 let (parameters, body) = (*parameters, *body);
                 let paused = self

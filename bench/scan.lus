@@ -1,0 +1,65 @@
+// scan.lus
+// A byte scan: 1,000 passes over a block of 1 MiB of random bytes, each of
+// which counts the bytes equal to one value, as a loop of memchr would, as
+// scan.c.
+//
+// What the types say and C does not: each read is inside the block, and the
+// count is at most the number of bytes read, so neither it nor the sum of the
+// counts wraps, and neither is checked.
+
+memory = std.memory;
+(Pointer, Access) = std.memory;
+(Effects, Exited, exit, open_heap, close_heap) = std.effects;
+data = bench.data;
+report = bench.report;
+
+count_of = function (
+    count: u64,
+    values: Pointer(Array(u8, count)),
+    cells: ghost Array(u8, count),
+    filled: Filled(cells),
+    read: Access(values, cells) = _,
+    byte: u8,
+) -> (found: u64, found_ok: natural(found) <= natural(count) = _, read) {
+    i: u64 = 0;
+    found: u64 = 0;
+    loop bytes (found_ok: natural(found) <= natural(i), i_ok: natural(i) <= natural(count)) {
+        .Yes = i < count else { .No { (found) } };
+        match values[i] == byte {
+            .Yes {
+                mutable found = found + 1;
+                mutable i = i + 1;
+                bytes()
+            }
+            .No {
+                mutable i = i + 1;
+                bytes()
+            }
+        }
+    }
+};
+
+main = function (effects: Effects(.Nil)) -> Exited {
+    open_heap();
+    inputs: Array(u64, 2) = [1048576, 1000];
+    count = inputs[0];
+    passes = inputs[1];
+    .Some(value = (at = values)) = memory.allocate_array(T = u8, count).made else {
+        .None { exit(status = 1) }
+    };
+    (cells = cells, filled = filled) = data.random_u8(count, values, seed = 1);
+    r: u64 = 0;
+    total: u64 = 0;
+    loop passing (total_ok: total <= r * count) {
+        .Yes = r < passes else { .No { } };
+        (to = byte) = convert(sign = .Unsigned, width = .Bits8, x = r % 256);
+        (found) = count_of(count, values, cells, filled, byte);
+        mutable total = total + found;
+        mutable r = r + 1;
+        passing()
+    };
+    memory.deallocate_array(at = values);
+    close_heap();
+    report.print_hex(value = total);
+    exit(status = 0)
+};
