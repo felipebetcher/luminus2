@@ -132,6 +132,18 @@ impl<'s> Check<'s> {
         self.work.limits()
     }
 
+    /// Spends a step of the budget of the definition in work for a step
+    /// of waiting work its driver takes up: taking up is work of the
+    /// check as evaluating is (`language/errors.md`, Limits), so work
+    /// that wakes itself without end ends in the budget. O(1).
+    ///
+    /// # Errors
+    ///
+    /// The budget of steps, where it is spent.
+    pub fn step_taken_up(&mut self) -> Result<(), Wrong> {
+        Ok(self.machine.step()?)
+    }
+
     /// From here on, the check spends within `limits`, each budget whole
     /// again: whoever drives it calls this as each definition begins.
     pub fn within(&mut self, limits: Limits) {

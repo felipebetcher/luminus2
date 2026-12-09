@@ -65,9 +65,9 @@
 //! it; a tuning that does not say what it says as written fails it as
 //! any program.
 //!
-//! A piece of work that runs past the bound of its kind of run (`hung`)
-//! fails the run at once, with the name of each piece still running
-//! (`Shared::watch`).
+//! No piece of work is bounded by a time: each check runs within the
+//! budgets of its limits, which count its work, and a step of waiting
+//! work taken up spends one (`luminus_rules`, `Check::step_taken_up`).
 //!
 //! Only the programs that fail are written, each with what was expected
 //! and with the whole text of a diagnostic nobody marked. The run holds
@@ -193,10 +193,6 @@ struct Queue {
     /// The pieces taken and not ended: none, with none ready, is the end
     /// of the run, since only a piece that ends makes another ready.
     running: usize,
-    /// The pieces taken and not ended, each by the order it was made
-    /// ready in, with its name and when it was taken: what the watch of
-    /// the run reads (`Shared::watch`).
-    taken: Map<usize, (String, Instant)>,
     /// The programs whose check as written has not ended.
     unwritten: usize,
     /// What the check of each program as written gave, once it ended.
@@ -299,7 +295,6 @@ fn main() -> ExitCode {
         ready: BinaryHeap::new(),
         made_ready: 0,
         running: 0,
-        taken: Map::default(),
         unwritten: programs.len(),
         firsts: programs.iter().map(|_| None).collect(),
         meetings: None,
@@ -320,10 +315,7 @@ fn main() -> ExitCode {
         written: OnceLock::new(),
     };
     let threads = if run.twice { 1 } else { available_threads() };
-    std::thread::scope(|scope| {
-        scope.spawn(|| shared.watch());
-        in_parallel(&vec![(); threads], threads, |()| shared.serve());
-    });
+    in_parallel(&vec![(); threads], threads, |()| shared.serve());
     let Shared { queue, written, .. } = shared;
     let queue = queue.into_inner().expect("no piece panics under the lock");
     let written = written.get().copied().unwrap_or_default();
@@ -455,10 +447,7 @@ impl Shared<'_> {
                     if let Some(ready) = queue.ready.pop() {
                         queue.running += 1;
                         let named = self.named(&ready.work);
-                        queue
-                            .taken
-                            .insert(ready.order, (named.clone(), Instant::now()));
-                        break Some((ready.order, ready.work, named));
+                        break Some((ready.work, named));
                     }
                     if queue.running == 0 {
                         break None;
@@ -469,7 +458,7 @@ impl Shared<'_> {
                         .expect("no piece panics under the lock");
                 }
             };
-            let Some((order, work, named)) = taken else {
+            let Some((work, named)) = taken else {
                 self.woken.notify_all();
                 return;
             };
@@ -480,52 +469,12 @@ impl Shared<'_> {
             });
             let mut queue = self.queue.lock().expect("no piece panics under the lock");
             queue.running -= 1;
-            queue.taken.remove(&order);
             queue.done.extend(done);
             if let Work::Written(index) = work {
                 self.written_ended(&mut queue, index);
             }
             drop(queue);
             self.woken.notify_all();
-        }
-    }
-
-    /// Watches the pieces taken, until the run ends: one taken longer
-    /// than `hung` allows is held by a loop that the budgets of the check
-    /// do not end in time, which would hold the run without end. The run
-    /// then writes each piece that has not ended with how long it ran,
-    /// and fails at once, since a thread cannot be stopped from outside.
-    /// It wakes when a piece ends and when the oldest piece would pass the
-    /// bound, so it costs a look at the pieces taken for each piece that ends.
-    fn watch(&self) {
-        let bound = hung(self.run.tunings);
-        let mut queue = self.queue.lock().expect("no piece panics under the lock");
-        loop {
-            if queue.ready.is_empty() && queue.running == 0 {
-                return;
-            }
-            let oldest = queue.taken.values().map(|(_, since)| *since).min();
-            let left = oldest.map_or(bound, |since| bound.saturating_sub(since.elapsed()));
-            if left.is_zero() {
-                let mut said = String::from("FAILED the run\n");
-                for (named, since) in queue.taken.values() {
-                    let ran = since.elapsed().as_secs();
-                    let _ = writeln!(said, "  {named}: running for {ran} s");
-                }
-                let _ = writeln!(
-                    said,
-                    "  a piece past {} s has not ended within the budgets of the check: \
-                     the loop that holds it is the finding (`tests/CLAUDE.md`, Running)",
-                    bound.as_secs()
-                );
-                eprint!("{said}");
-                std::process::exit(1);
-            }
-            queue = self
-                .woken
-                .wait_timeout(queue, left)
-                .expect("no piece panics under the lock")
-                .0;
         }
     }
 
@@ -637,21 +586,6 @@ impl Shared<'_> {
             queue.push(Work::Job(job), cost);
         }
         queue.meetings = Some((total, made));
-    }
-}
-
-/// How long a piece of work may run, in a run of these tunings, before
-/// the run takes it as one that does not end: about three times the
-/// costliest piece of the whole run under the load of another session,
-/// near 75 s (the quick run's is near 30 s), so that a hung piece fails
-/// them in a few minutes; ten times the costliest piece of the closing
-/// run, about 80 s. A loop of the check that spends a step of its budgets ends
-/// there, with LUS9002 on its program; this bound is the last guard, for
-/// a loop that spends none, or whose steps grow dearer as it goes.
-fn hung(tunings: Tunings) -> Duration {
-    match tunings {
-        Tunings::None | Tunings::Commit => Duration::from_secs(200),
-        Tunings::All => Duration::from_secs(800),
     }
 }
 

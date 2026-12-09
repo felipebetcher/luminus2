@@ -1030,8 +1030,10 @@ pub enum TakenUp {
 /// A step taken up answers a wait it meets at its own place, so none
 /// leaves a drain: `take_up` ends in an error with no wait
 /// (`waited.rs`, `Ended`). Out of it, the wait would be named at
-/// whatever part drained, not where the step stands. Answers whether a
-/// step was taken up. O(the steps taken up) beside what each costs.
+/// whatever part drained, not where the step stands. Each step taken up
+/// spends a step of the budget (`Check::step_taken_up`), so steps that
+/// wake each other without end end in it. Answers whether a step was
+/// taken up. O(the steps taken up) beside what each costs.
 ///
 /// # Errors
 ///
@@ -1041,7 +1043,10 @@ pub fn drain_since<'s, H: crate::holder::HoldsChecker<'s>, E>(
     mark: usize,
     by: TakenUpBy,
     mut take_up: impl FnMut(&mut H, u32) -> Result<TakenUp, E>,
-) -> Result<bool, E> {
+) -> Result<bool, E>
+where
+    E: From<luminus_rules::Wrong>,
+{
     let woken = holder.checker().rules.limits().tuning.woken;
     if crate::checker::unknowns(holder.checker()).holds_woken(woken) {
         return Ok(false);
@@ -1049,6 +1054,7 @@ pub fn drain_since<'s, H: crate::holder::HoldsChecker<'s>, E>(
     let mut taken = false;
     let mut mark = mark;
     while let Some((kept, in_turn)) = next_ready(holder.checker(), mark, by) {
+        holder.checker().rules.step_taken_up()?;
         match taking_up(holder, kept, in_turn, |holder| take_up(holder, kept))? {
             TakenUp::Step => taken = true,
             TakenUp::Walk => {
