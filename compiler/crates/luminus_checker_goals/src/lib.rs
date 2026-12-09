@@ -17,5 +17,6 @@ pub mod decisions;
 pub mod goal;
 pub mod in_work;
 pub mod lemmas;
+mod proofs_kept;
 pub mod said;
 pub mod view;

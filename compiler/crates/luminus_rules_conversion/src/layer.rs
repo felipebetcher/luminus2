@@ -219,6 +219,26 @@ impl<'s> Converting<'_, 's> {
         self.machine.values().rule_in_force(rule)
     }
 
+    /// The number of the shape of a goal, read whole, each suspension in
+    /// it forced first (`State::forced_to_shape`), among the shapes of
+    /// goals conversion keeps (`memos.rs`), which read a member under two
+    /// readings as one: two goals of one number are one proposition up to
+    /// conversion and the readings of their members, so whoever keeps a
+    /// proof of one finds it by one lookup, and judges it again where it
+    /// gives it. An attempt given up takes back the numbers given in it.
+    /// O(the nodes of the goal, and forcing what in it is not forced yet).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check, and `Malformed` where a run of the
+    /// arguments of a value is not filled.
+    pub fn goal_shape_number(&mut self, goal: Value) -> Result<u32, Wrong> {
+        self.machine.forced_to_shape(self.writer, goal)?;
+        Ok(self
+            .machine
+            .shape_number(self.writer, self.kept.memos_mut().goal_shapes(), goal)?)
+    }
+
     /// The number of the shape of a member at the values given it among
     /// the shapes conversion keeps (`memos.rs`). O(the values), each
     /// shaped once, from the shapes of its parts.

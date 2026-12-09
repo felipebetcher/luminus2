@@ -1,0 +1,26 @@
+// A hole is decided over the scope it stands in (proofs.md, Decided
+// holes): a branch's refinement is in that scope only inside the
+// branch. The same goal asked after the `match` is decided again, in the
+// scope where it is asked, and fails there.
+//~ RULE proofs.md#decided-holes
+Letter = type { A, B };
+external needs: function (l: Letter, at: Equal(l, .A)) -> Unit;
+
+after_the_branch = function (l: Letter) -> Unit {
+    a = match l {
+        .A { needs(l, _) }
+        .B { .() }
+    };
+    needs(l, _) //~ ERROR LUS3002
+};
+
+// Inside the branch, a second hole of the goal holds as the first.
+inside_the_branch = function (l: Letter) -> Unit {
+    match l {
+        .A {
+            a = needs(l, _);
+            needs(l, _)
+        }
+        .B { .() }
+    }
+};

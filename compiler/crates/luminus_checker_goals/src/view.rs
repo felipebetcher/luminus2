@@ -45,6 +45,9 @@ pub struct SearchKept {
     /// The answers of the conditions of rules kept at the levels of the
     /// search on its path (`conditions_kept.rs`).
     pub(crate) conditions: crate::conditions_kept::ConditionsKept<crate::answer::ConditionAnswer>,
+    /// The proofs written at holes, by the shape of their goal
+    /// (`proofs_kept.rs`).
+    proofs: crate::proofs_kept::ProofsKept,
     /// What this part appends over the block.
     logs: Logs,
     /// The way from a decider back up to the driver (`goal.rs`,
@@ -134,6 +137,7 @@ pub struct Mark {
     question_budget: Option<QuestionBudget>,
     in_work: usize,
     conditions: usize,
+    proofs: usize,
     logs: LogsMark,
 }
 
@@ -152,6 +156,7 @@ impl SearchKept {
             question_budget: None,
             in_work: Vec::new(),
             conditions: crate::conditions_kept::ConditionsKept::default(),
+            proofs: crate::proofs_kept::ProofsKept::default(),
             logs: Logs::default(),
             driver_above,
         }
@@ -163,7 +168,34 @@ impl SearchKept {
         self.driver_above
     }
 
-    /// A hole a part left to the stages says the part's own error where
+    /// Keeps the proof written at a hole of a goal of the shape `shape`,
+    /// in the scope `scope`, which read no refinement deeper than `under`
+    /// (`proofs_kept.rs`). O(1).
+    pub fn keep_proof(
+        &mut self,
+        shape: u32,
+        proof: Value,
+        under: Option<luminus_rules::Refinement>,
+        scope: luminus_checker_asking::unify::ScopeEntered,
+    ) {
+        self.proofs.keep(shape, proof, under, scope);
+    }
+
+    /// The latest proof kept of a goal of the shape `shape`, with the
+    /// refinement it read under and the scope of its hole, which the
+    /// asker reads it only where the one is in force and the other begins
+    /// its scope (`proofs_kept.rs`). O(1).
+    pub fn proof_of_shape(
+        &self,
+        shape: u32,
+    ) -> Option<(
+        Value,
+        Option<luminus_rules::Refinement>,
+        luminus_checker_asking::unify::ScopeEntered,
+    )> {
+        self.proofs.of_shape(shape)
+    }
+
     /// The budget of the question in work, none where no goal is asked
     /// (`BudgetOfTheQuestion`).
     // tidy(decides question_budget): the one reader of the budget, for the driver's refusals
@@ -250,6 +282,7 @@ impl Part for SearchKept {
             question_budget,
             in_work,
             conditions,
+            proofs,
             logs,
             // Set where the part is made, and never changed.
             driver_above: _,
@@ -259,6 +292,7 @@ impl Part for SearchKept {
             question_budget: *question_budget,
             in_work: in_work.len(),
             conditions: conditions.len(),
+            proofs: proofs.len(),
             logs: logs.mark(),
         }
     }
@@ -274,6 +308,7 @@ impl Part for SearchKept {
         self.question_budget = mark.question_budget;
         self.in_work.truncate(mark.in_work);
         self.conditions.truncate(mark.conditions);
+        self.proofs.truncate(mark.proofs);
         self.logs.back(mark.logs);
     }
 }

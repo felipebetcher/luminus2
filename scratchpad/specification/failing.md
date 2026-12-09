@@ -655,24 +655,23 @@ That answer is a waiting one, kept by the shape with what it read
 (`memos.rs`, `Uncomputed`), and not kept where the computation met a
 call inside its own computation.
 
-The second is counted and not built. `moved_back` costs 6.2G, 5.1G of
-it the call of `moving_back_to_own_number_restores_address` with its
-five holes; the fits of decided equality are not it (1,306 fits and 27
-readers past the base). Four of the five goals were decided before, at
-the holes of the two `with_address` calls, and are decided again from
-nothing at the law, with more hypotheses in scope: `natural(tagged_number)`
-not 0, 5.5 ms then 53 ms; it fits, 5.8 ms then 30 ms; `natural(plain_number)`
-not 0, 58 ms then 261 ms; it fits, 58 ms then 216 ms. Only `same`, 263
-ms, is new. The design: a goal a hole proved is a fact of the scope from
-the end of its statement on, as a hypothesis is, while the locals its
-proof reads stand and no refinement it was proved under has ended; the
-driver asks the facts proved in scope before it opens a decider, by the
-goal converting with the one proved, and the hole is given the proof
-already written, which the rules judge again where it now stands as
-they judge any decided term (`decided.rs`), by its goal and the
-hypotheses it read: a lookup in place of a search, and the evidence is
-the same certificate. Each in the scope of the block (`SearchKept`),
-taken back with the scope. Not built.
+The second is removed. Four of the five goals of the call of
+`moving_back_to_own_number_restores_address` were decided before, at
+the holes of the two `with_address` calls, and were decided again from
+nothing at the law. A goal a hole proved is now kept by the number of
+its shape, and a later hole of that shape is given the proof already
+written, which the rules judge again where it stands
+(`luminus_checker_goals`, `proofs_kept.rs`). The shapes of goals read
+a member under two readings as one, as the atoms of the arithmetic
+are, since two calls of one statement read a member through two
+instances; and a goal's suspensions are forced before it is shaped.
+A proof is read only where the refinement it read is in force and the
+scope of its hole still begins the later one: a hypothesis bound to a
+value is read through it, so the term written does not name it
+(`computation/conditions_of_the_statement.lus`, `lost`). The scope is
+more than the locals the search read, which no decider reports.
+`moved_back` costs 5.31G past the base (7.02G before), and the quick
+run 771.3G (786.7G before).
 
 ### E3. A part asked of several pieces, compared by `q <= p`
 

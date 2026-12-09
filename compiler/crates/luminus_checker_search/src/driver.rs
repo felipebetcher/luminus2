@@ -58,6 +58,7 @@ use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_goals::view::Failing;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::waited::{AnswerOrWait, Unwritten, Waited};
+use luminus_rules::ConversionReads;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
 use luminus_rules::HoldsWriting;
@@ -354,7 +355,12 @@ pub fn contradicted(
 }
 
 /// Asks the goal, writes its proof, and keeps a wait or reports a failure
-/// as `when` says.
+/// as `when` says. A goal of the scope, its hypotheses not given, is
+/// first looked up among the goals proved before by the number of its
+/// shape, and a proof kept there, where its refinement is in force and
+/// its scope begins this one, is given to the hole, judged where it
+/// stands; one proved here is kept so (`luminus_checker_goals`,
+/// `proofs_kept.rs`). Under `Shortcuts::kept` off, each is decided.
 fn run(
     check: &mut Searching<'_, '_>,
     own: &Own,
@@ -363,8 +369,60 @@ fn run(
     when: When,
     given: Option<Given>,
 ) -> Stopping<Outcome> {
-    searching(check, |check| {
+    let kept = given.is_none() && check.checker.rules.limits().tuning.shortcuts.kept;
+    let shape = match kept {
+        true => Some(check.checker.rules.converting().goal_shape_number(whole)?),
+        false => None,
+    };
+    if let Some(shape) = shape
+        && let Some((proof, under, scope)) = check.searching.proof_of_shape(shape)
+        && check.checker.rules.converting().in_force(under)
+        && luminus_checker_asking::unify::scope_begins_with(&mut check.asking(), own, scope)?
+        && given_kept(check.checker, own, proof)?
+    {
+        return Ok(Outcome::Solved);
+    }
+    let start = check.checker.rules.converting().reading_starts();
+    let outcome = searching(check, |check| {
         asked_and_written(check, own, whole, at, when, given)
+    })?;
+    if let (Some(shape), Outcome::Solved) = (shape, &outcome) {
+        let under = match check.checker.rules.converting().read_under(start) {
+            luminus_rules::ReadUnder::Nothing => Some(None),
+            luminus_rules::ReadUnder::Refinement(refinement) => Some(Some(refinement)),
+            luminus_rules::ReadUnder::Ended => None,
+        };
+        if let Some(under) = under {
+            let proof = check
+                .checker
+                .rules
+                .writing()
+                .unknown_read_here(own.unknown())?;
+            let proof = check.checker.rules.converting().force(proof)?;
+            let scope = luminus_checker_asking::unify::scope_entered(&mut check.asking(), own)?;
+            check.searching.keep_proof(shape, proof, under, scope);
+        }
+    }
+    Ok(outcome)
+}
+
+/// Gives the hole a proof kept for its goal (`run`): written as any
+/// proof is, and checked against the hole's type where the hole stands.
+/// What the rules refuse of it is no answer, and the goal is decided as
+/// if nothing were kept. Whether it was given.
+// tidy(drops_error): a kept proof the rules refuse at a hole is no answer: the goal is decided again
+fn given_kept(check: &mut Checker<'_>, own: &Own, proof: Value) -> Stopping<bool> {
+    let written =
+        check
+            .rules
+            .writing()
+            .solve_proof(own.unknown(), &[], &[], &ProofPart::Value(proof));
+    Ok(match written {
+        Ok(Ok(())) => true,
+        Err(luminus_rules::Refusal::Wrong(luminus_rules::Wrong::Bound(bound))) => {
+            return Err(luminus_rules::Wrong::Bound(bound).into());
+        }
+        Ok(Err(_)) | Err(_) => false,
     })
 }
 

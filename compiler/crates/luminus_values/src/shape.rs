@@ -250,6 +250,48 @@ impl<'s> State<'s> {
         Ok(shapes.number(Shape::Rigid(key, Some(parts))))
     }
 
+    /// Forces each suspension the shape of a value would look into, so
+    /// that the value is shaped by what each computes to and not as a
+    /// suspension of its own: what a reader that reads the whole value
+    /// computes anyway, as a decider reads a goal. Each value is read
+    /// once. O(the nodes of the value, and forcing each suspension in it).
+    ///
+    /// # Errors
+    ///
+    /// As `shape_number`, and what forcing refuses.
+    // tidy(ends): each value read once, by `read`
+    pub fn forced_to_shape(&mut self, work: &TermBuilder<'s>, value: Value) -> Result<(), Wrong> {
+        let mut read = luminus_structures::Set::new();
+        let mut pending = vec![value];
+        // The parts are read through a table of their own, kept by no one.
+        let mut parts_read = Shapes::exact();
+        while let Some(at) = pending.pop() {
+            if !read.insert(at) {
+                continue;
+            }
+            let at = match at.as_it_stands() {
+                ValueForm::Suspended(suspended) => match self.region[suspended].forced {
+                    Some(forced) => forced,
+                    None => self.force(work, at)?,
+                },
+                ValueForm::Sort(..)
+                | ValueForm::FunctionType(_)
+                | ValueForm::Function(_)
+                | ValueForm::Rigid(_)
+                | ValueForm::TupleType(_)
+                | ValueForm::Tuple(_)
+                | ValueForm::Constructed(_)
+                | ValueForm::Local(_)
+                | ValueForm::Unknown(_)
+                | ValueForm::Neutral(_)
+                | ValueForm::Over(_)
+                | ValueForm::Literal(_) => at,
+            };
+            pending.extend(self.shaped_parts(work, &mut parts_read, at)?);
+        }
+        Ok(())
+    }
+
     /// The values a shape of a value is made of.
     fn shaped_parts(
         &mut self,

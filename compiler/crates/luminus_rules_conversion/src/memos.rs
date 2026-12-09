@@ -63,6 +63,14 @@ pub(crate) struct ConversionMemos {
     // tidy(table): no answer: the shapes of the calls `called` is keyed by, taken back with a
     // checkpoint given up
     shapes: Shapes,
+    /// The shapes of the goals the driver keeps proofs by
+    /// (`luminus_checker_goals`, `proofs_kept.rs`), read as the atoms of
+    /// the arithmetic are: two mentions of one member under two readings
+    /// are one shape, which the proof kept tells apart where it is judged
+    /// again at the hole that reads it.
+    // tidy(table): no answer: the shapes of the goals proofs are kept by, taken back with a
+    // checkpoint given up
+    goal_shapes: Shapes,
     /// Whether a `type` needs a tag, by its block and its member
     /// (`constructors.rs`).
     tags: Answers<(Source, Member), bool, Stable>,
@@ -100,6 +108,7 @@ pub(crate) struct ConversionMemosMark {
     called: AnswersMark,
     uncomputed: AnswersMark,
     shapes: ShapesMark,
+    goal_shapes: ShapesMark,
     tags: AnswersMark,
     skipped: AnswersMark,
     skipped_positions: usize,
@@ -222,6 +231,11 @@ impl ConversionMemos {
         &mut self.shapes
     }
 
+    /// The shapes of the goals the driver keeps proofs by.
+    pub(crate) fn goal_shapes(&mut self) -> &mut Shapes {
+        &mut self.goal_shapes
+    }
+
     /// Keeps a node of what conversion left blocked, and gives its
     /// number. O(1).
     pub(crate) fn block(&mut self, node: BlockedNode) -> usize {
@@ -281,6 +295,7 @@ impl ConversionMemos {
             called: Answers::new(),
             uncomputed: Answers::new(),
             shapes: Shapes::exact(),
+            goal_shapes: Shapes::of_atoms(),
             tags: Answers::new(),
             skipped: Answers::new(),
             skipped_positions: Vec::new(),
@@ -309,6 +324,7 @@ impl Part for ConversionMemos {
             called,
             uncomputed,
             shapes,
+            goal_shapes,
             tags,
             skipped,
             skipped_positions,
@@ -325,6 +341,7 @@ impl Part for ConversionMemos {
             called: called.mark(),
             uncomputed: uncomputed.mark(),
             shapes: shapes.mark(),
+            goal_shapes: goal_shapes.mark(),
             tags: tags.mark(),
             skipped: skipped.mark(),
             skipped_positions: skipped_positions.len(),
@@ -346,6 +363,7 @@ impl Part for ConversionMemos {
             called,
             uncomputed,
             shapes,
+            goal_shapes,
             tags,
             skipped,
             skipped_positions,
@@ -361,6 +379,7 @@ impl Part for ConversionMemos {
         called.back(mark.called);
         uncomputed.back(mark.uncomputed);
         shapes.back(mark.shapes);
+        goal_shapes.back(mark.goal_shapes);
         tags.back(mark.tags);
         skipped.back(mark.skipped);
         // An answer kept before the mark names positions before it.
@@ -423,6 +442,7 @@ impl Follows for ConversionMemos {
             called,
             uncomputed,
             shapes: _,
+            goal_shapes: _,
             tags,
             skipped,
             skipped_positions: _,
@@ -452,6 +472,7 @@ impl Follows for ConversionMemos {
             called,
             uncomputed,
             shapes: _,
+            goal_shapes: _,
             tags,
             skipped,
             skipped_positions: _,
@@ -482,6 +503,7 @@ impl Follows for ConversionMemos {
             called,
             uncomputed,
             shapes: _,
+            goal_shapes: _,
             tags,
             skipped,
             skipped_positions: _,
