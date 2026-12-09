@@ -261,6 +261,27 @@ pub(crate) fn made_ahead(check: &mut TokensKept<'_>, made: Vec<(usize, luminus_r
     });
 }
 
+/// Gives in its turn each binder at `positions` that the call would give
+/// last: the place of the call met its result, which reaches it
+/// (`checked.rs`, `result_met`), so the search reads what the type
+/// expected fixed of it and not a variable that stands for it.
+pub(crate) fn given_in_turn(check: &mut TokensKept<'_>, positions: Vec<usize>) {
+    check.frames.change_last::<CallInWork, ()>(|call| {
+        let before: Vec<(usize, bool)> = positions
+            .iter()
+            .filter_map(|&at| Some((at, std::mem::replace(call.last.get_mut(at)?, false))))
+            .collect();
+        (
+            (),
+            Box::new(move |call| {
+                for (at, last) in before {
+                    call.last[at] = last;
+                }
+            }),
+        )
+    });
+}
+
 /// The unknown made for the binder at `position` ahead of its turn, if
 /// one was.
 pub(crate) fn ahead_of(

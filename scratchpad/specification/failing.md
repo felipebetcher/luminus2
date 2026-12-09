@@ -19,7 +19,6 @@ would touch, a guess from the reading, not a fix tried.
 |---|---|---|---|---|---|---|
 | B21 | A part of the equality of two types of one shape, past a binder whose two types differ as written | LUS9003 at `writes.rs:512` where the part is bound | read: the binder is cast with no proof (`equality.rs`, `give_cast`); the parts are a tuple whose later part does not see the earlier | `equality.rs`, `telescope.rs`, the rows of parts | needs a design | neither |
 | B22 | The cast of a field of a row of two sides, quoted as the solution of an unknown | LUS2002 of the unknown | read: the quote writes it in the scope now only (`quote.rs`, `cast_of_row`), since its premises are asked of the family evaluated there | `quote.rs`, `writes.rs` | needs a design | neither |
-| B24 | A constructor of a token whose binder left out is a cell's address, rebuilt after the cell's access is cut by field | LUS4018 at the constructor, "no token in scope answers `_`" | probed: with the address written, `p = p`, it passes; the search asks the token before unification with the expected type finds the address | unknown | needs reading | `bench/trees.lus` writes `p = p` |
 | B29 | A loop whose body takes no token, after a record opened into names that is read whole after the loop | LUS4001 twice, at the loop and at the record | read: the loop hands every token of the scope (`loops/handed.rs`, `handed_locals`), and one no path takes comes back with no name | `handed.rs`, the loop's meeting | needs a design | neither |
 | B30 | A `match` whose split waits on an unknown its statement fixes, a token used in its arms | LUS4001 at an arm, LUS4001 and LUS9003 after the `match`; in `main`, LUS4001 of `main`'s unnamed tokens at the scrutinee | read and probed: the meeting is decided before its ends with nothing crossing (`matches.rs`, `match_on`, `decided_before`; without that call `writes.rs`, `writing_part`, decides it with no end walked) | `decision.rs`, `writes.rs`, `in_front.rs` | needs a design: the meeting decided once its ends are walked (syntax.md, Where paths meet, What waits) | 21 meetings of `actions/a_value_that_acts_named_where_main_ends.lus`, `under-or-pattern` and its pairs |
 | B32 | `main` declared ahead at a type written elsewhere, a name or a block | LUS2001 at `main`'s value: the type declared has none of the tokens `main` is given | read: the tokens are binders added where `main`'s function type is walked (`root_module.rs`, `entered`); a type that reaches the declaration as a value has no walk to add them to | `root_module.rs`, the declaration's signature | needs a design | 2 meetings of `externals/a_symbol_of_the_root_module_is_called_from_c.lus`, `declared-ahead` with `type-named` and `type-bound-local` |
@@ -164,39 +163,6 @@ solved = function (P: function (n: Natural) -> Type, r: Natural, m: Natural, x: 
     w: Equal(T = (k: Natural, v: P(k)), (k = r, v = x), (k = m, v = y))) -> Unit {
     (k, v) = w;
     look(p = v)   // LUS2002, `a`
-};
-```
-
-### B24. A token's constructor rebuilt after a cut by field
-
-syntax.md, Application, What is left out: "Any other binder left out is
-found by unification with the arguments, the found tokens and the
-expected type". After `.Some(value = p) = o`, `o` is `.Some(value = p)`
-in the whole context (Refinement), so the expected type `Is(o)` gives
-`p`. The access of `p` was cut by `p.a`, and the search asks
-`Access(_, ...)` before the address is found: LUS4018. With
-`.Held(p = p)` it passes, and with no read of `p.a` it passes too.
-
-```
-(Pointer, Access) = std.memory;
-
-Pair = type { (a: u64, b: u64) };
-
-Is = tracked type (o: Option(Pointer(Pair))) {
-    Empty: Self(.None),
-    Held(
-        p: ghost Pointer(Pair) = _,
-        a: ghost u64 = _,
-        b: ghost u64 = _,
-        access: Access(p, .(a, b)) = _,
-    ): Self(.Some(value = p)),
-};
-
-first = function (o: Option(Pointer(Pair)), is: Is(o)) -> (value: u64, is: Is(o)) {
-    .Some(value = p) = o else { .None { (value = 0, is) } };
-    .Held = is;
-    value = p.a;
-    (value, is = .Held)                // LUS4018
 };
 ```
 

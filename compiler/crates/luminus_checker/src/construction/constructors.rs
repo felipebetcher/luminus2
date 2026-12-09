@@ -73,7 +73,10 @@ pub(crate) fn former_applied<'s>(
 
 /// A constructor of the type expected, with its entries: the parameters of
 /// the type are those the type expected gives, and the entries are the
-/// fields.
+/// fields. Its place meets its result as the place of a call does
+/// (`luminus_checker_tokens`, `checked.rs`, `meeting`): the type expected
+/// fixes the binders left out that its result names, the indices among
+/// them.
 pub(crate) fn construct<'s>(
     check: &mut Walking<'s>,
     node: Node,
@@ -150,8 +153,18 @@ pub(crate) fn construct<'s>(
         head,
     )?;
     let step = check.typing().call(Fresh::NEW, head, &subject, count_all)?;
-    let built =
-        luminus_checker_tokens::call::checked::driven(check, last, step, |check, parameter| {
+    let written = (0..count_all)
+        .map(|position| {
+            position >= count && fields[position - count].is_some() && !left_out[position]
+        })
+        .collect();
+    let meets = Some((node, written, expected.type_()));
+    let built = luminus_checker_tokens::call::checked::meeting(
+        check,
+        last,
+        step,
+        meets,
+        |check, parameter| {
             let position = parameter.position;
             match parameters.filter(|_| position < count) {
                 Some(parameters) => {
@@ -174,7 +187,8 @@ pub(crate) fn construct<'s>(
                     &signs[position],
                 ),
             }
-        })?;
+        },
+    )?;
     checked(&mut check.tokens(), node, built, expected)
 }
 

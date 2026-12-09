@@ -1,0 +1,61 @@
+// A binder left out is found by unification with the arguments, the
+// found tokens and the type expected: the type expected of a call fixes
+// the binders its result names before the search for the tokens the call
+// gives last. After `.Some(value = p) = o`, `o` is `.Some(value = p)`, so
+// `Is(o)` gives `p`, and the access of `p`, cut by the read of `p.a`, is
+// found in its pieces at that address.
+(Pointer, Access) = std.memory;
+
+Pair = type { (a: u64, b: u64) };
+
+Is = tracked type (o: Option(Pointer(Pair))) {
+    Empty: Self(.None),
+    Held(
+        p: ghost Pointer(Pair) = _,
+        a: ghost u64 = _,
+        b: ghost u64 = _,
+        access: Access(p, .(a, b)) = _,
+    ): Self(.Some(value = p)),
+};
+
+// A constructor, with no entry written.
+first = function (o: Option(Pointer(Pair)), is: Is(o)) -> (value: u64, is: Is(o)) {
+    .Some(value = p) = o else { .None { (value = 0, is) } };
+    .Held = is;
+    value = p.a;
+    (value, is = .Held) //~ RULE syntax.md#application/what-is-left-out
+};
+
+// A call of a function, with no entry written.
+held = function (
+    p: ghost Pointer(Pair) = _,
+    a: ghost u64 = _,
+    b: ghost u64 = _,
+    access: Access(p, .(a, b)) = _,
+) -> Is(.Some(value = p)) {
+    .Held
+};
+
+called = function (o: Option(Pointer(Pair)), is: Is(o)) -> (value: u64, is: Is(o)) {
+    .Some(value = p) = o else { .None { (value = 0, is) } };
+    .Held = is;
+    value = p.a;
+    (value, is = held()) //~ RULE tokens.md#the-search-for-tokens/where-the-search-runs
+};
+
+// A constructor of a type with a parameter, which the type expected gives.
+Kept = tracked type (T: Type, o: Option(Pointer(Pair))) {
+    Held(
+        p: ghost Pointer(Pair) = _,
+        a: ghost u64 = _,
+        b: ghost u64 = _,
+        access: Access(p, .(a, b)) = _,
+    ): Self(T, .Some(value = p)),
+};
+
+kept = function (o: Option(Pointer(Pair)), is: Kept(u8, o)) -> (value: u64, is: Kept(u8, o)) {
+    .Some(value = p) = o else { .None { (value = 0, is) } };
+    .Held = is;
+    value = p.a;
+    (value, is = .Held)
+};
