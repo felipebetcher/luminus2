@@ -77,7 +77,10 @@
 //! their two equalities of classes (`Part::Related`), as CC^obs compares
 //! two quotient types. Each part is one `RowNode::Over`, a type over the
 //! binders it is under, which `row_part_binders` gives and
-//! `part_past_its_binders` reads past.
+//! `part_past_its_binders` reads past. The parts are a telescope
+//! (`RowNode::Shape`): each binder of the second type is cast along its
+//! own part, called on the binders before it, so a part is read over
+//! the parts before it, and the cast says its proof.
 //!
 //! A `type` that holds itself gives a row that holds the equality it is
 //! the row of. Rows are opened one level at a time, and conversion
@@ -87,7 +90,8 @@
 //! them apart.
 //!
 //! Time: O(the binders or the fields of the head of `T`) for each
-//! opening. Space: one type for each field. What bounds it: a row holds
+//! opening; a part of two types of one shape is made where it is read,
+//! O(the parts up to it). Space: one type for each field. What bounds it: a row holds
 //! equalities at the types of the parts of `T`, or of the fields of a
 //! side that is written.
 
@@ -164,6 +168,15 @@ pub enum Row {
     /// A tuple of equalities: its fields, after so many binders that are
     /// given.
     Fields(Telescope, u32),
+}
+
+/// A part of the equality of two types of one shape, and the parts
+/// before it that its casts are along: `count` of them from `first`.
+#[derive(Clone, Copy, Debug)]
+struct ShapePart {
+    part: Part,
+    first: u32,
+    count: u32,
 }
 
 /// A block the rules made for the process, and a term of it.
@@ -484,32 +497,102 @@ impl<'s> Converting<'_, 's> {
     /// The row of the equality of two types of one head: for each binder
     /// of two function types and for their results, for each field of two
     /// tuple types, the equality of the two types; for one `type` at two
-    /// runs of arguments, what its constructors hold (`row_of_one_former`).
-    /// None for two applications of a declared former, and where a class
-    /// of two function types is not known yet.
+    /// runs of arguments, what its constructors hold (`parts_of_one_former`).
+    /// Each part is read over the parts before it (`shape_part`). None for
+    /// two applications of a declared former, and where a class of two
+    /// function types is not known yet.
     fn row_of_one_shape(&mut self, equality: Equality) -> Answer<Option<Row>> {
         let (left, right) = (
             self.weak_head(equality.left)?,
             self.weak_head(equality.right)?,
         );
-        let parts: Vec<Part> = match (left.as_it_stands(), right.as_it_stands()) {
-            (ValueForm::FunctionType(closure), ValueForm::FunctionType(_)) => {
-                let count = self.telescope_of(closure)?.count();
-                (0..=count)
-                    .map(|upto| Part::Binder {
+        let Some(parts) = self.parts_of_one_shape(left, right, None)? else {
+            return Ok(None);
+        };
+        let (block, tuple) = fields_with_no_name(parts.len());
+        let instance = self.machine.reading_of(block)?;
+        let Some(closure) = self
+            .machine
+            .evaluate(self.writer, instance, *tuple, Environment::EMPTY)?
+            .as_it_stands_or_fault()?
+            .tuple_type()
+        else {
+            return Err(Wrong::malformed());
+        };
+        let telescope = self.telescope_of(closure)?;
+        let row = RowNode::Shape {
+            former: equality.former,
+            sort: equality.of,
+            left,
+            right,
+        };
+        Ok(Some(Row::Fields(
+            self.telescope_with_row(telescope, row),
+            0,
+        )))
+    }
+
+    /// The type of the next part of the equality of two types of one
+    /// shape, the parts before it `given` (`RowNode::Shape`): a row type
+    /// over its binders, each binder cast along its own part called on
+    /// the binders before it (`language/theory.md`, Equality: each part
+    /// is under the binders before it, `function (x: A) -> Equal(B(x),
+    /// B'(cast(A, A', _, x)))`). O(the parts up to it).
+    pub(super) fn shape_part(&mut self, row: RowNode, given: Arguments) -> Answer<Value> {
+        let Some((former, sort, left, right)) = row.shape() else {
+            return Err(Wrong::malformed());
+        };
+        let position = given.count();
+        let parts = self
+            .parts_of_one_shape(left, right, Some(position))?
+            .ok_or(Wrong::malformed())?;
+        let next = *parts.get(position as usize).ok_or(Wrong::ArgumentCount)?;
+        let proofs = given
+            .skipping(next.first)
+            .and_then(|run| run.first(next.count))
+            .ok_or(Wrong::malformed())?;
+        self.part_type(RowNode::Over {
+            former,
+            sort,
+            left,
+            right,
+            part: next.part,
+            proofs,
+        })
+    }
+
+    /// The parts of the equality of two types of one shape, as far as
+    /// the part `upto` where one is named: those of two function types or
+    /// two tuple types, or of one `type` at two runs of arguments
+    /// (`parts_of_one_former`). None for any other two types.
+    fn parts_of_one_shape(
+        &mut self,
+        left: Value,
+        right: Value,
+        upto: Option<u32>,
+    ) -> Answer<Option<Vec<ShapePart>>> {
+        let binders = |count: u32| {
+            let last = upto.map_or(count, |upto| upto.min(count));
+            (0..=last)
+                .map(|upto| ShapePart {
+                    part: Part::Binder {
                         constructor: None,
                         upto,
-                    })
-                    .collect()
+                    },
+                    first: 0,
+                    count: upto,
+                })
+                .collect()
+        };
+        Ok(Some(match (left.as_it_stands(), right.as_it_stands()) {
+            (ValueForm::FunctionType(closure), ValueForm::FunctionType(_)) => {
+                binders(self.telescope_of(closure)?.count())
             }
             (ValueForm::TupleType(closure), ValueForm::TupleType(_)) => {
-                let count = self.telescope_of(closure)?.count();
-                (0..count)
-                    .map(|upto| Part::Binder {
-                        constructor: None,
-                        upto,
-                    })
-                    .collect()
+                match self.telescope_of(closure)?.count().checked_sub(1) {
+                    Some(last) => binders(last),
+                    None => Vec::new(),
+                }
             }
             _ => {
                 let region = self.machine.region();
@@ -519,43 +602,9 @@ impl<'s> Converting<'_, 's> {
                 ) else {
                     return Ok(None);
                 };
-                match self.row_of_one_former(node)? {
-                    Some(parts) => parts,
-                    None => return Ok(None),
-                }
+                return self.parts_of_one_former(node, upto);
             }
-        };
-        let types = self.machine.values().reserve(parts.len());
-        for (position, part) in parts.iter().enumerate() {
-            let node = RowNode::Over {
-                former: equality.former,
-                sort: equality.of,
-                left,
-                right,
-                part: *part,
-            };
-            let type_ = self.part_type(node)?;
-            self.machine.values().give(types, position as u32, type_);
-        }
-        let (block, tuple) = fields_with_no_name(parts.len());
-        let instance = self.machine.reading_of(block)?;
-        let Some(closure) = self
-            .machine
-            .evaluate(self.writer, instance, *tuple, Environment::EMPTY)?
-            .as_it_stands()
-            .tuple_type()
-        else {
-            return Err(Wrong::malformed());
-        };
-        let telescope = self.telescope_of(closure)?;
-        let row = RowNode::Fields {
-            types,
-            parameters: 0,
-        };
-        Ok(Some(Row::Fields(
-            self.telescope_with_row(telescope, row),
-            0,
-        )))
+        }))
     }
 
     /// The parts of the equality of two applications of one `type`, its
@@ -565,8 +614,14 @@ impl<'s> Converting<'_, 's> {
     /// the type of each field under the fields before it, then, where the
     /// type has an index, of the equation of the indices the constructor
     /// holds; and where two values are one by a relation (`values_of.rs`),
-    /// of the two relations. None for a former that is no `type`.
-    fn row_of_one_former(&mut self, node: RigidNode) -> Answer<Option<Vec<Part>>> {
+    /// of the two relations, whose values are cast along the part of the
+    /// one field of the class. As far as the part `upto` where one is
+    /// named. None for a former that is no `type`.
+    fn parts_of_one_former(
+        &mut self,
+        node: RigidNode,
+        upto: Option<u32>,
+    ) -> Answer<Option<Vec<ShapePart>>> {
         if !self
             .machine
             .declaration(self.writer, node.global())
@@ -582,24 +637,45 @@ impl<'s> Converting<'_, 's> {
         let constructors = self
             .machine
             .constructor_mentions(self.writer, node.mention());
+        let reached = |parts: &Vec<ShapePart>| upto.is_some_and(|upto| parts.len() as u32 > upto);
         let mut parts = Vec::new();
+        let mut of_the_first = 0;
         for (number, constructor) in ConstructorNumber::each(constructors.len()).zip(constructors) {
+            if reached(&parts) {
+                return Ok(Some(parts));
+            }
             let fields = self
                 .fields_of(node, constructor)?
                 .0
                 .map_or(0, |fields| fields.count() - fields.given());
-            parts.extend((0..fields).map(|upto| Part::Binder {
-                constructor: Some(number),
-                upto,
+            if parts.is_empty() {
+                of_the_first = fields;
+            }
+            let first = parts.len() as u32;
+            parts.extend((0..fields).map(|upto| ShapePart {
+                part: Part::Binder {
+                    constructor: Some(number),
+                    upto,
+                },
+                first,
+                count: upto,
             }));
             if indexed {
-                parts.push(Part::Index {
-                    constructor: number,
+                parts.push(ShapePart {
+                    part: Part::Index {
+                        constructor: number,
+                    },
+                    first,
+                    count: fields,
                 });
             }
         }
         if let ValuesOf::ByRelation(_) = self.values_of(node.global()) {
-            parts.push(Part::Related);
+            parts.push(ShapePart {
+                part: Part::Related,
+                first: 0,
+                count: of_the_first,
+            });
         }
         Ok(Some(parts))
     }
@@ -628,7 +704,7 @@ impl<'s> Converting<'_, 's> {
         node: RowNode,
         given: Option<Arguments>,
     ) -> Answer<Value> {
-        let Some((former, sort, left, right, part)) = node.over() else {
+        let Some((former, sort, left, right, part, proofs)) = node.over() else {
             return Err(Wrong::malformed());
         };
         match part {
@@ -639,7 +715,7 @@ impl<'s> Converting<'_, 's> {
                 ) else {
                     return Err(Wrong::malformed());
                 };
-                self.give_cast(&mut one, &mut other, given)?;
+                self.give_cast(&mut one, &mut other, given, proofs)?;
                 let (of_one, of_other) = if one.given() < one.count() {
                     (self.parameter(&one)?, self.parameter(&other)?)
                 } else {
@@ -656,7 +732,7 @@ impl<'s> Converting<'_, 's> {
                     self.side_binders(right, Some(constructor))?,
                 ) {
                     (Some(mut one), Some(mut other)) => {
-                        self.give_cast(&mut one, &mut other, given)?;
+                        self.give_cast(&mut one, &mut other, given, proofs)?;
                         (
                             self.nested(|check| check.result(&one))?,
                             self.nested(|check| check.result(&other))?,
@@ -683,7 +759,12 @@ impl<'s> Converting<'_, 's> {
                 };
                 let (x, y) = (value(self, 3)?, value(self, 4)?);
                 let one = self.classes_one(left, [x, y], None)?;
-                let other = self.classes_one(right, [x, y], Some(left))?;
+                // The values are cast along the part of the one field of
+                // the class, which is the equality of the two types of
+                // values.
+                let along = self.machine.region().argument(proofs, 0);
+                let along = along.ok_or(Wrong::malformed())?;
+                let other = self.classes_one(right, [x, y], Some((left, along)))?;
                 self.equal_at(former, sort, one, other)
             }
         }
@@ -720,7 +801,7 @@ impl<'s> Converting<'_, 's> {
     /// binders of `Equivalent` past the three of the first quotient for
     /// its relation. None for a constructor with no binder.
     pub(super) fn row_part_binders(&mut self, node: RowNode) -> Answer<Option<Telescope>> {
-        let Some((_, _, left, _, part)) = node.over() else {
+        let Some((_, _, left, _, part, _)) = node.over() else {
             return Err(Wrong::malformed());
         };
         let telescope = match part {
@@ -761,24 +842,40 @@ impl<'s> Converting<'_, 's> {
     }
 
     /// Gives the binders of the first type the values given, and those of
-    /// the second the same values each cast to the type it has there.
+    /// the second the same values each cast to the type it has there,
+    /// along its proof: the part of the binder in `proofs`, called on the
+    /// binders before it.
     fn give_cast(
         &mut self,
         one: &mut Telescope,
         other: &mut Telescope,
         given: Option<Arguments>,
+        proofs: Arguments,
     ) -> Answer<()> {
         let Some(values) = given else {
             return Ok(());
         };
-        for position in one.given()..values.count() {
+        let start = one.given();
+        for position in start..values.count() {
             let value = self.machine.region().argument(values, position);
             let value = value.ok_or(Wrong::malformed())?;
             let (before, after) = (self.parameter(one)?, self.parameter(other)?);
             let seen = if self.one_shape_as_written(before, after)? {
                 value
             } else {
-                self.cast_value(before, after, value)
+                let binder = position - start;
+                let part = self.machine.region().argument(proofs, binder);
+                let part = part.ok_or(Wrong::malformed())?;
+                let proof = if binder == 0 {
+                    part
+                } else {
+                    let before = values
+                        .skipping(start)
+                        .and_then(|run| run.first(binder))
+                        .ok_or(Wrong::malformed())?;
+                    self.machine.applied(self.writer, part, before)?
+                };
+                self.cast_along(before, after, value, proof)
             };
             self.give(one, value)?;
             self.give(other, seen)?;
@@ -858,12 +955,12 @@ impl<'s> Converting<'_, 's> {
     /// `Equivalent(T, Related, objective, x, y)` of a quotient type: the
     /// equality of the classes of `x` and `y`. Where `cast_from` is the
     /// other quotient, the two values are of its type, and are cast to
-    /// this one's first.
+    /// this one's first, along the proof given beside it.
     fn classes_one(
         &mut self,
         quotient: Value,
         values: [Value; 2],
-        cast_from: Option<Value>,
+        cast_from: Option<(Value, Value)>,
     ) -> Answer<Value> {
         let Some(node) = self
             .weak_head(quotient)?
@@ -878,7 +975,7 @@ impl<'s> Converting<'_, 's> {
         let given = node.arguments().ok_or(Wrong::malformed())?;
         let of = self.argument_at(given, 0)?;
         let values = match cast_from {
-            Some(from) => {
+            Some((from, proof)) => {
                 let Some(from) = self
                     .weak_head(from)?
                     .as_it_stands()
@@ -891,7 +988,7 @@ impl<'s> Converting<'_, 's> {
                 if self.one_shape_as_written(from, of)? {
                     values
                 } else {
-                    values.map(|value| self.cast_value(from, of, value))
+                    values.map(|value| self.cast_along(from, of, value, proof))
                 }
             }
             None => values,

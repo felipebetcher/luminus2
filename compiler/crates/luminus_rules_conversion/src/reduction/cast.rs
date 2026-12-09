@@ -380,6 +380,9 @@ pub trait CastForRules<'s> {
     /// A value of the type `from` seen at the type `to`, where no proof
     /// is kept.
     fn cast_value(&mut self, from: Value, to: Value, value: Value) -> Value;
+    /// A value of the type `from` seen at the type `to`, along the proof
+    /// that the two are equal, which the writer writes with it.
+    fn cast_along(&mut self, from: Value, to: Value, value: Value, proof: Value) -> Value;
 }
 
 impl<'s> CastForRules<'s> for Converting<'_, 's> {
@@ -387,5 +390,12 @@ impl<'s> CastForRules<'s> for Converting<'_, 's> {
         self.machine
             .values()
             .cast(CastNode::new(from, to, value, None, None))
+    }
+
+    fn cast_along(&mut self, from: Value, to: Value, value: Value, proof: Value) -> Value {
+        let proof = Some(crate::value::CastProof::Given(proof));
+        self.machine
+            .values()
+            .cast(CastNode::new(from, to, value, proof, None))
     }
 }

@@ -556,12 +556,14 @@ impl<'s> MentionsForRules<'s> for Converting<'_, 's> {
                         Ok(type_.and(items))
                     }
                 },
-                // A row type mentions what its two types mention.
+                // A row type mentions what its two types and the proofs of its
+                // casts mention.
                 ValueForm::Over(over) => {
-                    let Some((_, _, left, right, _)) = check.machine.region()[over].over() else {
+                    let Some((_, _, left, right, _, proofs)) = check.machine.region()[over].over()
+                    else {
                         return Err(Wrong::malformed());
                     };
-                    let mut mentions = Mentions::No;
+                    let mut mentions = check.mentions_arguments(walk, proofs, false)?;
                     for side in [left, right] {
                         mentions = mentions.and(match check.mentions(walk, side, false)? {
                             Mentions::UnderConstructors => Mentions::Somewhere,

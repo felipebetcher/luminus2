@@ -1,0 +1,86 @@
+// The equality of two types of one shape is a tuple of parts, each under
+// the binders before it, those of the second type cast along their own
+// parts: `function (x: A) -> Equal(B(x), B'(cast(A, A', _, x)))`. A part
+// past a binder whose two types differ is bound, and its type written.
+//~ RULE theory.md#conversion-and-equality/equality
+
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+
+Pair = type (T: Type, F: function (t: T) -> Type) {
+    Pair(first: T, second: F(first)),
+};
+
+// Two tuple types: the part of the second field, over the first, casts
+// it along the part of the first.
+of_tuples = function (A: Type, B: Type, P: function (a: A) -> Type, Q: function (b: B) -> Type,
+    same: Equal((a: A, b: P(a)), (a: B, b: Q(a))), x: A) -> Unit {
+    (first, second) = same;
+    kept = second(x);
+    .()
+};
+
+// Two function types of three binders: each part over the binders
+// before it, each cast along the part of its binder called on those
+// before it, and the results over all three.
+of_three_binders = function (
+    A: Type,
+    B: Type,
+    P: function (a: A) -> Type,
+    Q: function (b: B) -> Type,
+    R: function (a: A, b: P(a)) -> Type,
+    S: function (a: B, b: Q(a)) -> Type,
+    same: Equal(function (a: A, b: P(a), c: R(a, b)) -> Natural, function (a: B, b: Q(a), c: S(a, b)) -> Natural),
+    x: A,
+    y: P(x),
+    z: R(x, y),
+) -> Unit {
+    (first, second, third, result) = same;
+    of_second = second(x);
+    of_third = third(x, y);
+    of_result = result(x, y, z);
+    .()
+};
+
+// One `type` at two runs of arguments: the part of the second field of
+// its constructor, over the first.
+of_a_type = function (A: Type, B: Type, P: function (a: A) -> Type, Q: function (b: B) -> Type,
+    same: Equal(Pair(A, P), Pair(B, Q)), x: A) -> Unit {
+    (first, second) = same;
+    kept = second(x);
+    .()
+};
+
+// With an index: the part of the equations of the index, over every
+// field, the second field cast along the part of the first.
+Tagged = type (T: Type, F: function (t: T) -> Type, n: Natural) {
+    Tag(first: T, second: F(first)): Self(T, F, Natural.Zero),
+};
+
+of_an_index = function (A: Type, B: Type, P: function (a: A) -> Type, Q: function (b: B) -> Type,
+    n: Natural, m: Natural, same: Equal(Tagged(A, P, n), Tagged(B, Q, m)), x: A, y: P(x)) -> Unit {
+    (first, second, index) = same;
+    of_second = second(x);
+    of_index = index(x, y);
+    .()
+};
+
+// Two quotients: the part of the two relations, over two values of the
+// first type, cast along the part of the value of the class.
+of_quotients = function (A: Type, B: Type, r: function (a: A, b: A) -> proposition Type,
+    s: function (a: B, b: B) -> proposition Type, o: Objective(A), p: Objective(B),
+    same: Equal(Quotient(T = A, r, objective = o), Quotient(T = B, s, objective = p)), x: A, y: A) -> Unit {
+    (value, related) = same;
+    kept = related(x, y);
+    .()
+};
+
+// A proof of it is the tuple of its parts, the later a function of the
+// binders before it.
+of_parts = function (A: Type, B: Type, P: function (a: A) -> Type, Q: function (b: B) -> Type,
+    same: Equal(Pair(A, P), Pair(B, Q))) -> Equal(Pair(A, P), Pair(B, Q)) {
+    (first, second) = same;
+    (first, function (x) { second(x) })
+};

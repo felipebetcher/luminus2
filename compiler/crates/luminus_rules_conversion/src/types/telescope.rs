@@ -81,20 +81,14 @@ impl<'s> Converting<'_, 's> {
     ///
     /// `ArgumentCount` where every binder has a value.
     pub fn parameter(&mut self, telescope: &Telescope) -> Result<Value, Wrong> {
-        if let Some((types, parameters)) = self
-            .row_of(telescope)
-            .and_then(crate::value::RowNode::fields)
+        if let Some(row) = self.row_of(telescope)
+            && row.shape().is_some()
         {
-            let field = telescope
-                .given
-                .checked_sub(parameters)
-                .filter(|field| *field < types.count())
-                .ok_or(Wrong::ArgumentCount)?;
-            return self
-                .machine
-                .region()
-                .argument(types, field)
-                .ok_or(Wrong::malformed());
+            if telescope.given == telescope.count {
+                return Err(Wrong::ArgumentCount);
+            }
+            let given = self.given(telescope);
+            return self.shape_part(row, given);
         }
         if let Some(row) = telescope.row
             && let Some((former, sides, parameters)) = self.machine.region()[row].sides()

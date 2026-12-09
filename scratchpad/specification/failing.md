@@ -17,8 +17,8 @@ would touch, a guess from the reading, not a fix tried.
 
 | # | What | Today | Cause | Size | Difficulty | Matters for |
 |---|---|---|---|---|---|---|
-| B21 | A part of the equality of two types of one shape, past a binder whose two types differ as written | LUS9003 at `writes.rs:512` where the part is bound | read: the binder is cast with no proof (`equality.rs`, `give_cast`); the parts are a tuple whose later part does not see the earlier | `equality.rs`, `telescope.rs`, the rows of parts | needs a design | neither |
 | B22 | The cast of a field of a row of two sides, quoted as the solution of an unknown | LUS2002 of the unknown | read: the quote writes it in the scope now only (`quote.rs`, `cast_of_row`), since its premises are asked of the family evaluated there | `quote.rs`, `writes.rs` | needs a design | neither |
+| B23 | The part of the equations of the index of two applications of one `type`, a later index whose type reads an earlier one | LUS9003 at `writes.rs:512` where the part is bound | read: the equation of the later index casts it with no proof (`equality.rs`, `index_equation`); the equations are a conjunction, so the later does not see the earlier | `equality.rs`, the text | needs a design, and the text says "conjunction" | neither |
 | B29 | A loop whose body takes no token, after a record opened into names that is read whole after the loop | LUS4001 twice, at the loop and at the record | read: the loop hands every token of the scope (`loops/handed.rs`, `handed_locals`), and one no path takes comes back with no name | `handed.rs`, the loop's meeting | needs a design | neither |
 | B30 | A `match` whose split waits on an unknown its statement fixes, a token used in its arms | LUS4001 at an arm, LUS4001 and LUS9003 after the `match`; in `main`, LUS4001 of `main`'s unnamed tokens at the scrutinee | read and probed: the meeting is decided before its ends with nothing crossing (`matches.rs`, `match_on`, `decided_before`; without that call `writes.rs`, `writing_part`, decides it with no end walked) | `decision.rs`, `writes.rs`, `in_front.rs` | needs a design: the meeting decided once its ends are walked (syntax.md, Where paths meet, What waits) | 21 meetings of `actions/a_value_that_acts_named_where_main_ends.lus`, `under-or-pattern` and its pairs |
 | B33 | A token whose type names a variable, refined by a pattern inside a loop | LUS2014 at `.Held = is`, "a constructor has no branch" | probed: the program out of a loop passes, and in the loop it fails on `main` before `6a40eb60d` too, with `p = p` written; not read | unknown | needs reading | 24 meetings of `tokens/the_type_expected_fixes_a_binder_before_the_search.lus`, each pair with `through-loop` |
@@ -100,36 +100,6 @@ whole_token = function (n: Natural, at: Pointer(Array(u64, n)), c: ghost Array(u
 };
 ```
 
-### B21. A part of two types of one shape past a binder cast
-
-theory.md, Equality: the part of a later binder is under the binders
-before it, `function (x: A) -> Equal(B(x), B'(cast(A, A', _, x)))`, and
-the cast says its proof (Cast: only the checker writes it). The
-compiler casts the binder with no proof (`equality.rs`, `give_cast`):
-the parts are a tuple of types made each alone (`RowNode::Fields`), so
-the part of `b` does not see the part of `a`, whose value applied to the
-binders before it is the proof. Where the part is bound, the writer
-reads its type back and meets the cast it cannot write: LUS9003. Where
-it is only given on, nothing writes it and the program passes. The
-design: the parts a telescope, each over the parts before it, as the
-row of two sides is (`RowNode::Sides`), the cast of a binder along the
-part of that binder.
-
-Read: the change is the node `RowNode::Fields`, the rule that types the
-parts of an equality (`forms/equality.rs`), `give_cast` and the proof a
-cast of a binder says (`CastProof`), in `luminus_values`,
-`luminus_rules_conversion` and `luminus_rules_typing`: no small piece of
-it stands alone.
-
-```
-shaped = function (A: Type, B: Type, P: function (a: A) -> Type, Q: function (b: B) -> Type,
-    same: Equal((a: A, b: P(a)), (a: B, b: Q(a))), x: A) -> Unit {
-    (first, second) = same;
-    kept = second(x);   // LUS9003, writes.rs:512
-    .()
-};
-```
-
 ### B22. The cast of a field of a row, quoted as a solution
 
 The equality of two tuples written out gives, past the first field, the
@@ -157,12 +127,57 @@ depth. What no function makes yet is the value of the tuple type of the
 fields before the field from a telescope, at which the two tuples are
 compared.
 
+A part of the equality of two types of one shape, given so, passes
+(`look(p = second(x))` of `tests/equality/types_parts_under_the_parts_before.lus`):
+its casts are along parts in scope (`CastProof::Given`), and only the
+cast of a row of two sides (`CastProof::OfRow`) is quoted this way.
+
 ```
 look = function (T: Type = _, a: T = _, b: T = _, p: Equal(a, b)) -> Unit { .() };
 solved = function (P: function (n: Natural) -> Type, r: Natural, m: Natural, x: P(r), y: P(m),
     w: Equal(T = (k: Natural, v: P(k)), (k = r, v = x), (k = m, v = y))) -> Unit {
     (k, v) = w;
     look(p = v)   // LUS2002, `a`
+};
+```
+
+### B23. The equations of indices whose types read one another
+
+theory.md, Two applications of one `type`: under all the fields, the
+equality of the two equations of the index, each index `y` the
+constructor gives cast to the type `X` of the index `x`; several
+indices give the tuple of their equations, their conjunction. Where the
+type of a later index reads an earlier one, its cast is from `X` at the
+constructor's earlier indices to `X` at the type's, and its proof is
+`ap` of `X` over the earlier indices at their equations. The compiler
+casts it with no proof (`equality.rs`, `index_equation`): the equations
+are a conjunction, a tuple of propositions made each alone, so the
+later does not see the earlier. Where the part is bound, the writer
+reads its type back and meets the cast it cannot write: LUS9003. The
+parts of the fields before the index are cast along their parts, as
+every binder of two types of one shape is (`give_cast`), and pass.
+
+The design would be the equations a telescope, each under the
+equations before it, as the row of two sides is (`RowNode::Sides`,
+`CastProof::OfRow`): the equations of the indices are the row of the
+equality at the tuple type of the indices of the constructor's indices
+and the type's. The text says "conjunction", which a tuple whose
+later part reads the earlier still is, but the order of the sides of
+each equation would change with the row of two sides, which casts the
+left side.
+
+```
+Fin = type (n: Natural) {
+    First: Self(Natural.Successor(Natural.Zero)),
+};
+Two = type (n: Natural, f: Fin(n)) {
+    Made(m: Natural, g: Fin(m)): Self(m, g),
+};
+of_indices = function (n: Natural, f: Fin(n), k: Natural, h: Fin(k),
+    same: Equal(Two(n, f), Two(k, h)), m: Natural, g: Fin(m)) -> Unit {
+    (first, second, index) = same;
+    held = index(m, g);   // LUS9003, writes.rs:512
+    .()
 };
 ```
 

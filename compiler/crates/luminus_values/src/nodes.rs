@@ -764,7 +764,8 @@ impl Elimination {
 /// two are equal is kept for whoever writes the cast back as a term, and
 /// no rule reads it: a cast that a rule made on the way has none, but
 /// the cast of a field of the row of an `Equal`, which says where its
-/// proof comes from.
+/// proof comes from, and the cast of a binder in a part of the equality
+/// of two types of one shape, along the part of that binder.
 #[derive(Clone, Copy, Debug)]
 pub struct CastNode {
     pub(crate) from: Value,
@@ -907,16 +908,21 @@ impl RowNode {
                 left,
                 right,
             } => Some((former, left, right)),
-            Self::Fields { .. } | Self::Sides { .. } | Self::Over { .. } => None,
+            Self::Shape { .. } | Self::Sides { .. } | Self::Over { .. } => None,
         }
     }
 
-    /// A row over the fields of a tuple type or a constructor: their types
-    /// and how many parameters are given. O(1).
+    /// The row of the equality of two types of one shape: the `Equal`,
+    /// the sort and the two types. O(1).
     #[must_use]
-    pub fn fields(self) -> Option<(Arguments, u32)> {
+    pub fn shape(self) -> Option<(RigidNode, Value, Value, Value)> {
         match self {
-            Self::Fields { types, parameters } => Some((types, parameters)),
+            Self::Shape {
+                former,
+                sort,
+                left,
+                right,
+            } => Some((former, sort, left, right)),
             Self::Pointwise { .. } | Self::Sides { .. } | Self::Over { .. } => None,
         }
     }
@@ -931,13 +937,15 @@ impl RowNode {
                 sides,
                 parameters,
             } => Some((former, sides, parameters)),
-            Self::Pointwise { .. } | Self::Fields { .. } | Self::Over { .. } => None,
+            Self::Pointwise { .. } | Self::Shape { .. } | Self::Over { .. } => None,
         }
     }
 
-    /// A part of the equality of two types of one shape. O(1).
+    /// A part of the equality of two types of one shape: the `Equal`, the
+    /// sort, the two types, which part, and the parts its casts are
+    /// along. O(1).
     #[must_use]
-    pub fn over(self) -> Option<(RigidNode, Value, Value, Value, Part)> {
+    pub fn over(self) -> Option<(RigidNode, Value, Value, Value, Part, Arguments)> {
         match self {
             Self::Over {
                 former,
@@ -945,8 +953,9 @@ impl RowNode {
                 left,
                 right,
                 part,
-            } => Some((former, sort, left, right, part)),
-            Self::Pointwise { .. } | Self::Fields { .. } | Self::Sides { .. } => None,
+                proofs,
+            } => Some((former, sort, left, right, part, proofs)),
+            Self::Pointwise { .. } | Self::Shape { .. } | Self::Sides { .. } => None,
         }
     }
 }
@@ -963,10 +972,16 @@ pub enum RowNode {
         left: Value,
         right: Value,
     },
-    /// Over the fields of a tuple type or of a constructor, whose first
-    /// `parameters` binders are given: the type of each field is one of
-    /// a run of types found when the row was opened.
-    Fields { types: Arguments, parameters: u32 },
+    /// Over the parts of the equality of two types of one shape, a tuple
+    /// with no names: the type of each part is a `RowNode::Over`, whose
+    /// casts are along the parts given before it (`equality.rs`, Two
+    /// types of one shape).
+    Shape {
+        former: RigidNode,
+        sort: Value,
+        left: Value,
+        right: Value,
+    },
     /// Over the fields of a tuple type or of a constructor, whose first
     /// `parameters` binders are given: the type of each field is the
     /// `Equal`, at its type under the right side's fields before it, of
@@ -986,13 +1001,17 @@ pub enum RowNode {
     /// binders of the first type, the second type read with those
     /// binders each cast to the type it has there (`Part`). The two
     /// types are function types, tuple types, or one `type` at two runs
-    /// of arguments.
+    /// of arguments. `proofs` are the parts the casts are along, one for
+    /// each binder cast, in order: the part of a binder, a function of
+    /// the binders before it, is the proof of its cast once called on
+    /// them.
     Over {
         former: RigidNode,
         sort: Value,
         left: Value,
         right: Value,
         part: Part,
+        proofs: Arguments,
     },
 }
 
@@ -1017,7 +1036,8 @@ pub enum Part {
     Index { constructor: ConstructorNumber },
     /// Over two values of the first quotient's type, the `Equal` of the
     /// two equalities of classes: the first relation's at the values,
-    /// the second's at the values cast.
+    /// the second's at the values cast along the part of the value of
+    /// the class.
     Related,
 }
 
