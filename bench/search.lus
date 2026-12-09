@@ -1,0 +1,110 @@
+// search.lus
+// Binary search: ten million searches in a sorted block of 65,536 numbers,
+// as search.c.
+//
+// The loop is the one of examples/binary_search.lus, at u64 and with the
+// order written in: it gives the first index whose number is not below the
+// key, as C's lower bound does. What the types say and C does not: every read
+// is inside the block, `lower + (upper - lower) / 2` and `mid + 1` do not
+// wrap, the search ends, and the index that comes back is at most the count,
+// so ten million of them add up with no overflow and no check.
+
+memory = std.memory;
+(Pointer, Access) = std.memory;
+(Effects, Exited, exit, open_heap, close_heap) = std.effects;
+data = bench.data;
+report = bench.report;
+
+// The block holds 3 * i + 1 at i: sorted, with two keys missing between each
+// two numbers. `small` keeps 3 * i + 1 below 2^64. The loop is the one of
+// data.lus.
+sorted = function (
+    count: u64,
+    values: Pointer(Array(u64, count)),
+    access: Access(values, [.Uninitialized; count]) = _,
+    small: count < power_of_two(32) = _,
+) -> (cells: ghost Array(u64, count), filled: Filled(cells), access: Access(values, cells)) {
+    i: u64 = 0;
+    loop filling (
+        xs: ghost List(u64) = .Nil,
+        xs_ok: i == length(xs),
+        i_ok: natural(i) <= natural(count),
+        cells: ghost Array(u64, count),
+        cells_ok: Equal(T = List(Content(u64)), cells, append(contents(xs), replicate(truncated_difference(count, i), .Uninitialized))),
+        access: Access(values, cells),
+    ) {
+        .Yes = i < count else {
+            .No {
+                spare = data.no_spare(contents(xs), k = truncated_difference(count, i), _);
+                filled: Filled(cells) = data.filled_of(xs, _, transitivity(cells_ok, spare), _);
+                (cells)
+            }
+        };
+        value = 3 * i + 1;
+        mutable values[i] = value;
+        after = i + 1;
+        grown = length_of_append_is_sum_of_lengths(xs, .Prepend(value, .Nil));
+        added = data.snoc_at(xs, value, i, _, spare = truncated_difference(count, i), rest = truncated_difference(count, after), _);
+        mutable i = after;
+        filling(xs = with_last(xs, value))
+    }
+};
+
+// The first index whose number is not below `key`, or `count`. The width of
+// the range goes down at each turn, and the checker finds it.
+find = function (
+    count: u64,
+    values: Pointer(Array(u64, count)),
+    cells: ghost Array(u64, count),
+    filled: Filled(cells),
+    read: Access(values, cells) = _,
+    key: u64,
+) -> (index: u64, index_ok: natural(index) <= natural(count) = _, read = _) {
+    lower: u64 = 0;
+    upper = count;
+    loop halving (
+        upper_ok: natural(upper) <= natural(count),
+        lower_ok: natural(lower) <= natural(upper),
+    ) {
+        .Yes = lower < upper else { .No { (index = lower) } };
+        mid = lower + { upper - lower } / 2;
+        match values[mid] < key {
+            .Yes {
+                mutable lower = mid + 1;
+                halving()
+            }
+            .No {
+                mutable upper = mid;
+                halving()
+            }
+        }
+    }
+};
+
+main = function (effects: Effects(.Nil)) -> Exited {
+    open_heap();
+    inputs: Array(u64, 2) = [65536, 10000000];
+    count = inputs[0];
+    searches = inputs[1];
+    .Some(value = (at = values)) = memory.allocate_array(T = u64, count).made else {
+        .None { exit(status = 1) }
+    };
+    (cells = cells, filled = filled) = sorted(count, values);
+    // `total_ok` bounds the sum by the turns: each index is at most `count`.
+    k: u64 = 0;
+    x: u64 = 1;
+    total: u64 = 0;
+    loop searching (total_ok: total <= k * count) {
+        .Yes = k < searches else { .No { } };
+        y = data.next(x);
+        (index) = find(count, values, cells, filled, key = shift_right(a = y, b = 33).result % 196610);
+        mutable total = total + index;
+        mutable k = k + 1;
+        mutable x = y;
+        searching()
+    };
+    memory.deallocate_array(at = values);
+    close_heap();
+    report.print_hex(value = total);
+    exit(status = 0)
+};

@@ -11,6 +11,11 @@ about 10.5 million instructions of the loader, in both columns.
 | `address`: a cell's address read each turn of a loop that writes it | 100,939,984 | 100,886,864 | 1.00 |
 | `relaxed`: ten million relaxed loads of a cell that escapes | 51,035,492 | 50,903,148 | 1.00 |
 | `scan`: 1,000 counts of one byte over 1 MiB | 2,213,544,099 | 2,213,524,917 | 1.00 |
+| `search`: ten million lower bounds in 65,536 words | 1,401,855,478 | 1,401,718,430 | 1.00 |
+| `first`: 200,000 linear searches in 4,096 words | 2,476,195,407 | 2,476,238,037 | 1.00 |
+| `kinds`: the price of 65,536 parcels by class, 2,000 times | 799,074,899 | 1,060,375,668 | 0.75 |
+| `crc`: CRC-32 of 1 MiB through a table, 150 times | 1,277,218,514 | 1,276,737,533 | 1.00 |
+| `sieve`: the primes below 2^21, 150 times | 1,942,092,982 | 1,941,740,165 | 1.00 |
 
 What each row found:
 
@@ -25,3 +30,14 @@ What each row found:
   item 2).
 - `relaxed`: the loop is `ldapr` here and `ldr` in C, four instructions
   a turn in both. The order of `ldapr` is not counted in instructions.
+- `kinds`: 1,193,533,334 before. The match of the class switched on
+  three numbers and sent the fourth by default, so LLVM allowed any
+  other number and chose a comparison and a select. A match of every
+  constructor of a tag now has no default, which is `unreachable`
+  (`code_form.md`, 3, The facts), and LLVM reads the price from a table
+  of four. C's `switch` on an enum keeps a default: its enum holds any
+  number of its type.
+
+Not measured: `prefix`, `copy`, `jump`, `matmul` and `fannkuch` write two
+blocks in one loop, and a loop whose invariants hold two tokens is
+refused at its entry (`failing.md`, B23).
