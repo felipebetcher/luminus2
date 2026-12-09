@@ -101,7 +101,7 @@ use luminus_rules_use_count::replay::compiled::Copy;
 use luminus_rules_use_count::rules_only::CompiledForRules;
 use luminus_structures::Id;
 use luminus_terms::{Class, Term};
-use part::{Part, Stands};
+use part::{Part, Stands, Under};
 
 /// What stops a copy.
 #[derive(Clone, Copy, Debug)]

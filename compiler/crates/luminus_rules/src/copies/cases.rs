@@ -9,17 +9,24 @@
 //! tidy(raw_constructor_number): the copies name a constructor by its number in its type, as
 //! data that holds no term of the rules
 //!
-//! Time: each statement once, and each arm walked once. Space: a frame
+//! An arm of a `match` on a value in the program, and the rest of a
+//! sequence that is an arm, is entered by its constructor's fit, as
+//! typing enters it (`enter_arm`): an arm that does not fit is not
+//! walked, and one that does is walked under what the fit learned.
+//!
+//! Time: each statement once, and each arm walked once, after one
+//! unification of its indices and of a variable. Space: a frame
 //! of the sequence's names, and the parts pushed.
 
 use super::facts::{assumed, assumed_of_each};
 use super::fields::fields_held;
 use super::writing::{Placed, Writing, Written};
-use super::{CaseWalked, CopyFails, Part, Sequence, Stands, Statement};
+use super::{CaseWalked, CopyFails, Part, Sequence, Stands, Statement, Under};
 use luminus_copies::{Node, Slot};
 use luminus_rules_block_in_work::layer::HoldsWork;
 use luminus_rules_conversion::layer::HoldsConverting;
 use luminus_rules_conversion::rules_only::ConstructorsForRules;
+use luminus_rules_conversion::rules_only::RefiningForRules;
 use luminus_rules_conversion::rules_only::TelescopeForRules;
 use luminus_rules_typing::layer::HoldsTyping;
 use luminus_rules_use_count::layer::HoldsCounting;
@@ -30,9 +37,21 @@ use luminus_structures::Id;
 use luminus_terms::Term;
 
 use crate::admission::check::Check;
-use crate::value::{Environment, Instance, RigidNode, Value};
+use crate::value::{Environment, Instance, Refinement, RigidNode, Value};
 use luminus_rules_block_in_work::run::{Refusal, Rule, Wrong};
 use luminus_rules_conversion::class::Held;
+
+/// An arm of a `match` on a value in the program, entered
+/// (`Check::enter_arm`).
+enum Entered {
+    /// The type of the value names no `type`: the fields are new
+    /// variables, and nothing is learned.
+    Unknown,
+    /// Its constructor does not fit: no value reaches it.
+    Unreached,
+    /// Its fields, and the refinement it is walked under.
+    Fits(Vec<Value>, Option<Refinement>),
+}
 
 /// Where the value a case takes apart is, for a build.
 #[derive(Clone, Copy)]
@@ -108,6 +127,85 @@ impl<'s> Check<'s> {
         Ok(types)
     }
 
+    /// An arm of a `match` on a value in the program entered as typing
+    /// enters it (`theory.md`, Rules, 5): its constructor is fitted to
+    /// the type of the value and to the value, by the one rule that does
+    /// (`Converting::fit`). The value is the variable the copy holds it
+    /// in, which the arm learns the constructor of; a value the copy
+    /// holds in no variable is a new variable of its type, as the copy
+    /// knows what only running the program would give: the fit opens no
+    /// definition the program calls, and decides by the indices. Where it
+    /// does not fit, no value reaches the arm. Where it does, its fields
+    /// are the fit's variables and what it learned is the arm's
+    /// refinement; the refinement around is put back in force. `Unknown`
+    /// where the type names no `type`.
+    ///
+    /// Time: one unification of the indices and of a variable.
+    fn enter_arm(
+        &mut self,
+        (type_, variable): (Option<Value>, Option<crate::value::Local>),
+        number: luminus_terms::ConstructorNumber,
+        inside: Environment,
+    ) -> Result<Entered, Refusal> {
+        let Some(type_) = type_ else {
+            return Ok(Entered::Unknown);
+        };
+        let Some(former) = self
+            .converting()
+            .settled_head(type_)?
+            .member_applied(self.machine.region())
+        else {
+            return Ok(Entered::Unknown);
+        };
+        let mentions = self
+            .machine
+            .constructor_mentions(&self.writer, former.mention());
+        let Some(&constructor) = number.item(&mentions) else {
+            return Ok(Entered::Unknown);
+        };
+        let taken = match variable {
+            Some(variable) => variable,
+            None => self.state_mut().values().local(type_),
+        };
+        let before = self.converting().refinement();
+        let fitted =
+            self.converting()
+                .fit::<Refusal>(former, constructor, type_, taken.into(), inside)?;
+        let under = self.converting().refinement();
+        self.converting().refine_to(before);
+        Ok(match fitted {
+            None => Entered::Unreached,
+            Some(fitted) => Entered::Fits(
+                fitted
+                    .constructed
+                    .fields
+                    .iter()
+                    .map(|&(local, _)| Value::from(local))
+                    .collect(),
+                under,
+            ),
+        })
+    }
+
+    /// The names of an arm entered, from `given` on in a frame: each field
+    /// its value, and each hypothesis, a proof, a new variable.
+    fn give_entered(
+        &mut self,
+        (frame, given): (crate::value::Frame, u32),
+        names: u32,
+        fields: &[Value],
+    ) {
+        for slot in 0..names {
+            let value = match fields.get(slot as usize) {
+                Some(&value) => value,
+                None => self.state_mut().values().local(Value::sort(None)).into(),
+            };
+            self.state_mut()
+                .values()
+                .give_in_frame(frame, given + slot, value);
+        }
+    }
+
     /// The environment of a branch whose fields are not known: a new
     /// variable for each name, of its field's type where the type of
     /// the scrutinee gives it.
@@ -181,6 +279,7 @@ impl<'s> Check<'s> {
                 environment: inside,
                 stands: Stands::UNTYPED,
                 fills: None,
+                under: Under::Around,
             };
             match *statement {
                 Statement::Bind {
@@ -227,6 +326,7 @@ impl<'s> Check<'s> {
                                 held,
                             },
                             fills,
+                            under: Under::Around,
                         });
                     } else {
                         proof = true;
@@ -354,7 +454,17 @@ impl<'s> Check<'s> {
                     let into = Some((frame, given, rest));
                     let writing = writes.as_mut().map(|(writing, _)| &mut **writing);
                     let at = (instance, inside, stands);
-                    match self.copy_case((writing, None), at, case, into, erased, parts)? {
+                    let before = self.converting().refinement();
+                    let walked = self.copy_case((writing, None), at, case, into, erased, parts)?;
+                    // What was pushed before the rest stands under the
+                    // refinement around the case, and the rest under its
+                    // arm's (`walk_parts`).
+                    for pushed in parts.iter_mut().skip(length) {
+                        if let Under::Around = pushed.under {
+                            pushed.under = Under::Refined(before);
+                        }
+                    }
+                    match walked {
                         CaseWalked::Past(names, statement) => {
                             given += names;
                             written.extend(statement);
@@ -401,6 +511,7 @@ impl<'s> Check<'s> {
                             held,
                         },
                         fills,
+                        under: Under::Around,
                     });
                     // A label: its parameters are names of the rest.
                     if let Some(count) = rest {
@@ -478,6 +589,7 @@ impl<'s> Check<'s> {
             environment: Environment::of(environment, frame, sequence.slots),
             stands,
             fills,
+            under: Under::Around,
         });
         Ok(None)
     }
@@ -556,6 +668,7 @@ impl<'s> Check<'s> {
             environment: inside,
             stands: Stands::UNTYPED,
             fills: scrutinee_node,
+            under: Under::Around,
         });
         let count = arms.len() + usize::from(default.is_some()) + usize::from(into.is_some());
         if let Some(local) = taken.local()
@@ -564,6 +677,7 @@ impl<'s> Check<'s> {
         {
             return Ok(CaseWalked::Ends(Some(CopyFails::Erases), None));
         }
+        let variable = taken.local();
         let taken = taken.value();
         let constructor = into.map(|(_, _, (constructor, ..))| constructor);
         // The node of the value where the case ends, for a build.
@@ -687,6 +801,7 @@ impl<'s> Check<'s> {
                     environment,
                     stands,
                     fills: body_fills,
+                    under: Under::Around,
                 });
                 Ok(CaseWalked::Ends(None, value))
             }
@@ -708,8 +823,33 @@ impl<'s> Check<'s> {
                 };
                 let mut written = Vec::new();
                 for &(number, branch) in arms {
-                    let environment =
-                        self.under_new_fields(instance, inside, branch, type_, Some(number))?;
+                    let (environment, under) =
+                        match self.enter_arm((type_, variable), number, inside)? {
+                            Entered::Unreached => continue,
+                            Entered::Unknown => (
+                                self.under_new_fields(
+                                    instance,
+                                    inside,
+                                    branch,
+                                    type_,
+                                    Some(number),
+                                )?,
+                                Under::Around,
+                            ),
+                            Entered::Fits(fields, under) => {
+                                let names = self
+                                    .machine
+                                    .branch_form(&self.writer, instance, branch)
+                                    .names
+                                    .len();
+                                let frame = self.state_mut().values().frame(inside, names);
+                                self.give_entered((frame, 0), names as u32, &fields);
+                                (
+                                    Environment::of(inside, frame, names as u32),
+                                    Under::Refined(under),
+                                )
+                            }
+                        };
                     let form = self.machine.branch_form(&self.writer, instance, branch);
                     let names = form.names.len() as u32;
                     let fields = names - form.hypotheses.len() as u32;
@@ -732,6 +872,7 @@ impl<'s> Check<'s> {
                         environment,
                         stands,
                         fills: body_fills,
+                        under,
                     });
                 }
                 if let Some(branch) = default {
@@ -752,6 +893,7 @@ impl<'s> Check<'s> {
                         environment,
                         stands,
                         fills: body_fills,
+                        under: Under::Around,
                     });
                 }
                 // Each arm written, and the node of the value taken apart.
@@ -785,18 +927,32 @@ impl<'s> Check<'s> {
                     });
                     return Ok(CaseWalked::Ends(None, value));
                 };
-                // Each name at its field's type, as an arm's are, so
-                // that the rest reads the cell an address field points to.
-                let types = self.field_types(type_, Some(rest), (names - hypotheses) as usize)?;
-                for slot in 0..names {
-                    let type_ = types
-                        .get(slot as usize)
-                        .copied()
-                        .unwrap_or(Value::sort(None));
-                    let local = self.state_mut().values().local(type_);
-                    self.state_mut()
-                        .values()
-                        .give_in_frame(frame, given + slot, local);
+                // The rest is the arm of its constructor, entered as an
+                // arm of a `match` is, and walked under what it learned:
+                // the sequence goes on under it (`copy_sequence`). Where
+                // the type names no `type`, or the constructor does not
+                // fit, each name is a new variable at its field's type,
+                // so that the rest reads the cell an address field points
+                // to.
+                match self.enter_arm((type_, variable), rest, inside)? {
+                    Entered::Fits(fields, under) => {
+                        self.give_entered((frame, given), names, &fields);
+                        self.converting().refine_to(under);
+                    }
+                    Entered::Unknown | Entered::Unreached => {
+                        let types =
+                            self.field_types(type_, Some(rest), (names - hypotheses) as usize)?;
+                        for slot in 0..names {
+                            let type_ = types
+                                .get(slot as usize)
+                                .copied()
+                                .unwrap_or(Value::sort(None));
+                            let local = self.state_mut().values().local(type_);
+                            self.state_mut()
+                                .values()
+                                .give_in_frame(frame, given + slot, local);
+                        }
+                    }
                 }
                 let mut statement = None;
                 if let (Some(writing), Some(at)) = (writing, taken_at) {

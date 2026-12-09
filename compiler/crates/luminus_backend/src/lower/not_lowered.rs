@@ -23,8 +23,6 @@ pub enum Form {
     /// A variant of no tag crossing from C, whose niche its C type does
     /// not say.
     VariantOfNoTag,
-    /// A value of no tag taken apart by several arms.
-    UntaggedMatch,
     /// A function written in a body, a function value, or a call of one.
     FunctionValue,
     /// A value past the leaves a value holds that is not held in memory
@@ -67,11 +65,6 @@ impl Form {
                 "a variant of the niche shape or of no tag that crosses to C",
                 "compilation.md#declared-functions",
                 "B.14",
-            ),
-            Self::UntaggedMatch => (
-                "a value of a type with no tag taken apart by several arms",
-                "compilation.md#layout",
-                "B.9",
             ),
             Self::FunctionValue => (
                 "a function written in a body, a function value or its call",

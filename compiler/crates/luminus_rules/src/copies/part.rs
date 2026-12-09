@@ -3,7 +3,7 @@
 //!
 //! Time and space: O(1) each.
 
-use crate::value::{Environment, Value};
+use crate::value::{Environment, Refinement, Value};
 use luminus_rules_conversion::class::Held;
 use luminus_terms::Term;
 
@@ -16,6 +16,19 @@ pub(super) struct Part {
     pub(super) environment: Environment,
     pub(super) stands: Stands,
     pub(super) fills: Option<luminus_structures::Id<luminus_copies::Node>>,
+    pub(super) under: Under,
+}
+
+/// The refinement a part is walked under (`walk_parts`): that of the part
+/// whose walk pushed it, or what an arm of a `match` learned, put in force
+/// where the arm is entered by its constructor's fit, as typing enters it
+/// (`theory.md`, Rules, 5).
+#[derive(Clone, Copy)]
+pub(super) enum Under {
+    /// That of where it was pushed: around the walk, or the part's.
+    Around,
+    /// The refinement given.
+    Refined(Option<Refinement>),
 }
 
 /// Where a part stands, as the count's position says it: the type a

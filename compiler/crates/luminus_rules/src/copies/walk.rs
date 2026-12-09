@@ -18,23 +18,32 @@
 //! a body that a value the checker computed carries is a copy of its own
 //! (`walk_function`), whose variables outside it are known.
 //!
+//! Each part is walked under a refinement (`Under`): that of the part
+//! that pushed it, or what the fit of an arm's constructor learned
+//! (`cases.rs`, `enter_arm`), put in force for the part and ended after
+//! it, so that a value of no tag is taken apart after a test that ran
+//! (`theory.md`, Rules, 5).
+//!
 //! tidy(raw_constructor_number): the copies name a constructor by its number in its type, as
 //! data that holds no term of the rules
 //!
 //! Time: each part that runs once, beside what evaluation, `layout` and
-//! the computed parts cost. Space: one entry of the stack for each part
+//! the computed parts cost; between two parts, the refinements between
+//! theirs ended and put in force. Space: one entry of the stack for each part
 //! waiting.
 
 use super::facts::{assumed_of_each, entered};
 use super::fields::type_through;
 use super::primitives::copy_primitive;
 use super::writing::{Placed, Waiting, Work, Writing};
-use super::{CaseWalked, CopyFails, Crossed, Part, Sequence, Stands, Statement};
+use super::{CaseWalked, CopyFails, Crossed, Part, Sequence, Stands, Statement, Under};
 use luminus_copies::{Callee, List, Node};
 use luminus_rules_block_in_work::layer::HoldsWork;
 use luminus_rules_conversion::checked::{Builds, ComputedArgument};
 use luminus_rules_conversion::layer::HoldsConverting;
+use luminus_rules_conversion::layer::Refined;
 use luminus_rules_conversion::rules_only::CheckedForRules;
+use luminus_rules_conversion::rules_only::RefiningForRules;
 use luminus_rules_conversion::rules_only::TelescopeForRules;
 use luminus_rules_conversion::weak_head::SettledHead;
 use luminus_rules_typing::layer::HoldsTyping;
@@ -188,6 +197,7 @@ impl<'s> Check<'s> {
                 held,
             },
             fills,
+            under: Under::Around,
         }];
         if let Some(fails) = self.walk_parts(
             (layout, writing.as_deref_mut()),
@@ -206,7 +216,10 @@ impl<'s> Check<'s> {
     }
 
     /// Walks each part of a copy from the stack until none is left,
-    /// finishing each sequence written once its parts are.
+    /// finishing each sequence written once its parts are. Each part is
+    /// walked under its refinement (`Under`), put in force as typing puts
+    /// an arm's, and what the walk put in force ends with it. O(the
+    /// refinements between two parts walked one after the other).
     fn walk_parts(
         &mut self,
         (layout, mut writing): (Option<RigidNode>, Option<&mut Writing>),
@@ -215,25 +228,44 @@ impl<'s> Check<'s> {
         mut parts: Vec<Part>,
         (work, crossed): (&mut Work, &mut Vec<Crossed>),
     ) -> Result<Option<CopyFails>, Refusal> {
-        loop {
-            if let Some(writing) = writing.as_deref_mut() {
-                writing.finish(parts.len());
+        luminus_structures::setting::with(self, Refined::ByTheWalk, |check| {
+            let around = check.converting().refinement();
+            loop {
+                if let Some(writing) = writing.as_deref_mut() {
+                    writing.finish(parts.len());
+                }
+                let Some(part) = parts.pop() else {
+                    return Ok(None);
+                };
+                let under = match part.under {
+                    Under::Around => around,
+                    Under::Refined(under) => under,
+                };
+                check.converting().refine_to(under);
+                let length = parts.len();
+                let fails = check.walk_part(
+                    (layout, writing.as_deref_mut()),
+                    instance,
+                    part,
+                    erased,
+                    &mut parts,
+                    work,
+                    crossed,
+                )?;
+                if fails.is_some() {
+                    return Ok(fails);
+                }
+                // What the part pushed stands under the refinement its
+                // walk ended in: that of the part, or of the arm its
+                // sequence went on in (`copy_sequence`).
+                let ended = check.converting().refinement();
+                for pushed in parts.iter_mut().skip(length) {
+                    if let Under::Around = pushed.under {
+                        pushed.under = Under::Refined(ended);
+                    }
+                }
             }
-            let Some(part) = parts.pop() else {
-                return Ok(None);
-            };
-            if let Some(fails) = self.walk_part(
-                (layout, writing.as_deref_mut()),
-                instance,
-                part,
-                erased,
-                &mut parts,
-                work,
-                crossed,
-            )? {
-                return Ok(Some(fails));
-            }
-        }
+        })
     }
 
     /// The walk of a function written in a body that a value the checker
@@ -268,6 +300,7 @@ impl<'s> Check<'s> {
                 held: Held::Linear,
             },
             fills: None,
+            under: Under::Around,
         };
         let (fails, function, result) = self.copy_lambda(
             (layout, writing.as_deref_mut(), None),
@@ -438,6 +471,7 @@ impl<'s> Check<'s> {
             environment,
             stands,
             fills: filled,
+            under: Under::Around,
         });
         Ok((None, written, result))
     }
@@ -461,12 +495,14 @@ impl<'s> Check<'s> {
             environment,
             stands,
             fills,
+            under: _,
         } = part;
         let at = |term| Part {
             term,
             environment,
             stands: Stands::UNTYPED,
             fills: None,
+            under: Under::Around,
         };
         match self.machine.form(&self.writer, instance, term) {
             // A definition named as a value runs where the value is
@@ -591,6 +627,7 @@ impl<'s> Check<'s> {
                     environment: self.machine.outside(environment, under)?,
                     stands,
                     fills,
+                    under: Under::Around,
                 });
             }
             Form::Function { kind, .. } => {
@@ -769,6 +806,7 @@ impl<'s> Check<'s> {
                 environment,
                 stands,
                 fills,
+                under: Under::Around,
             });
             fills
         };
@@ -874,6 +912,7 @@ impl<'s> Check<'s> {
             environment,
             stands: Stands::UNTYPED,
             fills: None,
+            under: Under::Around,
         };
         // The node of a callee that is no path, a name and the fields taken
         // of it: what runs in it is walked. A path runs nothing, and is
@@ -1061,6 +1100,7 @@ impl<'s> Check<'s> {
                                     held,
                                 },
                                 fills,
+                                under: Under::Around,
                             });
                             fills
                         }
@@ -1219,6 +1259,7 @@ impl<'s> Check<'s> {
                         environment,
                         stands: Stands::UNTYPED,
                         fills: Some(node),
+                        under: Under::Around,
                     });
                     node
                 }

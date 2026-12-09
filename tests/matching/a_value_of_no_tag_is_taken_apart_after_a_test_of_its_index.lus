@@ -1,0 +1,41 @@
+// theory.md, Rules, 5: a value in the program whose type has no tag is taken
+// apart after a test that runs has told which constructor it holds. `Pick`
+// and `Inner` have no tag (compilation.md, Layout): C holds them as
+// `union { struct { uint64_t x; } first; struct { uint64_t y; } second; }`
+// and `union { struct { uint64_t a; pick b; } small; struct { uint64_t c;
+// pick d; } large; }`, which C reads by the member its own test chose. Each
+// `match` on `on` and on `deep` puts in force which constructor fits, two
+// levels deep, and the arm of the other is unreachable code: C's
+// `on == LEFT ? v.small.a + (deep == LEFT ? v.small.b.first.x :
+// v.small.b.second.y) : ...` gives 42 and 100.
+//~ RULE theory.md#rules
+(Effects, puts) = std.effects;
+(wrapping_sum) = std.fixed_integers;
+
+Side = free type { Left, Right };
+Pick = type (on: Side) { First(x: u64): Self(.Left), Second(y: u64): Self(.Right) };
+Inner = type (deep: Side, on: Side) {
+    Small(a: u64, b: Pick(deep)): Self(deep, .Left),
+    Large(c: u64, d: Pick(deep)): Self(deep, .Right)
+};
+
+field = function (deep: Side, b: Pick(deep)) -> u64 {
+    match deep {
+        .Left { match b { .First(x) { x } .Second(y) { 1 } } }
+        .Right { match b { .First(x) { 2 } .Second(y) { y } } }
+    }
+};
+
+read = function (on: Side, deep: Side, v: Inner(deep, on)) -> u64 {
+    match on {
+        .Left { match v { .Large(c, d) { 3 } .Small(a, b) { wrapping_sum(a = a, b = field(deep = deep, b = b)).sum } } }
+        .Right { match v { .Small(a, b) { 4 } .Large(c, d) { wrapping_sum(a = c, b = field(deep = deep, b = d)).sum } } }
+    }
+};
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
+    l = read(on = .Left, deep = .Right, v = .Small(a = 2, b = .Second(y = 40)));
+    r = read(on = .Right, deep = .Left, v = .Large(c = 5, d = .First(x = 95)));
+    match l == 42 { .Yes { puts(text = "left"); } .No { puts(text = "not left"); } }; //~ PRINTS left
+    match r == 100 { .Yes { puts(text = "right"); } .No { puts(text = "not right"); } } //~ PRINTS right
+};

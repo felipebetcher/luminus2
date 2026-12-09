@@ -15,7 +15,7 @@
 //! Time: the parts of the primitive once, and the count of a repeated
 //! array evaluated. Space: the nodes of its parts.
 
-use super::part::{Part, Stands};
+use super::part::{Part, Stands, Under};
 use super::writing::Writing;
 use crate::value::{ClosureNode, Environment, Instance};
 use luminus_copies::{Layout, Node};
@@ -47,6 +47,7 @@ pub(super) fn copy_primitive(
             environment,
             stands: Stands::UNTYPED,
             fills,
+            under: Under::Around,
         });
         fills
     };
@@ -87,6 +88,7 @@ pub(super) fn copy_primitive(
                 environment,
                 stands: Stands::UNTYPED,
                 fills: None,
+                under: Under::Around,
             });
         }
         // The values a view is at are erased.
@@ -95,6 +97,7 @@ pub(super) fn copy_primitive(
             environment,
             stands: Stands::UNTYPED,
             fills: writes.map(|(_, node)| node),
+            under: Under::Around,
         }),
         Primitive::Array { items, .. } => {
             let mut nodes = Vec::new();

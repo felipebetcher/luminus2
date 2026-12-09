@@ -10,7 +10,7 @@ use crate::code::function::Value;
 use crate::code::{BlockWriter, MachineType, Reserved};
 use crate::lower::built::number_bits;
 use crate::lower::laid::Kind;
-use crate::lower::not_lowered::{Form, NotLowered, waits};
+use crate::lower::not_lowered::NotLowered;
 use luminus_copies::{Copies, List, Node};
 use luminus_structures::Id;
 
@@ -85,7 +85,12 @@ pub(super) fn switch(
     arm_of: &[Option<usize>],
     arms: usize,
 ) -> Result<Vec<Option<Reserved>>, NotLowered> {
-    let (leaf, numbers) = numbers(kind, arm_of.len()).ok_or(waits(Form::UntaggedMatch))?;
+    // Of a value of no tag, the walk of copies keeps the one arm a test
+    // that ran or the type leaves (`theory.md`, Rules, 5), which goes on
+    // in place (`cases`), and the checker refuses a `match` nothing tells.
+    let (leaf, numbers) = numbers(kind, arm_of.len()).ok_or(NotLowered::Fault(
+        "a value of no tag taken apart by several arms",
+    ))?;
     let value = leaves
         .get(leaf)
         .copied()
