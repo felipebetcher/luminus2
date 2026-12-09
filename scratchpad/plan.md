@@ -153,7 +153,7 @@ The rows of `failing.md` are taken in this order, by what each keeps from
 those ends:
 
 1. What a program of `bench/` was written around: B37, E6.
-2. What the closing run fails or a test of meetings waits on: B34.
+2. What the closing run fails or a test of meetings waits on: none is known.
 3. What refuses a program the text accepts and no program here has met:
    B41, B35, then B29, C7 and B6, which each need a design.
 4. What fails no program (E1, E2, E3, E5, F2, F5, G1, G2, G3) waits for

@@ -6,8 +6,8 @@ program below was run there, with
 meetings with the net, `pairs=all`. Git keeps what was closed.
 
 The quick run passes: `programs: 921 programs, 0 failed, 0 owed`. `OWED`
-is empty. What fails is in two places: `tests/meetings/waits.txt`
-(B34), and the small programs below, which no test holds.
+is empty, and so is `tests/meetings/waits.txt`. What fails is the small
+programs below, which no test holds.
 
 "Read" means the function named was read and the claim follows from it.
 "Probed" means small programs were run to narrow it. "Not read" means
@@ -17,7 +17,6 @@ would touch, a guess from the reading, not a fix tried.
 | # | What | Today | Cause | Size | Difficulty | Matters for |
 |---|---|---|---|---|---|---|
 | B29 | A loop whose body takes no token, after a record opened into names that is read whole after the loop | LUS4001 twice, at the loop and at the record | read: the loop hands every token of the scope (`loops/handed.rs`, `handed_locals`), the entry spends each, and one no path takes comes back with no name | the count of a join point (`luminus_rules_use_count`), the meeting of a loop's exits, `handed.rs` | designed in the entry, several pieces | neither |
-| B34 | A loop inside a loop that names it as the outer one is named, a token carried | LUS4018 at the inner loop, "no token in scope answers `Access(p, _(_))`" | probed: with another label it passes, and the name of the value bound does not matter; not read | unknown | needs reading | the rewrite `through-loop` of any program whose own loop is named `meeting_loop`, as `loops/a_record_opened_before_a_loop_that_reads_it_whole.lus` (`tests/meetings/waits.txt`) |
 | B35 | An `else` branch that ends a block of the heap, in a function with no `Heap` | LUS9003 at the branch ("reads what is not known yet") where LUS4018 is due | not read: with the `Heap` taken and given back the function checks | unknown | not read | neither |
 | B37 | A read of a cell in an inner loop whose branch jumps to the outer loop, the accesses carried by both | LUS9003 at the read: "the search's reading of the path and the count's parted" | probed, not reduced: two smaller programs of the same shape check | unknown | not read | `bench/fannkuch.lus`, written with the jump after the inner loop |
 | B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | decided equality built (a call cast along a position its result reads); the search not: the type asked holds the content at the other count, and a cut piece's content escapes from the proof of the whole type | `address.rs`, `sliced.rs`, `proof_casts.rs` | needs a design of the search's cast (in the entry) | neither |
@@ -156,54 +155,6 @@ not_read = function (state: Half) -> Half {
         meeting_loop.break(0)
     };
     state                                   // LUS4001
-};
-```
-
-### B34. A loop inside a loop of the same name
-
-syntax.md, Definitions: inside a loop "the name of a `loop` [names] that
-loop", so an inner loop may take the name of the one around it, and its
-`.break` leaves the inner one. With a token carried through both, the
-inner loop is LUS4018 at its entry. With another name for the inner
-loop it passes; the name of the value each binds does not matter. The
-rewrite `through-loop` of the test of meetings wraps a body in a loop
-named `meeting_loop`, so a program whose own loop has that name fails
-there. Not read. With a record opened before the loops and carried by
-them whole, the same nesting is LUS2008 at the inner loop's `{`: "a
-binder that runs is left out" (`loops/a_record_opened_before_a_loop_that_reads_it_whole.lus`,
-`through-loop`, met where a run of `computation/ loops/ matching/` drew
-it); with another name for the inner loop it checks:
-
-```
-(Pointer, Access) = std.memory;
-Half = (values: Pointer(Array(u64, 4)), items: List(u64) = _, long: length(items) == 4 = _, read: Access(values, items) = _);
-sum_half = function (state: Half) -> Option((total: u64, state: Half)) {
-    meeting: Option((total: u64, state: Half)) = loop meeting_loop {
-        meeting_loop.break({
-            (values) = state;
-            meeting: Option((total: u64, state: Half)) = loop meeting_loop {   // LUS2008
-                meeting_loop.break(.Some(value = (total = 0, state = state)))
-            };
-            meeting
-        })
-    };
-    meeting
-};
-```
-
-```
-(Pointer, Access) = std.memory;
-
-kept = function (p: Pointer(u64), hp: Access(p, .Uninitialized)) -> (hp: Access(p, .Uninitialized)) {
-    meeting: (hp: Access(p, .Uninitialized)) = loop meeting_loop {
-        meeting_loop.break({
-            inner: (hp: Access(p, .Uninitialized)) = loop meeting_loop {   // LUS4018
-                meeting_loop.break((hp = _))
-            };
-            inner
-        })
-    };
-    meeting
 };
 ```
 
