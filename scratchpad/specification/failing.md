@@ -23,6 +23,8 @@ would touch, a guess from the reading, not a fix tried.
 | B23 | A loop whose invariants hold two tokens | LUS3002 at the loop, "the content `_` is asked", of the second token | probed: one token as an invariant and the other carried passes; two fail at the entry, the content given or found, the token written or found | unknown | needs reading | the benchmarks of B.13: every loop that writes two blocks |
 | B24 | A constructor of a token whose binder left out is a cell's address, rebuilt after the cell's access is cut by field | LUS4018 at the constructor, "no token in scope answers `_`" | probed: with the address written, `p = p`, it passes; the search asks the token before unification with the expected type finds the address | unknown | needs reading | `bench/trees.lus` writes `p = p` |
 | B25 | A `match` on a value in the program whose value is only tokens, a branch of which calls a function that runs | LUS4003 at the scrutinee | probed: the count reads the scrutinee as the tracked flow of the `match`'s value holds it, `Ghost`, and a call that runs in a branch then needs a tag (`runs.rs`, `taken`, `called`) | `luminus_rules_use_count`, `replay/runs.rs` and `subject_held` | needs reading | neither |
+| B26 | A loop bound at a declared type that names a written variable | LUS2001 at the loop: expected `(zero: Equal(count✝, 0))`, found `(zero: Equal(count, 0))` | probed: the declared type is read before the loop, `count` there the value bound before it, and the loop's value at its exit's | unknown | a reading of the text to settle first (in the entry) | `bench/` binds a loop's count through a typed tuple of its result |
+| B27 | A function that calls itself, a binder that runs left out with `= _`, and a token that names it | LUS9003 "a definition walked again with a fuel is refused where its first walk was not", twice, beside LUS2022 and LUS2008 | not read: the walk of the cycle with a fuel refuses what its first walk did not | unknown | needs reading | neither: the program is wrong, and only the fault is extra |
 | B3 | R: a record opened into names before a loop that reads it whole | LUS4018, the same | read: `loops/handed.rs`, `handed_locals` | 2 files, about 100 lines | needs a design | neither |
 | B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | decided equality built (a call cast along a position its result reads); the search not: the type asked holds the content at the other count, and a cut piece's content escapes from the proof of the whole type | `address.rs`, `sliced.rs`, `proof_casts.rs` | needs a design of the search's cast (in the entry) | neither |
 | B9 | A turn that ticks a log of the program's own monoid, then `spend` | LUS2001, the same | read in part: `log_entries.rs`, `as_join` | 2 or 3 files, unknown | needs a design | a cache: one term, two values by when it was evaluated |
@@ -308,6 +310,69 @@ runs = function (flag: Bool, k: Key) -> (k: Key) {
         .No { held(k = _); }
     };
     (k = _)
+};
+```
+
+### B26. A loop's value at a declared type that names a written variable
+
+values.md, `loop`, After the loop: "each written variable holds the value
+it had at the exit taken, at its type read over those values, and the
+type of the value may name them." The value of the loop below is
+`(zero = _)` at the exit where `count == 0`, and `done` is declared at
+`(zero: count == 0)`. The compiler reads the declared type before the
+loop, where `count` is the value bound before it, `count✝`, and the
+value's type over the exit's `count`: LUS2001.
+
+```
+f = function () -> u64 {
+    count: u64 = 3;
+    done: (zero: count == 0) = loop step {       // LUS2001
+        match count == 0 {
+            .Yes { step.break((zero = _)) }
+            .No {
+                mutable count = count - 1;
+                step()
+            }
+        }
+    };
+    count
+};
+```
+
+Two readings:
+
+1. The type of the loop's value names the written variables at the exit
+   taken, and a type declared for it is that type: `count` in
+   `(zero: count == 0)` is the value after the loop, and the program is
+   accepted. This is what After the loop says.
+2. A statement's declared type is read where the statement begins, in
+   the scope before it, so `count` there is 3 and the type is `3 == 0`.
+   The program is refused, but by the proof the break owes (LUS3001),
+   not by a mismatch of two `count`s.
+
+Today's answer is neither: the two types are compared as if `count` and
+`count✝` were two values. With no declared type the value has none the
+break can fill (LUS2002), so a program reads such a proof only through a
+declared type.
+
+### B27. A fault beside the errors of a binder that runs left out
+
+The program is wrong: `seen` runs and has `= _`, LUS2022, and the call
+leaves it out, LUS2008. The compiler says both, and LUS9003 twice, at
+the call and at its arm: "a definition walked again with a fuel is
+refused where its first walk was not". With `seen: ghost u64 = _` the
+program is accepted; with no token naming `seen`, or with a call that
+binds the result before giving it, no fault is reported.
+
+```
+(Pointer, Access) = std.memory;
+
+down = function (n: u64, at: Pointer(u64), seen: u64 = _, access: Access(at, .Initialized(seen)) = _)
+    -> (got: u64, access: Access(at, .Initialized(seen)) = _) {
+    match n == 0 {
+        .Yes { (got = 0) }
+        .No { self(n = n - 1, at = at) }       // LUS2008, LUS9003
+    }
 };
 ```
 
