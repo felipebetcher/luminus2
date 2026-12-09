@@ -335,7 +335,13 @@ hypothesis: the closure uses what a program calls, and instantiates none.
   Where a later parameter's type mentions a position whose arguments differ,
   the later argument of one call is cast along the equation
   ([Conversion and equality](theory.md#conversion-and-equality)) and compared
-  with the other's.
+  with the other's. Where the type of the result mentions such a position,
+  the two calls are of two types, and one of them cast along the equation of
+  those types is equal to the other: with `f` of result type `R(x)` and
+  `e: Equal(R(a), R(b))`, `cast(R(a), R(b), e, f(a))` and `f(b)` are equal
+  where `a` and `b` are. This holds of every function, as congruence does.
+  So `at_offset(at, i, count = r)`, cast to the type of
+  `at_offset(at, i, count = m)`, is that address where `r == m`.
 - A field `e.f` whose type does not depend on the value is the function that
   takes the field, applied to `e`. A hypothesis `Equal(e, (a, b))` says
   `Equal(e.f, a)` of each such field.
