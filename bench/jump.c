@@ -1,6 +1,7 @@
 // jump.c
 // Pointer jumping: 500 turns of two rounds over 65,536 nodes, as jump.lus.
-// Each generation of weights and of successors is a block of its own.
+// The two generations of weights are the halves of one block, and those of
+// successors the halves of another.
 
 #include "bench.h"
 
@@ -24,13 +25,15 @@ static void round_of(const uint64_t *weight, const uint64_t *next, uint64_t *wei
 int main(void) {
     uint64_t count = 65536;
     uint64_t turns = 500;
-    uint64_t *weight = malloc(count * sizeof *weight);
-    uint64_t *weight2 = malloc(count * sizeof *weight2);
-    uint64_t *next = malloc(count * sizeof *next);
-    uint64_t *next2 = malloc(count * sizeof *next2);
-    if (weight == NULL || weight2 == NULL || next == NULL || next2 == NULL) {
+    uint64_t *weights = malloc(2 * count * sizeof *weights);
+    uint64_t *links_of = malloc(2 * count * sizeof *links_of);
+    if (weights == NULL || links_of == NULL) {
         return 1;
     }
+    uint64_t *weight = weights;
+    uint64_t *weight2 = weights + count;
+    uint64_t *next = links_of;
+    uint64_t *next2 = links_of + count;
     random_u64(weight2, count, 2);
     random_u64(weight, count, 1);
     links(next2, count, 4);
@@ -41,10 +44,8 @@ int main(void) {
         round_of(weight2, next2, weight, next, count);
         total += weight[r % count];
     }
-    free(weight);
-    free(weight2);
-    free(next);
-    free(next2);
+    free(weights);
+    free(links_of);
     print_hex(total);
     return 0;
 }

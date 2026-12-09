@@ -3,8 +3,8 @@
 // successor and a weight, as jump.c. A round gives each node the weight of
 // its own and of its successor, and the successor of its successor, as list
 // ranking does. A round reads two arrays and writes two others, and the two
-// rounds of a turn swap them. Each generation is a block of its own: halves
-// of one block of successors cost the check their count (failing.md, E6).
+// rounds of a turn swap them. The two generations of weights are the halves
+// of one block, and those of successors the halves of another.
 //
 // What the types say and C does not: a successor read from memory is a node,
 // so the reads at it are inside their blocks.
@@ -114,18 +114,17 @@ main = function (effects: Effects(.Nil)) -> Exited {
     count = inputs[0];
     turns = inputs[1];
     .Yes = 0 < count else { .No { exit(status = 1) } };
-    .Some(value = (at = weight)) = memory.allocate_array(T = u64, count).made else {
+    size = 2 * count;
+    .Some(value = (at = weights_of)) = memory.allocate_array(T = u64, count = size).made else {
         .None { exit(status = 1) }
     };
-    .Some(value = (at = weight2)) = memory.allocate_array(T = u64, count).made else {
+    .Some(value = (at = links_of)) = memory.allocate_array(T = Link(count), count = size).made else {
         .None { exit(status = 1) }
     };
-    .Some(value = (at = next)) = memory.allocate_array(T = Link(count), count).made else {
-        .None { exit(status = 1) }
-    };
-    .Some(value = (at = next2)) = memory.allocate_array(T = Link(count), count).made else {
-        .None { exit(status = 1) }
-    };
+    (piece = weight) = memory.slice(at = weights_of, from = 0, count);
+    (piece = weight2) = memory.slice(at = weights_of, from = count, count);
+    (piece = next) = memory.slice(at = links_of, from = 0, count);
+    (piece = next2) = memory.slice(at = links_of, from = count, count);
     (cells = w1, filled = w1_filled) = data.random_u64(count, values = weight2, seed = 2);
     (cells = w0, filled = w0_filled) = data.random_u64(count, values = weight, seed = 1);
     (cells = s1, filled = s1_filled) = links(count, values = next2, seed = 4);
@@ -159,10 +158,8 @@ main = function (effects: Effects(.Nil)) -> Exited {
             w2 = high_w, w2_filled = high_w_filled, s2 = high_s, s2_filled = high_s_filled,
         )
     };
-    memory.deallocate_array(at = weight);
-    memory.deallocate_array(at = weight2);
-    memory.deallocate_array(at = next);
-    memory.deallocate_array(at = next2);
+    memory.deallocate_array(at = weights_of);
+    memory.deallocate_array(at = links_of);
     close_heap();
     report.print_hex(value = total);
     exit(status = 0)

@@ -23,7 +23,7 @@ about 10.5 million instructions of the loader, in both columns.
 | `chain`: a million pushes and pops, 15 times | 5,135,082,060 | 5,119,849,280 | 1.00 |
 | `prefix`: running sums of 65,536 words into another block, 12,000 times | 4,731,809,359 | 4,732,107,038 | 1.00 |
 | `copy`: a block of 65,536 words set, then copied over, 20,000 times | 2,962,719,603 | 2,962,858,966 | 1.00 |
-| `jump`: pointer jumping over 65,536 nodes, 500 turns of two rounds | 570,345,684 | 570,296,463 | 1.00 |
+| `jump`: pointer jumping over 65,536 nodes, 500 turns of two rounds | 800,837,651 | 800,392,690 | 1.00 |
 | `matmul`: the product of two matrices of 128 by 128 words, 600 times | 3,871,766,799 | 3,872,109,517 | 1.00 |
 | `scatter`: 65,536 words to their places by a table, 500 turns of two rounds | 504,073,952 | 504,168,033 | 1.00 |
 | `fannkuch`: the flips of every permutation of 10 items | 1,005,934,515 | 1,002,898,926 | 1.00 |
@@ -80,13 +80,10 @@ inlining already told it.
   is `add nuw` here, by the bound the loop carries.
 - `copy`: the copy is `memcpy` in both, and the set a loop of vector
   stores in both.
-- `jump`: each generation of weights and of successors is a block of
-  its own, in both. As first written, two generations shared a block,
-  each in a half; the halves of the block of successors, whose items
-  hold a proof, cost the check their count (`failing.md`, E6). The C
-  over halves retires 799,649,560: LLVM cannot tell the halves apart,
-  where it tells four blocks apart. The reads at a successor are
-  gathers, so the round is scalar, unrolled by two, in both.
+- `jump`: the two generations of weights are the halves of one block,
+  and those of successors the halves of another, in both. LLVM cannot
+  tell the halves apart, where it tells four blocks apart, in either.
+  The reads at a successor are gathers.
 - `matmul`: the inner loop is scalar, unrolled by four, in both: arm64
   has no vector multiply of 64-bit words.
 - `scatter`: the two halves of the block of words are slices, as in C.
