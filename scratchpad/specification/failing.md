@@ -26,7 +26,7 @@ would touch, a guess from the reading, not a fix tried.
 | E2 | `an_address_moved_back...` decides again a goal a hole proved before | 7.09G as written | read: four of five holes of the law decided twice; the first repetition, a call that computes nothing read again, is removed | the driver and `SearchKept` | designed in the entry | a cache, as E1 |
 | E3 | A part asked of several pieces, compared by `q <= p` | `arc.lus` 39.2G | read: a goal that fails runs its whole tree of cases; the certificate of the other side, at hand, may not end it | none: the tree is the one the text asks | read and left; each comparison is asked four times at its node, not read | neither |
 | E5 | A search that nests a hypothesis a level | LUS9002 at 225.6G instructions, 840 a step | measured: the levels share one reading of their hypotheses; what is left is flat | none: the depth the steps reach is the program's | built | neither |
-| E6 | Two halves of a block, each holding `take` and `drop` of a repeat | `bench/jump.lus` written with halves checks in 111.0G at 1,024 nodes and 265.8G, 1.1 GB at 65,536 | probed: `replicate` unfolded by its definition one copy at a time, in casts whose types hold the cells of a half: 7.35M openings at 65,536 against 127K at 1,024 | the cells of a range of an array: `take`, `drop` and `replicate` of the prelude, conversion of a repeat with a list | needs a design: the cells of a half of a repeat read by their count | `bench/jump.lus`, written in four blocks around it |
+| E6 | Two halves of a block, each a repeat compared with a repeat | `bench/jump.lus` written with halves checks in 109.7G at 1,024 nodes and 136.0G, 557 MB at 65,536 | probed: conversion takes a `replicate` call at a closed count to its weak head one copy at a time, against the repeat literal a signature writes or another call: 16 openings a node | conversion of a repeat: a literal `[e; n]` against the call `replicate(m, e)`, and two such calls | needs a design: a repeat that is a call compared as a repeat, by its count and its item | `bench/jump.lus`, written in four blocks around it |
 | F2 | X: writers that announced the subject after the part | no program, before the fix or after | read | done | fixed at each writer | neither |
 | F5 | `merged` reads `natural_sum` as offered | no program | read | small | a run without the role grows unbounded first | neither |
 | F7 | A meeting decided before its ends, all of which turn out refuted, gives no `Empty` | no program | by report | `decided_early.rs`, `decision.rs` | not read | neither |
@@ -488,35 +488,36 @@ each level holds about 105 KB either way (`one_constructor_built`,
 **The constant.** The rest is flat: the machine's loop, the lookups of
 kept answers, and allocation.
 
-### E6. Two halves of a block, each holding `take` and `drop` of a repeat
+### E6. Two halves of a block, each a repeat compared with a repeat
 
 A block cut in two by `slice`, as `bench/jump.lus` was first written: one
 block of `2 * count` weights and one of `2 * count` successors, each cut
 at `count`, the count read from `inputs[0]`, which the check computes.
-Its arithmetic no longer costs the count: a product by the closed count
-of the size of a `Link(count)`, which only a rule computes, waits whole
-on the size (`luminus_values`, `numbers.rs`, `waits_past_a_unit`), and
-the sums, products and orders the check opens are the same at 1,024
-nodes and at 65,536. Checked over the library:
+Its arithmetic no longer costs the count (`luminus_values`,
+`numbers.rs`, `waits_past_a_unit`), and neither do the cuts: a `take`, a
+`drop` and a `length` of a repeat at closed counts are each read by the
+count in one step (`lists.rs`). Checked over the library:
 
 | Nodes | Instructions | Resident |
 |---:|---:|---:|
-| 16 | 108.7G | 250 MB |
-| 256 | 109.3G | 252 MB |
-| 1,024 | 111.0G | 252 MB |
-| 65,536 | 265.8G | 1.1 GB |
+| 16 | 109.2G | 240 MB |
+| 1,024 | 109.7G | 243 MB |
+| 65,536 | 136.0G | 557 MB |
 
-In four blocks, as it is written, it is 104.8G. What still grows is the
-cells: `replicate` is opened 7.35M times at 65,536 nodes against 127K at
-1,024, and 1.84M of those open its definition, one copy at a time. Six
-weak heads of a `cast` each open about 65,536 of them. The types of the
-cast hold the cells of a half, which `slice` gives as `take` and `drop`
-of the cells of the block, `[.Uninitialized; 2 * count]` where nothing
-runs, the call `replicate(2 * count, .Uninitialized)`. `take`, `drop` and
-`replicate` compute by their definitions, a copy at a time; the prelude
-proves `take_of_replicate_is_shorter_replicate` and
-`drop_of_replicate_is_shorter_replicate` as lemmas, which conversion
-does not read. Probed, not read: which two types the cast compares.
+In four blocks, as it is written, it is 104.8G. What still grows is
+conversion: `replicate` is opened by its definition 7,223 times at 16
+nodes and 23,351 at 1,024, 16 a node; the backtraces sampled are each
+under `compare_towards`, most where a call's type is fitted to the type
+of a parameter (`fit_or_waits`). A cut gives the call
+`replicate(count, e)`, and the parameters of `slice`, of `cut` and of
+each fill write the cells as `[.Uninitialized; count]`, a repeat literal
+where its count is closed (`machine.rs`, `array_at`). Two literals are
+compared by their count and their one item (`luminus_rules_conversion`,
+`literals.rs`); two calls at closed counts are taken to their weak
+heads, a copy at a time on each side, as
+`take(count, whole) == replicate(count, 0)` shows with `.Reflexivity`.
+Probed, not read: whether the other side in jump is the literal or a
+call.
 
 ```
 size = 2 * count;
