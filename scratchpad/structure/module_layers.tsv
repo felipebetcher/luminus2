@@ -1,4 +1,4 @@
-# Each crate's modules in an order that leaves the least weight pointing up, top first: the module, its layer (0 has no edge down), and the pairs it sends up and receives from below. Measured on e8044a452. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers.
+# Each crate's modules in an order that leaves the least weight pointing up, top first: the module, its layer (0 has no edge down), and the pairs it sends up and receives from below. Measured on 5fc2db1eb. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. The order is exact where `order_is` says so (each component's least cut, by the program over subsets or Baharev et al.'s lazy covers). Another order of the same upward weight can exist and give other layers.
 unit	module	layer	pairs_up	pairs_from_below
 luminus_abstract_syntax	file	3	0	0
 luminus_abstract_syntax	form	3	0	7
@@ -16,10 +16,10 @@ luminus_backend	lower::scopes	6	0	0
 luminus_backend	lower::work	12	0	0
 luminus_backend	lower::runs	11	0	0
 luminus_backend	lower::threads	10	0	0
-luminus_backend	lower::held	9	0	0
 luminus_backend	lower::rows	8	0	0
-luminus_backend	lower::memory	8	0	0
 luminus_backend	lower::arms	8	0	0
+luminus_backend	lower::held	9	0	0
+luminus_backend	lower::memory	8	0	0
 luminus_backend	lower::built	7	0	0
 luminus_backend	lower::laid	6	0	0
 luminus_backend	lower::not_lowered	5	0	0
@@ -281,6 +281,7 @@ luminus_rules	positive	1	0	0
 luminus_rules	termination	1	0	0
 luminus_rules	admission::check	0	6	0
 luminus_rules	copies::cycles	0	0	0
+luminus_rules	copies::given_back	0	0	0
 luminus_rules	copies::held	1	0	0
 luminus_rules	copies::primitives	1	0	0
 luminus_rules	copies::facts	1	0	0
@@ -304,6 +305,7 @@ luminus_rules_conversion	reduction::equation	28	1	6
 luminus_rules_conversion	reduction::checked	11	0	1
 luminus_rules_conversion	reduction::case_on_proof	24	0	1
 luminus_rules_conversion	reduction::addresses	24	0	0
+luminus_rules_conversion	comparison::literals	23	0	2
 luminus_rules_conversion	arithmetic::held_reading	27	0	0
 luminus_rules_conversion	arithmetic::fractions	26	0	8
 luminus_rules_conversion	arithmetic::stated_laws	25	0	0
@@ -311,8 +313,7 @@ luminus_rules_conversion	arithmetic::propositions	24	3	1
 luminus_rules_conversion	arithmetic::depth	25	0	2
 luminus_rules_conversion	types::judgment	24	0	4
 luminus_rules_conversion	comparison::questions	23	0	19
-luminus_rules_conversion	comparison::machine	22	0	67
-luminus_rules_conversion	comparison::literals	20	2	0
+luminus_rules_conversion	comparison::machine	22	2	65
 luminus_rules_conversion	comparison::written	21	5	2
 luminus_rules_conversion	comparison::spines	20	4	1
 luminus_rules_conversion	comparison::matches	16	8	3

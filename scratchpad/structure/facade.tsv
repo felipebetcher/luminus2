@@ -1,4 +1,4 @@
-# For each package that re-exports items of others (facade) and each package that declares it: how many of the re-exported items it names (of all), how many of the facade's own exported items (of all, a field, a variant or an item of an impl or a trait apart), and the parts it names of either (fields, variants, methods). Measured on e8044a452. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
+# For each package that re-exports items of others (facade) and each package that declares it: how many of the re-exported items it names (of all), how many of the facade's own exported items (of all, a field, a variant or an item of an impl or a trait apart), and the parts it names of either (fields, variants, methods). Measured on 5fc2db1eb. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
 facade	consumer	view	reexports_named	reexports	own_named	own	parts_named
 luminus_rules	luminus_checker	source	112	282	9	30	507
 luminus_rules	luminus_checker_tokens	source	99	282	1	30	328
@@ -10,7 +10,7 @@ luminus_rules	luminus_checker_goals	source	40	282	2	30	133
 luminus_rules	luminus_checker_propositions	source	37	282	2	30	157
 luminus_rules	luminus_checker_search	source	33	282	0	30	121
 luminus_rules	luminus_names	source	33	282	1	30	188
-luminus_rules	luminus_cli	source	7	282	2	30	30
+luminus_rules	luminus_cli	source	7	282	2	30	31
 luminus_rules	luminus_decision_procedures	source	4	282	0	30	2
 luminus_rules	luminus_checker	test	17	282	1	30	121
 luminus_rules	luminus_cli	test	11	282	2	30	48
@@ -25,7 +25,7 @@ luminus_rules	luminus_checker_theories	test	0	282	0	30	0
 luminus_rules	luminus_checker_tokens	test	0	282	0	30	0
 luminus_rules	luminus_names	test	0	282	0	30	0
 luminus_rules_typing	luminus_rules	source	4	4	110	204	60
-luminus_rules_typing	luminus_rules_writer	source	1	4	53	204	94
+luminus_rules_typing	luminus_rules_writer	source	1	4	53	204	95
 luminus_rules_typing	luminus_rules	test	1	4	6	204	28
 luminus_rules_typing	luminus_rules_writer	test	0	4	0	204	0
 luminus_checker	luminus_cli	source	2	2	3	4	3
@@ -100,7 +100,7 @@ luminus_terms	luminus_values	test	0	1	10	126	34
 luminus_values	luminus_rules	source	1	1	43	116	171
 luminus_values	luminus_rules_typing	source	1	1	41	116	253
 luminus_values	luminus_rules_block_in_work	source	0	1	12	116	34
-luminus_values	luminus_rules_conversion	source	0	1	81	116	411
+luminus_values	luminus_rules_conversion	source	0	1	81	116	412
 luminus_values	luminus_rules_layout	source	0	1	16	116	80
 luminus_values	luminus_rules_use_count	source	0	1	26	116	125
 luminus_values	luminus_rules_writer	source	0	1	11	116	75

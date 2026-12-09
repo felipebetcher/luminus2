@@ -1,7 +1,7 @@
-# What holds each module cycle: its pairs by cause (`one type`: both ends parts of one struct, enum or union; `through a type`: one end a part of a type whose methods sit in several modules; `separate`: the rest), its least cut, and the modules left in cycles with their cut once the `one type` pairs, then those and the `through a type` pairs, are set aside. Measured on e8044a452. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. A pair is a distinct (item, item named) that crosses modules, as in `module_cycles.tsv`. Cuts are exact where the column says so: below 16 modules by the program over subsets, above by Baharev et al.'s lazy covers when they end within their budget.
+# What holds each module cycle: its pairs by cause (`one type`: both ends parts of one struct, enum or union; `through a type`: one end a part of a type whose methods sit in several modules; `separate`: the rest), its least cut, and the modules left in cycles with their cut once the `one type` pairs, then those and the `through a type` pairs, are set aside. Measured on 5fc2db1eb. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. A pair is a distinct (item, item named) that crosses modules, as in `module_cycles.tsv`. Cuts are exact where the column says so: below 16 modules by the program over subsets, above by Baharev et al.'s lazy covers when they end within their budget.
 unit	component	modules	pairs	one_type	through_a_type	separate	cut	cut_is	modules_without_one_type	cut_without_one_type	is	modules_only_separate	cut_only_separate	is
 luminus_abstract_syntax	1	4	450	36	319	95	13	exact	4	13	exact	3	6	exact
-luminus_checker	1	76	3113	158	454	2501	179	exact	76	174	exact	74	157	exact
+luminus_checker	1	76	3114	158	454	2502	179	exact	76	174	exact	74	157	exact
 luminus_checker_asking	1	13	561	3	301	257	34	exact	13	34	exact	13	27	exact
 luminus_checker_goals	1	4	81	0	0	81	13	exact	4	13	exact	4	13	exact
 luminus_checker_propositions	1	2	39	0	0	39	13	exact	2	13	exact	2	13	exact
@@ -14,7 +14,7 @@ luminus_cli	1	3	94	0	0	94	1	exact	3	1	exact	3	1	exact
 luminus_names	1	3	52	0	0	52	5	exact	3	5	exact	3	5	exact
 luminus_rules	1	13	409	245	155	9	8	exact	6	6	exact	0	0	exact
 luminus_rules_block_in_work	1	2	5	0	0	5	1	exact	2	1	exact	2	1	exact
-luminus_rules_conversion	1	57	3872	1315	2092	465	234	exact	44	136	exact	15	21	exact
+luminus_rules_conversion	1	57	3889	1317	2107	465	234	exact	44	136	exact	15	21	exact
 luminus_rules_layout	1	2	43	0	0	43	12	exact	2	12	exact	2	12	exact
 luminus_rules_typing	1	43	2974	714	1613	647	101	exact	26	87	exact	7	5	exact
 luminus_rules_use_count	1	26	2723	611	1591	521	57	exact	21	48	exact	10	24	exact

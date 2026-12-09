@@ -1,24 +1,24 @@
 # The structure of the compiler, measured
 
-Measured on e8044a452 (2026-12-09) by `python3 tools/structure/structure.py`, from rustc 1.102.0-nightly (5df8c02af 2026-11-16) (the compiler's own account, through `tools/structure/driver`) and rust-analyzer 1.100.0 (0ef1bc386 2026-11-09) (its index, the second source). The fact base is `compiler/target/structure/facts.sqlite` (`tools/structure/facts.py` gives its tables).
+Measured on 5fc2db1eb (2026-12-09) by `python3 tools/structure/structure.py`, from rustc 1.102.0-nightly (5df8c02af 2026-11-16) (the compiler's own account, through `tools/structure/driver`) and rust-analyzer 1.100.0 (0ef1bc386 2026-11-09) (its index, the second source). The fact base is `compiler/target/structure/facts.sqlite` (`tools/structure/facts.py` gives its tables).
 
 ## How exact
 
 Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
 
-Against the index: of 152551 pairs (owner, item named) of the compiler, the index misses 7489 (4.91%); of its 146469 pairs, the compiler misses 673 (0.46%). Causes in `crosscheck_causes.tsv`, by package in `crosscheck.tsv`.
+Against the index: of 152823 pairs (owner, item named) of the compiler, the index misses 7490 (4.90%); of its 146746 pairs, the compiler misses 673 (0.46%). Causes in `crosscheck_causes.tsv`, by package in `crosscheck.tsv`.
 
-Uses no name writes, which the measures report as `unwritten`: fields 6420 of 39021, functions 0 of 7949, methods 0 of 26649, trait_methods 6664 of 12364, traits 26 of 51, types 47057 of 75141, variants 0 of 12753 pairs.
+Uses no name writes, which the measures report as `unwritten`: fields 6442 of 39098, functions 0 of 7978, methods 0 of 26695, trait_methods 6670 of 12370, traits 26 of 51, types 47095 of 75242, variants 0 of 12781 pairs.
 
 ## 1. Boundaries
 
 The widest, source only (`boundaries.tsv`):
 
-- luminus_rules_conversion -> luminus_values (declared): 495 items, methods 281, types 77, traits 3, fields 44, variants 84, constants 6
+- luminus_rules_conversion -> luminus_values (declared): 496 items, methods 281, types 77, traits 3, fields 45, variants 84, constants 6
 - luminus_rules_typing -> luminus_terms (declared): 427 items, methods 106, trait_methods 10, types 52, traits 3, fields 127, variants 123, constants 6
 - luminus_rules -> luminus_terms (declared): 378 items, methods 45, trait_methods 7, types 56, traits 1, fields 100, variants 167, constants 2
 - luminus_checker -> luminus_checker_state (declared): 376 items, functions 55, methods 124, trait_methods 15, types 50, traits 8, fields 55, variants 67, constants 1, macros 1
-- luminus_backend -> luminus_copies (declared): 317 items, methods 25, types 18, fields 87, variants 187
+- luminus_backend -> luminus_copies (declared): 320 items, methods 26, types 18, fields 89, variants 187
 - luminus_checker -> luminus_abstract_syntax (declared): 313 items, functions 1, methods 66, types 25, fields 85, variants 136
 - luminus_rules_conversion -> luminus_terms (declared): 297 items, methods 42, trait_methods 5, types 37, traits 2, fields 40, variants 169, constants 2
 - luminus_values -> luminus_terms (declared): 291 items, methods 57, trait_methods 18, types 40, traits 2, fields 81, variants 90, constants 3
@@ -37,13 +37,13 @@ Facades of more than 5 re-exports (`facade.tsv`), source:
 - luminus_checker_propositions names 37 of the 282 items luminus_rules re-exports and 2 of its 30 own exported items; 157 parts of them
 - luminus_checker_search names 33 of the 282 items luminus_rules re-exports and 0 of its 30 own exported items; 121 parts of them
 - luminus_names names 33 of the 282 items luminus_rules re-exports and 1 of its 30 own exported items; 188 parts of them
-- luminus_cli names 7 of the 282 items luminus_rules re-exports and 2 of its 30 own exported items; 30 parts of them
+- luminus_cli names 7 of the 282 items luminus_rules re-exports and 2 of its 30 own exported items; 31 parts of them
 - luminus_decision_procedures names 4 of the 282 items luminus_rules re-exports and 0 of its 30 own exported items; 2 parts of them
 
 ## 2. Public surface
 
-8659 items and fields more visible than their module (`public_items.tsv`). Who names or uses them: crate 3829, one other crate 2529, several crates 2125, module 145, nobody 31.
-What they could be: keep 8069, pub(crate) but for tests 191, private 145, pub(crate) 66, unused 31, moved to their one user 157.
+8668 items and fields more visible than their module (`public_items.tsv`). Who names or uses them: crate 3832, one other crate 2530, several crates 2130, module 145, nobody 31.
+What they could be: keep 8079, pub(crate) but for tests 190, private 145, pub(crate) 66, unused 31, moved to their one user 157.
 
 ## 3. Cycles
 
@@ -107,13 +107,13 @@ Items, components of more than 10 (`function_cycles.tsv`):
 
 Module cycles by cause (`cycle_causes.tsv`): pairs inside one type, through a type whose methods sit in several modules, and separate; the modules left in cycles once the first, then the first two, are set aside:
 
-- luminus_checker: 76 modules, 3113 pairs: one type 158, through a type 454, separate 2501; cut 179. Without one type: 76 modules, cut 174. Only separate: 74 modules, cut 157.
+- luminus_checker: 76 modules, 3114 pairs: one type 158, through a type 454, separate 2502; cut 179. Without one type: 76 modules, cut 174. Only separate: 74 modules, cut 157.
 - luminus_checker_asking: 13 modules, 561 pairs: one type 3, through a type 301, separate 257; cut 34. Without one type: 13 modules, cut 34. Only separate: 13 modules, cut 27.
 - luminus_checker_state: 10 modules, 350 pairs: one type 20, through a type 210, separate 120; cut 38. Without one type: 10 modules, cut 38. Only separate: 8 modules, cut 22.
 - luminus_checker_theories: 11 modules, 628 pairs: one type 0, through a type 0, separate 628; cut 60. Without one type: 11 modules, cut 60. Only separate: 11 modules, cut 60.
 - luminus_checker_tokens: 28 modules, 1578 pairs: one type 1, through a type 78, separate 1499; cut 107. Without one type: 28 modules, cut 107. Only separate: 28 modules, cut 90.
 - luminus_rules: 13 modules, 409 pairs: one type 245, through a type 155, separate 9; cut 8. Without one type: 6 modules, cut 6. Only separate: 0 modules, cut 0.
-- luminus_rules_conversion: 57 modules, 3872 pairs: one type 1315, through a type 2092, separate 465; cut 234. Without one type: 44 modules, cut 136. Only separate: 15 modules, cut 21.
+- luminus_rules_conversion: 57 modules, 3889 pairs: one type 1317, through a type 2107, separate 465; cut 234. Without one type: 44 modules, cut 136. Only separate: 15 modules, cut 21.
 - luminus_rules_typing: 43 modules, 2974 pairs: one type 714, through a type 1613, separate 647; cut 101. Without one type: 26 modules, cut 87. Only separate: 7 modules, cut 5.
 - luminus_rules_use_count: 26 modules, 2723 pairs: one type 611, through a type 1591, separate 521; cut 57. Without one type: 21 modules, cut 48. Only separate: 10 modules, cut 24.
 - luminus_terms: 13 modules, 1722 pairs: one type 12, through a type 841, separate 869; cut 66. Without one type: 13 modules, cut 64. Only separate: 8 modules, cut 30.
@@ -123,7 +123,7 @@ Module cycles by cause (`cycle_causes.tsv`): pairs inside one type, through a ty
 Layers (`layering.tsv`, `module_layers.tsv`), and the items the greedy pick needs to end half, 80% and all of the pairs that point up (`upward_items.tsv`):
 
 - luminus_abstract_syntax: 6 modules in 4 layers; 13 of 490 pairs point up (exact); items 2 / 3 / 4 of 173.
-- luminus_checker: 78 modules in 34 layers; 179 of 3114 pairs point up (exact); items 14 / 40 / 75 of 1030.
+- luminus_checker: 78 modules in 34 layers; 179 of 3115 pairs point up (exact); items 14 / 40 / 75 of 1030.
 - luminus_checker_asking: 17 modules in 9 layers; 34 of 587 pairs point up (exact); items 5 / 10 / 16 of 360.
 - luminus_checker_goals: 11 modules in 5 layers; 13 of 154 pairs point up (exact); items 2 / 4 / 5 of 217.
 - luminus_checker_propositions: 7 modules in 2 layers; 13 of 55 pairs point up (exact); items 1 / 1 / 1 of 97.
@@ -134,9 +134,9 @@ Layers (`layering.tsv`, `module_layers.tsv`), and the items the greedy pick need
 - luminus_checker_tokens: 30 modules in 16 layers; 107 of 1644 pairs point up (exact); items 7 / 19 / 36 of 625.
 - luminus_cli: 12 modules in 6 layers; 1 of 253 pairs point up (exact); items 1 / 1 / 1 of 174.
 - luminus_names: 7 modules in 5 layers; 5 of 123 pairs point up (exact); items 1 / 2 / 2 of 175.
-- luminus_rules: 21 modules in 6 layers; 8 of 711 pairs point up (exact); items 1 / 3 / 3 of 392.
+- luminus_rules: 22 modules in 6 layers; 8 of 712 pairs point up (exact); items 1 / 3 / 3 of 394.
 - luminus_rules_block_in_work: 8 modules in 5 layers; 1 of 77 pairs point up (exact); items 1 / 1 / 1 of 260.
-- luminus_rules_conversion: 59 modules in 30 layers; 234 of 3975 pairs point up (exact); items 13 / 39 / 80 of 1203.
+- luminus_rules_conversion: 59 modules in 30 layers; 234 of 3992 pairs point up (exact); items 14 / 40 / 81 of 1204.
 - luminus_rules_layout: 5 modules in 3 layers; 12 of 177 pairs point up (exact); items 1 / 2 / 3 of 96.
 - luminus_rules_typing: 47 modules in 27 layers; 101 of 3113 pairs point up (exact); items 11 / 24 / 44 of 1316.
 - luminus_rules_use_count: 32 modules in 14 layers; 57 of 3014 pairs point up (exact); items 7 / 20 / 31 of 832.
@@ -162,15 +162,15 @@ Item components of 10 or more (`item_components.tsv`), and the shared edges that
 
 `reach.tsv`, `reach_modules.tsv`, `reach_items.tsv`. Compare within one grain:
 
-- module grain: 596 nodes, 12283 edges, propagation cost 29.5%. Core 76 (12.8%), next 57: multi-core. Core packages: luminus_checker:76.
-- item grain: 11932 nodes, 124089 edges, propagation cost 8.1%. Core 285 (2.4%), next 241: hierarchical. Core packages: luminus_checker:285.
+- module grain: 597 nodes, 12294 edges, propagation cost 29.5%. Core 76 (12.7%), next 57: multi-core. Core packages: luminus_checker:76.
+- item grain: 11943 nodes, 124266 edges, propagation cost 8.1%. Core 285 (2.4%), next 241: hierarchical. Core packages: luminus_checker:285.
 
 The fixes of `history.md` by kind of module: a fix commit counts once in each module where it changed code, so a fix of three modules counts three times, and the rate is per thousand lines of the modules' files:
 
-- core: 76 modules, 36161 lines, 8 fixes by module, 0.22 per thousand lines
-- shared: 383 modules, 206254 lines, 106 fixes by module, 0.51 per thousand lines
+- core: 76 modules, 36178 lines, 8 fixes by module, 0.22 per thousand lines
+- shared: 384 modules, 206544 lines, 106 fixes by module, 0.51 per thousand lines
 - control: 7 modules, 3481 lines, 0 fixes by module, 0.0 per thousand lines
-- periphery: 130 modules, 26642 lines, 50 fixes by module, 1.88 per thousand lines
+- periphery: 130 modules, 26921 lines, 50 fixes by module, 1.86 per thousand lines
 
 ## 7. Who writes each field
 

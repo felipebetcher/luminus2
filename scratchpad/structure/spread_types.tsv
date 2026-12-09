@@ -1,6 +1,6 @@
-# The structs, enums and unions whose methods are written in more than one module: their home module, methods, the modules the methods sit in, the pairs inside the type that cross modules, and the modules other than home (12 at most). Measured on e8044a452. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
+# The structs, enums and unions whose methods are written in more than one module: their home module, methods, the modules the methods sit in, the pairs inside the type that cross modules, and the modules other than home (12 at most). Measured on 5fc2db1eb. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`.
 unit	type	home	methods	method_modules	crossing_pairs	other_modules
-luminus_rules_conversion	layer::Converting	layer	578	56	1316	arithmetic::atom_keys,arithmetic::depth,arithmetic::fractions,arithmetic::held_reading,arithmetic::number_layers,arithmetic::numbers,arithmetic::polynomials,arithmetic::propositions,arithmetic::reader,arithmetic::stated_laws,comparison::arguments,comparison::level,…
+luminus_rules_conversion	layer::Converting	layer	579	56	1318	arithmetic::atom_keys,arithmetic::depth,arithmetic::fractions,arithmetic::held_reading,arithmetic::number_layers,arithmetic::numbers,arithmetic::polynomials,arithmetic::propositions,arithmetic::reader,arithmetic::stated_laws,comparison::arguments,comparison::level,…
 luminus_rules_typing	kernel::layer::Typing	kernel::layer	477	43	672	cells::access,cells::cut_and_mend,cells::divided,cells::fields,cells::frame,cells::known,cells::lists_and_arrays,cells::tags,cells::views,finished::given,finished::walk,forms::at_once,…
 luminus_rules_use_count	log::CountKept	log	179	7	416	log::kept,log::rules,log::writes,logged,paths::questions,replay
 luminus_values	evaluate::state::State	evaluate::state	195	11	308	evaluate::eliminate,evaluate::machine,evaluate::opening,evaluate::program,evaluate::sequences,floats,holds,numbers,reads,shape
@@ -11,7 +11,7 @@ luminus_rules_typing	kernel::steps::in_attempt::InAttempt	kernel::steps::in_atte
 luminus_checker	walk::steps::Step	walk::steps	2	1	72	dispatch::taken_up
 luminus_rules_writer	layer::Writing	layer	87	4	67	applied,proof,writes
 luminus_abstract_syntax	statement::Statement	statement	37	2	36	form
-luminus_backend	code::builder::FunctionBuilder	code::builder	21	2	29	code::builder::in_place
+luminus_backend	code::builder::FunctionBuilder	code::builder	20	2	29	code::builder::in_place
 luminus_syntax	tree::Statement	tree	31	2	28	form
 luminus_values	nodes::LiteralNode	nodes	5	2	18	nodes::tables::collect
 luminus_checker_state	members::Members	members	46	4	16	main_of_build,resolve,roles

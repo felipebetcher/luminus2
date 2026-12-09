@@ -1,10 +1,10 @@
-# The names of the compiler against the references of rust-analyzer's index, by the package of the owner: distinct pairs (owner, item named) of each source, and what share of each the other does not have. A trait's method the compiler names matches the method of an impl the index resolves the call to, and the index's pair matches a use of the MIR. Measured on e8044a452. Both sources count the same code (the index sees what rust-analyzer's cfg enables: `test` on); a module named is left out.
+# The names of the compiler against the references of rust-analyzer's index, by the package of the owner: distinct pairs (owner, item named) of each source, and what share of each the other does not have. A trait's method the compiler names matches the method of an impl the index resolves the call to, and the index's pair matches a use of the MIR. Measured on 5fc2db1eb. Both sources count the same code (the index sees what rust-analyzer's cfg enables: `test` on); a module named is left out.
 package	compiler_pairs	index_misses	index_miss_percent	index_pairs	compiler_misses	compiler_miss_percent
-(all)	152551	7489	4.91	146469	673	0.46
+(all)	152823	7490	4.90	146746	673	0.46
 luminus_abstract_syntax	2592	6	0.23	2606	1	0.04
-luminus_backend	11814	170	1.44	11669	0	0.00
+luminus_backend	11939	171	1.43	11795	0	0.00
 luminus_cache	513	25	4.87	496	8	1.61
-luminus_checker	21402	653	3.05	20878	29	0.14
+luminus_checker	21406	653	3.05	20882	29	0.14
 luminus_checker_asking	4234	89	2.10	4170	11	0.26
 luminus_checker_goals	1859	84	4.52	1795	14	0.78
 luminus_checker_propositions	1793	53	2.96	1747	0	0.00
@@ -13,18 +13,18 @@ luminus_checker_search	1384	22	1.59	1363	0	0.00
 luminus_checker_state	3924	165	4.20	3849	61	1.58
 luminus_checker_theories	3623	100	2.76	3537	0	0.00
 luminus_checker_tokens	10428	226	2.17	10247	6	0.06
-luminus_cli	6849	291	4.25	6633	11	0.17
-luminus_copies	550	0	0.00	564	0	0.00
+luminus_cli	6859	291	4.24	6644	11	0.17
+luminus_copies	565	0	0.00	581	0	0.00
 luminus_decision_procedures	2129	32	1.50	2120	0	0.00
 luminus_diagnostics	451	126	27.94	330	3	0.91
 luminus_names	5204	3908	75.10	1635	327	20.00
-luminus_rules	7016	182	2.59	6864	2	0.03
+luminus_rules	7105	182	2.56	6954	2	0.03
 luminus_rules_block_in_work	1516	23	1.52	1504	0	0.00
-luminus_rules_conversion	14983	106	0.71	15017	73	0.49
+luminus_rules_conversion	15009	106	0.71	15043	73	0.49
 luminus_rules_layout	1513	151	9.98	1370	6	0.44
 luminus_rules_typing	16673	10	0.06	16775	47	0.28
 luminus_rules_use_count	7985	94	1.18	7941	5	0.06
-luminus_rules_writer	2177	5	0.23	2180	0	0.00
+luminus_rules_writer	2180	5	0.23	2183	0	0.00
 luminus_structures	1024	22	2.15	1047	16	1.53
 luminus_syntax	3188	3	0.09	3197	0	0.00
 luminus_target	9	0	0.00	9	0	0.00
