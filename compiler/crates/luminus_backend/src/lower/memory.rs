@@ -13,8 +13,10 @@
 //!   stores of the constructor's record. Of the niche shape it stores the
 //!   leaf of the niche, then, where the held constructor has other
 //!   leaves, switches on the niche to their stores. A variant with no tag
-//!   stores the record of the constructor its indices leave, which the
-//!   copy says (`TypeArgument::held`); it waits where the copy does not.
+//!   stores the record of the constructor the copy says it holds, by its
+//!   type or a test that ran (`TypeArgument::held`); where the copy says
+//!   none, it is moved whole: every leaf of its layout stored, frozen
+//!   (`whole`). Where two leaves share a byte at two types, it waits.
 //!
 //! - `index` and `slice` are the address of a cell, `retype` the address
 //!   it is given, and `with_address` the address stepped by the
@@ -673,12 +675,15 @@ pub(super) fn store(
                         numbers,
                     )
                 }
-                // The record of the constructor the copy says it holds.
+                // The record of the constructor the copy says it holds;
+                // where it says none, the value moved whole.
                 Kind::Untagged => {
-                    let found = held
+                    let Some(found) = held
                         .next()
                         .and_then(|&held| constructors.get(held as usize))
-                        .ok_or(waits(Form::UntaggedWrite))?;
+                    else {
+                        return whole(builder, paused, shaped, place, leaves);
+                    };
                     let record: Vec<Id<Value>> =
                         found.slots.iter().map(|&slot| leaves[slot]).collect();
                     let (paused, start) = at(builder, paused, place, found.start);
@@ -740,6 +745,44 @@ pub(super) fn store(
             Ok(builder.open(join).pause())
         }
     }
+}
+
+/// A value of no tag whose constructor the copy does not tell, moved
+/// whole (`language/compilation.md`, Values): one store for each leaf of
+/// its layout, those of every constructor, each frozen, since the leaves
+/// of a constructor it does not hold have no value. As C copies a union,
+/// every byte of a field of a member. Where two leaves share a byte at two
+/// types, the store of one would write over the other the value holds:
+/// it waits.
+fn whole(
+    builder: &mut FunctionBuilder<'_>,
+    paused: Paused,
+    shaped: &Laid,
+    place: Place,
+    leaves: &[Id<Value>],
+) -> Result<Paused, NotLowered> {
+    let mut spans = Vec::with_capacity(shaped.leaves.len());
+    for (&machine_type, &offset) in shaped.leaves.iter().zip(&shaped.offsets) {
+        let bytes = machine_type
+            .bytes()
+            .ok_or(NotLowered::Fault("a leaf of memory of no size"))?;
+        spans.push((offset, offset + bytes));
+    }
+    spans.sort_unstable();
+    if spans.windows(2).any(|pair| pair[1].0 < pair[0].1) {
+        return Err(waits(Form::UntaggedWrite));
+    }
+    let mut writer = builder.resume(paused);
+    for (&leaf, &offset) in leaves.iter().zip(&shaped.offsets) {
+        let address = writer.offset(place.address, offset);
+        let frozen = writer.freeze(leaf);
+        writer.store_kept(
+            address,
+            frozen,
+            (align_word(aligned(place.align, offset))?, place.volatile),
+        );
+    }
+    Ok(writer.pause())
 }
 
 /// The value a write of a variant switches on, and the block it is in.

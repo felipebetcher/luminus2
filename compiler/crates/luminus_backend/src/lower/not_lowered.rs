@@ -35,8 +35,9 @@ pub enum Form {
     /// A static cell whose value is no number, tuple, constructor or
     /// array of them, or holds an address.
     DataNotLaid,
-    /// A value of a type with no tag written to memory: which constructor
-    /// it holds, the copies do not say.
+    /// A value of a type with no tag written to memory whole, its
+    /// constructor told by nothing at the copy, where two leaves of its
+    /// layout share a byte at two types.
     UntaggedWrite,
 }
 
@@ -87,9 +88,9 @@ impl Form {
                 "B.10",
             ),
             Self::UntaggedWrite => (
-                "a value of a type with no tag written to memory",
+                "a value of a type with no tag written whole where two leaves of its layout share a byte at two types",
                 "compilation.md#values",
-                "B.10",
+                "B.14",
             ),
         }
     }

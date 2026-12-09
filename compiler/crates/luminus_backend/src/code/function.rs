@@ -426,9 +426,8 @@ pub(crate) enum Operation {
     /// The address an integer of 64 bits is the number of, of the
     /// allocation whose address was exposed at it: LLVM's `inttoptr`.
     AddressOfNumber(Id<Value>),
-    /// A byte or an integer that is some fixed value of its type where
-    /// the operand is undefined, and the operand otherwise: LLVM's
-    /// `freeze`.
+    /// A value of memory that is some fixed value of its type where the
+    /// operand is undefined, and the operand otherwise: LLVM's `freeze`.
     Freeze(Id<Value>),
     /// Its operands, as many as the operation takes, in the pool.
     Float {

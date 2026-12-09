@@ -686,9 +686,9 @@ impl Verifier<'_> {
             Operation::Freeze(operand) => {
                 let operand = self.used(operand, at)?;
                 self.check(
-                    matches!(operand, MachineType::Byte | MachineType::Integer(_)),
+                    operand != MachineType::Condition,
                     Check::Types,
-                    "a freeze of what is no byte and no integer",
+                    "a freeze of a condition",
                 )?;
                 self.results(results, &[operand])
             }

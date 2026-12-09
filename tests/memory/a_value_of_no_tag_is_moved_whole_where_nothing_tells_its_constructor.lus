@@ -1,0 +1,25 @@
+// compilation.md, Values: where nothing at the copy tells the constructor a
+// value of no tag holds, as in `through`, which is given one of either, it
+// is moved whole, as C copies a union: one load and one store for each leaf
+// of every constructor, the leaf of `z` a byte of no value where it holds
+// `.Wide`. C's `spread cell = v; return cell;` of `union { struct {
+// uint64_t x; } wide; struct { uint64_t y, z; } pair; }` gives back 42 of
+// `.Wide(x = 42)` and 60 + 40 of `.Pair(y = 60, z = 40)`.
+//~ RULE compilation.md#values
+(Effects, puts) = std.effects;
+(wrapping_sum) = std.fixed_integers;
+
+Side = free type { Left, Right };
+Spread = type (on: Side) { Wide(x: u64): Self(.Left), Pair(y: u64, z: u64): Self(.Right) };
+
+through = function (on: Side, v: Spread(on)) -> Spread(on) {
+    cell: Spread(on) = v;
+    cell.pointer.dereference
+};
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
+    wide = match through(on = .Left, v = .Wide(x = 42)) { .Wide(x) { x } };
+    pair = match through(on = .Right, v = .Pair(y = 60, z = 40)) { .Pair(y, z) { wrapping_sum(a = y, b = z).sum } };
+    match wide == 42 { .Yes { puts(text = "wide"); } .No { puts(text = "not wide"); } }; //~ PRINTS wide
+    match pair == 100 { .Yes { puts(text = "pair"); } .No { puts(text = "not pair"); } } //~ PRINTS pair
+};

@@ -1,0 +1,32 @@
+// compilation.md, Values: a value of a type with no tag is written as the
+// constructor a test that ran tells it holds, and read back under it. C
+// holds `Spread` as `union { struct { uint64_t x; } wide; struct { uint64_t
+// y, z; } pair; }`; after its own test of `on`, C writes `cell.wide = v.wide`
+// or `cell.pair = v.pair`, the stores of that member alone, and reads it
+// back: 42 of `.Wide(x = 42)` and 100 of `.Pair(y = 60, z = 40)`.
+//~ RULE compilation.md#values
+(Effects, puts) = std.effects;
+(wrapping_sum) = std.fixed_integers;
+
+Side = free type { Left, Right };
+Spread = type (on: Side) { Wide(x: u64): Self(.Left), Pair(y: u64, z: u64): Self(.Right) };
+
+kept = function (on: Side, v: Spread(on)) -> u64 {
+    match on {
+        .Left {
+            cell: Spread(on) = v;
+            match cell.pointer.dereference { .Wide(x) { x } .Pair(y, z) { 0 } }
+        }
+        .Right {
+            cell: Spread(on) = v;
+            match cell.pointer.dereference { .Wide(x) { 0 } .Pair(y, z) { wrapping_sum(a = y, b = z).sum } }
+        }
+    }
+};
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
+    wide = kept(on = .Left, v = .Wide(x = 42));
+    pair = kept(on = .Right, v = .Pair(y = 60, z = 40));
+    match wide == 42 { .Yes { puts(text = "wide"); } .No { puts(text = "not wide"); } }; //~ PRINTS wide
+    match pair == 100 { .Yes { puts(text = "pair"); } .No { puts(text = "not pair"); } } //~ PRINTS pair
+};

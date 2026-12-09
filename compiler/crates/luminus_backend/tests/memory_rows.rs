@@ -13,7 +13,9 @@
 //! of its constructors; one of the niche shape, its held constructor and
 //! each other, and `Option` of an address, whose `.None` is the null
 //! address. A variant with no tag is read and taken apart by its one
-//! constructor, and written as the constructor its copy says it holds. The
+//! constructor, and written as the constructor its copy says it holds;
+//! one whose copy says none is moved whole, each field of each member of
+//! the union, in each of its constructors. The
 //! accesses of `Unaligned` fields are at alignment 1. A write through a
 //! layout planted wrong is seen to fail. The lanes of a vector loaded
 //! and stored by `simd.lus` move the cells C's `memcpy` does.
@@ -52,6 +54,9 @@ struct Check {
     /// The C type of the one field a value with no tag is taken apart to,
     /// where it is not written back.
     taken: Option<&'static str>,
+    /// Of a value moved whole, the C that copies it from `s` to `v`, in
+    /// place of `fill`, where C writes what the value holds.
+    copied: Option<&'static str>,
 }
 
 /// The C types of the checks.
@@ -62,6 +67,7 @@ typedef struct { uint8_t tag; union { struct { uint32_t x; } a; struct { uint64_
 typedef struct { uint32_t w; uint8_t n; } niche;
 typedef struct { void *p; } pointer;
 typedef union { uint32_t x; uint64_t y; } untagged;
+typedef union { struct { uint64_t x; } a; struct { uint64_t y; uint32_t z; } b; } spread;
 static uint64_t pointed;
 ";
 
@@ -73,6 +79,8 @@ struct Layouts {
     niche: Id<Layout>,
     pointer: Id<Layout>,
     untagged: Id<Layout>,
+    /// A variant with no tag whose leaves share no byte at two types.
+    spread: Id<Layout>,
     u32: Id<Layout>,
     address: Id<Layout>,
     /// The tagged layout with its records at 4 in place of 8.
@@ -169,6 +177,12 @@ fn layouts(written: &mut Written) -> Layouts {
         size: 8,
         align: 8,
     });
+    let pair = record(written, &[(0, u64), (8, u32)], 16, 8);
+    let spread = written.copies.layouts_mut().write(Shape::Untagged {
+        records: &[wide, pair],
+        size: 16,
+        align: 8,
+    });
     Layouts {
         padded,
         unaligned,
@@ -176,6 +190,7 @@ fn layouts(written: &mut Written) -> Layouts {
         niche,
         pointer,
         untagged,
+        spread,
         u32,
         address,
         planted,
@@ -191,6 +206,7 @@ fn checks(layouts: &Layouts) -> Vec<Check> {
         offset: 0,
         at_index: false,
         taken: None,
+        copied: None,
     };
     vec![
         check(
@@ -273,8 +289,30 @@ fn checks(layouts: &Layouts) -> Vec<Check> {
                 "v->x = 0x5a5aa5a5;",
             )
         },
+        Check {
+            copied: Some(SPREAD_COPIED),
+            ..check(
+                "spread, first",
+                layouts.spread,
+                "spread",
+                "v->a.x = 0x1122334455667788ULL;",
+            )
+        },
+        Check {
+            copied: Some(SPREAD_COPIED),
+            ..check(
+                "spread, second",
+                layouts.spread,
+                "spread",
+                "v->b.y = 0x0102030405060708ULL; v->b.z = 0x99aabbcc;",
+            )
+        },
     ]
 }
+
+/// C's copy of `spread` member by member, field by field: the bytes of
+/// a member the value does not hold are copied as whatever they are.
+const SPREAD_COPIED: &str = "v->a.x = s->a.x; v->b.y = s->b.y; v->b.z = s->b.z;";
 
 /// The C that fills each source and target, and checks each.
 fn c_checks(checks: &[Check]) -> String {
@@ -289,6 +327,19 @@ fn c_checks(checks: &[Check]) -> String {
         } else {
             ("0", "0")
         };
+        // What the target must hold: the value as C writes it, or the
+        // value C copies whole from the source.
+        let expected = match check.copied {
+            Some(copied) => format!(
+                "{{ T *v = (T *)(expected_{index} + {offset} + {to}); \
+                 const T *s = (const T *)(source_{index} + {offset} + {from}); {copied} }}",
+                offset = check.offset,
+            ),
+            None => format!(
+                "fill_{index}(expected_{index} + {offset} + {to});",
+                offset = check.offset
+            ),
+        };
         let _ = writeln!(
             c,
             "#define T {c_type}\n\
@@ -300,7 +351,7 @@ fn c_checks(checks: &[Check]) -> String {
              fill_{index}(source_{index} + {offset} + {from}); return source_{index} + {offset}; }}\n\
              void *target_at_{index}(void) {{ memset(target_{index}, 0xaa, {BUFFER}); return target_{index} + {offset}; }}\n\
              void check_{index}(void) {{ memset(expected_{index}, 0xaa, {BUFFER}); \
-             fill_{index}(expected_{index} + {offset} + {to}); checked++; \
+             {expected} checked++; \
              for (int b = 0; b < {BUFFER}; b++) if (target_{index}[b] != expected_{index}[b]) {{ failed++; \
              printf(\"{name}: byte %d is %02x where C has %02x\\n\", b, target_{index}[b], expected_{index}[b]); break; }} }}\n\
              #undef T",
@@ -589,7 +640,9 @@ fn untagged_write(held: Vec<u32>) -> Result<luminus_backend::code::Program, NotL
 
 /// A value with no tag is written as the record of the constructor its
 /// copy says it holds, as C's `u.x = 3` of the union stores its four
-/// bytes and no other; where the copy does not say, the write waits.
+/// bytes and no other. Where the copy does not say, it is moved whole,
+/// which waits here: its `uint32_t` and its `uint64_t` share four bytes,
+/// and the store of the one it does not hold would write over the other.
 #[test]
 fn a_value_with_no_tag_is_written_as_the_constructor_it_holds() {
     let program = untagged_write(vec![0]).expect("lowered");
