@@ -35,13 +35,22 @@
 //! **The type of a part's value** reads what the part writes in one of
 //! three ways (`Reading`; `language/syntax.md`, Blocks). With none, the
 //! first end makes it, and it may name them as each end leaves them. The
-//! type written for the name the part is bound to is read where the
-//! name comes into scope: each end asks its value at it over what the
-//! written locals hold there (`asked_at_end`), and the name is bound at
-//! it as the part left them (`expected_after`). A type expected by
-//! anything else names them as they were before the part ran, and no end
-//! reads it again: not the binders of a loop, nor the fields of the
-//! part's result.
+//! type of the name the part is bound to, written for it or that of the
+//! local a write rebinds, is read where the name comes into scope: each
+//! end asks its value at it over what the written locals hold there
+//! (`asked_at_end`), and the name is bound at it as the part left them
+//! (`expected_after`). A type expected by anything else names them as
+//! they were before the part ran, and no end reads it again: not the
+//! binders of a loop, nor the fields of the part's result.
+//!
+//! The reading is made once, where the part begins (`reading`), and held
+//! twice. The part's `Ends` hold the one its ends read, read again under
+//! a loop's binders with its value (`under_binders`). A `Meeting` keeps it
+//! as the part began, beside the type of its value as it was asked, for
+//! the result its ends meet at (`decision.rs`, `result_type`): that
+//! result is decided outside the binders, after a block's or a `match`'s
+//! `Ends` are gone, and the `Ends` of a label or of a part whose ends do
+//! not meet have no meeting, so neither reaches the other.
 //!
 //! **An end** of a part is a block whose value is the part's. Which part
 //! a block ends is read from the walk by the block's node, never from the
@@ -153,8 +162,9 @@ pub(crate) enum Reading {
     /// A type expected of the part by anything else: it names them as
     /// they were bound before the part ran, and no end reads it again.
     Before,
-    /// The type written for the name the part's value is bound to, which
-    /// is read where the name comes into scope: each end asks its value
+    /// The type of the name the part's value is bound to, written for it
+    /// or that of the local a write rebinds, which is read where the name
+    /// comes into scope (`typed_by_its_name`): each end asks its value
     /// at it over what they hold there. The tuple type of the names the
     /// ends give and of that value, read over them (`asked_at_end`).
     Bound(Value),
@@ -198,34 +208,49 @@ pub(crate) fn reading<'s>(
     {
         return Ok(Reading::Made);
     }
-    let statement = check.checker.here.statement();
-    let (_, parents) = check.statement_walk.name_places(|| places_of(statement));
-    if written_for_its_name(statement, parents, node).is_none() || written.is_empty() {
+    if !typed_by_its_name(check, node) || written.is_empty() {
         return Ok(Reading::Before);
     }
     let tuple = result_type(check, written, &[], expected.type_(), Reading::Made)?;
     Ok(Reading::Bound(check.typing().value(&tuple)?))
 }
 
-/// The type written for the name the part at `node` is the value of, in
-/// `name: T = part;`: the node of `T`. O(1).
-fn written_for_its_name(
-    statement: luminus_abstract_syntax::Statement<'_>,
-    parents: &[Option<Node>],
-    node: Node,
-) -> Option<Node> {
-    let parent = parents[node.index()]?;
-    if statement.kind(parent) != NodeKind::Definition {
-        return None;
+/// Whether the part at `node` is the value of a name whose type is read
+/// where the name comes into scope, after the part (`language/syntax.md`,
+/// Blocks): `name: T = part;`, or `mutable name = part;` where the write
+/// rebinds the local, at the type of the local it hides (Writes). A write
+/// through a path, or to a local with an address, writes a place and
+/// rebinds nothing. O(1), beside the parents of the statement, read once.
+fn typed_by_its_name(check: &mut Walking<'_>, node: Node) -> bool {
+    let statement = check.checker.here.statement();
+    let (_, parents) = check.statement_walk.name_places(|| places_of(statement));
+    let Some(parent) = parents[node.index()] else {
+        return false;
+    };
+    if !matches!(
+        statement.kind(parent),
+        NodeKind::Definition | NodeKind::Write
+    ) {
+        return false;
     }
-    match statement.statement(parent).declaring()? {
-        luminus_abstract_syntax::Declaring::Definition {
+    match statement.statement(parent) {
+        luminus_abstract_syntax::StatementForm::Definition {
             declared_type,
             value,
             ..
-        } => declared_type.filter(|_| value == node),
-        luminus_abstract_syntax::Declaring::Declaration { .. }
-        | luminus_abstract_syntax::Declaring::External { .. } => None,
+        } => declared_type.is_some() && value == node,
+        luminus_abstract_syntax::StatementForm::Write { name, steps, value } => {
+            value == node
+                && steps.is_empty()
+                && local_of(&check.checker.scope, statement.text(name)).is_some_and(|(local, _)| {
+                    crate::places::cells::cell_of(&check.cells, local).is_none()
+                })
+        }
+        luminus_abstract_syntax::StatementForm::Declaration { .. }
+        | luminus_abstract_syntax::StatementForm::External { .. }
+        | luminus_abstract_syntax::StatementForm::Binding { .. }
+        | luminus_abstract_syntax::StatementForm::Expression(_)
+        | luminus_abstract_syntax::StatementForm::Error => false,
     }
 }
 
@@ -265,7 +290,7 @@ pub(crate) fn asked_at_end(check: &mut Walking<'_>, ends: usize) -> Stopping<Exp
 /// part is not handed out of it, so a value used once that its value
 /// takes is not taken twice. A constant is handed out whether read or
 /// not, since where the paths meet the checker computes it. Where the
-/// part is the value of a name under a type written for it, `expected`,
+/// part is the value of a name whose type is read after it, `expected`,
 /// the names that type reads are read after: it is the name's type where
 /// the name comes into scope. O(the forms around the part, and the log
 /// of the places of each name), beside the places and the parents of
@@ -277,6 +302,9 @@ pub(crate) fn read_after<'s>(
     names: &[&'s str],
     expected: Option<Expected>,
 ) -> Stopping<Vec<&'s str>> {
+    // The type of the name the part is bound to is read where the name
+    // comes into scope, after the part (`language/syntax.md`, Blocks).
+    let bound = expected.filter(|_| typed_by_its_name(check, node));
     let statement = check.checker.here.statement();
     let body = check
         .statement_walk
@@ -284,10 +312,6 @@ pub(crate) fn read_after<'s>(
         .unwrap_or_else(|| statement.root());
     let (places, parents) = check.statement_walk.name_places(|| places_of(statement));
     let end = |node: Node| end(statement, node);
-    // The type written for the name the part is bound to is read where
-    // the name comes into scope, after the part (`language/syntax.md`,
-    // Blocks).
-    let bound = expected.filter(|_| written_for_its_name(statement, parents, node).is_some());
     // The ranges of tokens that follow the part on its way out.
     let mut after = Vec::new();
     let (mut at, mut leaving) = (node, false);

@@ -175,3 +175,56 @@ the_name_against_the_result = function (count: u64) -> (zero: count == 0) {
     done: (zero: count == 0) = loop step { mutable count = 0; step.break((zero = _)) };
     done //~ ERROR LUS2001
 };
+
+// A write rebinds `x` at the type of the local it hides, read where the
+// new `x` comes into scope: over `count` as the part left it.
+below = function (a: u64, b: u64, small: natural(a) < natural(b)) -> u64 { a };
+
+a_write_of_a_block = function () -> u64 { //~ RULE syntax.md#blocks/writes
+    count: u64 = 3;
+    x: (v: u64, small: natural(v) < natural(count)) = (v = 1, small = _);
+    mutable x = { mutable count = 9; (v = 5, small = _) };
+    below(a = x.v, b = count, small = x.small)
+};
+
+a_write_of_a_loop = function () -> u64 {
+    count: u64 = 3;
+    x: (v: u64, small: natural(v) < natural(count)) = (v = 1, small = _);
+    mutable x = loop step { mutable count = 9; step.break((v = 5, small = _)) };
+    below(a = x.v, b = count, small = x.small)
+};
+
+a_write_of_a_match = function (n: u64) -> u64 {
+    count: u64 = 3;
+    x: (v: u64, small: natural(v) < natural(count)) = (v = 1, small = _);
+    mutable x = match n == 0 {
+        .Yes { mutable count = 9; (v = 5, small = _) }
+        .No { mutable count = 8; (v = 5, small = _) }
+    };
+    below(a = x.v, b = count, small = x.small)
+};
+
+// What held of the old `count` is not asked: the new one is 3.
+a_write_of_a_block_owes = function () -> u64 {
+    count: u64 = 9;
+    x: (v: u64, small: natural(v) < natural(count)) = (v = 5, small = _);
+    mutable x = { mutable count = 3; (v = 5, small = _) }; //~ ERROR LUS3001
+    x.v
+};
+
+a_write_of_a_loop_owes = function () -> u64 {
+    count: u64 = 9;
+    x: (v: u64, small: natural(v) < natural(count)) = (v = 5, small = _);
+    mutable x = loop step { mutable count = 3; step.break((v = 5, small = _)) }; //~ ERROR LUS3001
+    x.v
+};
+
+a_write_of_a_match_owes = function (n: u64) -> u64 {
+    count: u64 = 9;
+    x: (v: u64, small: natural(v) < natural(count)) = (v = 5, small = _);
+    mutable x = match n == 0 {
+        .Yes { mutable count = 3; (v = 5, small = _) } //~ ERROR LUS3001
+        .No { mutable count = 8; (v = 5, small = _) }
+    };
+    x.v
+};
