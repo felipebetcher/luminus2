@@ -149,11 +149,39 @@ LLVM (rustc's `become` copies an
 indirect argument into the caller's slot for it, for the same reason).
 Checked: a million calls passing a 40,016 byte block along, and a
 million and one trading two, in constant stack at `-O2`, the one level
-the command builds at. At `-O0` clang 21 reloads a spill at the stack
-pointer before it takes back the area a callee popped, on any call of a
-`tailcc` function with two `byval` arguments; the command never builds
-at `-O0`. The code form says how each held parameter is passed
-(`HeldParameter`): the result's block, copied, or by its address alone.
+the command builds at. The code form says how each held parameter is
+passed (`HeldParameter`): the result's block, copied, or by its address
+alone.
+
+**A fault of LLVM at `-O0`.** Apple clang 21.0.0 (clang-2100.4.1.1),
+arm64-apple-darwin: after a call of a `tailcc` function with a `byval`
+argument, which pops its argument area, the caller reloads a value it
+spilled before the call at an offset from `sp` before it takes the area
+back, and so reads the wrong slot. One `byval` argument is enough. The
+smallest text that shows it exits 10 at `-O2` and 4 at `-O0`:
+
+```llvm
+define tailcc i64 @take(ptr byval([8 x i64]) align 8 %a) {
+  %x = load i64, ptr %a
+  ret i64 %x
+}
+
+define i32 @main(i32 %argc) {
+  %a = alloca [8 x i64], align 8
+  store i64 3, ptr %a
+  %k = add i32 %argc, 6
+  %r = call tailcc i64 @take(ptr byval([8 x i64]) align 8 %a)
+  %t = trunc i64 %r to i32
+  %u = add i32 %t, %k
+  ret i32 %u
+}
+```
+
+At `-O0` the call is `bl _take`, then `ldr w9, [sp, #76]` (the reload of
+`%k`), then `sub sp, sp, #64`: the reload reads 64 bytes above its slot.
+The command builds at `-O2` alone, where the fault does not show; a build
+at `-O0` would meet it on every tail call of a cycle that passes a held
+value.
 
 How the others do it, and what is taken. rustc passes a large argument
 `PassMode::Indirect` and copies it into a scratch slot unless the
@@ -406,8 +434,8 @@ turns off.
 | makes progress | `Termination` of the member, not `unbounded` | `mustprogress` | checked per definition |
 | returns | that, and every call it makes returns: a copy that does, or a row known to return; no C call, and not `exit` | `willreturn` | a C function may loop or end the process; found bottom-up over the cycles, once |
 | does not unwind | the language has no unwinding | `nounwind` | as clang writes it on every C function |
-| a power of two | a ghost fact of a parameter whose type plays that role | `llvm.assume(ctpop(x) == 1)` | the proof; the old `buckets` was 8.2 times faster with it |
-| no alias, read only, dereferenceable | B.15 | `noalias`, `readonly`, `dereferenceable` | designed in `facts.md`, not built |
+| what a proof says | a proof in scope where it comes into scope, read by the arithmetic (`facts.md`, 2): a bound, an order, a difference of numbers that run, a power of two by the role `power_of_two`; none that names a parameter of a loop or a label | `llvm.assume` of an `icmp`, or of `ctpop(x) == 1` | a proof in scope holds where its point runs (`compilation.md`, Values); `buckets` reads its remainder as a mask, as C does |
+| no alias, read only, dereferenceable | B.15 | `noalias`, `readonly`, `dereferenceable` | designed in `facts.md`, 1, not built: its rule has a hole to mend first |
 
 C has `nsw` only for signed types, `inbounds` for `a[k]`, and none of the
 rest without a hand annotation (`design.md`, 4).
