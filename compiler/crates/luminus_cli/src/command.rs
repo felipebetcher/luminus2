@@ -263,7 +263,7 @@ fn built(
 }
 
 /// `run` of a checked build: the program made in the folder of temporary
-/// files, run, and removed; what it writes is the run's, and its exit
+/// files, under a name of its own, run, and removed; what it writes is the run's, and its exit
 /// status too.
 fn ran(
     arguments: &Check,
@@ -272,7 +272,11 @@ fn ran(
     written: &mut String,
     errors: &mut dyn Write,
 ) -> u8 {
-    let path = std::env::temp_dir().join(format!("luminus-run-{}", std::process::id()));
+    // One path for each run, since one process may run several at once,
+    // as the tests of the command do on their threads.
+    static RUNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let run = RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let path = std::env::temp_dir().join(format!("luminus-run-{}-{run}", std::process::id()));
     if let Err(not) = crate::executable(
         report,
         (arguments.target, arguments.facts),
