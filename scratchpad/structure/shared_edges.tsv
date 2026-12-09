@@ -1,4 +1,4 @@
-# The edges of each module cycle that the most cycles share: the cover of the component by a shortest cycle through each edge (Falleri et al. 2011), how many of its cycles pass through the edge, the edge's pairs by cause, and whether the least cut takes it; 15 a component. Measured on de63bb5bd. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. A pair is a distinct (item, item named) that crosses modules, as in `module_cycles.tsv`. Cuts are exact where the column says so: below 16 modules by the program over subsets, above by Baharev et al.'s lazy covers when they end within their budget. The cover is one choice of shortest cycles: another choice can shift a count between edges of equal length.
+# The edges of each module cycle that the most cycles share: the cover of the component by a shortest cycle through each edge (Falleri et al. 2011), how many of its cycles pass through the edge, the edge's pairs by cause, and whether the least cut takes it; 15 a component. Measured on 3ce34f709+changes. Exact for the code `cargo check --workspace --all-targets` compiles: names as the compiler resolved them, a call through a trait naming the trait's method; what a derive or an attribute macro generates is not counted; no code is under a `cfg` other than `test`. A pair is a distinct (item, item named) that crosses modules, as in `module_cycles.tsv`. Cuts are exact where the column says so: below 16 modules by the program over subsets, above by Baharev et al.'s lazy covers when they end within their budget. The cover is one choice of shortest cycles: another choice can shift a count between edges of equal length.
 unit	component	cover_cycles	from	to	cycles_through	pairs	one_type	through_a_type	separate	in_cut
 luminus_abstract_syntax	1	5	statement	origin	2	2	0	2	0	yes
 luminus_abstract_syntax	1	5	nodes	statement	2	4	0	4	0	yes
@@ -8,63 +8,64 @@ luminus_abstract_syntax	1	5	origin	statement	1	4	0	4	0
 luminus_abstract_syntax	1	5	origin	nodes	1	12	0	0	12	
 luminus_abstract_syntax	1	5	form	statement	1	61	36	7	18	
 luminus_abstract_syntax	1	5	form	nodes	1	329	0	274	55	
-luminus_checker	1	419	walk::entries	dispatch::forms	65	2	0	0	2	yes
-luminus_checker	1	419	walk::steps	dispatch::taken_up	34	1	0	0	1	yes
-luminus_checker	1	419	blocks::binding	patterns::rows	31	2	0	0	2	yes
-luminus_checker	1	419	walk::root	blocks::binding	25	2	0	0	2	yes
-luminus_checker	1	419	walk::root	loops::local_recursion	25	4	0	0	4	yes
-luminus_checker	1	419	loops::local_recursion	loops::join_point	24	1	0	0	1	yes
-luminus_checker	1	419	walk::root	definitions::block	16	4	0	0	4	yes
-luminus_checker	1	419	walk::root	walk::steps	16	4	0	0	4	yes
-luminus_checker	1	419	calls::written	walk::root	15	8	0	0	8	
-luminus_checker	1	419	blocks::binding	blocks::block	14	1	0	0	1	yes
-luminus_checker	1	419	walk::root	places::cells	14	3	0	0	3	yes
-luminus_checker	1	419	places::cells	places::place	14	8	0	0	8	yes
-luminus_checker	1	419	walk::statement	walk::root	14	33	0	0	33	
-luminus_checker	1	419	calls::entries	walk::entries	13	1	0	0	1	yes
-luminus_checker	1	419	walk::root	writes	13	2	0	2	0	yes
-luminus_checker_asking	1	35	view	heads	9	6	0	0	6	yes
-luminus_checker_asking	1	35	heads	log_entries	8	10	0	0	10	
-luminus_checker_asking	1	35	shapes	heads	7	1	0	0	1	yes
-luminus_checker_asking	1	35	heads	views	6	3	0	0	3	
-luminus_checker_asking	1	35	unify	heads	6	3	0	0	3	yes
-luminus_checker_asking	1	35	unify	addresses	6	13	0	0	13	
-luminus_checker_asking	1	35	heads	unify	4	5	0	0	5	
-luminus_checker_asking	1	35	heads	library	3	1	0	0	1	
-luminus_checker_asking	1	35	heads	token_requests	3	12	0	0	12	
-luminus_checker_asking	1	35	heads	woken	2	1	0	0	1	
-luminus_checker_asking	1	35	log_entries	function_drivers	2	1	0	0	1	
-luminus_checker_asking	1	35	token_requests	unify	2	1	0	0	1	yes
-luminus_checker_asking	1	35	library	heads	2	2	0	1	1	yes
-luminus_checker_asking	1	35	token_requests	heads	2	2	0	1	1	yes
-luminus_checker_asking	1	35	view	unify	2	2	0	0	2	yes
-luminus_checker_goals	1	4	goal	in_work	1	1	0	0	1	yes
-luminus_checker_goals	1	4	in_work	goal	1	2	0	0	2	
-luminus_checker_goals	1	4	view	in_work	1	3	0	0	3	yes
-luminus_checker_goals	1	4	answer	goal	1	4	0	0	4	yes
-luminus_checker_goals	1	4	view	goal	1	5	0	0	5	yes
-luminus_checker_goals	1	4	in_work	view	1	10	0	0	10	
-luminus_checker_goals	1	4	goal	answer	1	23	0	0	23	
-luminus_checker_goals	1	4	goal	view	1	24	0	0	24	
+luminus_checker	1	424	walk::entries	dispatch::forms	65	2	0	0	2	yes
+luminus_checker	1	424	walk::steps	dispatch::taken_up	35	1	0	0	1	yes
+luminus_checker	1	424	blocks::binding	patterns::rows	31	2	0	0	2	yes
+luminus_checker	1	424	walk::root	blocks::binding	27	2	0	0	2	yes
+luminus_checker	1	424	walk::root	loops::local_recursion	25	4	0	0	4	yes
+luminus_checker	1	424	loops::local_recursion	loops::join_point	24	1	0	0	1	yes
+luminus_checker	1	424	walk::statement	walk::root	17	37	0	0	37	
+luminus_checker	1	424	walk::root	definitions::block	16	4	0	0	4	yes
+luminus_checker	1	424	walk::root	walk::steps	16	4	0	0	4	yes
+luminus_checker	1	424	calls::written	walk::root	15	8	0	0	8	
+luminus_checker	1	424	blocks::binding	blocks::block	14	1	0	0	1	yes
+luminus_checker	1	424	walk::root	places::cells	14	3	0	0	3	yes
+luminus_checker	1	424	places::cells	places::place	14	8	0	0	8	yes
+luminus_checker	1	424	calls::entries	walk::entries	13	1	0	0	1	yes
+luminus_checker	1	424	walk::root	writes	13	2	0	2	0	yes
+luminus_checker_asking	1	40	view	heads	10	6	0	0	6	yes
+luminus_checker_asking	1	40	shapes	heads	8	1	0	0	1	yes
+luminus_checker_asking	1	40	heads	log_entries	8	11	0	0	11	
+luminus_checker_asking	1	40	unify	heads	7	3	0	0	3	yes
+luminus_checker_asking	1	40	heads	views	6	3	0	0	3	
+luminus_checker_asking	1	40	unify	addresses	6	13	0	0	13	
+luminus_checker_asking	1	40	heads	heads::most	5	1	0	0	1	
+luminus_checker_asking	1	40	heads	unify	4	3	0	0	3	
+luminus_checker_asking	1	40	heads	library	3	1	0	0	1	
+luminus_checker_asking	1	40	token_requests	heads	3	2	0	1	1	yes
+luminus_checker_asking	1	40	heads	token_requests	3	5	0	0	5	
+luminus_checker_asking	1	40	heads	woken	2	1	0	0	1	
+luminus_checker_asking	1	40	log_entries	function_drivers	2	1	0	0	1	
+luminus_checker_asking	1	40	token_requests	unify	2	1	0	0	1	yes
+luminus_checker_asking	1	40	library	heads	2	2	0	1	1	yes
+luminus_checker_goals	1	5	answer	goal	2	4	0	0	4	yes
+luminus_checker_goals	1	5	goal	view	2	30	0	0	30	
+luminus_checker_goals	1	5	goal	in_work	1	1	0	0	1	yes
+luminus_checker_goals	1	5	view	answer	1	1	0	0	1	
+luminus_checker_goals	1	5	in_work	goal	1	2	0	0	2	
+luminus_checker_goals	1	5	view	in_work	1	3	0	0	3	yes
+luminus_checker_goals	1	5	view	goal	1	5	0	0	5	yes
+luminus_checker_goals	1	5	in_work	view	1	10	0	0	10	
+luminus_checker_goals	1	5	goal	answer	1	25	0	0	25	
 luminus_checker_propositions	1	1	valid	valid::reading	1	13	0	0	13	yes
-luminus_checker_propositions	1	1	valid::reading	valid	1	25	0	0	25	
-luminus_checker_report	1	3	blame	copies	2	1	0	0	1	
+luminus_checker_propositions	1	1	valid::reading	valid	1	26	0	0	26	
+luminus_checker_report	1	3	blame	copies	2	1	0	0	1	yes
 luminus_checker_report	1	3	usage	blame	2	1	0	0	1	yes
-luminus_checker_report	1	3	copies	blame	1	1	0	0	1	yes
+luminus_checker_report	1	3	copies	blame	1	2	0	0	2	
 luminus_checker_report	1	3	blame	usage	1	3	0	0	3	
-luminus_checker_report	1	3	copies	usage	1	3	0	0	3	
+luminus_checker_report	1	3	copies	usage	1	6	0	0	6	
 luminus_checker_search	1	1	driver	cases	1	1	0	0	1	yes
 luminus_checker_search	1	1	cases	driver	1	11	0	0	11	
 luminus_checker_state	1	16	checker	termination	6	2	0	2	0	yes
 luminus_checker_state	1	16	members	attributes	5	1	0	0	1	yes
-luminus_checker_state	1	16	termination	roles	5	1	0	1	0	yes
+luminus_checker_state	1	16	termination	roles	5	6	0	2	4	
 luminus_checker_state	1	16	attributes	checker	4	29	0	23	6	
 luminus_checker_state	1	16	holder	checker	3	4	0	3	1	yes
 luminus_checker_state	1	16	checker	unknowns	3	27	0	7	20	yes
 luminus_checker_state	1	16	checker	path_index	2	1	0	0	1	yes
 luminus_checker_state	1	16	roles	resolve	2	3	0	1	2	
 luminus_checker_state	1	16	path_index	checker	2	28	0	26	2	
-luminus_checker_state	1	16	roles	termination	1	1	0	0	1	
+luminus_checker_state	1	16	roles	termination	1	1	0	0	1	yes
 luminus_checker_state	1	16	termination	members	1	1	0	1	0	
 luminus_checker_state	1	16	checker	dependents	1	2	0	2	0	yes
 luminus_checker_state	1	16	unknowns	path_index	1	3	0	0	3	
@@ -76,11 +77,11 @@ luminus_checker_theories	1	33	conditional	equality	5	11	0	0	11
 luminus_checker_theories	1	33	equality	equality::exchange	5	13	0	0	13	yes
 luminus_checker_theories	1	33	equality	conditional	4	12	0	0	12	yes
 luminus_checker_theories	1	33	equality::given	equality	4	14	0	0	14	
-luminus_checker_theories	1	33	equality::reading	equality	4	121	0	0	121	
+luminus_checker_theories	1	33	equality::reading	equality	4	131	0	0	131	
+luminus_checker_theories	1	33	equality::reading	equality::exchange	3	1	0	0	1	yes
 luminus_checker_theories	1	33	equality::exchange	equality::refutation	3	2	0	0	2	
-luminus_checker_theories	1	33	equality::reading	equality::exchange	3	2	0	0	2	yes
-luminus_checker_theories	1	33	held	conditional	3	8	0	0	8	
-luminus_checker_theories	1	33	equality::proof	equality	3	88	0	0	88	
+luminus_checker_theories	1	33	held	conditional	3	9	0	0	9	
+luminus_checker_theories	1	33	equality::proof	equality	3	101	0	0	101	
 luminus_checker_theories	1	33	equality	decided	2	1	0	0	1	yes
 luminus_checker_theories	1	33	equality	equality::given	2	1	0	0	1	yes
 luminus_checker_theories	1	33	equality	token_facts	2	1	0	0	1	yes
@@ -102,77 +103,77 @@ luminus_checker_tokens	1	134	moves	moves::sliced	6	2	0	0	2	yes
 luminus_checker_tokens	1	134	search::address	moves::mend::viewed	6	2	0	0	2	
 luminus_cli	1	2	sources	check	2	1	0	0	1	yes
 luminus_cli	1	2	order	sources	1	7	0	0	7	
-luminus_cli	1	2	check	order	1	15	0	0	15	
-luminus_cli	1	2	check	sources	1	67	0	0	67	
+luminus_cli	1	2	check	order	1	16	0	0	16	
+luminus_cli	1	2	check	sources	1	70	0	0	70	
 luminus_names	1	3	role_table	names	2	3	0	0	3	yes
 luminus_names	1	3	operations	role_table	2	26	0	0	26	
 luminus_names	1	3	role_table	operations	1	2	0	0	2	yes
 luminus_names	1	3	names	operations	1	7	0	0	7	
 luminus_names	1	3	names	role_table	1	14	0	0	14	
-luminus_rules	1	9	admission::check	admission::ends	9	6	0	6	0	yes
-luminus_rules	1	9	admission::ends	declaring	3	4	1	3	0	
-luminus_rules	1	9	termination	admission::check	2	2	1	1	0	
-luminus_rules	1	9	admission::ends	copies	2	10	1	3	6	
-luminus_rules	1	9	known	admission::check	2	105	104	1	0	
-luminus_rules	1	9	admission::admitted	known	1	1	0	0	1	
-luminus_rules	1	9	admission::ends	termination	1	1	1	0	0	
-luminus_rules	1	9	declaring	known	1	1	1	0	0	
-luminus_rules	1	9	declaring	termination	1	1	1	0	0	
-luminus_rules	1	9	admission::ends	positive	1	2	2	0	0	
-luminus_rules	1	9	crossing	admission::check	1	2	1	1	0	
-luminus_rules	1	9	copies	crossing	1	3	1	1	1	
-luminus_rules	1	9	declaring	admission::check	1	10	9	1	0	
-luminus_rules	1	9	copies	admission::check	1	20	19	1	0	
-luminus_rules	1	9	positive	admission::check	1	24	23	1	0	
+luminus_rules	1	19	admission::check	admission::ends	17	6	0	6	0	yes
+luminus_rules	1	19	admission::ends	copies::demand	9	1	1	0	0	
+luminus_rules	1	19	copies::demand	copies::walk	8	2	2	0	0	yes
+luminus_rules	1	19	copies	admission::check	5	1	0	1	0	
+luminus_rules	1	19	copies::walk	copies::computed	3	2	2	0	0	
+luminus_rules	1	19	admission::ends	declaring	3	4	1	3	0	
+luminus_rules	1	19	copies::walk	copies::cases	2	2	2	0	0	
+luminus_rules	1	19	termination	admission::check	2	2	1	1	0	
+luminus_rules	1	19	known	admission::check	2	105	104	1	0	
+luminus_rules	1	19	admission::admitted	known	1	1	0	0	1	
+luminus_rules	1	19	admission::ends	termination	1	1	1	0	0	
+luminus_rules	1	19	declaring	known	1	1	1	0	0	
+luminus_rules	1	19	declaring	termination	1	1	1	0	0	
+luminus_rules	1	19	admission::ends	positive	1	2	2	0	0	
+luminus_rules	1	19	copies::demand	crossing	1	2	2	0	0	
 luminus_rules_block_in_work	1	1	rules_in_force	stated	1	1	0	0	1	yes
 luminus_rules_block_in_work	1	1	stated	rules_in_force	1	4	0	0	4	
-luminus_rules_conversion	1	340	reduction::weak_head	reduction::equation	48	1	1	0	0	yes
-luminus_rules_conversion	1	340	comparison::readings	comparison::machine	32	7	0	7	0	yes
-luminus_rules_conversion	1	340	comparison::questions	comparison::machine	32	17	10	5	2	
-luminus_rules_conversion	1	340	layer	comparison::questions	30	1	0	0	1	yes
-luminus_rules_conversion	1	340	layer	types::class	19	3	0	0	3	yes
-luminus_rules_conversion	1	340	reduction::equation	arithmetic::polynomials	19	3	0	3	0	
-luminus_rules_conversion	1	340	kept	reduction::equation	18	3	0	3	0	yes
-luminus_rules_conversion	1	340	comparison::machine	arithmetic::reader	17	3	3	0	0	
-luminus_rules_conversion	1	340	reduction::equation	arithmetic::held_reading	16	2	2	0	0	
-luminus_rules_conversion	1	340	arithmetic::reader	arithmetic::fractions	16	4	2	1	1	yes
-luminus_rules_conversion	1	340	layer	kept	15	10	0	10	0	
-luminus_rules_conversion	1	340	arithmetic::polynomials	arithmetic::depth	13	2	2	0	0	yes
-luminus_rules_conversion	1	340	comparison::undecided	comparison::readings	13	5	1	4	0	yes
-luminus_rules_conversion	1	340	arithmetic::fractions	arithmetic::stated_laws	11	2	2	0	0	
-luminus_rules_conversion	1	340	reduction::weak_head	reduction::spine	11	2	2	0	0	
-luminus_rules_layout	1	1	layout	records	1	11	0	0	11	yes
-luminus_rules_layout	1	1	records	layout	1	42	0	0	42	
-luminus_rules_typing	1	181	kernel::readback::writes	kernel::readback::quote	105	9	0	9	0	
-luminus_rules_typing	1	181	kernel::typed	kernel::readback::writes	103	2	1	1	0	yes
-luminus_rules_typing	1	181	kernel::readback::quote	forms::decided	95	1	0	1	0	
-luminus_rules_typing	1	181	forms::decided	finished::walk	88	1	1	0	0	yes
-luminus_rules_typing	1	181	kernel::steps::brackets	kernel::typed	35	19	6	13	0	
-luminus_rules_typing	1	181	kernel::layer	kernel::steps::brackets	27	14	0	0	14	yes
-luminus_rules_typing	1	181	kernel::types	kernel::typed	18	2	1	1	0	yes
-luminus_rules_typing	1	181	finished::walk	cells::cut_and_mend	17	21	2	19	0	
-luminus_rules_typing	1	181	kernel::termination::bodies	forms::call	15	6	0	3	3	yes
-luminus_rules_typing	1	181	kernel::readback::shape	kernel::readback::writes	13	1	0	1	0	yes
-luminus_rules_typing	1	181	finished::walk	forms::binders	13	39	3	36	0	
-luminus_rules_typing	1	181	kernel::readback::writes	kernel::scope	11	3	0	3	0	
-luminus_rules_typing	1	181	finished::walk	forms::sequence	10	9	4	5	0	
-luminus_rules_typing	1	181	kernel::scope	forms::join	9	1	0	0	1	yes
-luminus_rules_typing	1	181	kernel::scope	forms::matching	9	1	0	0	1	yes
-luminus_rules_use_count	1	97	log	replay	51	2	0	1	1	yes
-luminus_rules_use_count	1	97	layer	log	26	6	0	6	0	
-luminus_rules_use_count	1	97	log::kept	replay	12	3	0	3	0	yes
-luminus_rules_use_count	1	97	replay	replay::search	9	1	0	0	1	yes
-luminus_rules_use_count	1	97	replay	log::counting	9	4	4	0	0	
-luminus_rules_use_count	1	97	here	log	9	15	7	8	0	
-luminus_rules_use_count	1	97	replay	replay::runs	8	3	0	0	3	yes
-luminus_rules_use_count	1	97	action	log::writes	7	1	0	1	0	yes
-luminus_rules_use_count	1	97	log	action	6	1	0	0	1	yes
-luminus_rules_use_count	1	97	replay	log::rules	6	2	0	2	0	
-luminus_rules_use_count	1	97	replay	replay::compiled	6	5	0	0	5	yes
-luminus_rules_use_count	1	97	replay	replay::uses	6	7	0	2	5	yes
-luminus_rules_use_count	1	97	constant	layer	6	13	12	1	0	
-luminus_rules_use_count	1	97	replay	replay::captured	5	1	1	0	0	
-luminus_rules_use_count	1	97	replay	replay::closed	5	4	0	1	3	yes
+luminus_rules_conversion	1	354	reduction::weak_head	reduction::equation	46	1	1	0	0	yes
+luminus_rules_conversion	1	354	comparison::readings	comparison::machine	30	7	0	7	0	yes
+luminus_rules_conversion	1	354	comparison::questions	comparison::machine	28	17	10	5	2	
+luminus_rules_conversion	1	354	layer	comparison::questions	27	1	0	0	1	yes
+luminus_rules_conversion	1	354	kept	reduction::equation	21	3	0	3	0	yes
+luminus_rules_conversion	1	354	layer	types::class	19	3	0	0	3	yes
+luminus_rules_conversion	1	354	arithmetic::reader	arithmetic::fractions	18	4	2	1	1	yes
+luminus_rules_conversion	1	354	reduction::equation	arithmetic::held_reading	17	2	2	0	0	
+luminus_rules_conversion	1	354	memos	arithmetic::reader	16	3	0	0	3	yes
+luminus_rules_conversion	1	354	layer	kept	16	11	0	11	0	
+luminus_rules_conversion	1	354	reduction::equation	arithmetic::polynomials	15	3	0	3	0	
+luminus_rules_conversion	1	354	arithmetic::polynomials	arithmetic::depth	13	2	2	0	0	yes
+luminus_rules_conversion	1	354	comparison::machine	arithmetic::reader	12	3	3	0	0	
+luminus_rules_conversion	1	354	arithmetic::fractions	arithmetic::stated_laws	11	2	2	0	0	
+luminus_rules_conversion	1	354	reduction::weak_head	reduction::spine	11	2	2	0	0	
+luminus_rules_layout	1	1	layout	records	1	12	0	0	12	yes
+luminus_rules_layout	1	1	records	layout	1	31	0	0	31	
+luminus_rules_typing	1	182	kernel::readback::writes	kernel::readback::quote	105	9	0	9	0	
+luminus_rules_typing	1	182	kernel::typed	kernel::readback::writes	103	2	1	1	0	yes
+luminus_rules_typing	1	182	kernel::readback::quote	forms::decided	95	1	0	1	0	
+luminus_rules_typing	1	182	forms::decided	finished::walk	88	1	1	0	0	yes
+luminus_rules_typing	1	182	kernel::steps::brackets	kernel::typed	35	19	6	13	0	
+luminus_rules_typing	1	182	kernel::layer	kernel::steps::brackets	27	14	0	0	14	yes
+luminus_rules_typing	1	182	kernel::types	kernel::typed	18	2	1	1	0	yes
+luminus_rules_typing	1	182	finished::walk	cells::cut_and_mend	17	21	2	19	0	
+luminus_rules_typing	1	182	kernel::termination::bodies	forms::call	15	6	0	3	3	yes
+luminus_rules_typing	1	182	kernel::readback::shape	kernel::readback::writes	13	1	0	1	0	yes
+luminus_rules_typing	1	182	finished::walk	forms::binders	13	41	3	38	0	
+luminus_rules_typing	1	182	kernel::readback::writes	kernel::scope	11	3	0	3	0	
+luminus_rules_typing	1	182	finished::walk	forms::sequence	10	9	4	5	0	
+luminus_rules_typing	1	182	kernel::scope	forms::join	9	1	0	0	1	yes
+luminus_rules_typing	1	182	kernel::scope	forms::matching	9	1	0	0	1	yes
+luminus_rules_use_count	1	98	log	replay	51	2	0	1	1	yes
+luminus_rules_use_count	1	98	layer	log	26	6	0	6	0	
+luminus_rules_use_count	1	98	log::kept	replay	12	3	0	3	0	yes
+luminus_rules_use_count	1	98	replay	replay::search	9	1	0	0	1	yes
+luminus_rules_use_count	1	98	replay	log::counting	9	4	4	0	0	
+luminus_rules_use_count	1	98	here	log	9	15	7	8	0	
+luminus_rules_use_count	1	98	replay	replay::runs	8	3	0	0	3	yes
+luminus_rules_use_count	1	98	action	log::writes	7	1	0	1	0	yes
+luminus_rules_use_count	1	98	log	action	6	1	0	0	1	yes
+luminus_rules_use_count	1	98	replay	log::rules	6	2	0	2	0	
+luminus_rules_use_count	1	98	replay	replay::compiled	6	5	0	0	5	yes
+luminus_rules_use_count	1	98	replay	replay::uses	6	7	0	0	7	yes
+luminus_rules_use_count	1	98	constant	layer	6	13	12	1	0	
+luminus_rules_use_count	1	98	replay	replay::captured	5	1	1	0	0	
+luminus_rules_use_count	1	98	replay	replay::closed	5	4	0	1	3	yes
 luminus_rules_writer	1	1	writes	proof	1	4	0	4	0	yes
 luminus_rules_writer	1	1	proof	writes	1	7	2	4	1	
 luminus_terms	1	43	handles	store	23	2	0	1	1	yes
@@ -199,19 +200,19 @@ luminus_tidy	1	4	questions	workspace	1	13	0	0	13
 luminus_tidy	1	4	marks	workspace	1	24	0	0	24	
 luminus_values	1	27	nodes	readings	15	1	0	0	1	yes
 luminus_values	1	27	readings	nodes::tables::collect	6	11	0	0	11	
-luminus_values	1	27	readings	region	5	14	11	1	2	yes
+luminus_values	1	27	readings	region	5	15	12	1	2	yes
 luminus_values	1	27	value	region	4	3	0	3	0	yes
 luminus_values	1	27	cells	nodes	4	6	0	4	2	
 luminus_values	1	27	environment	nodes	4	6	0	0	6	yes
 luminus_values	1	27	readings	nodes::tables	3	24	0	0	24	
-luminus_values	1	27	value	levels	2	3	0	3	0	
+luminus_values	1	27	value	levels	2	3	0	3	0	yes
 luminus_values	1	27	nodes::tables::collect	readings	2	6	0	0	6	yes
 luminus_values	1	27	region	nodes::tables::collect	2	7	0	6	1	
 luminus_values	1	27	answers	nodes	2	13	0	0	13	
-luminus_values	1	27	nodes	value	2	42	1	36	5	yes
-luminus_values	1	27	value	nodes	2	43	0	41	2	
-luminus_values	1	27	nodes::tables	nodes	2	286	0	146	140	
-luminus_values	1	27	levels	value	1	2	1	1	0	yes
+luminus_values	1	27	value	nodes	2	43	0	41	2	yes
+luminus_values	1	27	nodes	value	2	44	1	38	5	
+luminus_values	1	27	nodes::tables	nodes	2	294	0	152	142	
+luminus_values	1	27	levels	value	1	2	1	1	0	
 luminus_values	2	25	evaluate::state	evaluate::machine	7	1	0	1	0	yes
 luminus_values	2	25	evaluate::machine	numbers	5	17	14	3	0	
 luminus_values	2	25	evaluate::program	evaluate::machine	4	4	4	0	0	yes
@@ -219,11 +220,11 @@ luminus_values	2	25	evaluate::machine	evaluate::eliminate	4	6	6	0	0
 luminus_values	2	25	numbers	floats	3	1	1	0	0	yes
 luminus_values	2	25	evaluate::eliminate	evaluate::machine	3	3	0	3	0	yes
 luminus_values	2	25	evaluate::machine	evaluate::sequences	3	5	5	0	0	yes
-luminus_values	2	25	evaluate::machine	evaluate::opening	3	8	8	0	0	yes
+luminus_values	2	25	evaluate::machine	evaluate::opening	3	9	9	0	0	yes
 luminus_values	2	25	evaluate::opening	holds	2	1	1	0	0	
 luminus_values	2	25	evaluate::program	evaluate::opening	2	1	1	0	0	yes
 luminus_values	2	25	evaluate::eliminate	evaluate::opening	2	2	2	0	0	yes
 luminus_values	2	25	numbers	evaluate::eliminate	2	3	3	0	0	yes
 luminus_values	2	25	evaluate::sequences	evaluate::eliminate	2	7	7	0	0	
-luminus_values	2	25	evaluate::opening	evaluate::machine	2	61	6	55	0	
+luminus_values	2	25	evaluate::opening	evaluate::machine	2	64	6	58	0	
 luminus_values	2	25	evaluate::opening	evaluate::sequences	1	1	1	0	0	
