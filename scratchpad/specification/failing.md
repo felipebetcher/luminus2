@@ -24,6 +24,7 @@ would touch, a guess from the reading, not a fix tried.
 | B44 | A loop that carries a token whose type reads a ghost of its invariants, in the value of a `break` of a loop around it | LUS9003 at the inner loop, "reads what is not known yet" | probed: with the loop around it gone it checks; with no `Filled` the same nesting untyped is LUS2002, and typed with one `Access` LUS4020 | unknown | not read | `through-loop` of `loops/each_token_of_the_invariants_is_found_at_the_entry.lus`, 19 checks |
 | B45 | A loop that carries two tokens, in a row of a `match` in a row of a `match` on a value that waits | LUS2002 at the loop: "no token in scope [...] answers `rb`" | probed: with one `match`, or with one token, it checks | unknown | not read | pairs of `under-default`, `under-waiting-match`, `binding-with-else` and `rows-behind-name` of `loops/each_token_of_the_invariants_is_found_at_the_entry.lus`, 8 checks |
 | B46 | A `main` declared ahead that reads a `Device` or writes a cell of static memory its build holds | LUS9003 at the body of `main` under `build` | probed: with no declaration ahead it builds, for either token | unknown | not read | `declared-ahead` of `externals/a_held_value_is_read_from_a_device_and_written_to_one.lus`, 19 checks |
+| B47 | A `type` declared in the body of a loop that carries a token, the function under two rewrites of the meetings | LUS9003 at the loop: "the checker gave a rule a part walked in another place" | not read: no rewrite alone faults, and the program as written faults under the tuning that holds what a solution wakes to the end of its statement; the same before the press where an inner loop's paths meet | unknown | not read | neither |
 | B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | decided equality built (a call cast along a position its result reads); the search not: the type asked holds the content at the other count, and a cut piece's content escapes from the proof of the whole type | `address.rs`, `sliced.rs`, `proof_casts.rs` | needs a design of the search's cast (in the entry) | neither |
 | C7 | A request in a loop's body that asks the index at a log as it was at the entry, where a call of the loop adds to the log | LUS2001 at the call that adds | read: the end of the request's statement keeps the part (`kept_where_requests_wait`); a request left to wait leaves a token of no type, and the next request finds none (probed) | `waiting.rs`, `heads.rs` | needs a design | neither |
 | E1 | What the plain tuning holds on `examples/lanes.lus` and `examples/tagged.lus` | not compared: a budget passed under a tuning is no answer, and the run names the definitions (4 under the plain tuning, 9 where binary answers by its definition) | measured: about 20 bytes resident a step under the plain tuning; two defects in the entry | `machine.rs`, `opening.rs`, the region's tables | two defects, not fixed | a cache: answers written that nothing reads |
@@ -33,6 +34,7 @@ would touch, a guess from the reading, not a fix tried.
 | F2 | X: writers that announced the subject after the part | no program, before the fix or after | read | done | fixed at each writer | neither |
 | F5 | `merged` reads `natural_sum` as offered | no program | read | small | a run without the role grows unbounded first | neither |
 | F7 | A meeting decided before its ends, all of which turn out refuted, gives no `Empty` | no program | by report | `decided_early.rs`, `decision.rs` | not read | neither |
+| F8 | A call of a loop in work that follows a part, found by the text of the loop's name | no program | read | `writes.rs`, `read_after` | small: the name resolved by `join_named` | neither |
 | G1 | The marks of an attempt still written by hand | no program fails | read and measured: the two copies restore nothing in the quick run | `luminus_structures`, `kept.rs`, the walks, `ends.rs` | designed in the entry: stacks of work as brackets, `ConversionKept` by `parts!`, `Judged` a closure | neither |
 | G2 | The layers of the rules after the ports | no program fails | read | unknown | needs a design | neither |
 | G3 | What an order of the work still reaches | no program fails | read: no program found; nothing refuses the next reader or the next order | the door `as_it_stands`, `Readings`, the walk of 4 forms | designed in the entry | a cache: an answer read "no" of an unknown |
@@ -350,6 +352,33 @@ The `Device` of `SCREEN` and the access to `counter` are tokens the build
 gives `main`; `check` names no root of a build, so there its `main` holds
 none, and the `read` and the write are LUS4018. Not read.
 
+### B47. A `type` in the body of a loop that carries a token
+
+LUS9003 at `loop again` ("the checker gave a rule a part walked in
+another place") under the pairs of the meetings `under-waiting-match`
+with `under-default`, `rows-behind-name` or `binding-with-else`, and
+`under-default` with `rows-behind-name` or `binding-with-else`, each
+in either order: eight of the 108 checks. No rewrite alone faults. As
+written the function checks, and faults the same way under the tuning
+with no shortcut, no collection and the smallest stacks, where what a
+solution wakes is held to the end of its statement. `OWED` holds no
+difference under a tuning, so no test holds the program. The same on
+`2ece86ab1`, before the press where an inner loop's paths meet.
+
+```
+(Pointer, Access) = std.memory;
+external touch: function (at: Pointer(u64), v: ghost u64 = _, h: Access(at, v) = _) -> (h: Access(at, v));
+
+typed = function (at: Pointer(u64), h: Access(at, 0)) -> (h: Access(at, 0)) {
+    loop again {                                 // LUS9003
+        Count = type again { None, More(less: again) };
+        none: Count = .None;
+        touch(at = at);
+        again.break((h = _))
+    }
+};
+```
+
 ## Where the text decided and the compiler does not follow
 
 ### C7. A request in the body that asks the index at a log at the entry
@@ -607,6 +636,14 @@ Each was tried once and no program reaches it.
   does not stand where the hypotheses contradict, and a program the
   text accepts there would be refused. By the report of `dd7542960`;
   no program was written.
+- F8. What a part hands out of it counts a call of a loop in work
+  that follows the part by the text of the loop's name (`writes.rs`,
+  `read_after`, `follows(in_work.name)`): any later place of that text
+  counts, a local or a field of the name, or the call of an inner loop
+  of the same name, which resolves to the inner loop
+  (`in_work.rs`, `join_named`). Each hands out more than a call passes,
+  so a name used once may be taken twice. No program found changes its
+  answer by it.
 
 ## The structure, where no program fails
 
