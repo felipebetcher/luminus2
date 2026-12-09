@@ -21,6 +21,7 @@ would touch, a guess from the reading, not a fix tried.
 | B21 | A part of the equality of two types of one shape, past a binder whose two types differ as written | LUS9003 at `writes.rs:512` where the part is bound | read: the binder is cast with no proof (`equality.rs`, `give_cast`); the parts are a tuple whose later part does not see the earlier | `equality.rs`, `telescope.rs`, the rows of parts | needs a design | neither |
 | B22 | The cast of a field of a row of two sides, quoted as the solution of an unknown | LUS2002 of the unknown | read: the quote writes it in the scope now only (`quote.rs`, `cast_of_row`), since its premises are asked of the family evaluated there | `quote.rs`, `writes.rs` | needs a design | neither |
 | B23 | A loop whose invariants hold two tokens | LUS3002 at the loop, "the content `_` is asked", of the second token | probed: one token as an invariant and the other carried passes; two fail at the entry, the content given or found, the token written or found | unknown | needs reading | the benchmarks of B.13: every loop that writes two blocks |
+| B24 | A constructor of a token whose binder left out is a cell's address, rebuilt after the cell's access is cut by field | LUS4018 at the constructor, "no token in scope answers `_`" | probed: with the address written, `p = p`, it passes; the search asks the token before unification with the expected type finds the address | unknown | needs reading | `bench/trees.lus` writes `p = p` |
 | B3 | R: a record opened into names before a loop that reads it whole | LUS4018, the same | read: `loops/handed.rs`, `handed_locals` | 2 files, about 100 lines | needs a design | neither |
 | B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | read: `sliced.rs`, `cut_by`, and `request.rs`, `decided`: no equation of two addresses of two types | 4 or 5 files, past 400 lines by the reading | designed in decided equality (`b6-design.md`); stops on a question of the text: a cast compared with a call across a position the result reads | neither |
 | B9 | A turn that ticks a log of the program's own monoid, then `spend` | LUS2001, the same | read in part: `log_entries.rs`, `as_join` | 2 or 3 files, unknown | needs a design | a cache: one term, two values by when it was evaluated |
@@ -270,6 +271,39 @@ two = function (
         mutable r = r + 1;
         turns()
     }
+};
+```
+
+### B24. A token's constructor rebuilt after a cut by field
+
+syntax.md, Application, What is left out: "Any other binder left out is
+found by unification with the arguments, the found tokens and the
+expected type". After `.Some(value = p) = o`, `o` is `.Some(value = p)`
+in the whole context (Refinement), so the expected type `Is(o)` gives
+`p`. The access of `p` was cut by `p.a`, and the search asks
+`Access(_, ...)` before the address is found: LUS4018. With
+`.Held(p = p)` it passes, and with no read of `p.a` it passes too.
+
+```
+(Pointer, Access) = std.memory;
+
+Pair = type { (a: u64, b: u64) };
+
+Is = tracked type (o: Option(Pointer(Pair))) {
+    Empty: Self(.None),
+    Held(
+        p: ghost Pointer(Pair) = _,
+        a: ghost u64 = _,
+        b: ghost u64 = _,
+        access: Access(p, .(a, b)) = _,
+    ): Self(.Some(value = p)),
+};
+
+first = function (o: Option(Pointer(Pair)), is: Is(o)) -> (value: u64, is: Is(o)) {
+    .Some(value = p) = o else { .None { (value = 0, is) } };
+    .Held = is;
+    value = p.a;
+    (value, is = .Held)                // LUS4018
 };
 ```
 
