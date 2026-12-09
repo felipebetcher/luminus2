@@ -1,0 +1,26 @@
+// address.lus
+// The number of an address read each turn of a loop that writes the cell it
+// is of, against address.c: `address` is `ptrtoint`, as C's cast is, which
+// exposes the cell, where the text asks only its number (memory.md, The
+// number of an address).
+
+(Effects, exit, Exited) = std.effects;
+(wrapping_product) = std.fixed_integers;
+memory = std.memory;
+
+main = function (effects: Effects(.Nil)) -> Exited {
+    cell: u64 = 0;
+    turn: u64 = 0;
+    total: u64 = 0;
+    summed: u64 = loop turns {
+        .Yes = turn < 10000000 else {
+            .No { total }
+        };
+        low = memory.address(at = cell.pointer) % 4096;
+        mutable cell = wrapping_sum(a = wrapping_product(a = cell, b = 3).product, b = turn).sum;
+        mutable total = wrapping_sum(a = total, b = wrapping_sum(a = cell, b = low).sum).sum;
+        mutable turn = turn + 1;
+        turns()
+    };
+    exit(status = summed % 256)
+};

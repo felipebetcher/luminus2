@@ -8,6 +8,10 @@ by building each program again.
 - Build one from `compiler/`:
   `./target/debug/luminus build --root std=../library --root examples=../examples ../bench/NAME.lus -o target/probe/NAME`,
   and its C with `clang -O2 -ffp-contract=off ../bench/NAME.c -o target/probe/NAME_c`.
+  A program that declares `keep` links `../bench/kept.c` in both, after
+  the file, so that the address it is given escapes where LLVM cannot
+  see.
+- The results are in `table.md`.
 - The measure is the instructions retired, `/usr/bin/time -l`, which the
   machine's load does not move. A time is no measure.
 - A program slower than its C is a finding: read the IR `--emit-ir`

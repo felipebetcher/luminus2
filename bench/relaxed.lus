@@ -1,0 +1,100 @@
+// relaxed.lus
+// Ten million loads of an atomic cell at .Relaxed, summed, against
+// relaxed.c's `memory_order_relaxed`. A read whose order does not acquire is
+// written at `acquire` (`llvm/atomics.rs`), so that it passes no later store.
+// The cell is `flag.lus`'s, with no other thread; its address is given to
+// `keep` of kept.c, so that it escapes, as relaxed.c's does.
+
+atomic = std.atomic;
+invariant = std.invariant;
+(Name) = std.logical;
+(Pointer, Access) = std.memory;
+(Effects, exit, Exited) = std.effects;
+(ThreadId, Bound, Below, Mask, Invariant, Stake) = std.invariant;
+(Phase, Write, Cell, Seen, Turn) = std.atomic;
+
+external keep: function (at: Pointer(u64));
+
+phase = function (value: u64) -> Phase {
+    match value == 0 {
+        .Yes { .Held }
+        .No { .Final }
+    }
+};
+
+Shared = function (at: Pointer(u64), id: Name) -> tracked Type {
+    (value: ghost u64, w: Write, cell: Cell(at, id, phase, value, w))
+};
+
+start = tracked function (
+    at: Pointer(u64),
+    thread: ThreadId = _,
+    bound: Bound = _,
+    above: Below(1, bound) = _,
+    access: Access(at, 0) = _,
+    mask: Mask(thread, bound) = _,
+) -> (
+    id: Name,
+    name: Name = _,
+    first: Write = _,
+    shared: Invariant(name, Shared(at, id), .Atomic, 1) = _,
+    stake: Stake(name, 1) = _,
+    seen: Seen(at, id, 1) = _,
+    turn: Turn(at, id, first) = _,
+    mask = _,
+) {
+    (id = cell_id, w = written, publishing_appends_message_to_chain = nothing) = atomic.share(
+        at,
+        rule = phase,
+        P = Unit,
+    );
+    atomic.at_objective(kept = nothing);
+    invariant.create(
+        P = function (name) { Shared(at, cell_id) },
+        Left = function (name) { Stake(name, 1) },
+        kind = .Atomic,
+        level = 1,
+        fill = function () { },
+    );
+    (id = cell_id)
+};
+
+// The loads, each a turn.
+summed = function (
+    at: Pointer(u64),
+    id: Name = _,
+    name: Name = _,
+    thread: ThreadId = _,
+    bound: Bound = _,
+    shared: Invariant(name, Shared(at, id), .Atomic, 1) = _,
+    above: Below(1, bound) = _,
+    stake: Stake(name, _) = _,
+    seen: Seen(at, id, _) = _,
+    mask: Mask(thread, bound) = _,
+) -> (total: u64, stake = _, seen = _, mask = _) {
+    (saw = start_view) = atomic.in_none();
+    turn: u64 = 0;
+    total: u64 = 0;
+    loop turns {
+        .Yes = turn < 10000000 else {
+            .No { turns.break((total = total)) }
+        };
+        invariant.open(handle = shared);
+        (got, saw = here) = atomic.load(at, order = .Relaxed);
+        invariant.close(handle = shared);
+        atomic.at_elimination();
+        mutable total = wrapping_sum(a = total, b = got).sum;
+        mutable turn = turn + 1;
+        turns()
+    }
+};
+
+main = function (effects: Effects(.Nil)) -> Exited {
+    cell: u64 = 0;
+    keep(at = cell.pointer);
+    (shared = fact) = start(at = cell.pointer);
+    (total) = summed(at = cell.pointer);
+    invariant.cancel(handle = fact);
+    atomic.unshare(at = cell.pointer);
+    exit(status = total % 256)
+};
