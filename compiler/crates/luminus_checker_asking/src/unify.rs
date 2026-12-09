@@ -2027,6 +2027,31 @@ pub fn never_built_here(check: &mut Asking<'_, '_>) -> Stopping<Option<(Value, V
         .map(|found| (found.value, found.type_)))
 }
 
+/// The unknowns rule 5 of a binder in scope where the walk stands waits
+/// on, each once, in the order of the scope: what `never_built_here`
+/// waits on, which a decision read where paths meet presses
+/// (`language/syntax.md`, Where paths meet, What waits). Read again of
+/// each binder stuck, so it is what waits now. O(the binders stuck, each
+/// one reading of rule 5).
+pub fn never_built_waits_on(check: &mut Asking<'_, '_>) -> Stopping<Vec<Unknown>> {
+    enter_scope(check)?;
+    let stuck = check.asking.logs.hypotheses.stuck.clone();
+    let mut on = Vec::new();
+    for place in stuck {
+        let Some(entry) = check.checker.scope.entries().get(place as usize) else {
+            continue;
+        };
+        let local = entry.local;
+        let ends = check.checker.rules.counting().binding_ends(local);
+        if let AnswerOrWait::Waits(unknown) = ends.refused_as_none().keeping()?
+            && !on.contains(&unknown)
+        {
+            on.push(unknown);
+        }
+    }
+    Ok(on)
+}
+
 /// The facts in scope where the walk stands whose type has the head
 /// `head`, innermost first: each value and type. O(the facts of that
 /// head).

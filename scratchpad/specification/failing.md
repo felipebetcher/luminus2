@@ -7,7 +7,7 @@ meetings with the net, `pairs=all`. Git keeps what was closed.
 
 The quick run passes: `programs: 921 programs, 0 failed, 0 owed`. `OWED`
 is empty, and so is `tests/meetings/waits.txt`. What fails is in two
-places: the closing run (31 meetings, B30, B31 and B32), and the small
+places: the closing run (B30 and B32), and the small
 programs below, which no test holds.
 
 "Read" means the function named was read and the claim follows from it.
@@ -21,12 +21,10 @@ would touch, a guess from the reading, not a fix tried.
 | B22 | The cast of a field of a row of two sides, quoted as the solution of an unknown | LUS2002 of the unknown | read: the quote writes it in the scope now only (`quote.rs`, `cast_of_row`), since its premises are asked of the family evaluated there | `quote.rs`, `writes.rs` | needs a design | neither |
 | B24 | A constructor of a token whose binder left out is a cell's address, rebuilt after the cell's access is cut by field | LUS4018 at the constructor, "no token in scope answers `_`" | probed: with the address written, `p = p`, it passes; the search asks the token before unification with the expected type finds the address | unknown | needs reading | `bench/trees.lus` writes `p = p` |
 | B29 | A loop whose body takes no token, after a record opened into names that is read whole after the loop | LUS4001 twice, at the loop and at the record | read: the loop hands every token of the scope (`loops/handed.rs`, `handed_locals`), and one no path takes comes back with no name | `handed.rs`, the loop's meeting | needs a design | neither |
-| B30 | A `match` whose split waits on an unknown its statement fixes, a token used in its arms | LUS4001 at an arm, LUS4001 and LUS9003 after the `match`; in `main`, LUS4001 of `main`'s unnamed tokens at the scrutinee | read and probed: the meeting is decided before its ends with nothing crossing (`matches.rs`, `match_on`, `decided_before`; without that call `writes.rs`, `writing_part`, decides it with no end walked) | `decision.rs`, `writes.rs`, `in_front.rs` | needs a design: the decision that waits of D1 | 21 meetings of `actions/a_value_that_acts_named_where_main_ends.lus`, `under-or-pattern` and its pairs |
-| B31 | A loop on a path the hypotheses refute, whose body adds to a log | LUS4001 of `effects` and LUS9003, "the search's reading of the path and the count's parted" | probed: the loop's exit is read as an end no value reaches, so nothing crosses its meeting, and the count reads `effects` unused on the path; since `16aadc4b0` | `meeting.rs`, `reached`, `ended_since` | in the work on D1 | 8 meetings of `loops/an_exit_reads_the_log_once_the_head_is_decided.lus`, `under-default`, `under-waiting-match` and `binding-with-else` paired |
+| B30 | A `match` whose split waits on an unknown its statement fixes, a token used in its arms | LUS4001 at an arm, LUS4001 and LUS9003 after the `match`; in `main`, LUS4001 of `main`'s unnamed tokens at the scrutinee | read and probed: the meeting is decided before its ends with nothing crossing (`matches.rs`, `match_on`, `decided_before`; without that call `writes.rs`, `writing_part`, decides it with no end walked) | `decision.rs`, `writes.rs`, `in_front.rs` | needs a design: the meeting decided once its ends are walked (syntax.md, Where paths meet, What waits) | 21 meetings of `actions/a_value_that_acts_named_where_main_ends.lus`, `under-or-pattern` and its pairs |
 | B32 | `main` declared ahead at a type written elsewhere, a name or a block | LUS2001 at `main`'s value: the type declared has none of the tokens `main` is given | read: the tokens are binders added where `main`'s function type is walked (`root_module.rs`, `entered`); a type that reaches the declaration as a value has no walk to add them to | `root_module.rs`, the declaration's signature | needs a design | 2 meetings of `externals/a_symbol_of_the_root_module_is_called_from_c.lus`, `declared-ahead` with `type-named` and `type-bound-local` |
 | B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | decided equality built (a call cast along a position its result reads); the search not: the type asked holds the content at the other count, and a cut piece's content escapes from the proof of the whole type | `address.rs`, `sliced.rs`, `proof_casts.rs` | needs a design of the search's cast (in the entry) | neither |
 | C7 | A request in a loop's body that asks the index at a log as it was at the entry, where a call of the loop adds to the log | LUS2001 at the call that adds | read: the end of the request's statement keeps the part (`kept_where_requests_wait`); a request left to wait leaves a token of no type, and the next request finds none (probed) | `waiting.rs`, `heads.rs` | needs a design | neither |
-| D1 | `Gate(k)`, a type empty only by cases | LUS4023 | read: rule 5 of `g` waits on the entry `n` of `stop`, which only the last step of unification fixes; the meeting reads a rule 5 that waits as "reached" (`meeting.rs`, `ended_since`), which is what syntax.md, Where paths meet, What waits says | none while the text stands | a question of the text: "What waits" against "What reads an unknown not fixed yet waits for it" (in the entry) | neither |
 | E1 | What the plain tuning holds on `examples/lanes.lus` and `examples/tagged.lus` | not compared: a budget passed under a tuning is no answer, and the run names the definitions (4 under the plain tuning, 9 where binary answers by its definition) | measured: about 20 bytes resident a step under the plain tuning; two defects in the entry | `machine.rs`, `opening.rs`, the region's tables | two defects, not fixed | a cache: answers written that nothing reads |
 | E2 | `an_address_moved_back...` decides again a goal a hole proved before | 7.09G as written | read: four of five holes of the law decided twice; the first repetition, a call that computes nothing read again, is removed | the driver and `SearchKept` | designed in the entry | a cache, as E1 |
 | E3 | A part asked of several pieces, compared by `q <= p` | `arc.lus` 39.2G | read: a goal that fails runs its whole tree of cases; the certificate of the other side, at hand, may not end it | none: the tree is the one the text asks | read and left; each comparison is asked four times at its node, not read | neither |
@@ -242,7 +240,7 @@ outside", and Unification: "What reads an unknown not fixed yet waits
 for it". The text accepts. Without the call to `decided_before` the
 meeting is decided where the `match` is walked (`writes.rs`,
 `writing_part`), with no end walked yet, and the arms fail the same way.
-What the program needs is the decision that waits of D1: the meeting
+What the program needs is the meeting
 decided once its last end is met, and the statement that opens its
 tuple reserved in front until then.
 
@@ -263,36 +261,6 @@ g = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
     };
     puts(text = "end");                         // LUS4001, LUS9003
 };
-```
-
-### B31. A loop on a path the hypotheses refute
-
-`meeting_where` takes nothing and runs no effect, so two calls of it are
-one value. Inside `.Here` of the first `match`, the `_` of the second
-holds that the value is not `.Here`: the hypotheses contradict, and the
-loop's exit is an end no value reaches (`meeting.rs`, `reached`). Nothing
-crosses the loop's meeting, and the count reads `effects`, which the
-body's `needs` reads, unused on the path, while the search read it as
-spent: LUS4001 and LUS9003. With a second external in place of the
-second call it passes, and so does the same program at the parent of
-`16aadc4b0`. It is the work on the reach of an end, D1, in `meeting.rs`.
-
-```
-(Effects, Event, puts) = std.effects;
-Meeting = free type { Here, There };
-external meeting_where: function () -> Meeting;
-external needs: function (done: List(Event) = _, effects: Effects(done) = _) -> (effects: Effects(done));
-asked = function (done: List(Event) = _, effects: Effects(done) = _, limit: u64)
-    -> (effects: Effects(append(_, done)) = _) { match meeting_where() { .Here { match meeting_where() { .Here { (effects = _) } _ {
-    counted: u64 = 0;
-    loop again {
-        .Yes = counted < limit else { .No { } };   // LUS4001
-        needs(done = done);                         // LUS9003
-        mutable counted = counted + 1;
-        again()
-    };
-    (effects = _)
-} } } _ { (effects = _) } } };
 ```
 
 ### B32. `main` declared ahead at a type written elsewhere
@@ -363,70 +331,6 @@ loud = function (done: List(Event) = _, effects: Effects(done) = _, limit: u64)
     (effects = _)
 };
 ```
-### D1. A type empty only by cases
-
-LUS4023 at the meeting, where the path that called `stop` holds `g:
-Gate(k)`, and `Gate(k)` is `Exited` for every `k`. theory.md, Rules,
-rule 5, reads a `match` that waits on any variable over every value of
-it, so `Gate(k)` has no constructor that can be built and the path has
-ended. `built.rs` answers so: `Never`, each arm `Never` joined by
-`across`.
-
-**Why the meeting does not see it.** The binder `g` is entered as a
-hypothesis (`unify.rs`, `entered_scope`) while its type is still
-`Gate(n)`, with `n` the entry of `stop` left out. `n` is fixed by
-`Sized(add(n, 2))` against `Sized(add(k, 2))`: two stuck applications of
-one defined function whose arguments differ, which syntax.md, Unification,
-unifies only "as a last step". So rule 5 of `g` waits on `n`, the binder
-is stuck (`stuck_on`) and no hypothesis meanwhile, and the end's reading
-(`meeting.rs`, `reached` and `ended_since`, through `never_built_here`)
-answers "reached". With `n = k` written the program is accepted.
-
-**Tried.** The reading of an end made a step that waits where rule 5 of
-a binder in scope waits, pressed where paths meet (`stages.rs`,
-`pressed`): the entry's program is accepted, and seven programs of the
-quick run change. A press runs the stages, so where the unknown is one no
-press there fixes (`Kept` of a lambda's environment, the result of an
-inner `match`) it says LUS2002, and elsewhere it decides earlier what the
-search found later (`loops/address_and_part.lus` loses its LUS4008,
-`tokens/a_search_apart_from_a_part_that_failed.lus` its LUS4018).
-
-**What the text says.** Two sentences of the text read this end. One is
-general: "What reads an unknown not fixed yet waits for it, and is read
-once it is fixed, as where it stands" (syntax.md, Unification); read so,
-the end's reach waits on `n`, and the meeting's decision with it. The
-other is said of meetings: "A decision read where paths meet that waits
-on an unknown is not proved there, whatever a later part fixes: ... a
-path whose hypotheses wait to contradict is reached, and asked what
-every path is asked" (syntax.md, Where paths meet, What waits). The
-reach of an end by rule 5 is a decision read where paths meet, and it
-waits on `n`: the end is reached, and LUS4023 is what that sentence
-gives. The compiler follows it. Whether a reach by rule 5 that waits on
-an entry the last step fixes is such a decision is the question: the
-text would say so, and the program then is accepted only once the
-meeting waits on the end (a decision that waits in `decision.rs`, and
-the statement that opens the tuple reserved in front, `in_front.rs`,
-`reserved_local`, written once it is decided). Nothing is built while
-the text stands.
-
-```
-(Effects, Event, puts, Exited, exit) = std.effects;
-Sized = type (size: Natural) { Make };
-add = function (a: Natural, b: Natural) -> Natural {
-    match a { .Zero { b } .Successor(p) { .Successor(self(p, b)) } }
-};
-Gate = function (n: Natural) -> Type { match n { .Zero { Exited } .Successor(p) { Exited } } };
-external stop: function (n: Natural = _, sized: Sized(add(n, 2)), done: List(Event) = _, effects: Effects(done)) -> Gate(n);
-keep = function (n: Natural, g: Gate(n)) -> Unit { match n { .Zero { match g { } } .Successor(p) { match g { } } } };
-ends = function (word: u32, k: Natural, sized: Sized(add(k, 2)), done: List(Event) = _, effects: Effects(done)) -> (effects: Effects(_) = _) {
-    match word == 7 {
-        .Yes { }
-        .No { g = stop(sized = sized); keep(n = k, g = g); }   // LUS4023
-    };
-    puts(text = "done");
-};
-```
-
 ## Costs and budgets
 
 Instructions are counted with `/usr/bin/time -l`; the base of the

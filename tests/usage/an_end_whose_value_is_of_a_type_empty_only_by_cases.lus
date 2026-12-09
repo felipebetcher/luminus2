@@ -1,0 +1,25 @@
+// syntax.md, Where paths meet, What waits: a decision read where paths
+// meet presses what it waits on. The path that calls `stop` holds `g:
+// Gate(n)`, with `n` the entry of `stop`, which only the last step of
+// unification fixes, from `Sized(add(n, 2))` against `Sized(add(k, 2))`.
+// The reach of the end presses `n`, the last step fixes it to `k`, and
+// `Gate(k)` is `Exited` on each case of `k`, which has no constructor
+// (theory.md, Rules, rule 5): the path has ended, and leaves no
+// `effects`.
+//~ RULE syntax.md#where-paths-meet/what-waits
+//~ RULE theory.md#rules
+(Effects, Event, puts, Exited, exit) = std.effects;
+Sized = type (size: Natural) { Make };
+add = function (a: Natural, b: Natural) -> Natural {
+    match a { .Zero { b } .Successor(p) { .Successor(self(p, b)) } }
+};
+Gate = function (n: Natural) -> Type { match n { .Zero { Exited } .Successor(p) { Exited } } };
+external stop: function (n: Natural = _, sized: Sized(add(n, 2)), done: List(Event) = _, effects: Effects(done)) -> Gate(n);
+keep = function (n: Natural, g: Gate(n)) -> Unit { match n { .Zero { match g { } } .Successor(p) { match g { } } } };
+ends = function (word: u32, k: Natural, sized: Sized(add(k, 2)), done: List(Event) = _, effects: Effects(done)) -> (effects: Effects(_) = _) {
+    match word == 7 {
+        .Yes { }
+        .No { g = stop(sized = sized); keep(n = k, g = g); }
+    };
+    puts(text = "done");
+};

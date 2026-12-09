@@ -641,6 +641,9 @@ pub(crate) fn broken<'s>(
 /// scope do not contradict (`language/tokens.md`, Where the hypotheses
 /// contradict).
 fn reached(check: &mut Walking<'_>, node: Node, meeting: usize) -> Stopping<Reach> {
+    if !check.tokens.is_unreached() {
+        reach_pressed(&mut check.tokens())?;
+    }
     if check.tokens.is_unreached()
         || luminus_checker_asking::unify::never_built_here(&mut check.asking())?.is_some()
     {
@@ -673,6 +676,9 @@ fn reached(check: &mut Walking<'_>, node: Node, meeting: usize) -> Stopping<Reac
 /// made: by `met`, which is handed it, and where a meeting decided before
 /// its end names the value.
 fn ended_since(check: &mut Tokens<'_, '_>, reach: Reach) -> Stopping<Reach> {
+    if reach != Reach::Ended && !check.tokens.is_unreached() {
+        reach_pressed(check)?;
+    }
     if reach != Reach::Ended
         && (check.tokens.is_unreached()
             || luminus_checker_asking::unify::never_built_here(&mut check.asking())?.is_some())
@@ -680,6 +686,33 @@ fn ended_since(check: &mut Tokens<'_, '_>, reach: Reach) -> Stopping<Reach> {
         return Ok(Reach::Ended);
     }
     Ok(reach)
+}
+
+/// What the reach of an end by rule 5 waits on, pressed where paths meet
+/// (`language/syntax.md`, Where paths meet, What waits): the comparisons
+/// that wait on it asked at last and its defaults given
+/// (`luminus_checker_tokens`, `stages.rs`, `press`), as a request on a
+/// path that waits is pressed there. What is still open then is no error
+/// of its own: the binder stays stuck and the end is reached. Only what
+/// rule 5 of a binder in scope waits on is pressed, not all that waits.
+/// Time: a round for each unknown pressed, each its press.
+// tidy(forces_wait paths_meet): the reach of an end is a decision read where paths meet
+// (`language/syntax.md`, Where paths meet, What waits)
+fn reach_pressed(check: &mut Tokens<'_, '_>) -> Stopping<()> {
+    let mut asked: Vec<luminus_rules::terms::Unknown> = Vec::new();
+    loop {
+        let mut on = luminus_checker_asking::unify::never_built_waits_on(&mut check.asking())?;
+        on.retain(|unknown| !asked.contains(unknown));
+        if on.is_empty() {
+            return Ok(());
+        }
+        asked.extend(&on);
+        luminus_checker_tokens::waits::stages::press(
+            check,
+            luminus_checker_tokens::waits::stages::Boundary::paths_meet(),
+            &on,
+        )?;
+    }
 }
 
 /// The requests that wait on the path to here, answered before what the

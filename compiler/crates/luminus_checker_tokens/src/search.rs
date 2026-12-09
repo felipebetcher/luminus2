@@ -432,12 +432,22 @@ fn answered_by_one(
             [_]
         ));
     }
-    if asked.roles.address.is_some() {
+    if asked.roles.address.is_some() || refuted_by_a_value(check)? {
         return Ok(false);
     }
     let (mut live, _) = candidates(check, asked.key())?;
     live.retain(|held| !taken.iter().any(|other| same_token(other, held)));
     Ok(answering(check, node, &asked, live)?.0.len() == 1)
+}
+
+/// Whether a value in scope is of a type no constructor of which can be
+/// built, as the `Empty` after a meeting no path of which a value
+/// reaches: a contradiction read in one lookup, where the search does
+/// nothing, and reads no candidate, not even to count them
+/// (`language/tokens.md`, Where the hypotheses contradict). O(those
+/// values).
+fn refuted_by_a_value(check: &mut Tokens<'_, '_>) -> Stopping<bool> {
+    Ok(luminus_checker_asking::unify::never_built_here(&mut check.asking())?.is_some())
 }
 
 /// Whether a token is taken whole by a request: its former has no part.
@@ -765,11 +775,7 @@ pub(crate) fn find_among(
             | Found::Deferred { .. }) => Ok(found),
         };
     }
-    // A value in scope of a type no constructor of which can be built, as
-    // the `Empty` after a meeting no path of which a value reaches, is a
-    // contradiction read in one lookup: the search does nothing there
-    // (`language/tokens.md`, Where the hypotheses contradict).
-    if luminus_checker_asking::unify::never_built_here(&mut check.asking())?.is_some() {
+    if refuted_by_a_value(check)? {
         return Ok(Found::Refuted(None));
     }
     // A token a request that waits claimed answers this one after that

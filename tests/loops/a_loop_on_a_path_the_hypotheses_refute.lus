@@ -1,0 +1,33 @@
+// tokens.md, The search for tokens, Where the hypotheses contradict: the
+// end of a path whose hypotheses contradict, by its branch's own or by the
+// scope's around it, is reached by no value. `meeting_where` takes nothing
+// and runs no effect, so its two calls are one value, and the `_` of the
+// inner `match` holds that it is not `.Here` inside `.Here`. The loop's
+// exit is reached by no value, and its body's use of `effects` is the
+// path's use all the same: the search and the count read the path alike.
+//~ RULE tokens.md#the-search-for-tokens/where-the-hypotheses-contradict
+(Effects, Event, puts) = std.effects;
+Meeting = free type { Here, There };
+external meeting_where: function () -> Meeting;
+external needs: function (done: List(Event) = _, effects: Effects(done) = _) -> (effects: Effects(done));
+asked = function (done: List(Event) = _, effects: Effects(done) = _, limit: u64)
+    -> (effects: Effects(append(_, done)) = _) {
+    match meeting_where() {
+        .Here {
+            match meeting_where() {
+                .Here { (effects = _) }
+                _ {
+                    counted: u64 = 0;
+                    loop again {
+                        .Yes = counted < limit else { .No { } };
+                        needs(done = done);
+                        mutable counted = counted + 1;
+                        again()
+                    };
+                    (effects = _)
+                }
+            }
+        }
+        _ { (effects = _) }
+    }
+};
