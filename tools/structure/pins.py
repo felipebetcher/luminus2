@@ -207,9 +207,10 @@ PINS = [
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
     ("modules_in_cycles", "luminus_abstract_syntax", 4,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG"),
-    ("modules_in_cycles", "luminus_rules", 12,
+    ("modules_in_cycles", "luminus_rules", 13,
      "cycles of modules not cut yet; the designs make the modules of a crate a DAG. The splits of "
-     "`copies.rs` and of its walk put the files that walk (`copies/`) in the cycle it was in: "
+     "`copies.rs` and of its walk, the last the values the checker computed (`copies/computed.rs`), "
+     "put the files that walk (`copies/`) in the cycle it was in: "
      "they are methods of `Check`, which the end of a block calls; the fields and the primitives "
      "are functions over a view, out of it"),
     ("modules_in_cycles", "luminus_terms", 13,

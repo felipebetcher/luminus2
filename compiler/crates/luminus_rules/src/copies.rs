@@ -74,6 +74,7 @@
 
 mod build;
 mod cases;
+mod computed;
 mod cycles;
 mod demand;
 mod facts;
