@@ -23,12 +23,17 @@ would touch, a guess from the reading, not a fix tried.
 | B30 | A `match` whose split waits on an unknown its statement fixes, a token used in its arms | LUS4001 at an arm, LUS4001 and LUS9003 after the `match`; in `main`, LUS4001 of `main`'s unnamed tokens at the scrutinee | read and probed: the meeting is decided before its ends with nothing crossing (`matches.rs`, `match_on`, `decided_before`; without that call `writes.rs`, `writing_part`, decides it with no end walked) | `decision.rs`, `writes.rs`, `in_front.rs` | needs a design: the meeting decided once its ends are walked (syntax.md, Where paths meet, What waits) | 21 meetings of `actions/a_value_that_acts_named_where_main_ends.lus`, `under-or-pattern` and its pairs |
 | B33 | A token whose type names a variable, refined by a pattern inside a loop | LUS2014 at `.Held = is`, "a constructor has no branch" | probed: the program out of a loop passes, and in the loop it fails on `main` before `6a40eb60d` too, with `p = p` written; not read | unknown | needs reading | 24 meetings of `tokens/the_type_expected_fixes_a_binder_before_the_search.lus`, each pair with `through-loop` |
 | B34 | A loop inside a loop that names it as the outer one is named, a token carried | LUS4018 at the inner loop, "no token in scope answers `Access(p, _(_))`" | probed: with another label it passes, and the name of the value bound does not matter; not read | unknown | needs reading | the rewrite `through-loop` of any program whose own loop is named `meeting_loop` |
+| B35 | An `else` branch that ends a block of the heap, in a function with no `Heap` | LUS9003 at the branch ("reads what is not known yet") where LUS4018 is due | not read: with the `Heap` taken and given back the function checks | unknown | not read | neither |
+| B36 | A type declared for an inner loop's value, where the inner loop leaves the outer one by `break` | LUS2001: the type names a written variable as before the loop (`r✝`) | probed: without the outer `break` the type names it as the exit left it | unknown | not read | `bench/fannkuch.lus`, written with an exit that says how it ended |
+| B37 | A read of a cell in an inner loop whose branch jumps to the outer loop, the accesses carried by both | LUS9003 at the read: "the search's reading of the path and the count's parted" | probed, not reduced: two smaller programs of the same shape check | unknown | not read | `bench/fannkuch.lus`, written with the jump after the inner loop |
+| B38 | The tokens of `main` under `luminus check` | LUS4018 at the first call that asks the `Mask` or the `Obligations` of `main` | probed: `build` and the runner give them; `check` does not | the command `check` | not read | `tests/concurrency/main_holds.lus` fails under `check` |
 | B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | decided equality built (a call cast along a position its result reads); the search not: the type asked holds the content at the other count, and a cut piece's content escapes from the proof of the whole type | `address.rs`, `sliced.rs`, `proof_casts.rs` | needs a design of the search's cast (in the entry) | neither |
 | C7 | A request in a loop's body that asks the index at a log as it was at the entry, where a call of the loop adds to the log | LUS2001 at the call that adds | read: the end of the request's statement keeps the part (`kept_where_requests_wait`); a request left to wait leaves a token of no type, and the next request finds none (probed) | `waiting.rs`, `heads.rs` | needs a design | neither |
 | E1 | What the plain tuning holds on `examples/lanes.lus` and `examples/tagged.lus` | not compared: a budget passed under a tuning is no answer, and the run names the definitions (4 under the plain tuning, 9 where binary answers by its definition) | measured: about 20 bytes resident a step under the plain tuning; two defects in the entry | `machine.rs`, `opening.rs`, the region's tables | two defects, not fixed | a cache: answers written that nothing reads |
 | E2 | `an_address_moved_back...` decides again a goal a hole proved before | 7.09G as written | read: four of five holes of the law decided twice; the first repetition, a call that computes nothing read again, is removed | the driver and `SearchKept` | designed in the entry | a cache, as E1 |
 | E3 | A part asked of several pieces, compared by `q <= p` | `arc.lus` 39.2G | read: a goal that fails runs its whole tree of cases; the certificate of the other side, at hand, may not end it | none: the tree is the one the text asks | read and left; each comparison is asked four times at its node, not read | neither |
 | E5 | A search that nests a hypothesis a level | LUS9002 at 225.6G instructions, 840 a step | measured: the levels share one reading of their hypotheses; what is left is flat | none: the depth the steps reach is the program's | built | neither |
+| E6 | A block whose count computes to a number, held cell by cell | LUS9002 at 65,536 cells of a record that holds a proof; 2.3 GB at 65,536 words | probed: the cost grows with the count; a count the check cannot compute costs nothing more | unknown | not read | `bench/matmul.lus` and `bench/jump.lus`, written around it |
 | F2 | X: writers that announced the subject after the part | no program, before the fix or after | read | done | fixed at each writer | neither |
 | F5 | `merged` reads `natural_sum` as offered | no program | read | small | a run without the role grows unbounded first | neither |
 | G1 | The marks of an attempt still written by hand | no program fails | read and measured: the two copies restore nothing in the quick run | `luminus_structures`, `kept.rs`, the walks, `ends.rs` | designed in the entry: stacks of work as brackets, `ConversionKept` by `parts!`, `Judged` a closure | neither |
@@ -310,6 +315,110 @@ kept = function (p: Pointer(u64), hp: Access(p, .Uninitialized)) -> (hp: Access(
 };
 ```
 
+### B35. An `else` branch that ends a block, with no `Heap`
+
+At `3ce34f709`, LUS9003 at the `{` of the second `.None` ("this reads
+what is not known yet, and the compiler did not wait for it"). The
+function holds no `Heap`, so `allocate_array` finds none: LUS4018 is
+due, as at the first allocation (tokens.md, The search for tokens; a
+`Heap` is `= _` there, memory.lus). With `state: Heap = _` taken and
+given back, the same function checks.
+
+```
+memory = std.memory;
+
+two = function (count: u64) -> Option(u64) {
+    .Some(value = (at = first)) = memory.allocate_array(T = u64, count).made else {
+        .None { .None }
+    };
+    .Some(value = (at = second)) = memory.allocate_array(T = u64, count).made else {
+        .None {                                  // LUS9003
+            memory.deallocate_array(at = first);
+            .None
+        }
+    };
+    memory.deallocate_array(at = first);
+    memory.deallocate_array(at = second);
+    .Some(value = count)
+};
+```
+
+### B36. A type declared for an inner loop's value, past an outer `break`
+
+At `3ce34f709`, LUS2001: "expected `(high: natural(r✝) <= natural(n))`,
+found `(high: natural(r) <= natural(n))`". values.md, `loop`, After the
+loop: "A type declared for the loop's value, or expected of it, names
+them so too": each exit gives a proof over `r` as it is there. Without
+`going.break(r)` in the inner loop, the type is read so (the program
+then fails only to end, rightly: the inner loop's value says nothing of
+`r` against its entry).
+
+```
+outer = function (n: u64) -> u64 {
+    r: u64 = 0;
+    loop going (high: natural(r) <= natural(n)) {
+        held: (high: natural(r) <= natural(n)) = loop inner (high: natural(r) <= natural(n)) {   // LUS2001
+            .Yes = r < n else { .No { going.break(r) } };
+            .No = r % 3 == 0 else { .Yes { inner.break() } };
+            mutable r = r + 1;
+            inner()
+        };
+        .Yes = r < n else { .No { going.break(r) } };
+        mutable r = r + 1;
+        going()
+    }
+};
+```
+
+### B37. A read in an inner loop whose branch jumps to the outer loop
+
+At `3ce34f709`, LUS9003 at `c[r]`: "the search's reading of the path
+and the count's parted: the search answered whether this token was spent
+here otherwise than the count of the finished statement reads it", with
+a note "the branch that ends here does not use it". The read takes a
+part of the access the loop carries and gives it back (memory.md, At an
+index); the branch after it jumps to the outer loop, which asks the
+same access (values.md, `loop`, Calls). Not reduced: `bench/fannkuch.lus`
+with its loop `rotating` written as below, the jump to `permuting` in
+the branch, faults; two programs of 40 lines of the same shape (an
+array read and written in the inner loop, another written by a call
+before the read, a branch that calls the outer loop) check.
+
+```
+        loop rotating (
+            low: 1 <= natural(r),
+            high: natural(r) <= natural(n),
+            q_cells: ghost Array(Item, 16),
+            q_filled: Filled(q_cells),
+            q_access: Access(q, q_cells),
+            c_cells: ghost Array(u64, 16),
+            c_filled: Filled(c_cells),
+            c_access: Access(c, c_cells),
+        ) {
+            .Yes = r < n else { .No { permuting.break() } };
+            (cells = turned, filled = turned_filled) = rotate(perm = q, r);
+            left = wrapping_difference(a = c[r], b = 1).difference;   // LUS9003
+            mutable c[r] = left;
+            .No = 0 < left else {
+                .Yes {
+                    mutable permutations = wrapping_sum(a = permutations, b = 1).sum;
+                    permuting(p_cells = after_flips, p_filled = after_flips_filled, q_cells = turned, q_filled = turned_filled)
+                }
+            };
+            mutable r = r + 1;
+            rotating(q_cells = turned, q_filled = turned_filled)
+        }
+```
+
+### B38. The tokens of `main` under `luminus check`
+
+At `3ce34f709`, `luminus check --root std=library
+tests/concurrency/main_holds.lus` says LUS4018 at `idle();`. library.md,
+`main`: the `Mask` of the first thread and its `Obligations` "are in
+scope in `main` from its first statement, with no name". `luminus build`
+of the same file and the runner accept it. So a program that calls a
+function asking them is refused by `check` alone.
+
 ## Where the text decided and the compiler does not follow
 
 ### C7. A request in the body that asks the index at a log at the entry
@@ -523,6 +632,41 @@ each level holds about 105 KB either way (`one_constructor_built`,
 
 **The constant.** The rest is flat: the machine's loop, the lookups of
 kept answers, and allocation.
+
+### E6. A block whose count computes to a number
+
+At `e39a3ee0b`. A block of the heap allocated and freed at a count
+written as a number costs the check in proportion to the count: 25.2G
+instructions and 53 MB at 4 cells, 34.3G and 186 MB at 65,536. A loop
+that carries the access to a slice of such a block, of a record that
+holds a proof, `(value: u64, below: value < 4)`, costs 26.8G at 8
+cells and 78.3G and 443 MB at 4,096 (two plain words: 26.5G and 37.1G);
+at 65,536, in `bench/jump.lus` as first written, 510G and 5.3 GB pass
+the budget `steps` at the loop and at the end of the block. There the
+count is read from an array of numbers in `main`, and the block is cut
+at it. A count read so with no cut, as in `bench/matmul.lus`, costs far
+less: a loop of passes that reads and writes a block of 16,384 words
+costs 39.7G with the count read, and 161.5G and 662 MB with it written
+(53.6G at 1,024, 76.4G at 4,096). memory.md, Arrays: the content
+`.Uninitialized` of an array "the checker takes as `[.Uninitialized; n]` and back with the
+whole access only", and Forgetting goes "an array cell by cell, or
+whole where its cells are not known one by one"; a count the check can
+compute makes the cells known one by one. Probed, not read.
+
+```
+memory = std.memory;
+(Effects, Exited, exit, open_heap, close_heap) = std.effects;
+
+main = function (effects: Effects(.Nil)) -> Exited {
+    open_heap();
+    .Some(value = (at = left)) = memory.allocate_array(T = u64, count = 65536).made else {
+        .None { exit(status = 1) }
+    };
+    memory.deallocate_array(at = left);    // 9G more than at 4 cells
+    close_heap();
+    exit(status = 0)
+};
+```
 
 ## With no program
 
