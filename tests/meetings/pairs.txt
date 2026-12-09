@@ -26,6 +26,6 @@ action            p p p p p p p p p p p p p p p p p p p p p p p p
 number            p p p p p p p p p p p p p p p p p p p p p p p p p
 constant          p p p p p p p p p r p p p p p p r p p p p p p p p p
 trait             p r r p p p p p r r p p p p p p r p p r p p p p p p p
-loop              p p r p p p p p r r p p p p r r r r r r p p p p p p p p
+loop              p p r p p p p p r r p p p p p r r r r r p p p p p p p p
 write             p p p p p p p p p p p p p p p p r p p p p p p p p p p p p
 memory            p p p p p p p p p r p p p p p p p p p p p p p p p p p p p p

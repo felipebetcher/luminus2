@@ -1297,6 +1297,31 @@ impl<'s> Typing<'_, 's> {
         }
     }
 
+    /// Whether a reading that began at `start` read the value a
+    /// refinement in force, made under `since`, defined for a variable
+    /// the scope of `unknown` sees: what the reading found, as a weak head
+    /// read through that variable, holds only where the refinement is in
+    /// force, and the variable is a second solution there, so an unknown
+    /// made under `since` is not solved with it, as with a value that
+    /// names the variable (`holds_refined`). A variable the unknown's
+    /// scope does not see, made since, gives no other solution. O(the
+    /// refinements read and those in force).
+    pub fn read_through_refined(
+        &mut self,
+        start: crate::value::ReadingStart,
+        since: Option<Refinement>,
+        unknown: luminus_terms::Unknown,
+    ) -> bool {
+        let refined = self.machine.region().refined_under(since);
+        if refined.is_empty() {
+            return false;
+        }
+        let read = self.machine.region().read_variables(start);
+        read.into_iter().any(|local| {
+            refined.contains(&local) && self.local_level(local, Some(unknown)).is_some()
+        })
+    }
+
     /// The end of the sequence of a statement that took a value apart:
     /// its branch ends, and what its unification defined is in force no
     /// more. The answer is what its other branches hold that may not

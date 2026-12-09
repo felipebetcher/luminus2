@@ -529,6 +529,14 @@ impl Region {
     pub fn refined_under(&self, since: Option<Refinement>) -> Vec<Local> {
         self.readings.refined_under(since)
     }
+
+    /// The variables whose values a reading that began at `start` read,
+    /// each defined by a refinement in force (`Readings::read_variables`).
+    #[inline]
+    #[must_use]
+    pub fn read_variables(&self, start: ReadingStart) -> Vec<Local> {
+        self.readings.read_variables(start)
+    }
 }
 
 impl Readings {
@@ -602,6 +610,34 @@ impl Readings {
             }
         }
         Some(deepest)
+    }
+
+    /// The variables whose values a reading that began at `start` read:
+    /// each defined by a refinement in force noted since it began. A
+    /// refinement read where it is not known which variable was read
+    /// counts as the innermost in force (`Readings::read_refined`). O(the
+    /// refinements noted since, times those in force).
+    pub(crate) fn read_variables(&self, start: ReadingStart) -> Vec<Local> {
+        let mut read = Vec::new();
+        let mut at = self.last_noted;
+        while let Some(refinement) = at {
+            let Some(noted) = self.noted[refinement.0.index()] else {
+                break;
+            };
+            if noted.at < start.at {
+                break;
+            }
+            at = noted.before;
+            let in_force = self
+                .in_force
+                .iter()
+                .any(|in_force| in_force.refinement == refinement);
+            if let (true, Gives::Local(local, _)) = (in_force, self.refinements[refinement.0].gives)
+            {
+                read.push(local);
+            }
+        }
+        read
     }
 
     /// What a reading that began at `start` read that may change, for an

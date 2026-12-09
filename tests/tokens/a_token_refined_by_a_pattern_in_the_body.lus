@@ -1,0 +1,95 @@
+// A token a loop carries whose type names a value a pattern refines in
+// the body. The loop decides the index of the token's type once its body
+// is walked, and a branch does not decide it by what only that branch
+// knows (`language/syntax.md`, The motive): in the branch `.None` the
+// token given back is at `Is(o)`, not at `Is(.None)`, so in the branch
+// `.Some(value = p)` it is at `Is(.Some(value = p))`, where `.Held` is the
+// one constructor that can be built (Refinement).
+(Pointer, Access) = std.memory;
+
+Pair = type { (a: u64, b: u64) };
+
+Is = tracked type (o: Option(Pointer(Pair))) {
+    Empty: Self(.None),
+    Held(
+        p: ghost Pointer(Pair) = _,
+        a: ghost u64 = _,
+        b: ghost u64 = _,
+        access: Access(p, .(a, b)) = _,
+    ): Self(.Some(value = p)),
+};
+
+// The refinement made in the body.
+first = function (o: Option(Pointer(Pair)), is: Is(o)) -> (value: u64, is: Is(o)) { //~ RULE values.md#loop/tokens
+    given: (value: u64, is: Is(o)) = loop turn {
+        turn.break({
+            .Some(value = p) = o else { .None { (value = 0, is) } };
+            .Held = is;
+            (value = 0, is = .Held(p = p))
+        })
+    };
+    given
+};
+
+// The refinement made before the loop and read inside it.
+before = function (o: Option(Pointer(Pair)), is: Is(o)) -> (value: u64, is: Is(o)) {
+    .Some(value = p) = o else { .None { (value = 0, is) } };
+    given: (value: u64, is: Is(o)) = loop turn {
+        turn.break({
+            .Held = is;
+            value = p.a;
+            (value, is = .Held(p = p))
+        })
+    };
+    given
+};
+
+// The refinement made inside a loop inside the loop.
+inner = function (o: Option(Pointer(Pair)), is: Is(o)) -> (value: u64, is: Is(o)) { //~ RULE syntax.md#match/refinement
+    outer: (value: u64, is: Is(o)) = loop outer_loop {
+        held: (value: u64, is: Is(o)) = loop inner_loop {
+            inner_loop.break({
+                .Some(value = p) = o else { .None { (value = 0, is) } };
+                .Held = is;
+                value = p.a;
+                (value, is = .Held(p = p))
+            })
+        };
+        outer_loop.break(held)
+    };
+    outer
+};
+
+// A token whose type names two values, each refined.
+Both = tracked type (o: Option(Pointer(Pair)), q: Option(Pointer(Pair))) {
+    Neither: Self(.None, .None),
+    Left(
+        p: ghost Pointer(Pair) = _,
+        a: ghost u64 = _,
+        b: ghost u64 = _,
+        access: Access(p, .(a, b)) = _,
+    ): Self(.Some(value = p), .None),
+    Right(
+        p: ghost Pointer(Pair) = _,
+        a: ghost u64 = _,
+        b: ghost u64 = _,
+        access: Access(p, .(a, b)) = _,
+    ): Self(.None, .Some(value = p)),
+};
+
+two = function (
+    o: Option(Pointer(Pair)),
+    q: Option(Pointer(Pair)),
+    both: Both(o, q),
+) -> (value: u64, both: Both(o, q)) {
+    given: (value: u64, both: Both(o, q)) = loop turn {
+        turn.break({
+            .Some(value = p) = o else { .None { (value = 0, both) } };
+            .None = q else { .Some { (value = 0, both) } };
+            .Left = both;
+            value = p.a;
+            (value, both = .Left(p = p))
+        })
+    };
+    given
+};

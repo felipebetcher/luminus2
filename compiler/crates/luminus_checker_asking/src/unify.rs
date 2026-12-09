@@ -148,10 +148,11 @@ pub fn undecided(check: &mut Asking<'_, '_>, blocked: Blocked) -> Result<Convers
                 continue;
             }
             let Some((unknown, flexible, other)) = pair.headed() else {
+                let read_from = check.checker.rules.converting().reading_starts();
                 if let Some((unknown, flexible, word)) = under_number(check, &pair)?
                     && let Solving::Solved =
                         luminus_rules::Typing::as_asked(check, &pair, |check| {
-                            solved_with(check, unknown, flexible, word)
+                            solved_with(check, unknown, flexible, (word, read_from))
                         })?
                 {
                     continue;
@@ -493,7 +494,10 @@ enum Solving {
 /// Solves `unknown`, at the head of `flexible`, with the other value as
 /// conversion found it, a call written as the call, and with its weak
 /// head only where that is not written in the unknown's scope: a call
-/// whose arguments name what its body drops.
+/// whose arguments name what its body drops. The weak head is read under
+/// the refinements in force, so it is given with its reading, which a
+/// branch entered since the unknown was made may have taught
+/// (`solved_with`).
 // tidy(waits carried): passes: a pair that waits on another unknown passes up
 fn solved_pair(
     check: &mut Asking<'_, '_>,
@@ -501,15 +505,17 @@ fn solved_pair(
     flexible: Value,
     other: Value,
 ) -> Result<Solving, Wrong> {
-    let found = solved_with(check, unknown, flexible, other)?;
+    let read_from = check.checker.rules.converting().reading_starts();
+    let found = solved_with(check, unknown, flexible, (other, read_from))?;
     if !matches!(found, Solving::Waits(on) if on == unknown) {
         return Ok(found);
     }
+    let read_from = check.checker.rules.converting().reading_starts();
     let opened = check.checker.rules.converting().weak_head(other)?;
     if opened == other {
         return Ok(found);
     }
-    solved_with(check, unknown, flexible, opened)
+    solved_with(check, unknown, flexible, (opened, read_from))
 }
 
 /// Inverts the first of the `match`es on unknowns met that inverts:
@@ -590,7 +596,8 @@ fn under_number(
     Ok(None)
 }
 
-/// Solves `unknown` with `other`, or says why it waits.
+/// Solves `unknown` with `other`, found by the reading that began at
+/// `read_from`, or says why it waits.
 // tidy(decides answered_by_search): no comparison solves a request the search answers
 // tidy(decides shape): unification: the unknown and the environment it is read in
 // tidy(waits carried): passes: a solution that waits, or one the unknown cannot take yet, stays
@@ -599,7 +606,7 @@ fn solved_with(
     check: &mut Asking<'_, '_>,
     unknown: Unknown,
     flexible: Value,
-    other: Value,
+    (other, read_from): (Value, luminus_rules::ReadingStart),
 ) -> Result<Solving, Wrong> {
     // One unknown read in two environments that hold the same values for
     // its scope is one value, whatever it is solved to.
@@ -662,21 +669,13 @@ fn solved_with(
     if searched {
         return Ok(Solving::Waits(unknown));
     }
-    let made_under = entry.refined;
     let home = check
         .checker
         .rules
         .entry_environment(unknown)
         .ok_or(Wrong::malformed())?;
-    // A branch entered since the unknown was made does not solve it with
-    // a variable the branch learned the value of.
-    if made_under != check.checker.rules.converting().refinement() {
-        match check.typing().holds_refined(other, made_under).keeping() {
-            Ok(AnswerOrWait::Answer(false)) => {}
-            Ok(AnswerOrWait::Answer(true)) => return Ok(Solving::Waits(unknown)),
-            Ok(AnswerOrWait::Waits(on)) => return Ok(Solving::Waits(on)),
-            Err(refused) => return Err(refused.wrong()),
-        }
+    if let Some(on) = taught_by_a_branch(check, unknown, Some(other), read_from)? {
+        return Ok(Solving::Waits(on));
     }
     let (shape, flexible) = check.typing().shape(flexible)?;
     let Some((_, environment)) = shape.unknown() else {
@@ -785,6 +784,42 @@ fn solved_with(
             }
             Ok(Solving::Waits(unknown))
         }
+    }
+}
+
+/// What a solution of `unknown` waits on where a branch entered since the
+/// unknown was made would teach it what only that branch knows
+/// (`language/syntax.md`, The motive): a value that names a variable the
+/// branch learned the value of, or a value found by a reading, begun at
+/// `read_from`, that read what the branch learned, as the weak head of
+/// that variable. None where the solution holds where the unknown was
+/// made. O(the value, and the refinements the reading read).
+fn taught_by_a_branch(
+    check: &mut Asking<'_, '_>,
+    unknown: Unknown,
+    value: Option<Value>,
+    read_from: luminus_rules::ReadingStart,
+) -> Result<Option<Unknown>, Wrong> {
+    let made_under = luminus_checker_state::checker::unknowns(check.checker)
+        .entry(unknown)
+        .refined;
+    if made_under == check.checker.rules.converting().refinement() {
+        return Ok(None);
+    }
+    if check
+        .typing()
+        .read_through_refined(read_from, made_under, unknown)
+    {
+        return Ok(Some(unknown));
+    }
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    match check.typing().holds_refined(value, made_under).keeping() {
+        Ok(AnswerOrWait::Answer(false)) => Ok(None),
+        Ok(AnswerOrWait::Answer(true)) => Ok(Some(unknown)),
+        Ok(AnswerOrWait::Waits(on)) => Ok(Some(on)),
+        Err(refused) => Err(refused.wrong()),
     }
 }
 
@@ -1081,6 +1116,7 @@ fn inverted(
     if check.checker.rules.writer().solution(unknown).is_some() {
         return Ok(false);
     }
+    let read_from = check.checker.rules.converting().reading_starts();
     let Some(target) = crate::shapes::constructor_head(check, other)? else {
         return Ok(false);
     };
@@ -1120,6 +1156,10 @@ fn inverted(
     let Some(number) = chosen else {
         return Ok(false);
     };
+    // The heads are read under the refinements in force.
+    if taught_by_a_branch(check, unknown, None, read_from)?.is_some() {
+        return Ok(false);
+    }
     solved_as(check, unknown, type_, number)
 }
 

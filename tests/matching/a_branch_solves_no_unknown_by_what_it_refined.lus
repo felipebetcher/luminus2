@@ -1,0 +1,32 @@
+// An unknown made outside a `match` is not solved by what a branch
+// refined: in the branch `.On` of `match f`, `f` is `.On`, but outside it
+// is `f`. A comparison of `Is(f)` with `Is(_)` there leaves the unknown
+// to what holds outside, here the type of `held` where it is returned,
+// and the branch `.Off` is checked at that type, not at `Is(.On)`.
+
+Flag = type { On, Off };
+
+Is = type (f: Flag) {
+    Lit: Self(.On),
+    Dark: Self(.Off),
+};
+
+kept = function (f: Flag, is: Is(f)) -> Is(f) {
+    held: Is(_) = match f { //~ RULE syntax.md#match/the-motive
+        .On { is }
+        .Off { is }
+    };
+    held
+};
+
+// The same where the other side is a call that computes to the variable:
+// its value in the branch is read through the refinement.
+Same = function (f: Flag) -> Flag { f };
+
+called = function (f: Flag, is: Is(Same(f))) -> Is(f) {
+    held: Is(_) = match f { //~ RULE syntax.md#match/refinement
+        .On { is }
+        .Off { is }
+    };
+    held
+};
