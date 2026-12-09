@@ -5,10 +5,11 @@ program below was run there, with
 `compiler/target/debug/luminus check --root std=library PATH`, and the
 meetings with the net, `pairs=all`. Git keeps what was closed.
 
-The quick run passes: `programs: 921 programs, 0 failed, 0 owed`. `OWED`
-is empty. What fails is in two places: `tests/meetings/waits.txt`
-(B44 to B46 and B48: the closing run at `860a9fdd7`), and the small
-programs below, which no test holds.
+The closing run passes at `d97b31fc2`: `programs: 1014 programs, 0
+failed, 0 owed` and `meetings: 927 programs, 126377 checks, 0 failed, 27
+wait`, 8.4 GB at its peak on 8 threads. `OWED` is empty. What fails is in
+two places: the 27 lines of `tests/meetings/waits.txt` (B44, B45, B46 and
+B48), and the small programs below, which no test holds.
 
 "Read" means the function named was read and the claim follows from it.
 "Probed" means small programs were run to narrow it. "Not read" means
@@ -31,6 +32,7 @@ would touch, a guess from the reading, not a fix tried.
 | E2 | `an_address_moved_back...` decides again a goal a hole proved before | 7.09G as written | read: four of five holes of the law decided twice; the first repetition, a call that computes nothing read again, is removed | the driver and `SearchKept` | designed in the entry | a cache, as E1 |
 | E3 | A part asked of several pieces, compared by `q <= p` | `arc.lus` 39.2G | read: a goal that fails runs its whole tree of cases; the certificate of the other side, at hand, may not end it | none: the tree is the one the text asks | read and left; each comparison is asked four times at its node, not read | neither |
 | E5 | A search that nests a hypothesis a level | LUS9002 at 225.6G instructions, 840 a step | measured: the levels share one reading of their hypotheses; what is left is flat | none: the depth the steps reach is the program's | built | neither |
+| E8 | A call that is no term in the type of a decision, where the default branch of its `match` states its exclusion | LUS4021 after 482G instructions and 1.1 GB, 26 s for one check | sampled, not read: the reading of the equalities (`luminus_checker_theories`, `equality/reading.rs`, `intern`, `call_node`, `intern_level`) nested about 3,900 frames | unknown | not read | no program as written since the operand is bound in front; `1b02e86d8` shows it |
 | F2 | X: writers that announced the subject after the part | no program, before the fix or after | read | done | fixed at each writer | neither |
 | F5 | `merged` reads `natural_sum` as offered | no program | read | small | a run without the role grows unbounded first | neither |
 | F7 | A meeting decided before its ends, all of which turn out refuted, gives no `Empty` | no program | by report | `decided_early.rs`, `decision.rs` | not read | neither |
@@ -587,6 +589,29 @@ each level holds about 105 KB either way (`one_constructor_built`,
 
 **The constant.** The rest is flat: the machine's loop, the lookups of
 kept answers, and allocation.
+
+### E8. A refusal that costs 482G instructions
+
+At `1b02e86d8`, before an operand that gives a new value was bound in
+front of its statement, the rewrite `rows-behind-name` of
+`computation/a_held_field_is_made_in_its_place.lus` left a call that is no
+term in the type of the decision of `match sum_of(pair = pair(n = 3)) ==
+10`, and the default branch stated its exclusion over that type. The
+refusal is right (LUS4021, theory.md, Rules, 6). Its cost is not: one
+check takes 482G instructions and 1.1 GB,
+
+```
+git checkout 1b02e86d8
+cargo test -p luminus_cli --test programs -- net=meetings rewrite=rows-behind-name a_held_field_is_made_in_its_place
+```
+
+Sampled, the time is under the reading of the equalities
+(`luminus_checker_theories`, `equality/reading.rs`): `intern` calls
+`call_node`, which calls `intern_level`, nested about 3,900 frames on the
+thread's stack. Not read: which term is read so deep, and whether a
+program as written, with no rewrite, reaches the same reading. The six
+programs that showed it check in seconds now, since the call no longer
+stands in the type.
 
 ## With no program
 
