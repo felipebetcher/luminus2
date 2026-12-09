@@ -265,13 +265,17 @@ fn as_cell<'s>(
 /// An array token whose content is `.Uninitialized` as its cells, each
 /// `.Uninitialized`, through its former's instance of `Sliceable`: the
 /// one state spelled as a move asks it (`as_uninitialized` of
-/// `reinterpreted.rs` takes bytes as cells). None where the former has
+/// `reinterpreted.rs` takes bytes as cells). None where the token is no
+/// array's, as an access to a cell of a `type`, and where the former has
 /// no instance.
 pub(crate) fn spread_whole(
     check: &mut Tokens<'_, '_>,
     node: Node,
     held: &Held,
 ) -> Stopping<Option<Held>> {
+    if array(&mut check.asking(), held)?.is_none() {
+        return Ok(None);
+    }
     let Some(asked) = read(&mut check.asking(), held.type_)? else {
         return Ok(None);
     };
@@ -666,9 +670,6 @@ fn emptied(check: &mut Tokens<'_, '_>, node: Node, held: &Held) -> Stopping<Held
         return Ok(held.clone());
     }
     let forgotten = forgotten(check, node, held.clone(), true)?;
-    if array(&mut check.asking(), &forgotten)?.is_none() {
-        return Ok(forgotten);
-    }
     Ok(spread_whole(check, node, &forgotten)?.unwrap_or(forgotten))
 }
 

@@ -22,6 +22,7 @@ would touch, a guess from the reading, not a fix tried.
 | B29 | A loop whose body takes no token, after a record opened into names that is read whole after the loop | LUS4001 twice, at the loop and at the record | read: the loop hands every token of the scope (`loops/handed.rs`, `handed_locals`), and one no path takes comes back with no name | `handed.rs`, the loop's meeting | needs a design | neither |
 | B30 | A `match` whose split waits on an unknown its statement fixes, a token used in its arms | LUS4001 at an arm, LUS4001 and LUS9003 after the `match`; in `main`, LUS4001 of `main`'s unnamed tokens at the scrutinee | read and probed: the meeting is decided before its ends with nothing crossing (`matches.rs`, `match_on`, `decided_before`; without that call `writes.rs`, `writing_part`, decides it with no end walked) | `decision.rs`, `writes.rs`, `in_front.rs` | needs a design: the meeting decided once its ends are walked (syntax.md, Where paths meet, What waits) | 21 meetings of `actions/a_value_that_acts_named_where_main_ends.lus`, `under-or-pattern` and its pairs |
 | B33 | A token whose type names a variable, refined by a pattern inside a loop | LUS2014 at `.Held = is`, "a constructor has no branch" | probed: the program out of a loop passes, and in the loop it fails on `main` before `6a40eb60d` too, with `p = p` written; not read | unknown | needs reading | 24 meetings of `tokens/the_type_expected_fixes_a_binder_before_the_search.lus`, each pair with `through-loop` |
+| B34 | A loop inside a loop that names it as the outer one is named, a token carried | LUS4018 at the inner loop, "no token in scope answers `Access(p, _(_))`" | probed: with another label it passes, and the name of the value bound does not matter; not read | unknown | needs reading | the rewrite `through-loop` of any program whose own loop is named `meeting_loop` |
 | B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | decided equality built (a call cast along a position its result reads); the search not: the type asked holds the content at the other count, and a cut piece's content escapes from the proof of the whole type | `address.rs`, `sliced.rs`, `proof_casts.rs` | needs a design of the search's cast (in the entry) | neither |
 | C7 | A request in a loop's body that asks the index at a log as it was at the entry, where a call of the loop adds to the log | LUS2001 at the call that adds | read: the end of the request's statement keeps the part (`kept_where_requests_wait`); a request left to wait leaves a token of no type, and the next request finds none (probed) | `waiting.rs`, `heads.rs` | needs a design | neither |
 | E1 | What the plain tuning holds on `examples/lanes.lus` and `examples/tagged.lus` | not compared: a budget passed under a tuning is no answer, and the run names the definitions (4 under the plain tuning, 9 where binary answers by its definition) | measured: about 20 bytes resident a step under the plain tuning; two defects in the entry | `machine.rs`, `opening.rs`, the region's tables | two defects, not fixed | a cache: answers written that nothing reads |
@@ -276,6 +277,33 @@ first = function (o: Option(Pointer(Pair)), is: Is(o)) -> (value: u64, is: Is(o)
             .Some(value = p) = o else { .None { (value = 0, is) } };
             .Held = is;                  // LUS2014
             (value = 0, is = .Held(p = p))
+        })
+    };
+    meeting
+};
+```
+
+### B34. A loop inside a loop of the same name
+
+syntax.md, Definitions: inside a loop "the name of a `loop` [names] that
+loop", so an inner loop may take the name of the one around it, and its
+`.break` leaves the inner one. With a token carried through both, the
+inner loop is LUS4018 at its entry. With another name for the inner
+loop it passes; the name of the value each binds does not matter. The
+rewrite `through-loop` of the test of meetings wraps a body in a loop
+named `meeting_loop`, so a program whose own loop has that name fails
+there. Not read.
+
+```
+(Pointer, Access) = std.memory;
+
+kept = function (p: Pointer(u64), hp: Access(p, .Uninitialized)) -> (hp: Access(p, .Uninitialized)) {
+    meeting: (hp: Access(p, .Uninitialized)) = loop meeting_loop {
+        meeting_loop.break({
+            inner: (hp: Access(p, .Uninitialized)) = loop meeting_loop {   // LUS4018
+                meeting_loop.break((hp = _))
+            };
+            inner
         })
     };
     meeting

@@ -53,10 +53,20 @@
 //! order of the source whatever order their waits are woken in. A claim
 //! counts where its mark stands on the path to where the search stands, as
 //! a use does (`index.rs`, `on_the_path`), so one in another branch of a
-//! `match` binds nothing; it ends when the request is answered. Its
-//! moves are taken up once what its answer reads is fixed, so they are
-//! answered there and wait on nothing again (`language/tokens.md`, Where
-//! the search runs).
+//! `match` binds nothing; it ends when the request is answered. A request
+//! that still waits where its moves are taken up keeps them again in a
+//! place inside the block, whose second name the block hands out
+//! (`moves_answered`: `Answer::Moved`; `Answer::Deferred` where nothing
+//! runs; `from_token` for one that chose its token). Moves are taken up
+//! while what they wait on is still open where a head that waits keeps
+//! its parts: it wakes, solved or not, every unknown the parts reach
+//! (`luminus_checker_asking`, `heads.rs`, `kept_rested`), and the drain
+//! at the next end of a statement takes up what waits on them. So a
+//! request that waits on an unknown of a hypothesis, `consume(at = q)`
+//! where `which(n = _, q = q, a = r, b = p)` says `q` is `choose(?n, r,
+//! p)`, in an arm of a `match` of two arms inside a loop, has its moves
+//! taken up before `?n` is fixed, and they wait on it again inside their
+//! place (`tests/tokens/moves_taken_up_while_their_unknown_is_open_wait_again.lus`).
 //!
 //! **A request left to the defaults of its statement** (`left_to_a_default`)
 //! waits on every binder left out whose default is not given yet that its
@@ -375,9 +385,8 @@ pub(crate) fn moved_token(
 /// (`place_written`, which hands out the tokens they leave), or, with no
 /// place, where it stands. Answered as where it stands, it may be
 /// answered as there by a fact or by the contradiction in scope, which
-/// take no token (`called.rs`, `answered_last`). They are taken up once
-/// what they read is fixed, so an answer that waits again is malformed.
-// tidy(waits carried): answers now: moves taken up read only what is fixed
+/// take no token (`called.rs`, `answered_last`).
+// tidy(waits carried): keeps: a deferred move is kept as a step where it stands (`deferred_here`)
 fn moves_answered(check: &mut Tokens<'_, '_>, moves: Moves) -> Stopping<Typed> {
     let Moves {
         node,
@@ -402,14 +411,19 @@ fn moves_answered(check: &mut Tokens<'_, '_>, moves: Moves) -> Stopping<Typed> {
         None => type_,
     };
     let answer = match from {
-        Some(held) => match taken_from(check, node, type_, held)? {
-            Taken::Held(held) => Answer::Held(held),
-            Taken::Waits { .. } => return Err(luminus_rules::Wrong::malformed().into()),
-        },
+        Some(held) => from_token(check, node, type_, held)?,
         None => answered(check, node, type_, &[])?,
     };
+    // The token; where the moves wait again, the first name of the place
+    // kept for them inside this one, whose second this one hands out, or,
+    // with no place, the step kept again.
     let token = match answer {
         Answer::Held(held) => held,
+        Answer::Moved(token) => held_local(&mut check.checker.rules, token)?,
+        Answer::Deferred { held, on } => {
+            let expected = check.typing().as_type(type_)?;
+            return deferred_here(check, node, expected, held, on);
+        }
         // A fact is copied: the value found, and no use is counted.
         Answer::Fact(value) => {
             return luminus_rules::Typing::part_apart(check, |check| {
@@ -425,10 +439,7 @@ fn moves_answered(check: &mut Tokens<'_, '_>, moves: Moves) -> Stopping<Typed> {
                 expected,
             );
         }
-        Answer::AtItsStatementEnd { .. }
-        | Answer::Built
-        | Answer::Moved(_)
-        | Answer::Deferred { .. } => {
+        Answer::AtItsStatementEnd { .. } | Answer::Built => {
             return Err(luminus_rules::Wrong::malformed().into());
         }
     };
@@ -603,9 +614,25 @@ fn asked_at_binder(
         .then_some(first))
 }
 
+/// What a deferred request takes of its token once its part compares:
+/// the moves `part_taken` writes, then what it takes of the content; or,
+/// where the comparison waits again, its moves reserved again here.
+// tidy(waits carried): keeps: a move that waits is kept as a deferred request
+fn from_token(
+    check: &mut Tokens<'_, '_>,
+    node: Node,
+    type_: Value,
+    held: Held,
+) -> Stopping<Answer> {
+    match taken_from(check, node, type_, held)? {
+        Taken::Held(held) => Ok(Answer::Held(held)),
+        Taken::Waits { held, on } => deferred(check, node, type_, Some(held), on),
+    }
+}
+
 /// What a request takes of the token it chose: its part, then, at an
 /// address, its content; or the token and what a comparison waits on.
-// tidy(waits carried): passes: a move that waits passes up unchanged, which the moves taken up refuse
+// tidy(waits carried): passes: a move that waits passes up unchanged
 fn taken_from(check: &mut Tokens<'_, '_>, node: Node, type_: Value, held: Held) -> Stopping<Taken> {
     let asked = read(&mut check.asking(), type_)?.ok_or(luminus_rules::Wrong::malformed())?;
     let position = asked.roles.part.ok_or(luminus_rules::Wrong::malformed())?;

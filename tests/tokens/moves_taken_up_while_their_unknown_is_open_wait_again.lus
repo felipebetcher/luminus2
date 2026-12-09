@@ -1,0 +1,78 @@
+// A request whose address the deciders cannot place yet waits for the
+// unknown a hypothesis holds, its moves in front of its statement, and is
+// answered once that unknown is fixed, as where it stands. In an arm of a
+// `match` inside a loop, the head that waits wakes what waits on the
+// unknowns it reaches before they are fixed: the moves of `consume` are
+// taken up while `?n` is open, and wait for it again inside their place.
+// The answer is the one of the program out of the loop.
+(Pointer, Access) = std.memory;
+
+Tag = type (n: Natural) { Make };
+external seen: function (n: Natural, tag: Tag(n));
+
+Seat = type { Empty, Taken(guest: u64, since: u64) };
+choose = ghost function (n: Natural, a: Pointer(Seat), b: Pointer(Seat)) -> Pointer(Seat) { match n { .Zero { a } .Successor(m) { b } } };
+external which: function (n: Natural, q: Pointer(Seat), a: Pointer(Seat), b: Pointer(Seat)) -> (same: Equal(q, choose(n, a, b)), tag: Tag(n));
+external consume: function (at: Pointer(Seat), s: ghost Seat = _, h: Access(at, s) = _);
+Meeting = free type { Here, There };
+external meeting_where: function () -> Meeting;
+
+// `?n` is 0, so `q` is `r`: `consume` takes `hr`, and the write starts
+// the cell at `p`.
+started = function (p: Pointer(Seat), q: Pointer(Seat), r: Pointer(Seat), s: ghost Seat, //~ RULE tokens.md#the-search-for-tokens/a-request-that-waits
+                    hp: Access(p, .Uninitialized), hr: Access(r, s))
+    -> (hp: Access(p, Seat.Taken(guest = 1, since = 2))) {
+    left: (hp: Access(p, Seat.Taken(guest = 1, since = 2))) = loop once {
+        once.break({
+            match meeting_where() {
+                .Here {
+                    (same = e, tag = t) = which(n = _, q = q, a = r, b = p);
+                    consume(at = q);
+                    mutable p.dereference = .Taken(guest = 1, since = .Uninitialized);
+                    seen(n = 0, tag = t);
+                    mutable p.since = 2;
+                    (hp = _)
+                }
+                _ {
+                    (same = e, tag = t) = which(n = _, q = q, a = r, b = p);
+                    consume(at = q);
+                    mutable p.dereference = .Taken(guest = 1, since = .Uninitialized);
+                    seen(n = 0, tag = t);
+                    mutable p.since = 2;
+                    (hp = _)
+                }
+            }
+        })
+    };
+    left
+};
+
+// `?n` is 1, so `q` is `p`, whose cell holds nothing: `consume` asks it
+// initialized, and its token is not.
+emptied = function (p: Pointer(Seat), q: Pointer(Seat), r: Pointer(Seat), s: ghost Seat, //~ RULE tokens.md#the-search-for-tokens/what-a-request-takes
+                    hp: Access(p, .Uninitialized), hr: Access(r, s))
+    -> (hp: Access(p, Seat.Taken(guest = 1, since = 2))) {
+    left: (hp: Access(p, Seat.Taken(guest = 1, since = 2))) = loop once {
+        once.break({
+            match meeting_where() {
+                .Here {
+                    (same = e, tag = t) = which(n = _, q = q, a = r, b = p);
+                    consume(at = q); //~ ERROR LUS2001
+                    mutable p.dereference = .Taken(guest = 1, since = .Uninitialized);
+                    seen(n = 1, tag = t);
+                    mutable p.since = 2;
+                    (hp = _)
+                }
+                _ {
+                    (same = e, tag = t) = which(n = _, q = q, a = r, b = p);
+                    consume(at = q);
+                    mutable p.dereference = .Taken(guest = 1, since = .Uninitialized);
+                    seen(n = 1, tag = t);
+                    mutable p.since = 2;
+                    (hp = _)
+                }
+            }
+        })
+    };
+    left
+};

@@ -1,9 +1,3 @@
-FAILED tokens/an_address_fixed_later.lus binding-with-else+through-loop
-FAILED tokens/an_address_fixed_later.lus through-loop+binding-with-else
-FAILED tokens/an_address_fixed_later.lus through-loop+under-default
-FAILED tokens/an_address_fixed_later.lus through-loop+under-waiting-match
-FAILED tokens/an_address_fixed_later.lus under-default+through-loop
-FAILED tokens/an_address_fixed_later.lus under-waiting-match+through-loop
 FAILED tokens/the_type_expected_fixes_a_binder_before_the_search.lus binding-with-else+through-loop
 FAILED tokens/the_type_expected_fixes_a_binder_before_the_search.lus bound-local+through-loop
 FAILED tokens/the_type_expected_fixes_a_binder_before_the_search.lus reduce-binding-else+through-loop
