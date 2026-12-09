@@ -1,0 +1,12 @@
+// A type applied at an array type, whose class is `linear`, is read
+// where a `Type` is: two such applications whose counts are equal are
+// equal at the type of the binder, not at the array's own.
+//~ RULE proofs.md#decided-equality
+
+Box = type (T: Type) { Full(value: T) };
+
+counts = function (n: Natural, m: Natural, same: n == m) -> Unit {
+    boxes: Box(Array(u64, n)) == Box(Array(u64, m)) = _;
+    contents: Content(Array(u64, n)) == Content(Array(u64, m)) = _;
+    .()
+};

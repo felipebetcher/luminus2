@@ -60,9 +60,14 @@
 //! compared binder, two calls are one where the argument of the one cast
 //! to the type of the other is equal to the other's. The closure says
 //! which pairs of calls agree but there (`casts_asked`), the reader gives
-//! the node of each cast (`cast_congruence`), and the two are made one
-//! where those nodes meet, explained as a congruence whose step at a cast
-//! position proves the cast equal to the other argument.
+//! what each cast is read as (`cast_congruence`), and the two are made
+//! one where those meet, explained as a congruence whose step at a cast
+//! position proves the cast equal to the other argument. A cast that
+//! computes is the node of what it computes to; one of a call that waits
+//! is the call at the arguments of the second type where its result
+//! reads them, and meets the other argument where it is in its class and
+//! those arguments are each in one class (`CastNode::Call`,
+//! `By::CastOfCall`).
 //!
 //! Time: O(n log n) for the merges, n the nodes, beside the table; the
 //! explanation O(the steps it writes), each pair once; the cycle O(n).
@@ -159,14 +164,29 @@ pub enum Conflict {
     Cycle(Vec<(Node, u32)>),
 }
 
+/// What the argument of one call at a cast position is read as, cast to
+/// the type of the other's there (`cast_congruence`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CastNode {
+    /// The cast computes: the node of what it computes to.
+    Computed(Node),
+    /// The argument is a call and its cast waits: the call of the same
+    /// head at the arguments the second type holds at the positions the
+    /// result's type reads, the others the same nodes. The cast is that
+    /// call where the closure makes the arguments at those positions one
+    /// (`language/proofs.md`, Decided equality: `cast(R(a), R(b), e,
+    /// f(a))` and `f(b)` are equal where `a` and `b` are).
+    Call(Node),
+}
+
 /// A congruence of two calls whose cast positions differ: the two calls,
-/// each cast position with the node of the argument of `left` cast to the
-/// type of `right`'s, and whether it is made.
+/// each cast position with what the argument of `left` cast to the type
+/// of `right`'s is read as, and whether it is made.
 #[derive(Clone, Debug)]
 struct CastCongruence {
     left: Node,
     right: Node,
-    casts: Vec<(u32, Node)>,
+    casts: Vec<(u32, CastNode)>,
     made: bool,
 }
 
@@ -203,6 +223,18 @@ pub enum By {
     /// The two sides are the arguments at `position` of the two sides of
     /// the step, two calls of one constructor.
     Field { step: u32, position: u32 },
+    /// The left side, a call, cast to the type of the right is equal to
+    /// the right (`CastNode::Call`): it is `call`, the same head at other
+    /// arguments at positions the result's type reads, by the step in
+    /// each place of `fixed` that proves the arguments there equal, with
+    /// its position; and `call` is the right side, or is proved equal to
+    /// it by the step `then`. The two sides are of two types: only a
+    /// congruence names it, at a cast position.
+    CastOfCall {
+        call: Node,
+        fixed: Vec<(u32, u32)>,
+        then: Option<u32>,
+    },
 }
 
 /// A step: `left` is equal to `right`.
@@ -874,17 +906,46 @@ impl Closure {
     }
 
     /// Gives the congruence of two calls of one head, `left` and `right`,
-    /// whose cast positions differ, with the node of the argument of
-    /// `left` at each cast position cast to the type of `right`'s: the
+    /// whose cast positions differ, with what the argument of `left` at
+    /// each cast position cast to the type of `right`'s is read as: the
     /// two are made one where they agree at the other positions and each
-    /// such node is equal to `right`'s argument.
-    pub fn cast_congruence(&mut self, left: Node, right: Node, casts: Vec<(u32, Node)>) {
+    /// such cast is equal to `right`'s argument (`cast_meets`).
+    pub fn cast_congruence(&mut self, left: Node, right: Node, casts: Vec<(u32, CastNode)>) {
         self.casts.push(CastCongruence {
             left,
             right,
             casts,
             made: false,
         });
+    }
+
+    /// Whether the argument `from` cast as `cast` reads it is equal to
+    /// `to`: the node it computes to is in `to`'s class, or the call it is
+    /// read as is, and the arguments where that call differs from `from`
+    /// are each in one class.
+    fn cast_meets(&self, from: Node, cast: CastNode, to: Node) -> bool {
+        match cast {
+            CastNode::Computed(cast) => self.equal(cast, to),
+            CastNode::Call(call) => {
+                self.equal(call, to)
+                    && self
+                        .differing_at_fixed(from, call)
+                        .iter()
+                        .all(|&(_, one, other)| self.equal(one, other))
+            }
+        }
+    }
+
+    /// The arguments of two calls of one head that are two nodes, each
+    /// with its position: of a cast read as a call (`CastNode::Call`),
+    /// only at positions the result's type reads.
+    fn differing_at_fixed(&self, from: Node, call: Node) -> Vec<(u32, Node, Node)> {
+        let (_, one) = self.applied(from).expect("a call");
+        let (_, other) = self.applied(call).expect("a call");
+        (0..one.len())
+            .filter(|&position| one[position] != other[position])
+            .map(|position| (position as u32, one[position], other[position]))
+            .collect()
     }
 
     /// Asks the merge of each congruence of `casts` that holds now:
@@ -918,7 +979,7 @@ impl Closure {
                             .all(|&at| one_all[at as usize] == other_all[at as usize]);
                         (same_type && self.equal(one, other))
                             || casts.iter().any(|&(at, cast)| {
-                                at as usize == position && self.equal(cast, other)
+                                at as usize == position && self.cast_meets(one, cast, other)
                             })
                     }
                 }
@@ -1070,19 +1131,33 @@ impl<'c> Explainer<'c> {
                     vec![(other, one)]
                 }
             }
-            Edge::Cast(place) => self
-                .cast_pairs(place)
-                .into_iter()
-                .map(|(_, left, right)| (left, right))
-                .collect(),
+            Edge::Cast(place) => {
+                let mut pairs = Vec::new();
+                for (_, first, second, cast) in self.cast_pairs(place) {
+                    match cast {
+                        None => pairs.push((first, second)),
+                        Some(CastNode::Computed(cast)) => pairs.push((cast, second)),
+                        Some(CastNode::Call(call)) => {
+                            for (_, one, other) in self.closure.differing_at_fixed(first, call) {
+                                pairs.push((one, other));
+                            }
+                            if call != second {
+                                pairs.push((call, second));
+                            }
+                        }
+                    }
+                }
+                pairs
+            }
         }
     }
 
-    /// The pairs a congruence of `casts` needs, each with its position:
-    /// the arguments of its two calls at compared positions that are two
-    /// nodes, and at each cast position where they are two, the node of
-    /// the first cast and the second.
-    fn cast_pairs(&self, place: u32) -> Vec<(u32, Node, Node)> {
+    /// The arguments of the two calls of a congruence of `casts` that are
+    /// two nodes, at the positions it compares, each with its position
+    /// and, at a cast position where the types differ, what the first
+    /// cast is read as. A cast that computes to the second's node needs
+    /// nothing.
+    fn cast_pairs(&self, place: u32) -> Vec<(u32, Node, Node, Option<CastNode>)> {
         let CastCongruence {
             left,
             right,
@@ -1099,13 +1174,13 @@ impl<'c> Explainer<'c> {
                 continue;
             }
             match kind {
-                Position::Compared { .. } => pairs.push((position as u32, first, second)),
+                Position::Compared { .. } => pairs.push((position as u32, first, second, None)),
                 Position::Cast { reads }
                     if reads
                         .iter()
                         .all(|&at| one[at as usize] == other[at as usize]) =>
                 {
-                    pairs.push((position as u32, first, second));
+                    pairs.push((position as u32, first, second, None));
                 }
                 Position::Cast { .. } => {
                     let cast = casts
@@ -1113,14 +1188,35 @@ impl<'c> Explainer<'c> {
                         .find(|&&(at, _)| at as usize == position)
                         .map(|&(_, cast)| cast)
                         .expect("a cast for each cast position that differs");
-                    if cast != second {
-                        pairs.push((position as u32, cast, second));
+                    if cast != CastNode::Computed(second) {
+                        pairs.push((position as u32, first, second, Some(cast)));
                     }
                 }
                 Position::Fixed | Position::Skipped => {}
             }
         }
         pairs
+    }
+
+    /// The step that proves `from`, a call, cast to the type of `to`
+    /// equal to `to`, read as `call` (`CastNode::Call`), every pair it
+    /// needs proved. It is no equation of one type, so no other pair is
+    /// proved by it.
+    fn cast_of_call(&mut self, from: Node, call: Node, to: Node) -> u32 {
+        let mut fixed = Vec::new();
+        for (position, one, other) in self.closure.differing_at_fixed(from, call) {
+            fixed.push((
+                position,
+                self.known(one, other).expect("an argument proved first"),
+            ));
+        }
+        let then = (call != to).then(|| self.known(call, to).expect("the call proved first"));
+        self.steps.push(Step {
+            left: from,
+            right: to,
+            by: By::CastOfCall { call, fixed, then },
+        });
+        self.steps.len() as u32 - 1
     }
 
     /// The pairs of arguments of two calls of one head that are two
@@ -1195,9 +1291,13 @@ impl<'c> Explainer<'c> {
             Edge::Cast(place) => {
                 let CastCongruence { left, right, .. } = self.closure.casts[place as usize];
                 let mut proofs = Vec::new();
-                for (position, one, other) in self.cast_pairs(place) {
-                    let step = self.known(one, other).expect("an argument proved first");
-                    proofs.push((position, step));
+                for (position, one, other, cast) in self.cast_pairs(place) {
+                    let step = match cast {
+                        None => self.known(one, other),
+                        Some(CastNode::Computed(cast)) => self.known(cast, other),
+                        Some(CastNode::Call(call)) => Some(self.cast_of_call(one, call, other)),
+                    };
+                    proofs.push((position, step.expect("an argument proved first")));
                 }
                 let step = self.push(left, right, By::Congruence(proofs));
                 if (left, right) == (from, to) {

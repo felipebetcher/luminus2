@@ -23,7 +23,7 @@ would touch, a guess from the reading, not a fix tried.
 | B23 | A loop whose invariants hold two tokens | LUS3002 at the loop, "the content `_` is asked", of the second token | probed: one token as an invariant and the other carried passes; two fail at the entry, the content given or found, the token written or found | unknown | needs reading | the benchmarks of B.13: every loop that writes two blocks |
 | B24 | A constructor of a token whose binder left out is a cell's address, rebuilt after the cell's access is cut by field | LUS4018 at the constructor, "no token in scope answers `_`" | probed: with the address written, `p = p`, it passes; the search asks the token before unification with the expected type finds the address | unknown | needs reading | `bench/trees.lus` writes `p = p` |
 | B3 | R: a record opened into names before a loop that reads it whole | LUS4018, the same | read: `loops/handed.rs`, `handed_locals` | 2 files, about 100 lines | needs a design | neither |
-| B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | read: `sliced.rs`, `cut_by`, and `request.rs`, `decided`: no equation of two addresses of two types | 4 or 5 files, past 400 lines by the reading | designed in decided equality (`b6-design.md`); stops on a question of the text: a cast compared with a call across a position the result reads | neither |
+| B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | decided equality built (a call cast along a position its result reads); the search not: the type asked holds the content at the other count, and a cut piece's content escapes from the proof of the whole type | `address.rs`, `sliced.rs`, `proof_casts.rs` | needs a design of the search's cast (in the entry) | neither |
 | B9 | A turn that ticks a log of the program's own monoid, then `spend` | LUS2001, the same | read in part: `log_entries.rs`, `as_join` | 2 or 3 files, unknown | needs a design | a cache: one term, two values by when it was evaluated |
 | C5 | A value whose type waits, a token in scope at its meeting, and a later statement that asks the token | LUS4018 there, where the text says LUS2025 or LUS2002 of the value first | probed: the token waits at the meeting of the value until its type is known | unknown | needs reading | neither |
 | C6 | A `match` on a comparison of numbers with no type, in a statement of a loop's body | LUS9003, "this reads what is not known yet", where the text says LUS2002 or accepts | probed: the wait on the numbers' type passes the end of the statement inside the loop to the statement around the loop | unknown | needs reading | neither |
@@ -68,60 +68,39 @@ sum_half = function (state: Half) -> Option((total: u64, state: Half)) {
 
 ### B6. A range that ends where the token ends only by arithmetic
 
-LUS4001: "`consume(...).right` is used once, and a path ends without
-using it". It was LUS4008 before. Read: `cut_by` (`sliced.rs`), where the
-count asked is the cells left only by arithmetic (`SameNumber::ByArithmetic`),
-cuts the token at the count asked; the piece after holds no cell, but it
-is a token, used once, that nothing takes. The text answers the request
-with the piece proved the same, cast along the equation of the two counts
-(tokens.md, The address; proofs.md, Equal types), so no piece is left.
-The count stands in the type of the range and of its content, so the cast
-is along a family over the count, which no cast the search writes reads.
-`b6-design.md` casts the token along `ap` of a family over the count and
-the proof that it is the token's, which the checker writes, in place of
-the cut. That is a proof, but not the text's reason. The text proves the
-address asked the same as the token's "by conversion, then by Decided
-equality, whatever the type of the argument" (tokens.md, The search), and
-decided equality takes congruence so: "Where a later parameter's type
-mentions a position whose arguments differ, the later argument of one call
-is cast along the equation and compared with the other's" (proofs.md,
-Decided equality; Equal types says the same of a value cast). So the fix
-is in decided equality, at two addresses of two types and at the content
-whose type reads the count. `b6-design.md` designs it there and stops on
-a question the text does not settle: past the cast of the address along
-the equation of the two array types, the closure compares
-`cast(Pointer(Array(T, r)), Pointer(Array(T, m)), e, at_offset(at, i,
-count = r))` with `at_offset(at, i, count = m)`, and no rule makes them
-one, since congruence is not taken at `count`, a position the result
-reads, and the cast between two `Pointer` types computes to nothing.
-The second program needs no hypothesis beyond `i < n`.
+LUS4008 with no cut ("the two are not of one type, and no equation of
+them can be stated", `request.rs`, `decided`), LUS4001 after a cut (the
+piece after the count asked holds no cell, and nothing takes it). The
+text proves the address asked the same as the token's "by conversion,
+then by Decided equality, whatever the type of the argument" (tokens.md,
+The search), and casts the token along the equation of its type and the
+one asked, proved whole (proofs.md, Equal types).
 
-Read further in F.4 (`scratchpad/plan.md`), which stopped before any
-code. The cause is not the cut: a token at the range asked, with its count
-the one asked only by arithmetic, is refused with no cut at all (the third
-program, LUS4008, "the two are not of one type, and no equation of them
-can be stated", `request.rs`, `decided`). So the fix is where a token
-proved the same at an address of another type is cast, which `cut_by`
-and the comparison of two addresses (`address.rs`, `compare`,
-`Relation::Equal`) both reach. The text says how (proofs.md, Equal types):
-where a later argument's type reads one that differs, the two types are
-proved equal whole by decided equality, which casts the later argument
-along the equation. Decided equality cannot today: the cast of the
-address between two `Pointer` types waits (`cast_opened`), so its cast
-congruence answers nothing. And the type asked needs the content at the
-other count, a `cast` with its proof, which no writer of the checker
-makes as a value. The family over the pair of `b6-design.md` is one
-proof of the equation; written by hand with the prelude's `cast`, the
-rules refused it twice: decided equality did not prove `(r, .Reflexivity)`
-equal to `(m, e)`, which it now does (`tuple_head` reads a tuple's
-positions as a constructor's), and the tuple of their equality written
-out is accepted (`tests/equality/the_equality_of_two_tuples_written_out.lus`):
-the quote writes the cast of a field with `ap` of its family, and the
-writer reads it by the rules of `cast` and `ap`. What grew: the family over the
-pair written as a solved hole (a tuple type of a value, its fields read
-in its body, a `cast` and a `congruence` inside), the two tuples and
-their proof named in front, a cast in front from planned casts, and the
-second place that reaches it: past 400 lines.
+Decided equality has the rule now (proofs.md, Decided equality: a call
+cast along a position its result's type reads): a cast of a call that
+waits is read as the same call at the arguments of the second type, and
+is that call where the closure makes those arguments one
+(`closure.rs`, `CastNode::Call`; `reading.rs`, `cast_of_call`); its
+proof is the cast along the tuple of each argument and its equation
+(`proof.rs`, `cast_of_call`). So `Holding(at_offset(at, i, count = r))`
+and `Holding(at_offset(at, i, count = m))` are proved one where `r == m`
+(`tests/equality/a_call_cast_along_a_position_its_result_reads.lus`).
+
+What is left is the search. Built and taken back: a token whose address
+is of another type compared whole with its type at the request's address
+and the arguments before it (`address.rs`, `compare`), the token not cut
+where the count is the one left by arithmetic (`sliced.rs`, `cut_by`),
+and the cast to that type (`cast_fit`). Two things stopped it. The type
+asked holds the token's content at the other count, `Content(Array(T,
+m))`: a value of it is the content cast with its proof, which the search
+must name in front before the type is stated, and the comparison of the
+address writes nothing. And the content of a piece a cut made, a list
+seen as an array, escapes from the proof of the two types decided whole
+(`quote.rs`: its proof of length cannot be written in the hole), where
+the cast of the address alone never wrote it. So the search needs the
+cast of the token along the address and its content in turn, or a
+comparison of the address at two types that states no type of the
+token: a design of the search, not of the rules.
 
 ```
 (Pointer, Access, at_offset) = std.memory;

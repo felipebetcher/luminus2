@@ -52,7 +52,7 @@ use luminus_checker_asking::view::HoldsAsking;
 use luminus_checker_state::checker::Checker;
 use luminus_checker_state::holder::HoldsChecker;
 use luminus_decision_procedures::closure::{
-    By, Closed, Closure, Conflict, Constructor, Head, HeadForm, Node, Position, Step,
+    By, CastNode, Closed, Closure, Conflict, Constructor, Head, HeadForm, Node, Position, Step,
 };
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::HoldsConverting;

@@ -176,6 +176,21 @@ fn written_step(
             .ok_or(luminus_rules::Wrong::malformed())?;
             writing.push(type_, Part::Value(reflexivity))
         }
+        By::CastOfCall { call, fixed, then } => {
+            let fixed: Vec<(u32, usize)> = fixed
+                .iter()
+                .map(|(position, at)| (*position, writing.placed[at]))
+                .collect();
+            let then = then.map(|at| writing.placed[&at]);
+            cast_of_call(
+                check,
+                reader,
+                lemmas,
+                writing,
+                (step.left, *call, step.right),
+                (&fixed, then),
+            )?
+        }
         By::Field {
             step: before,
             position,
@@ -193,6 +208,289 @@ fn written_step(
             )
         }
     })
+}
+
+/// The proof that `from`, a call `f(a)`, cast to the type of `call`,
+/// `f(b)`, is `f(b)`, where `a` and `b` are equal at positions its
+/// result's type reads and no later binder does (`language/proofs.md`,
+/// Decided equality): the cast along the equality of the tuples `(a,
+/// .Reflexivity)` and `(b, e)` at `(k: A, h: Equal(a, k))`, of the family
+/// that states it at `k`, whose value at `a` is `.Reflexivity`, since the
+/// cast there converts with its value (`language/theory.md`,
+/// Cast-Reflexivity). With several positions the tuple holds each
+/// argument and its equation in turn. The proof the cast inside is along
+/// is the congruence of the result's type, and could be any: no rule
+/// reads it. Then `transitivity` to `to`, where `call` is not it. Each
+/// proof that two arguments are equal is named first, so the tuples read
+/// it as a value. O(the arguments), each type written a few times.
+fn cast_of_call(
+    check: &mut Searching<'_, '_>,
+    reader: &Reader,
+    lemmas: &Lemmas,
+    writing: &mut Writing,
+    (from, call, to): (Node, Node, Node),
+    (fixed, then): (&[(u32, usize)], Option<usize>),
+) -> Stopping<usize> {
+    let (head, from_arguments) = reader.closure.applied(from).expect("a call");
+    let (_, call_arguments) = reader.closure.applied(call).expect("a call");
+    let Calls::Member(import) = reader.callees[head.0 as usize].kind else {
+        return Err(luminus_rules::Wrong::malformed().into());
+    };
+    let callee = reader.nodes[from.0 as usize]
+        .callee
+        .ok_or(luminus_rules::Wrong::malformed())?;
+    let value_of = |at: Node| reader.nodes[at.0 as usize].value;
+    let before: Vec<Value> = from_arguments.iter().map(|&at| value_of(at)).collect();
+    let a: Vec<Value> = fixed
+        .iter()
+        .map(|&(position, _)| before[position as usize])
+        .collect();
+    let b: Vec<Value> = fixed
+        .iter()
+        .map(|&(position, _)| value_of(call_arguments[position as usize]))
+        .collect();
+    // The type of each binder that differs: no binder that differs reads
+    // another, so it is the same under either call's arguments.
+    let mut types = Vec::with_capacity(fixed.len());
+    let mut telescope = check.checker.rules.converting().telescope(callee)?;
+    for (position, &argument) in before.iter().enumerate() {
+        let type_ = check.checker.rules.converting().parameter(&telescope)?;
+        if fixed.iter().any(|&(at, _)| at as usize == position) {
+            types.push(type_);
+        }
+        luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut telescope, argument)?;
+    }
+    // The call at values at the positions that differ, and its type.
+    let at_values = |check: &mut Searching<'_, '_>, given: &[Value]| -> Stopping<(Value, Value)> {
+        let mut arguments = before.clone();
+        for (&(position, _), &value) in fixed.iter().zip(given) {
+            arguments[position as usize] = value;
+        }
+        Ok(luminus_checker_asking::unify::applied(
+            &mut check.asking(),
+            luminus_rules::Callee::Member(import),
+            &arguments,
+        )?)
+    };
+    let equation = |check: &mut Searching<'_, '_>, sides: [Value; 3]| -> Stopping<Value> {
+        Ok(luminus_checker_asking::unify::applied(
+            &mut check.asking(),
+            luminus_rules::Callee::Member(lemmas.equal),
+            &sides,
+        )?
+        .0)
+    };
+    let f_a = value_of(from);
+    let (_, r_a) = at_values(check, &a)?;
+    let (f_b, r_b) = (value_of(call), at_values(check, &b)?.1);
+    let mut named = Vec::with_capacity(fixed.len());
+    for (at, &(_, proof)) in fixed.iter().enumerate() {
+        let stated = equation(check, [types[at], a[at], b[at]])?;
+        let name = check.checker.rules.writing().proof_binder(stated);
+        writing.steps.push(ProofStep {
+            type_: Part::Value(stated),
+            value: Part::Step(proof),
+            names: Some(name),
+        });
+        named.push(Value::local(name));
+    }
+    let erased = luminus_rules::terms::Kind::Erased;
+    let grouped = |mut parts: Vec<Part>| match parts.len() {
+        1 => parts.pop().expect("one part"),
+        _ => Part::Tuple(parts),
+    };
+    // The result's type as a function of what differs, one binder or a
+    // tuple of them, for the congruence the cast inside is along.
+    let sort = check
+        .typing()
+        .type_of_value(r_a)?
+        .ok_or(luminus_rules::Wrong::malformed())?;
+    let mut binders = Vec::with_capacity(fixed.len());
+    let mut variables = Vec::with_capacity(fixed.len());
+    for &type_ in &types {
+        let variable = check.checker.rules.writing().proof_binder(type_);
+        binders.push((variable, Part::Value(type_), None));
+        variables.push(Value::local(variable));
+    }
+    let (_, over_variables) = at_values(check, &variables)?;
+    let (over, result_type) = match binders.len() {
+        1 => (
+            binders[0].1.clone(),
+            Part::Function {
+                kind: erased,
+                binders: binders.clone(),
+                body: Box::new(Part::Value(over_variables)),
+            },
+        ),
+        _ => {
+            let whole = check.checker.rules.writing().proof_name();
+            let over = Part::TupleType {
+                binders: binders.clone(),
+            };
+            let steps = binders
+                .iter()
+                .enumerate()
+                .map(|(at, (variable, type_, _))| ProofStep {
+                    type_: type_.clone(),
+                    value: Part::Field(Box::new(Part::Value(Value::local(whole))), at as u32),
+                    names: Some(*variable),
+                })
+                .collect();
+            let function = Part::Function {
+                kind: erased,
+                binders: vec![(whole, over.clone(), None)],
+                body: Box::new(Part::Sequence {
+                    steps,
+                    result: Box::new(Part::Value(over_variables)),
+                }),
+            };
+            (over, function)
+        }
+    };
+    let values =
+        |values: &[Value]| grouped(values.iter().map(|&value| Part::Value(value)).collect());
+    let equal_head = luminus_checker_asking::unify::applied(
+        &mut check.asking(),
+        luminus_rules::Callee::Member(lemmas.equal),
+        &[],
+    )?
+    .0;
+    // `Equal(R(k), cast(R(a), R(k), congruence(R, a, k, h), f(a)), f(k))`.
+    let statement = |(result, call): (Value, Value), k: &[Value], h: &[Value]| {
+        Part::Apply(
+            Box::new(Part::Value(equal_head)),
+            vec![
+                Part::Value(result),
+                Part::Cast {
+                    from: Box::new(Part::Value(r_a)),
+                    to: Box::new(Part::Value(result)),
+                    proof: Box::new(Part::Apply(
+                        Box::new(Part::Value(lemmas.congruence)),
+                        vec![
+                            over.clone(),
+                            Part::Value(sort),
+                            result_type.clone(),
+                            values(&a),
+                            values(k),
+                            values(h),
+                        ],
+                    )),
+                    value: Box::new(Part::Value(f_a)),
+                },
+                Part::Value(call),
+            ],
+        )
+    };
+    // The tuple of each argument and its equation, and the family over it.
+    let mut pair = Vec::with_capacity(2 * fixed.len());
+    let (mut k, mut h) = (Vec::new(), Vec::new());
+    for at in 0..fixed.len() {
+        let argument = check.checker.rules.writing().proof_binder(types[at]);
+        let stated = equation(check, [types[at], a[at], Value::local(argument)])?;
+        let proof = check.checker.rules.writing().proof_binder(stated);
+        pair.push((argument, Part::Value(types[at]), None));
+        pair.push((proof, Part::Value(stated), None));
+        k.push(Value::local(argument));
+        h.push(Value::local(proof));
+    }
+    let (call_k, over_k) = at_values(check, &k)?;
+    let whole = check.checker.rules.writing().proof_name();
+    let fields = pair
+        .iter()
+        .enumerate()
+        .map(|(at, (variable, type_, _))| ProofStep {
+            type_: type_.clone(),
+            value: Part::Field(Box::new(Part::Value(Value::local(whole))), at as u32),
+            names: Some(*variable),
+        })
+        .collect();
+    let pair_type = Part::TupleType { binders: pair };
+    let family = Part::Function {
+        kind: erased,
+        binders: vec![(whole, pair_type.clone(), None)],
+        body: Box::new(Part::Sequence {
+            steps: fields,
+            result: Box::new(statement((over_k, call_k), &k, &h)),
+        }),
+    };
+    let mut start = Vec::with_capacity(2 * fixed.len());
+    let mut end = Vec::with_capacity(2 * fixed.len());
+    let mut row = Vec::with_capacity(2 * fixed.len());
+    let mut reflexive = Vec::with_capacity(fixed.len());
+    for at in 0..fixed.len() {
+        let same = reflexivity_at(&mut check.asking(), lemmas, types[at], a[at])?;
+        reflexive.push(same);
+        start.extend([Part::Value(a[at]), Part::Value(same)]);
+        end.extend([Part::Value(b[at]), Part::Value(named[at])]);
+        let stated = equation(check, [types[at], a[at], b[at]])?;
+        row.extend([
+            Part::Value(named[at]),
+            Part::Value(reflexivity_at(
+                &mut check.asking(),
+                lemmas,
+                stated,
+                named[at],
+            )?),
+        ]);
+    }
+    let family_sort = luminus_checker_asking::unify::applied(
+        &mut check.asking(),
+        luminus_rules::Callee::Member(lemmas.equal),
+        &[r_a, f_a, f_a],
+    )?
+    .1;
+    let value = Part::Cast {
+        from: Box::new(statement((r_a, f_a), &a, &reflexive)),
+        to: Box::new(statement((r_b, f_b), &b, &named)),
+        proof: Box::new(Part::Apply(
+            Box::new(Part::Value(lemmas.congruence)),
+            vec![
+                pair_type,
+                Part::Value(family_sort),
+                family,
+                Part::Tuple(start),
+                Part::Tuple(end),
+                Part::Tuple(row),
+            ],
+        )),
+        value: Box::new(Part::Value(reflexivity_at(
+            &mut check.asking(),
+            lemmas,
+            r_a,
+            f_a,
+        )?)),
+    };
+    writing.steps.push(ProofStep {
+        type_: statement((r_b, f_b), &b, &named),
+        value,
+        names: None,
+    });
+    let cast = writing.steps.len() - 1;
+    let Some(then) = then else {
+        return Ok(cast);
+    };
+    let right = value_of(to);
+    let Part::Apply(_, mut sides) = statement((r_b, right), &b, &named) else {
+        return Err(luminus_rules::Wrong::malformed().into());
+    };
+    let cast_value = sides.swap_remove(1);
+    let value = Part::Apply(
+        Box::new(Part::Value(lemmas.transitivity)),
+        vec![
+            Part::Value(r_b),
+            cast_value,
+            Part::Value(f_b),
+            Part::Value(right),
+            Part::Step(cast),
+            Part::Step(then),
+        ],
+    );
+    writing.steps.push(ProofStep {
+        type_: statement((r_b, right), &b, &named),
+        value,
+        names: None,
+    });
+    Ok(writing.steps.len() - 1)
 }
 
 /// The congruence of two calls of one head whose arguments differ at the
@@ -394,7 +692,7 @@ fn congruence_of_tuple(
     let value = congruence_of_call(
         &mut check.asking(),
         lemmas,
-        (head_value, callee_type),
+        (head_value, callee_type, result_type),
         &left_values,
         &fields,
         [left_tuple, right_tuple, Part::Tuple(equalities)],
@@ -600,13 +898,18 @@ pub(super) struct Called {
 /// function reads each as a field of it, its binder `held`. The types of
 /// the tuple's fields are those of the callee's binders, each under the
 /// fields before it; what differs and the call's result are typed over
-/// them, as a function of `held` too. Where every argument differs,
+/// them, as a function of `held` too. The equation is at `stated`, the
+/// type its sides are read at: where the call's result at its arguments
+/// is another, as `linear Type` read where a `Type` is, the function's
+/// result is `stated`, which holds it. Where every argument differs,
 /// nothing is held and it is `congruence`. O(the arguments), each type
 /// written three times.
+// tidy(decides converts_with_parts_open): a proof decided equality writes: the type its equation is
+// stated at, against the call's result at its arguments
 pub(super) fn congruence_of_call(
     check: &mut Asking<'_, '_>,
     lemmas: &Lemmas,
-    (head, callee): (Value, Value),
+    (head, callee, stated): (Value, Value, Value),
     arguments: &[Value],
     differing: &[usize],
     ends: [Part; 3],
@@ -650,7 +953,21 @@ pub(super) fn congruence_of_call(
             }
         }
     }
-    let result = Part::Value(check.checker.rules.converting().result(&telescope)?);
+    let mut given = check.checker.rules.converting().telescope(callee)?;
+    for &argument in arguments {
+        luminus_checker_asking::unify::give_fitted(check, &mut given, argument)?;
+    }
+    let at_arguments = check.checker.rules.converting().result(&given)?;
+    let result = Part::Value(
+        if check
+            .asking()
+            .converts_with_parts_open(at_arguments, stated)?
+        {
+            check.checker.rules.converting().result(&telescope)?
+        } else {
+            stated
+        },
+    );
     let over = match (whole, apart.as_slice()) {
         (None, [(_, type_, _)]) => type_.clone(),
         (None | Some(_), _) => Part::TupleType {
@@ -755,7 +1072,7 @@ pub(super) fn congruence_over(
         let value = congruence_of_call(
             &mut check.asking(),
             lemmas,
-            (head, callee_type),
+            (head, callee_type, result_type),
             &current,
             &[position],
             [

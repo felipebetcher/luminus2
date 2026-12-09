@@ -3,7 +3,7 @@
 //! steps accepts.
 
 use luminus_decision_procedures::closure::{
-    By, Closed, Closure, Conflict, Constructor, Head, HeadForm, Node, Position, Step,
+    By, CastNode, Closed, Closure, Conflict, Constructor, Head, HeadForm, Node, Position, Step,
 };
 
 const BUDGET: u64 = 10_000;
@@ -65,6 +65,11 @@ fn replay(closure: &Closure, steps: &[Step]) {
                             let at = named(*at);
                             assert_eq!((at.left, at.right), (left[position], right[position]));
                         }
+                        // At a cast position, the step proves the left
+                        // argument cast equal to the right one.
+                        (Position::Cast { .. }, Some((_, at))) => {
+                            assert_eq!(named(*at).right, right[position]);
+                        }
                         (Position::Skipped, None) => {}
                         (_, None) => assert_eq!(left[position], right[position]),
                         (_, Some(_)) => panic!("a proof at a position not compared"),
@@ -79,6 +84,31 @@ fn replay(closure: &Closure, steps: &[Step]) {
                     if *kind != Position::Skipped {
                         assert_eq!(left[position], right[position]);
                     }
+                }
+            }
+            By::CastOfCall { call, fixed, then } => {
+                let (head, from) = closure.applied(step.left).expect("a call");
+                let (other, to) = closure.applied(*call).expect("a call");
+                assert_eq!(head, other);
+                for position in 0..from.len() {
+                    match fixed.iter().find(|(at, _)| *at as usize == position) {
+                        Some((_, at)) => {
+                            assert_eq!(
+                                closure.head_form(head).positions[position],
+                                Position::Fixed
+                            );
+                            let at = named(*at);
+                            assert_eq!((at.left, at.right), (from[position], to[position]));
+                        }
+                        None => assert_eq!(from[position], to[position]),
+                    }
+                }
+                match then {
+                    Some(at) => {
+                        let at = named(*at);
+                        assert_eq!((at.left, at.right), (*call, step.right));
+                    }
+                    None => assert_eq!(*call, step.right),
                 }
             }
             By::Field { step: at, position } => {
@@ -145,6 +175,35 @@ fn nested_congruence() {
     assert!(!closure.equal(powers[1], a));
     proved(&closure, powers[5], powers[1]);
     proved(&closure, powers[4], a);
+}
+
+#[test]
+fn a_call_cast_along_a_fixed_position() {
+    // `G(T, x: P(T))` and a call `f(n)` whose result reads `n`: `G(P(r),
+    // f(r))` and `G(P(m), f(m'))` are one where `r == m` and `f(m) ==
+    // f(m')`, the cast of `f(r)` read as `f(m)`.
+    let mut closure = Closure::new();
+    let p = function(&mut closure, &[COMPARED]);
+    let f = function(&mut closure, &[Position::Fixed]);
+    let g = function(&mut closure, &[COMPARED, Position::Cast { reads: vec![0] }]);
+    let [r, m, n] = [(); 3].map(|()| closure.leaf());
+    let (of_r, of_m) = (closure.apply(p, &[r]), closure.apply(p, &[m]));
+    let (call_r, call_m, call_n) = (
+        closure.apply(f, &[r]),
+        closure.apply(f, &[m]),
+        closure.apply(f, &[n]),
+    );
+    let left = closure.apply(g, &[of_r, call_r]);
+    let right = closure.apply(g, &[of_m, call_n]);
+    closure.cast_congruence(left, right, vec![(1, CastNode::Call(call_m))]);
+    closure.equation(call_m, call_n);
+    assert!(matches!(closure.close(BUDGET), Closed::Consistent));
+    // The two fixed arguments are not one yet.
+    assert!(!closure.equal(left, right));
+    closure.equation(r, m);
+    assert!(matches!(closure.close(BUDGET), Closed::Consistent));
+    assert!(closure.equal(left, right));
+    proved(&closure, left, right);
 }
 
 #[test]

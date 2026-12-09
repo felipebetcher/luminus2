@@ -43,8 +43,13 @@
 //! makes the two one where that node meets the other's argument. Its
 //! proof is the congruence over the tuple of the position and the ones
 //! whose types read it (`congruence_of_tuple`). A cast that does not
-//! compute is no node: its term holds its proof, which the closure has
-//! not found when it reads it. Lean's congruence closure for dependent
+//! compute holds its proof as a term, which the closure has not found
+//! when it reads it, so it is a node only where its value is a call: the
+//! same call at the arguments the second type holds where the call's
+//! result reads them, which the cast is where the closure makes those
+//! arguments one (`language/proofs.md`, Decided equality; `cast_of_call`,
+//! `CastNode::Call`), its proof the cast along the tuple of each argument
+//! and its equation (`proof.rs`, `cast_of_call`). Lean's congruence closure for dependent
 //! types (Selsam and de Moura, IJCAR 2016) lets a class hold values of
 //! two types under `HEq` instead; asking the cast keeps each class at one
 //! type, and the injectivity of constructors class by class.
@@ -1260,15 +1265,18 @@ fn read_head<'s>(
 }
 
 /// The arguments of `left` at its cast positions where `right` has
-/// others, each cast to the type of `right`'s there and read as a node,
-/// with its position. None where a cast does not compute: a cast holds
-/// its proof as a term, and the node of one that waits would hold none.
+/// others, each cast to the type of `right`'s there and read, with its
+/// position: as the node of what the cast computes to, or where it waits
+/// on a call, as the call at the arguments the second type shows
+/// (`cast_of_call`). None where a cast waits on anything else: a cast
+/// holds its proof as a term, and the node of one that waits would hold
+/// none.
 pub(super) fn arguments_cast(
     check: &mut Searching<'_, '_>,
     reader: &mut Reader,
     left: Node,
     right: Node,
-) -> Stopping<Option<Vec<(u32, Node)>>> {
+) -> Stopping<Option<Vec<(u32, CastNode)>>> {
     let (head, left_arguments) = reader.closure.applied(left).expect("a call");
     let (_, right_arguments) = reader.closure.applied(right).expect("a call");
     let (left_arguments, right_arguments) = (left_arguments.to_vec(), right_arguments.to_vec());
@@ -1290,15 +1298,18 @@ pub(super) fn arguments_cast(
             check.checker.rules.converting().parameter(&to)?,
         );
         if matches!(kind, Position::Cast { .. }) && one != other {
-            let Some(value) = check.checker.rules.converting().cast_opened(
+            let cast = match check.checker.rules.converting().cast_opened(
                 from_type,
                 to_type,
                 value_of(reader, one),
-            )?
-            else {
-                return Ok(None);
+            )? {
+                Some(value) => CastNode::Computed(intern(check, reader, value, to_type)?),
+                None => match cast_of_call(check, reader, one, to_type)? {
+                    Some(call) => CastNode::Call(call),
+                    None => return Ok(None),
+                },
             };
-            casts.push((position as u32, intern(check, reader, value, to_type)?));
+            casts.push((position as u32, cast));
         }
         luminus_checker_asking::unify::give_fitted(
             &mut check.asking(),
@@ -1312,4 +1323,127 @@ pub(super) fn arguments_cast(
         )?;
     }
     Ok(Some(casts))
+}
+
+/// What a call of a member cast to the type `to` is read as where the
+/// cast waits (`language/proofs.md`, Decided equality: `cast(R(a), R(b),
+/// e, f(a))` and `f(b)` are equal where `a` and `b` are): the same call
+/// at the arguments `to` holds where its result's type, as written, holds
+/// a binder no later binder reads; the closure makes the cast that call
+/// where it makes the arguments that differ one (`CastNode::Call`). None
+/// where the value is no call of a member, or `to` is no such type at
+/// any arguments there. O(the parts of the result's type that name those
+/// binders), and one comparison of the call's type with `to`.
+// tidy(decides converts_with_parts_open): decided equality reads a goal: the call a cast is read as,
+// against the type it is cast to
+fn cast_of_call(
+    check: &mut Searching<'_, '_>,
+    reader: &mut Reader,
+    of: Node,
+    to: Value,
+) -> Stopping<Option<Node>> {
+    let Some((head, arguments)) = reader.closure.applied(of) else {
+        return Ok(None);
+    };
+    let arguments = arguments.to_vec();
+    let Calls::Member(import) = reader.callees[head.0 as usize].kind else {
+        return Ok(None);
+    };
+    let Some(callee) = reader.nodes[of.0 as usize].callee else {
+        return Ok(None);
+    };
+    let positions = reader.closure.head_form(head).positions.clone();
+    // The result's type over a new variable at each such binder.
+    let mut telescope = check.checker.rules.converting().telescope(callee)?;
+    let mut opened = Vec::new();
+    let mut values = Vec::with_capacity(arguments.len());
+    for (position, kind) in positions.iter().enumerate() {
+        let mut value = reader.nodes[arguments[position].0 as usize].value;
+        if matches!(kind, Position::Fixed)
+            && reader.callees[head.0 as usize].dependents[position].is_empty()
+        {
+            let type_ = check.checker.rules.converting().parameter(&telescope)?;
+            let variable = check.checker.rules.writing().proof_binder(type_);
+            opened.push((position, variable));
+            value = Value::local(variable);
+        }
+        values.push(value);
+        luminus_checker_asking::unify::give_fitted(&mut check.asking(), &mut telescope, value)?;
+    }
+    let result = check.checker.rules.converting().result(&telescope)?;
+    let variables: Vec<Local> = opened.iter().map(|&(_, variable)| variable).collect();
+    let mut found = vec![None; opened.len()];
+    if !shown(check, (result, to), &variables, &mut found)? {
+        return Ok(None);
+    }
+    for (&(position, _), found) in opened.iter().zip(found) {
+        values[position] = match found {
+            Some(value) => value,
+            None => reader.nodes[arguments[position].0 as usize].value,
+        };
+    }
+    let (value, type_) = luminus_checker_asking::unify::applied(
+        &mut check.asking(),
+        luminus_rules::Callee::Member(import),
+        &values,
+    )?;
+    if !check.asking().converts_with_parts_open(type_, to)? {
+        return Ok(None);
+    }
+    let call = intern(check, reader, value, to)?;
+    Ok(match reader.closure.applied(call) {
+        Some((at, _)) if at == head && call != of => Some(call),
+        Some(_) | None => None,
+    })
+}
+
+/// Whether `target` is `pattern`, a type written over `variables`, as
+/// written, where `pattern` names one: each part of `pattern` that names
+/// one is an application of as many arguments as `target`'s there, read
+/// at its weak head where it is no application as it stands, and the
+/// value at each variable's place is read into `found`. A part that
+/// names none is not compared: whoever reads `found` compares the whole.
+/// O(the parts of `pattern` that name a variable).
+// tidy(ends): each pair is a part of the one before
+// tidy(decides shape): decided equality reads a goal: a type as written, against the variables of
+// another
+fn shown(
+    check: &mut Searching<'_, '_>,
+    (pattern, target): (Value, Value),
+    variables: &[Local],
+    found: &mut [Option<Value>],
+) -> Stopping<bool> {
+    let mut work = vec![(pattern, target)];
+    while let Some((pattern, target)) = work.pop() {
+        if let Some(local) = check.typing().shape(pattern)?.0.local()
+            && let Some(at) = variables.iter().position(|&variable| variable == local)
+        {
+            found[at].get_or_insert(target);
+            continue;
+        }
+        if !check
+            .checker
+            .rules
+            .converting()
+            .names_any_through(pattern, variables, &[])?
+        {
+            continue;
+        }
+        let target = match check.typing().application(target)? {
+            Some(_) => target,
+            None => check.checker.rules.converting().weak_head(target)?,
+        };
+        let (Some((function, given)), Some((asked_function, asked))) = (
+            check.typing().application(pattern)?,
+            check.typing().application(target)?,
+        ) else {
+            return Ok(false);
+        };
+        if given.len() != asked.len() {
+            return Ok(false);
+        }
+        work.push((function, asked_function));
+        work.extend(given.into_iter().zip(asked));
+    }
+    Ok(true)
 }

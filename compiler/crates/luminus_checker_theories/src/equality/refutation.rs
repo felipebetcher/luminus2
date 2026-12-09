@@ -396,7 +396,7 @@ fn cycle_refuted(
         let value = congruence_of_call(
             &mut check.asking(),
             lemmas,
-            (head_value, callee_type),
+            (head_value, callee_type, result_type),
             &values,
             &[position as usize],
             [

@@ -1,0 +1,30 @@
+// Two calls whose arguments the closure makes equal at a position the
+// result's type reads are of two types: the one cast along the equation
+// of those types is the other.
+//~ RULE proofs.md#decided-equality
+
+(Pointer, at_offset) = std.memory;
+external Holding: function (T: Type = _, at: Pointer(T)) -> ghost Type;
+external Grid: function (rows: Natural, columns: Natural) -> free Type;
+external grid: function (rows: Natural, columns: Natural) -> Grid(rows, columns);
+external Kept: function (T: Type = _, value: T) -> ghost Type;
+
+one_count = function (n: Natural, at: Pointer(Array(u64, n)), i: Natural, r: Natural, m: Natural, e: r == m) -> Unit {
+    same: Holding(at_offset(at, i, count = r)) == Holding(at_offset(at, i, count = m)) = _;
+    .()
+};
+
+by_arithmetic = function (n: Natural, at: Pointer(Array(u64, n)), i: Natural, m: Natural, sum: i + m == n) -> Unit {
+    same: Holding(at_offset(at, i + 1, count = truncated_difference(n, i))) == Holding(at_offset(at, .Successor(i), count = m)) = _;
+    .()
+};
+
+two_positions = function (r: Natural, s: Natural, m: Natural, t: Natural, rows: r == m, columns: s == t) -> Unit {
+    same: Kept(grid(rows = r, columns = s)) == Kept(grid(rows = m, columns = t)) = _;
+    .()
+};
+
+not_one = function (n: Natural, at: Pointer(Array(u64, n)), i: Natural, r: Natural, m: Natural) -> Unit {
+    same: Holding(at_offset(at, i, count = r)) == Holding(at_offset(at, i, count = m)) = _;   //~ ERROR LUS3002
+    .()
+};
