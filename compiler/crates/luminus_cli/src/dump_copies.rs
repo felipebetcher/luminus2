@@ -68,6 +68,14 @@ pub(crate) fn written(
             frame.join(", "),
             named(copy.result())
         ));
+        for given in copies.given_back(id) {
+            // A parameter given back in place, by the field of the result.
+            out.pop();
+            out.push_str(&format!(
+                ", ${} given back in place in field {}\n",
+                given.parameter, given.field
+            ));
+        }
         if let Some(prototype) = copy.prototype() {
             // A copy used as a value: the C prototype it is called by.
             out.pop();

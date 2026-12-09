@@ -1,0 +1,50 @@
+// "A parameter in the program that a function gives back as it was
+// given, in a field of its result at every end, is given back in place:
+// nothing is copied, whether the result names it by its bare name after
+// `->` or by another. Where an end gives the field another value, as
+// after `mutable x = ...`, that is a new value, made where it goes, and
+// the parameter is not in place" (`language/compilation.md`, Values).
+// `luminus_cli/tests/command.rs` counts the copies of each function.
+//~ RULE compilation.md#values
+(Effects, puts) = std.effects;
+(wrapping_sum) = std.fixed_integers;
+
+Big = type { (head: u64, cells: Array(u64, 5000), tail: u64) };
+
+// In place, by its bare name: no copy.
+told = function (x: Big, n: u64) -> (x, total: u64) {
+    (x, total = wrapping_sum(a = x.head, b = n).sum)
+};
+
+// In place, by another name, at both ends of a `match`: no copy.
+named = function (x: Big, n: u64) -> (y: Big, total: u64) {
+    match n < 3 {
+        .Yes { (y = x, total = n) }
+        .No { (y = x, total = x.tail) }
+    }
+};
+
+// One end of two gives a new value, so the parameter is not in place and
+// is copied into the result where it is given back.
+either = function (x: Big, n: u64) -> (x, total: u64) {
+    match n < 3 {
+        .Yes { (x, total = n) }
+        .No { (x = .(head = n, cells = x.cells, tail = n), total = n) }
+    }
+};
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
+    // Made in the place the result gives it back in.
+    (x = first, total = a) = told(x = .(head = 20, cells = [1; 5000], tail = 22), n = 1);
+    (y = second, total = b) = named(x = first, n = 5);
+    (x = third, total = c) = either(x = second, n = 7);
+    (x = fourth, total = d) = either(x = third, n = 1);
+    match wrapping_sum(a = wrapping_sum(a = a, b = b).sum, b = wrapping_sum(a = c, b = d).sum).sum == 51 {
+        .Yes { puts(text = "the sums"); } //~ PRINTS the sums
+        .No { puts(text = "wrong"); }
+    };
+    match wrapping_sum(a = fourth.head, b = fourth.tail).sum == 14 {
+        .Yes { puts(text = "the value given back"); } //~ PRINTS the value given back
+        .No { puts(text = "wrong"); }
+    };
+};

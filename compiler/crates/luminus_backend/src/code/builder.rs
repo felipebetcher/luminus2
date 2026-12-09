@@ -30,9 +30,14 @@
 //! A call whose result is switched on is put in place where `finish`
 //! reads the whole body (`in_place.rs`), by the same reading.
 //!
+//! An address stepped from another by a constant keeps the address it is
+//! first stepped from and the bytes in all, so two of one place are
+//! known one (`place_of`), whichever block stepped them.
+//!
 //! Time: O(1) for each value, instruction and end, beside copying its
 //! operands; `finish` is O(the blocks), beside the calls it puts in
-//! place. Space: the body's tables.
+//! place. Space: the body's tables, and an entry for each address
+//! stepped by a constant.
 
 use crate::code::declarations::{CFunctionType, Convention, Data, Function, HeldParameter, Symbol};
 use crate::code::function::{
@@ -42,7 +47,7 @@ use crate::code::function::{
 };
 use crate::code::program::Program;
 use crate::code::types::{MachineType, Precision, Width};
-use luminus_structures::{Id, Table};
+use luminus_structures::{Id, Map, Table};
 
 mod in_place;
 
@@ -99,6 +104,9 @@ pub struct FunctionBuilder<'program> {
     operands: Vec<Id<Value>>,
     cases: Vec<(u64, Id<Block>)>,
     masks: Vec<u32>,
+    /// Each address made by stepping another by a constant, with the
+    /// address it is first stepped from and the bytes in all.
+    offsets: Map<Id<Value>, (Id<Value>, u64)>,
     /// The block open or set aside, until its end is written.
     open: Option<Id<Block>>,
 }
@@ -137,6 +145,7 @@ impl<'program> FunctionBuilder<'program> {
             operands: Vec::new(),
             cases: Vec::new(),
             masks: Vec::new(),
+            offsets: Map::default(),
             open: None,
         };
         let entry = builder.reserve(&parameters, None);
@@ -146,11 +155,6 @@ impl<'program> FunctionBuilder<'program> {
     /// The parameters of the function passed as blocks, in order.
     pub(crate) fn held(&self) -> &[HeldParameter] {
         &self.held
-    }
-
-    /// The parameters of `function` passed as blocks, in order.
-    pub(crate) fn held_of(&self, function: Id<Function>) -> &[HeldParameter] {
-        self.program.function(function).map_or(&[], Function::held)
     }
 
     fn reserve(&mut self, parameters: &[MachineType], dominator: Option<Id<Block>>) -> Reserved {
@@ -729,7 +733,22 @@ impl BlockWriter<'_, '_> {
         if bytes == 0 {
             return base;
         }
-        self.one(Operation::Offset { base, bytes }, MachineType::Address)
+        let (root, before) = self.place_of(base);
+        let address = self.one(Operation::Offset { base, bytes }, MachineType::Address);
+        if let Some(total) = before.checked_add(bytes) {
+            self.builder.offsets.insert(address, (root, total));
+        }
+        address
+    }
+
+    /// An address as the address it is first stepped from by constants,
+    /// and the bytes in all: two addresses of one place are one.
+    pub(crate) fn place_of(&self, address: Id<Value>) -> (Id<Value>, u64) {
+        self.builder
+            .offsets
+            .get(&address)
+            .copied()
+            .unwrap_or((address, 0))
     }
 
     /// The address of a cell of an array (`Operation::Element`).

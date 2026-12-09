@@ -62,7 +62,7 @@
 use crate::code::Paused;
 use crate::code::declarations::Symbol;
 use crate::code::function::Value;
-use crate::code::{BlockWriter, FunctionBuilder, MachineType, Passed};
+use crate::code::{BlockWriter, FunctionBuilder, MachineType};
 use crate::lower::arms::{self, WrittenArm, arm_of};
 use crate::lower::built::{Built, Given, bits, given_leaves, number_of};
 use crate::lower::calls;
@@ -116,11 +116,12 @@ impl<'a, 'program> Walk<'a, 'program> {
     /// The walk of a body of a copy into its function, whose entry's
     /// parameters are the leaves of the slots it binds, in order: the
     /// copy's binders in the program, or those of a function written in
-    /// its body.
+    /// its body; but a binder given back in place, which is at its offset
+    /// in the result's block (`held::in_place`).
     pub(super) fn new(
         around: &'a Around<'a>,
         laids: &'a mut Laids,
-        (copy_id, bound): (Id<Copy>, &[Slot]),
+        (copy_id, bound, in_place): (Id<Copy>, &[Slot], &[(Slot, u64)]),
         builder: FunctionBuilder<'program>,
         entry: crate::code::Reserved,
     ) -> Result<Self, NotLowered> {
@@ -149,6 +150,15 @@ impl<'a, 'program> Walk<'a, 'program> {
         let mut at = walk.own.first_binder();
         for &slot in bound {
             let laid = walk.slot_laid(slot)?;
+            if let Some(&(_, offset)) = in_place.iter().find(|(given, _)| *given == slot) {
+                let block = walk
+                    .own
+                    .returned()
+                    .ok_or(NotLowered::Fault("no result's block"))?;
+                let leaves = vec![walk.write(|writer| writer.offset(block, offset))?];
+                walk.held[slot.0 as usize] = Some(Made { leaves, laid });
+                continue;
+            }
             let count = laid.map_or(0, |laid| walk.laids.get(laid).leaves.len());
             let leaves = (at..at + count)
                 .map(|place| {
@@ -423,12 +433,13 @@ impl<'a, 'program> Walk<'a, 'program> {
                     held::build(builder, paused, laids, made, &fields, block).map(|p| (p, block))
                 })
             }
-            Work::Into { at, laid } => {
+            Work::Into { at, laid, kept } => {
                 let made = self.made.take_one()?;
                 self.split(|writer, laids, _| {
                     held::put_in(writer, laids, laid, &made.leaves, at)
                 })??;
-                self.made.push(vec![at], Some(laid));
+                self.made
+                    .push(if kept { vec![at] } else { Vec::new() }, Some(laid));
                 Ok(())
             }
             Work::Repeat { count, laid } => {
@@ -496,23 +507,20 @@ impl<'a, 'program> Walk<'a, 'program> {
                 };
                 (Some(code), self.laids.block(laid)?)
             }
-            Called::Symbol(_) => (None, self.laids.block(laid)?),
-            Called::Copy(function) => (
-                None,
-                self.builder
-                    .held_of(function)
-                    .iter()
-                    .find(|one| one.passed == Passed::Result)
-                    .map(|one| (one.bytes, one.align)),
-            ),
+            Called::Symbol(_) | Called::Copy(..) => (None, self.laids.block(laid)?),
         };
-        let (given, block) = self.with_result(given, result)?;
+        let (given, block) = match callee {
+            Called::Copy(_, Some(block)) => ([vec![block], given].concat(), Some(block)),
+            Called::Copy(_, None) | Called::Symbol(_) | Called::Code(_) => {
+                self.with_result(given, result)?
+            }
+        };
         let results: Vec<Id<Value>> = self.write(|writer| match (callee, code) {
             (Called::Symbol(symbol), _) => writer.call_symbol(symbol, &given).iter().collect(),
             (Called::Code(c_type), Some(code)) => {
                 writer.call_code(code, c_type, &given).iter().collect()
             }
-            (Called::Copy(function), _) => writer.call(function, &given).iter().collect(),
+            (Called::Copy(function, _), _) => writer.call(function, &given).iter().collect(),
             (Called::Code(_), None) => Vec::new(),
         })?;
         let results = block.map_or(results, |block| vec![block]);
@@ -589,13 +597,6 @@ impl<'a, 'program> Walk<'a, 'program> {
                 Ok(())
             }
             Exit::Point(point) => self.jump_to_point(point, &made.leaves),
-        }
-    }
-
-    fn leaves_of(&self, expect: Expect) -> Vec<MachineType> {
-        match expect {
-            Expect::Laid(laid) => self.laids.get(laid).leaves.clone(),
-            Expect::Own | Expect::Nothing => Vec::new(),
         }
     }
 
@@ -717,10 +718,17 @@ impl<'a, 'program> Walk<'a, 'program> {
             Node::Call {
                 callee: Callee::Copy(callee),
                 arguments,
-            } => calls::call_copy(
-                (self.around, &mut *self.laids, &mut self.work),
-                (callee, copies.items(arguments)),
-            )?,
+            } => {
+                // The block of a held result is chosen first, where it goes.
+                let into = self.destination();
+                let paused = self.paused()?;
+                let mut writer = self.builder.resume(paused);
+                let walk = (self.around, &mut *self.laids, &mut self.work);
+                let made =
+                    calls::call_copy(walk, (callee, copies.items(arguments)), (&mut writer, into));
+                self.current = Some(writer.pause());
+                made?;
+            }
             Node::Items(items) => self.made_of_parts((node, items), None, expect)?,
             Node::Repeated { item, count } => {
                 let count = number_of(copies.words(count))?;
@@ -1262,7 +1270,7 @@ impl<'a, 'program> Walk<'a, 'program> {
             .and_then(|laid| Some((self.destination()?, laid)));
         let parameters = match into {
             Some(_) => Vec::new(),
-            None => self.leaves_of(expect),
+            None => expect.leaves(self.laids),
         };
         let point = self.point(parameters)?;
         if let Some(found) = self.points.get_mut(point) {

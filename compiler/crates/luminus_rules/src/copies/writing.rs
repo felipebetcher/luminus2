@@ -513,6 +513,20 @@ impl Writing {
                     Written::Unwritten => self.copies.node(Node::Unwritten),
                 });
             }
+            // A sequence whose last statement binds the variable it gives
+            // gives the value: nothing else reads the variable, so the
+            // value is made where the sequence's goes.
+            let mut result = result;
+            if let Some(&last) = statements.last()
+                && let Node::Bind {
+                    slot: Some(slot),
+                    value,
+                } = self.copies.read(last)
+                && self.copies.read(result) == Node::Local(slot)
+            {
+                statements.pop();
+                result = value;
+            }
             let node = match statements.is_empty() {
                 true => self.copies.read(result),
                 false => Node::Sequence {

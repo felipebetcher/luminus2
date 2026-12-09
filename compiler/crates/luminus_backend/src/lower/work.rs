@@ -8,7 +8,7 @@ use crate::code::MachineType;
 use crate::code::declarations::{CFunctionType, Data, Function, Symbol};
 use crate::code::function::{Block, Value};
 use crate::lower::held::Turned;
-use crate::lower::laid::Laid;
+use crate::lower::laid::{Laid, Laids};
 use crate::lower::memory::{Access, Cell};
 use crate::lower::not_lowered::NotLowered;
 use crate::lower::rows::Key;
@@ -27,6 +27,16 @@ pub(super) enum Expect {
     Nothing,
 }
 
+impl Expect {
+    /// The leaves expected: none of a shape not known or of nothing.
+    pub(super) fn leaves(self, laids: &Laids) -> Vec<MachineType> {
+        match self {
+            Self::Laid(laid) => laids.get(laid).leaves.clone(),
+            Self::Own | Self::Nothing => Vec::new(),
+        }
+    }
+}
+
 /// What a call calls.
 #[derive(Clone, Copy)]
 pub(super) enum Callee {
@@ -34,8 +44,9 @@ pub(super) enum Callee {
     Symbol(Id<Symbol>),
     /// The code address of the value below the arguments, at a C type.
     Code(Id<CFunctionType>),
-    /// A function of the program.
-    Copy(Id<Function>),
+    /// A function of the program, and the block its held result is
+    /// given back in, chosen before its arguments are made.
+    Copy(Id<Function>, Option<Id<Value>>),
 }
 
 /// Where a value goes once it is made.
@@ -174,10 +185,13 @@ pub(super) enum Work {
         block: Id<Value>,
     },
     /// The last value, held, put in the block at `at`: copied there
-    /// where it was not made there.
+    /// where it was not made there. It goes on as `at`, or as no leaf
+    /// where it is an argument given back in place, which its call passes
+    /// none of (`held::in_place`).
     Into {
         at: Id<Value>,
         laid: Id<Laid>,
+        kept: bool,
     },
     /// The leaves of a variant from the last value, the record of its
     /// constructor.

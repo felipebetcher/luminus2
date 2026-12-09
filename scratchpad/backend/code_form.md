@@ -215,7 +215,9 @@ because a callee may write its arguments and ours writes none; and
 destination propagation, whose work the rule of fact 2 does by
 construction. Zig's half-written reads cannot happen here: a result
 location is only the caller's fresh slot or the slot of the return,
-never a block a value still being read lives in.
+never a block a value still being read lives in. The one value that
+lives in a result's block before the result is made is a parameter
+given back in place, below, and its field is the one no end writes.
 
 A held variant's block says its constructor as its layout does: its
 tag at offset 0, the number of its niche at the niche's offset for each
@@ -245,10 +247,27 @@ stores of `e`, and one that holds a variant its tag and its
 constructor's leaves, no other byte (`compilation.md`, Values), so the
 bytes laid in the program follow the numbers written: clang copies a large initializer of
 a local from a private constant, and sets one of a repeated byte by
-`memset` (`CGDecl.cpp`, `emitStoresForConstant`, recalled). Not elided yet: a parameter a result names is
-copied into the result's block, where the text gives it back in place
-(`compilation.md`, Values), since the copies do not say which field of a
-result names a parameter.
+`memset` (`CGDecl.cpp`, `emitStoresForConstant`, recalled).
+
+A parameter given back in place (`compilation.md`, Values) is held in
+its field of the result's block. The walk of copies marks a parameter
+that no node of the body writes and that every end gives in the same
+field of its tuple (`luminus_rules`, `copies/given_back.rs`): the rule
+reads what the body gives, so `(y = x)` is in place as a bare `x` is,
+and an end that gives the field a new value leaves no mark, the copy
+made as for any value. Where the parameter and the field are held and
+of one shape, the copy's function takes no leaf of it and reads it at
+its offset in the result's block. A call chooses its result's block
+before its arguments are made, so the argument is made in its place
+there or copied there, the copy the text gives `f(x)`; the end that
+gives the field writes nothing, as two addresses of one base and one
+offset are one place (`BlockWriter::place_of`). No call made at an end
+writes the whole block while the parameter is in it: every end of such
+a copy is a tuple, whose other fields are other bytes. An entry C calls
+copies the argument C passes into its place. C++ forbids eliding this
+copy, since the caller owns a parameter's storage
+([class.copy.elision]), and Rust copies through `sret`; here the
+convention between copies is ours.
 
 **Blocks and joins.** A function is its blocks; the first is the entry and
 its parameters are the function's. No block jumps to the entry, as in

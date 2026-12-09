@@ -20,6 +20,11 @@
 //!   of the turn is in no block of a variable but its current one, so no
 //!   copy writes a block another copy of the turn reads.
 //!
+//! - A parameter given back in place (`in_place`) is in its field of
+//!   the result's block: its caller makes it or copies it there before
+//!   the call, the copy reads it there, and the end that gives it back
+//!   finds it in its place and writes nothing.
+//!
 //! Nothing else copies a block: it is never written once made, so it is
 //! shared by its address.
 //!
@@ -35,6 +40,7 @@ use crate::lower::built::{Built, Given, field_leaves, number_bits};
 use crate::lower::laid::{FieldLeaves, Held, Inside, Laid, Laids, Parts, align_word};
 use crate::lower::memory::{self, Place, aligned};
 use crate::lower::not_lowered::NotLowered;
+use luminus_copies::{Copies, Copy, Slot};
 use luminus_structures::Id;
 
 /// Where the scalar that says a variant's constructor is, its type and
@@ -151,7 +157,7 @@ pub(super) fn put_in(
     let [value] = leaves[..] else {
         return Err(NotLowered::Fault("a held value of other than one leaf"));
     };
-    if value != at {
+    if writer.place_of(value) != writer.place_of(at) {
         writer.copy_block(at, value, held.size, align_word(held.align)?);
     }
     Ok(())
@@ -536,12 +542,48 @@ impl Own {
             return leaves;
         };
         if let [value] = leaves[..]
-            && value != block
+            && writer.place_of(value) != writer.place_of(block)
         {
             writer.copy_block(block, value, bytes, align);
         }
         Vec::new()
     }
+}
+
+/// The binders of a copy given back in place (`language/compilation.md`,
+/// Values), each with the offset of its field in the block of the
+/// result: a held binder the copies say the body gives back as it was
+/// given, in a field of a held result of the binder's shape. The binder
+/// passes no leaf: the caller puts its value there, and the copy reads it
+/// there and gives it back with no write.
+pub(super) fn in_place(
+    copies: &Copies,
+    laids: &mut Laids,
+    copy: Id<Copy>,
+) -> Result<Vec<(Slot, u64)>, NotLowered> {
+    let given = copies.given_back(copy);
+    let Some(layout) = copies.copy(copy).result().filter(|_| !given.is_empty()) else {
+        return Ok(Vec::new());
+    };
+    let result = laids.of_layout(copies.layouts(), layout)?;
+    if laids.held(result).is_none() {
+        return Ok(Vec::new());
+    }
+    let parts = laids.parts(result)?;
+    let frame = copies.frame(copy);
+    let mut in_place = Vec::with_capacity(given.len());
+    for given in given {
+        let part = parts.get(given.field as usize).copied().flatten();
+        let binder = frame.get(given.parameter as usize).copied().flatten();
+        let (Some((offset, part)), Some(binder)) = (part, binder) else {
+            continue;
+        };
+        let binder = laids.of_layout(copies.layouts(), binder)?;
+        if binder == part && laids.held(binder).is_some() {
+            in_place.push((Slot(given.parameter), offset));
+        }
+    }
+    Ok(in_place)
 }
 
 /// The arguments of a call, and the block its held result is given back

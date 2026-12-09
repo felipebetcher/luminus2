@@ -224,6 +224,9 @@ pub struct Copy {
     /// Its C prototype, where it is used as a value: none where it is
     /// only called, or the layout of a part stays stuck.
     prototype: Option<Id<Prototype>>,
+    /// The first of its parameters given back in place in the pool, and
+    /// how many.
+    given_back: (u32, u32),
 }
 
 impl Copy {
@@ -261,6 +264,16 @@ impl Copy {
     pub fn prototype(&self) -> Option<Id<Prototype>> {
         self.prototype
     }
+}
+
+/// A parameter a copy gives back as it was given, in a field of its
+/// result at every end, which is given back in place
+/// (`language/compilation.md`, Values): the field, by its number in the
+/// result, and the binder.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct GivenBack {
+    pub field: u32,
+    pub parameter: u32,
 }
 
 /// A declared function a copy calls, at one instance: how it crosses to
@@ -343,6 +356,8 @@ pub struct Copies {
     layouts: Layouts,
     /// The layout of each slot of each frame, a run for each copy.
     frames: Vec<Option<Id<Layout>>>,
+    /// The parameters each copy gives back in place, a run for each.
+    given_back: Vec<GivenBack>,
     symbols: Vec<RootSymbol>,
 }
 
@@ -357,6 +372,7 @@ impl Copies {
             frame: None,
             result: None,
             prototype: None,
+            given_back: (0, 0),
         })
     }
 
@@ -404,6 +420,32 @@ impl Copies {
             Some(first) => &self.frames[first as usize..(first + copy.slots) as usize],
             None => &[],
         }
+    }
+
+    /// Writes the parameters a copy whose body is written gives back in
+    /// place.
+    ///
+    /// # Panics
+    ///
+    /// Where it has some already, or the pool would hold more than 2^32.
+    pub fn write_given_back(&mut self, copy: Id<Copy>, given: &[GivenBack]) {
+        let first = u32::try_from(self.given_back.len()).expect("the pool of parameters is full");
+        let count = u32::try_from(given.len()).expect("the pool of parameters is full");
+        let copy = &mut self.copies[copy];
+        assert_eq!(
+            copy.given_back.1, 0,
+            "a copy's parameters given back are written once"
+        );
+        copy.given_back = (first, count);
+        self.given_back.extend_from_slice(given);
+    }
+
+    /// The parameters a copy gives back in place, by the field each is
+    /// given back in.
+    #[must_use]
+    pub fn given_back(&self, copy: Id<Copy>) -> &[GivenBack] {
+        let (first, count) = self.copies[copy].given_back;
+        &self.given_back[first as usize..(first + count) as usize]
     }
 
     /// Writes the C prototype of a copy used as a value.

@@ -580,6 +580,8 @@ impl<'s> Check<'s> {
     ) -> Result<(), Wrong> {
         let slots = writing.slots();
         writing.copies.write_body(copy, (parameters, slots), body);
+        let given = super::given_back::given_back(&writing.copies, body, parameters);
+        writing.copies.write_given_back(copy, &given);
         let mut types: Vec<Option<Value>> =
             writing.slot_types().iter().copied().map(Some).collect();
         types.push(result);

@@ -646,6 +646,52 @@ fn a_held_field_is_made_in_its_place_with_no_copy() {
 }
 
 #[test]
+fn a_parameter_given_back_in_place_is_not_copied() {
+    let program = "../tests/computation/a_parameter_given_back_in_place.lus";
+    let text = temporary("given_back_in_place.ll");
+    let path = text.display().to_string();
+    let (status, written) = run(&["build"], &["--emit-ir", "-o", path.as_str()], program);
+    assert_eq!(status, 0, "{written}");
+    let ir = std::fs::read_to_string(&text).expect("the text is written");
+    // Each copy by its name, as `dump copies` heads it: `copy #3 told: ...`.
+    let (status, dumped) = run(&["dump", "copies"], &[], program);
+    assert_eq!(status, 0, "{dumped}");
+    let copies = |name: &str| {
+        let head = dumped
+            .lines()
+            .find(|line| line.starts_with("copy #") && line.contains(&format!(" {name}: ")))
+            .unwrap_or_else(|| panic!("no copy of {name}:\n{dumped}"));
+        let number = head["copy #".len()..].split(' ').next().unwrap_or_default();
+        let defined = format!("@\"copy.{number}\"(");
+        ir.split("\ndefine ")
+            .find(|function| {
+                function
+                    .lines()
+                    .next()
+                    .is_some_and(|line| line.contains(&defined))
+            })
+            .unwrap_or_else(|| panic!("no function of {name}:\n{ir}"))
+            .matches("call void @llvm.memcpy")
+            .count()
+    };
+    // `told` and `named` give their parameter back in place, and `main`
+    // makes the argument of `told` in its place: it copies only `first`,
+    // the result of `told`, into the place `named` gives it back in. One
+    // end of `either` gives a new value, so its parameter is copied into
+    // the result at the other end, and the cells into the new value.
+    assert_eq!(
+        [copies("told"), copies("named"), copies("either")],
+        [0, 0, 2],
+        "{ir}"
+    );
+    let main = ir
+        .split("\ndefine ")
+        .find(|function| function.starts_with("i32 @\"main\""))
+        .expect("main is defined");
+    assert_eq!(main.matches("call void @llvm.memcpy").count(), 1, "{ir}");
+}
+
+#[test]
 fn a_held_constant_is_its_address_in_read_only_data() {
     let text = temporary("held_constant.ll");
     let path = text.display().to_string();

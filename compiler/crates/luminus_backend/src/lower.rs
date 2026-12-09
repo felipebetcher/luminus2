@@ -285,7 +285,14 @@ pub fn lower(
             .copy(copy)
             .body()
             .ok_or(NotLowered::Fault("a copy with no body"))?;
-        let walk = body::Walk::new(&around, &mut laids, (copy, &bound), builder, start)?;
+        let in_place = held::in_place(copies, &mut laids, copy)?;
+        let walk = body::Walk::new(
+            &around,
+            &mut laids,
+            (copy, &bound, &in_place),
+            builder,
+            start,
+        )?;
         let body::Ran { builder, open, .. } = walk.run(body, result, true)?;
         if open.is_some() {
             return Err(NotLowered::Fault(
@@ -302,7 +309,7 @@ pub fn lower(
             .copy(main)
             .body()
             .ok_or(NotLowered::Fault("a copy with no body"))?;
-        let walk = body::Walk::new(&around, &mut laids, (main, &[]), builder, start)?;
+        let walk = body::Walk::new(&around, &mut laids, (main, &[], &[]), builder, start)?;
         let body::Ran {
             mut builder,
             open,
@@ -339,7 +346,7 @@ pub fn lower(
             .transpose()?;
         let (builder, start) =
             FunctionBuilder::new(&mut program, function).ok_or(NotLowered::Fault("no function"))?;
-        let walk = body::Walk::new(&around, &mut laids, (copy, &bound), builder, start)?;
+        let walk = body::Walk::new(&around, &mut laids, (copy, &bound, &[]), builder, start)?;
         let body::Ran { builder, open, .. } = walk.run(body, result, true)?;
         if open.is_some() {
             return Err(NotLowered::Fault(
@@ -357,16 +364,66 @@ pub fn lower(
         let function = *functions
             .get(&copy)
             .ok_or(NotLowered::Fault("a copy used as a value with no function"))?;
-        let (mut builder, start) =
-            FunctionBuilder::new(&mut program, entry).ok_or(NotLowered::Fault("no entry"))?;
-        let mut writer = builder.open(start);
-        let parameters: Vec<_> = writer.parameters().iter().collect();
-        let results: Vec<_> = writer.call(function, &parameters).iter().collect();
-        writer.give(&results);
-        let body = builder.finish()?;
-        define(&mut program, entry, body).map_err(NotLowered::Refused)?;
+        define_entry(&mut program, copies, &mut laids, (copy, entry, function))?;
     }
     Ok(program)
+}
+
+/// The body of an entry C calls: its copy's function called with its
+/// parameters, each binder given back in place first copied into its
+/// place in the block of the result, C's `sret` (`held::in_place`).
+fn define_entry(
+    program: &mut Program,
+    copies: &Copies,
+    laids: &mut laid::Laids,
+    (copy, entry, function): (Id<Copy>, Id<Function>, Id<Function>),
+) -> Result<(), NotLowered> {
+    let in_place = held::in_place(copies, laids, copy)?;
+    let mut binders = Vec::new();
+    for slot in 0..copies.copy(copy).parameters() {
+        let laid = match copies.frame(copy).get(slot as usize).copied().flatten() {
+            Some(layout) => Some(laids.of_layout(copies.layouts(), layout)?),
+            None => None,
+        };
+        binders.push((Slot(slot), laid));
+    }
+    let (mut builder, start) =
+        FunctionBuilder::new(program, entry).ok_or(NotLowered::Fault("no entry"))?;
+    // The block of a held result is the first parameter, and the binders
+    // follow it, each its leaves.
+    let first = usize::from(
+        builder
+            .held()
+            .iter()
+            .any(|held| held.passed == Passed::Result),
+    );
+    let mut writer = builder.open(start);
+    let parameters: Vec<_> = writer.parameters().iter().collect();
+    let mut given = parameters.get(..first).unwrap_or_default().to_vec();
+    let block = given.first().copied();
+    let mut at = first;
+    for (slot, laid) in binders {
+        let count = laid.map_or(0, |laid| laids.get(laid).leaves.len());
+        let leaves = parameters
+            .get(at..at + count)
+            .ok_or(NotLowered::Fault("a binder past the entry"))?;
+        at += count;
+        match (
+            in_place.iter().find(|(given, _)| *given == slot),
+            block,
+            laid,
+        ) {
+            (Some(&(_, offset)), Some(block), Some(laid)) => {
+                let place = writer.offset(block, offset);
+                held::put_in(&mut writer, laids, laid, leaves, place)?;
+            }
+            _ => given.extend_from_slice(leaves),
+        }
+    }
+    let results: Vec<_> = writer.call(function, &given).iter().collect();
+    writer.give(&results);
+    let body = builder.finish()?;
+    define(program, entry, body).map_err(NotLowered::Refused)
 }
 
 /// The entry C calls of a copy, by its address or by its name, at the C
@@ -615,7 +672,17 @@ fn signature(
             None => results.clone_from(&laids.get(laid).leaves),
         }
     }
+    // A binder given back in place is no parameter of the copy's own
+    // function, which reads it in the result's block; an entry C calls
+    // takes it as C passes it.
+    let in_place = match convention {
+        Convention::Internal | Convention::Cycle(_) => held::in_place(copies, laids, copy)?,
+        Convention::Symbol | Convention::C => Vec::new(),
+    };
     for slot in 0..copies.copy(copy).parameters() as usize {
+        if in_place.iter().any(|&(given, _)| given.0 as usize == slot) {
+            continue;
+        }
         if let Some(layout) = frame.get(slot).copied().flatten() {
             let laid = laids.of_layout(copies.layouts(), layout)?;
             if let Some(block) = laids.held(laid) {

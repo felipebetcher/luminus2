@@ -144,7 +144,11 @@ fn build_held(
             Some((offset, part)) => {
                 if laids.held(part).is_some() {
                     let at = writer.offset(block, offset);
-                    work.push(Work::Into { at, laid: part });
+                    work.push(Work::Into {
+                        at,
+                        laid: part,
+                        kept: true,
+                    });
                 }
                 work.push(Work::Lower(node, Expect::Laid(part), Exit::Push));
             }

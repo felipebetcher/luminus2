@@ -17,6 +17,7 @@ use crate::code::declarations::Function;
 use crate::code::declarations::Symbol;
 use crate::code::function::Value;
 use crate::code::{BlockWriter, CFunctionType, NoWrap, Width};
+use crate::lower::held;
 use crate::lower::image::constant;
 use crate::lower::laid::{Laid, Laids};
 use crate::lower::memory::{self, Access};
@@ -24,7 +25,7 @@ use crate::lower::not_lowered::{Form, NotLowered};
 use crate::lower::rows::key_values;
 use crate::lower::runs::{Runs, text_bytes};
 use crate::lower::work::{Around, Callee, Exit, Expect, Work};
-use luminus_copies::{Copy, Layout, Node, Prototype, Row};
+use luminus_copies::{Copy, Layout, Node, Prototype, Row, Slot};
 use luminus_structures::Id;
 
 /// A call of a declared function: its row, or its C symbol, given
@@ -215,10 +216,14 @@ fn result_laid(
 }
 
 /// A call of a copy: its arguments in the program, each the shape of
-/// the callee's binder it fills.
+/// the callee's binder it fills. The block of a held result is chosen
+/// first, the block it goes into or a slot, so that an argument given
+/// back in place is made in its place there, or copied there, and the
+/// call passes no leaf of it (`held::in_place`).
 pub(super) fn call_copy(
     (around, laids, work): (&Around<'_>, &mut Laids, &mut Vec<Work>),
     (callee, arguments): (Id<Copy>, &[Id<Node>]),
+    (writer, into): (&mut BlockWriter<'_, '_>, Option<Id<Value>>),
 ) -> Result<(), NotLowered> {
     let copies = around.copies;
     let function = *around
@@ -248,13 +253,31 @@ pub(super) fn call_copy(
         .result()
         .map(|layout| laids.of_layout(copies.layouts(), layout))
         .transpose()?;
+    let (_, block) = held::with_result(writer, Vec::new(), laids.block(laid)?, into);
+    let in_place = match block {
+        Some(_) => held::in_place(copies, laids, callee)?,
+        None => Vec::new(),
+    };
     work.push(Work::Call {
-        callee: Callee::Copy(function),
+        callee: Callee::Copy(function, block),
         arguments: given.len(),
         kept: true,
         laid,
     });
-    for (&argument, expect) in given.iter().zip(expected).rev() {
+    for (place, (&argument, expect)) in given.iter().zip(expected).enumerate().rev() {
+        let slot = u32::try_from(place).map(Slot);
+        if let (Some(&(_, offset)), Some(block), Expect::Laid(laid)) = (
+            in_place.iter().find(|(given, _)| Ok(*given) == slot),
+            block,
+            expect,
+        ) {
+            let at = writer.offset(block, offset);
+            work.push(Work::Into {
+                at,
+                laid,
+                kept: false,
+            });
+        }
         work.push(Work::Lower(argument, expect, Exit::Push));
     }
     Ok(())
