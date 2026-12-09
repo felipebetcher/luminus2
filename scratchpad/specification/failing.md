@@ -19,7 +19,6 @@ would touch, a guess from the reading, not a fix tried.
 |---|---|---|---|---|---|---|
 | B21 | A part of the equality of two types of one shape, past a binder whose two types differ as written | LUS9003 at `writes.rs:512` where the part is bound | read: the binder is cast with no proof (`equality.rs`, `give_cast`); the parts are a tuple whose later part does not see the earlier | `equality.rs`, `telescope.rs`, the rows of parts | needs a design | neither |
 | B22 | The cast of a field of a row of two sides, quoted as the solution of an unknown | LUS2002 of the unknown | read: the quote writes it in the scope now only (`quote.rs`, `cast_of_row`), since its premises are asked of the family evaluated there | `quote.rs`, `writes.rs` | needs a design | neither |
-| B23 | A loop whose invariants hold two tokens | LUS3002 at the loop, "the content `_` is asked", of the second token | probed: one token as an invariant and the other carried passes; two fail at the entry, the content given or found, the token written or found | unknown | needs reading | the benchmarks of B.13: every loop that writes two blocks |
 | B24 | A constructor of a token whose binder left out is a cell's address, rebuilt after the cell's access is cut by field | LUS4018 at the constructor, "no token in scope answers `_`" | probed: with the address written, `p = p`, it passes; the search asks the token before unification with the expected type finds the address | unknown | needs reading | `bench/trees.lus` writes `p = p` |
 | B29 | A loop whose body takes no token, after a record opened into names that is read whole after the loop | LUS4001 twice, at the loop and at the record | read: the loop hands every token of the scope (`loops/handed.rs`, `handed_locals`), and one no path takes comes back with no name | `handed.rs`, the loop's meeting | needs a design | neither |
 | B30 | A `match` whose split waits on an unknown its statement fixes, a token used in its arms | LUS4001 at an arm, LUS4001 and LUS9003 after the `match`; in `main`, LUS4001 of `main`'s unnamed tokens at the scrutinee | read and probed: the meeting is decided before its ends with nothing crossing (`matches.rs`, `match_on`, `decided_before`; without that call `writes.rs`, `writing_part`, decides it with no end walked) | `decision.rs`, `writes.rs`, `in_front.rs` | needs a design: the decision that waits of D1 | 21 meetings of `actions/a_value_that_acts_named_where_main_ends.lus`, `under-or-pattern` and its pairs |
@@ -167,44 +166,6 @@ solved = function (P: function (n: Natural) -> Type, r: Natural, m: Natural, x: 
     w: Equal(T = (k: Natural, v: P(k)), (k = r, v = x), (k = m, v = y))) -> Unit {
     (k, v) = w;
     look(p = v)   // LUS2002, `a`
-};
-```
-
-### B23. A loop whose invariants hold two tokens
-
-values.md, `loop`, Invariants: "At the entry and at every call, an
-invariant left out is found as a binder with `= _` is, a token by the
-search". With two tokens among the invariants the search fails at the
-entry, for the second: LUS3002, "the content `_` is asked, and `rb` at
-that address holds `Content.Initialized(y)`". Probed: the same with each
-content given at the entry (`xs: ghost u32 = x`), with each token
-written `= _`, and with arrays for scalars. With `rb` the one invariant
-and `ra` carried, it passes. A loop that writes two blocks, as most of
-the benchmarks of B.13 do, cannot be written.
-
-```
-(Pointer, Access) = std.memory;
-
-two = function (
-    count: u64,
-    a: Pointer(u32),
-    x: ghost u32,
-    ra: Access(a, x) = _,
-    b: Pointer(u64),
-    y: ghost u64,
-    rb: Access(b, y) = _,
-) -> (xs: ghost u32 = _, ra: Access(a, xs) = _, ys: ghost u64 = _, rb: Access(b, ys) = _) {
-    r: u64 = 0;
-    loop turns (     // LUS3002
-        xs: ghost u32,
-        ra: Access(a, xs),
-        ys: ghost u64,
-        rb: Access(b, ys),
-    ) {
-        .Yes = r < 10 else { .No { turns.break() } };
-        mutable r = r + 1;
-        turns()
-    }
 };
 ```
 

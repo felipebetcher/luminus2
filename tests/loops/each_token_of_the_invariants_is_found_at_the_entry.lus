@@ -1,0 +1,114 @@
+// Invariants that hold several tokens, in any order among the erased
+// values they read: at the entry each token is a request left to the
+// default of the part of its access. Where its statement ends, a token as
+// it stands fixes it, or the default is given and the request is answered
+// once it is fixed, as where it stands, at the type of its binder, whose
+// content is open: the token found fixes it.
+(Pointer, Access) = std.memory;
+
+two = function (
+    a: Pointer(u32),
+    x: ghost u32,
+    ra: Access(a, x) = _,
+    b: Pointer(u64),
+    y: ghost u64,
+    rb: Access(b, y) = _,
+) -> (xs: ghost u32 = _, ra: Access(a, xs) = _, ys: ghost u64 = _, rb: Access(b, ys) = _) {
+    r: u64 = 0;
+    loop turns ( //~ RULE values.md#loop/invariants
+        xs: ghost u32,
+        ra: Access(a, xs),
+        ys: ghost u64,
+        rb: Access(b, ys),
+    ) {
+        .Yes = r < 10 else { .No { turns.break() } };
+        mutable r = r + 1;
+        turns()
+    }
+};
+
+// The second token first, the erased values first, and the contents
+// given at the entry.
+swapped = function (
+    a: Pointer(u32),
+    x: ghost u32,
+    ra: Access(a, x) = _,
+    b: Pointer(u64),
+    y: ghost u64,
+    rb: Access(b, y) = _,
+) -> (ys: ghost u64 = _, rb: Access(b, ys) = _, xs: ghost u32 = _, ra: Access(a, xs) = _) {
+    r: u64 = 0;
+    loop turns ( //~ RULE tokens.md#the-search-for-tokens/where-the-search-runs
+        ys: ghost u64 = y,
+        xs: ghost u32 = x,
+        rb: Access(b, ys),
+        ra: Access(a, xs) = _,
+    ) {
+        .Yes = r < 10 else { .No { turns.break() } };
+        mutable r = r + 1;
+        turns()
+    }
+};
+
+// Three tokens, of three types.
+three = function (
+    a: Pointer(u32),
+    x: ghost u32,
+    ra: Access(a, x) = _,
+    b: Pointer(u64),
+    y: ghost u64,
+    rb: Access(b, y) = _,
+    c: Pointer(u8),
+    z: ghost u8,
+    rc: Access(c, z) = _,
+) -> (
+    xs: ghost u32 = _, ra: Access(a, xs) = _,
+    ys: ghost u64 = _, rb: Access(b, ys) = _,
+    zs: ghost u8 = _, rc: Access(c, zs) = _,
+) {
+    r: u64 = 0;
+    loop turns (
+        zs: ghost u8,
+        rc: Access(c, zs),
+        xs: ghost u32,
+        ys: ghost u64,
+        rb: Access(b, ys),
+        ra: Access(a, xs),
+    ) {
+        .Yes = r < 10 else { .No { turns.break() } };
+        mutable r = r + 1;
+        turns()
+    }
+};
+
+// A loop that writes two blocks.
+both = function (
+    left: Pointer(Array(u32, 256)),
+    right: Pointer(Array(u64, 256)),
+    lefts: ghost Array(u32, 256) = _,
+    full_left: Filled(lefts) = _,
+    on_left: Access(left, lefts) = _,
+    rights: ghost Array(u64, 256) = _,
+    full_right: Filled(rights) = _,
+    on_right: Access(right, rights) = _,
+) -> (
+    lefts: ghost Array(u32, 256), full_left: Filled(lefts), on_left: Access(left, lefts),
+    rights: ghost Array(u64, 256), full_right: Filled(rights), on_right: Access(right, rights),
+) {
+    n: u32 = 0;
+    loop cells (
+        lefts: ghost Array(u32, 256),
+        full_left: Filled(lefts),
+        on_left: Access(left, lefts),
+        rights: ghost Array(u64, 256),
+        full_right: Filled(rights),
+        on_right: Access(right, rights),
+    ) {
+        .Yes = n < 256 else { .No { (lefts) } };
+        (to = at) = convert(sign = .Unsigned, width = .Bits64, x = n);
+        mutable left[at] = n;
+        mutable right[at] = 2;
+        mutable n = n + 1;
+        cells()
+    }
+};

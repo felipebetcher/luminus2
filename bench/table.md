@@ -61,6 +61,5 @@ What each row found:
   jumps to its arm. The pop counts down where C tests the pointer, as
   the program is written: one instruction a pop.
 
-Not measured: `prefix`, `copy`, `jump`, `matmul`, `scatter` and
-`fannkuch` write two blocks in one loop, and a loop whose invariants
-hold two tokens is refused at its entry (`failing.md`, B23).
+Not measured yet: `prefix`, `copy`, `jump`, `matmul`, `scatter` and
+`fannkuch`, which write two blocks in one loop.

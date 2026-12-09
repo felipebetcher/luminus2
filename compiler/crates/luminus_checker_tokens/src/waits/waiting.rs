@@ -176,8 +176,9 @@ use luminus_rules::{Fresh, Local, Value};
 pub struct Moves {
     node: Node,
     type_: Value,
-    /// The tuple type of the place kept for the moves, once it is.
-    expected: Option<Expected>,
+    /// The tuple type of the place kept for the moves, and the unknown
+    /// the place is, once it is.
+    place: Option<(Expected, Unknown)>,
     from: Option<Held>,
     /// The binders of defaults its answer reads beside the one it is kept
     /// on, where it was left to them (`left_to_a_default`): it is taken
@@ -254,7 +255,7 @@ fn kept_and_claimed(
     let moves = Moves {
         node,
         type_,
-        expected: None,
+        place: None,
         from,
         then: then.clone(),
     };
@@ -331,7 +332,7 @@ pub(crate) fn deferred_here(
     let moves = Moves {
         node,
         type_: expected.type_(),
-        expected: None,
+        place: None,
         from: Some(held.clone()),
         then: Vec::new(),
     };
@@ -381,17 +382,23 @@ fn moves_answered(check: &mut Tokens<'_, '_>, moves: Moves) -> Stopping<Typed> {
     let Moves {
         node,
         type_,
-        expected,
+        place,
         from,
         then: _,
     } = moves;
     // The request at the type of its binder, as the call asked it again
     // after the search: what the binders given last left open is open in
-    // it. Where the call has not asked it yet, its type at the search,
-    // whose binders given last still stand for themselves. A request with
-    // no place was kept at its binder, at that type.
-    let type_ = match expected {
-        Some(expected) => asked_at_binder(&mut check.checker.rules, expected)?.unwrap_or(type_),
+    // it. That is the type of the place's token once a token as it stands
+    // fixed it, and the type of the request the call made where none did
+    // and a default fixed what it read. Where the call has not asked it
+    // yet, its type at the search, whose binders given last still stand
+    // for themselves. A request with no place was kept at its binder, at
+    // that type.
+    let type_ = match place {
+        Some((expected, until)) => match asked_at_binder(&mut check.checker.rules, expected)? {
+            Some(asked) => asked,
+            None => asked_again(check, until).unwrap_or(type_),
+        },
         None => type_,
     };
     let answer = match from {
@@ -560,6 +567,24 @@ fn left_in_place(check: &mut Tokens<'_, '_>, depth: usize) -> Stopping<Vec<Held>
         }
     }
     Ok(left)
+}
+
+/// The type of the request left to the defaults of its statement whose
+/// claim the place `until` ends, where its call asked its binder again
+/// (`request_left_to_defaults`): the type of the binder there. None for a
+/// request that was not left to them, and before the call asks it.
+/// O(the claims, and the unknowns made after its claim up to its
+/// request).
+fn asked_again(check: &mut Tokens<'_, '_>, until: Unknown) -> Option<Value> {
+    let claim = check
+        .tokens
+        .claims()
+        .iter()
+        .rev()
+        .find(|claim| claim.until == until)?;
+    let (from, at) = (claim.left_from?, claim.at);
+    let request = request_left_to_defaults(check.checker, from, at)?;
+    check.checker.rules.converting().entry_type(request)
 }
 
 /// The first field of the tuple type of the statement reserved for
@@ -1240,7 +1265,7 @@ fn keep_moves(
         (first_type, expected),
         (at, Some(at)),
     )?;
-    moves.expected = Some(place.expected);
+    moves.place = Some((place.expected, placeholder));
     let node = moves.node;
     let statement = check
         .tokens
