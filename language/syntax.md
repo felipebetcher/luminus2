@@ -1366,7 +1366,11 @@ outside local a block, `match` or `loop` of the statement writes as that part
 left it. In `done: (zero: count == 0) = { mutable count = 0; (zero = _) };`
 the hole is asked over the new `count`, and `done.zero` is over `count` as it
 is after the statement. Where the part is the value bound, each of its ends
-gives its value at that type read over what the written locals hold there. To
+gives its value at that type read over what the written locals hold there. The
+type of the local a write rebinds is read so too: in `mutable x = { ... };`
+the new `x` has the type of the local it hides over what the block left of
+the other names written (Writes, above), and each end of the block gives its
+value at it. To
 keep a fact of the old value, name it first: `before = count;`. A type
 expected of a part by anything else, as the type of the result of the
 function or of a binder of a call, names what was bound before the part ran,
