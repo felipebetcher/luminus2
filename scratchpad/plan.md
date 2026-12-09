@@ -63,31 +63,30 @@ Decided by the owner:
 
 ### B.14: the forms the lowering refuses, read against the text
 
-Each form of `luminus_backend/src/lower/not_lowered.rs`, the smallest
+Each form `luminus_backend/src/lower/not_lowered.rs` held, the smallest
 program that reaches it, and what the text says of it: built, refused by
-the language, or a fault no program reaches. Of `examples/`, `bench/` and
-the programs of `tests/` marked `BUILD` or `RUN`, every one builds but
-two, each a form below: `tests/externals/a_variant_whose_members_share_bytes_crosses.lus`
-(CrossesInMemory) and `tests/actions/a_value_that_acts_named_where_main_ends.lus`
-(Record). Of the other programs of `tests/` that define `main`,
-`tests/tokens/type_waits_on_a_default.lus` stops at NoPrototype.
+the language, a fault no program reaches (LUS9003), or a form that still
+waits (LUS9004). Of `examples/`, `bench/` and the programs of `tests/`
+marked `BUILD` or `RUN`, every one builds but
+`tests/externals/a_variant_whose_members_share_bytes_crosses.lus`, which
+marks the LUS9004 of CrossesInMemory.
 
 | Form | The smallest program | The text | What it is |
 |---|---|---|---|
-| Unwritten | `apply(f = absolute)`, a declared function as a value (FunctionValue); `match Meeting.Here(at = 5) { .Here(at) { at } ... }`, whose fields the walk writes unwritten | Values, "A declared function used as a function value is the lambda that calls it"; Control, a `match` is a jump on its tag | built with FunctionValue and Record; the other places the walk writes it have no program that reaches them: a fault |
+| Unwritten | the places the walk of copies still writes it: a field of a value opened whose fields have no place, a binder of a function written in a body of no type | compilation.md | waits: no program of the suite reaches one, and none is shown to be out of reach |
 | NumberOfNoWidth | none: a number stands where its own shape is asked only as a value taken apart, which is a field or a `match`, and no number is one | | a fault |
 | ArgumentsUnpaired | none: the copies write one argument for each binder, and the prototype's binders are those of the same telescope | | a fault |
-| NoPrototype | `type_waits_on_a_default.lus`: the key `A: constant Allocator` of an `external` is put in its C prototype, and its record of code addresses crosses | Declared functions: "its binders in the program that have a size"; Constants and keys: "At the call a key is erased" | the cause is the C prototype (`crossing.rs`), which leaves keys out; a prototype stuck is LUS6002 where it is read: a fault |
-| NoRow | `environment_variable(name = "PATH")` of `system.lus`, whose `getenv` plays no row | Declared functions: "an instruction where the backend's table has it, and a C symbol otherwise" | built: a declared function of the library that plays no row is its C symbol |
-| Record | `(a = p.b, b = p.a).b`, and `match Meeting.Here { ... }` (`a_value_that_acts_named_where_main_ends.lus`) | Values, a field step; Control, a `match` | built: a value taken apart that no slot holds is laid at its type |
-| VariantOfNoTag | a variant of no tag given to a C function | Declared functions: "a tuple or a variant is the C struct of its layout" | built with CrossesInMemory |
+| NoPrototype | `type_waits_on_a_default.lus`, before `crossing.rs` left keys out of a C prototype | Declared functions: "its binders in the program that have a size"; Constants and keys: "At the call a key is erased" | the cause fixed (`62be1463d`); a fault |
+| NoRow | `environment_variable(name = "PATH")` of `system.lus`, whose `getenv` plays no row | Declared functions: "an instruction where the backend's table has it, and a C symbol otherwise" | built (`685829271`): a declared function of the library that plays no row is its C symbol; one with neither is a fault |
+| Record | `(a = p.b, b = p.a).b`, and `match Meeting.Here { ... }` (`a_value_that_acts_named_where_main_ends.lus`) | Values, a field step; Control, a `match` | built (`e47419395`): a value taken apart where it is written is its parts |
+| VariantOfNoTag | a variant of no tag given to a C function | Declared functions: "a tuple or a variant is the C struct of its layout" | waits, with CrossesInMemory |
 | NicheOfCode | none: a function value is a scalar of no niche (Layout, "Of any other scalar, every value"), and `Option(function ...)` has the tag shape | | a fault |
-| UntaggedMatch | `match v { .First(x) { x } _ { 0 } }` of `v: Pick(.Left)`, a type of no tag | theory.md, Rules, rule 5: a value of no tag is taken apart where its indices leave one constructor | built: the walk writes the arm of the constructor the indices leave |
-| FunctionValue | `apply(f = absolute)` of `external absolute: function (x: i64) -> i64 = "labs"` | Values and Declared functions: a C symbol "is passed as a C function pointer and an instruction as the function that holds it" | built |
-| Memory | a held variant read from a device; the rest is a size past the host's `usize`, which a 64-bit host does not reach | Values: "A read is one load for each leaf"; Declared functions, `device.read` and `device.write` are volatile | the device's held variant built; the rest a fault |
-| FieldAddress | `p.first.pointer` of `p: Pointer(Holder(g))`, `g` erased, where the type of a field reads `g` | Layout: "a type stuck on an erased value" has no layout; memory.md, A record in a cell: "`p.f` is the cell at the address of `p` plus the offset of `f`" | refused: LUS6002 at the copy, as a call that needs the layout |
-| CrossesInMemory | `a_variant_whose_members_share_bytes_crosses.lus` | Declared functions: "a tuple or a variant is the C struct of its layout" | built: a value whose slots share bytes crosses as C passes its struct, from a block of its bytes |
-| DataNotLaid | `places: Array(Pointer(u64), 2) = [table[1].pointer, table[3].pointer]`, and `doing: Array(function (x: u32) -> u32, 2) = [twice, thrice]` | Values: "a function its code address"; Constants and keys, "`constant Pointer(T)` ... may stand in a constant or a cell of static memory" | built: an address in static data, of data or of code |
+| UntaggedMatch | `match v { .First(x) { x } _ { 0 } }` of `v: Pick(.Left)`, a type of no tag | theory.md, Rules, 5: a value of no tag is taken apart where its indices leave one constructor, "after a test that runs has told which" | built where the copy's type leaves one (`fa0acc31d`); waits where a test that runs tells which, `match on { .Left { match v { ... } } ... }` with `on: Side` in the program: the walk of copies keeps no refinement of an arm |
+| FunctionValue | `apply(f = absolute)` of `external absolute: function (x: i64) -> i64 = "labs"`; `apply(f = bytes.number)` | Declared functions: a C symbol "is passed as a C function pointer and an instruction as the function that holds it" | built (`65d9ad63a`, `ca81dd9b1`); waits for an instruction of memory or of a key named as a value |
+| Memory | a held variant read from a device; a size past the host's `usize` | Values: "A read is one load for each leaf"; Declared functions, `device.read` and `device.write` are volatile | waits |
+| FieldAddress | `p.first.pointer` of `p: Pointer(Holder(g))`, `g` erased, where the type of a field reads `g` | Layout: a binder whose layout stays stuck at the copy is LUS6002 | refused: LUS6002 at the copy |
+| CrossesInMemory | `a_variant_whose_members_share_bytes_crosses.lus` | Declared functions: "a tuple or a variant is the C struct of its layout" | waits: a value whose slots share bytes crosses from a block of its bytes, which the emitter reads as C's struct, at a call of C, through a function value and at an entry C calls |
+| DataNotLaid | `places: Array(Pointer(u64), 2) = [table[1].pointer, table[3].pointer]`, and `doing: Array(function (x: u32) -> u32, 2) = [twice, thrice]` | Values: "a function its code address"; Constants and keys, "`constant Pointer(T)` ... may stand in a constant or a cell of static memory" | waits: the bytes of a cell hold an address of data, of a function or of a C symbol only with a relocation, which the code form's data does not hold |
 | TextNotBytes | none: `text_address` is private to `memory.lus`, and the checker writes it of a string's bytes | | a fault |
 | MainWithValues | none: `main` has one of three types (LUS6005), with no binder or result in the program | | a fault |
 | KeyUnread | none: every key of a row is a constructor of no field, a number or an array of numbers | | a fault |
