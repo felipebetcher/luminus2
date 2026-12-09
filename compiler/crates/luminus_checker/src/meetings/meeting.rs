@@ -242,6 +242,12 @@ pub(crate) struct Decided {
     /// The opened parts that are the `match` of the variable over what
     /// each end leaves, with that value: no field of the tuple.
     pub(super) read: Vec<(Opened, Value)>,
+    /// The parts that are, at every end, the token that leaves there for
+    /// a crossing before theirs: each crossing, its part, and the place
+    /// among `crosses` of the token it names. No field of the tuple: the
+    /// type of the crossing names that token's field (`language/syntax.md`,
+    /// Where paths meet, Parts that differ).
+    pub(super) tokens: Vec<(usize, Opening, usize)>,
     /// Whether the result is the tuple, or the value alone.
     pub(super) tuple: bool,
     /// Whether no end is reached by a value: the tuple then holds, after

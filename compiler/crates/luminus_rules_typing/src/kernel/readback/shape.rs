@@ -742,6 +742,29 @@ impl<'s> Typing<'_, 's> {
         Ok(self.machine.constructor_form(self.writer, weak)?)
     }
 
+    /// A list written as a literal read as the constructor it stands for,
+    /// its first item before the rest; any other value as it stands. A
+    /// list's constructors are its items as written, so the reading costs
+    /// what is written: a number's would cost its magnitude, and stays a
+    /// literal. O(1) beside the weak head, the words of a number aside.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn list_as_constructor(&mut self, value: Value) -> Result<Value, Wrong> {
+        let (shape, value) = self.shape(value)?;
+        match shape.literal() {
+            Some(literal)
+                if crate::kernel::reads::TypingReads::literal(self, literal)
+                    .list()
+                    .is_some() =>
+            {
+                Ok(self.machine.constructor_form(self.writer, value)?)
+            }
+            _ => Ok(value),
+        }
+    }
+
     /// A closed number of the `Natural` `of`, the former, `words` its
     /// magnitude, the lowest first; none where `of` is no former.
     ///

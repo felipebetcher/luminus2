@@ -1,5 +1,6 @@
 //! The meeting decided once every end is walked (`decide`): which tokens
-//! cross, the parts that are opened, shared or read back, the result
+//! cross, the parts that are opened, shared or read back, or that are
+//! the token another crossing leaves (`token_named`), the result
 //! solved, the value alone where nothing crosses and nothing is written,
 //! else the tuple of the written names, the value, the opened parts,
 //! erased, and the tokens (`result_type`); and what each end gives once
@@ -72,6 +73,13 @@ pub(crate) fn decide(check: &mut Walking<'_>, node: Node, meeting: usize) -> Sto
             let differ = differing(&mut check.asking(), type_, &opened, answer)?;
             opened.extend(differ);
         }
+        // A part inside a part opened is opened with it.
+        let whole = opened.clone();
+        opened.retain(|path| {
+            !whole
+                .iter()
+                .any(|other| other.len() < path.len() && path.starts_with(other))
+        });
         if check.meetings[meeting].crossing.is_some() {
             check.meetings.change(meeting, |meeting| {
                 let crossing = &mut meeting.crossing.as_mut().unwrap()[at];
@@ -95,11 +103,18 @@ pub(crate) fn decide(check: &mut Walking<'_>, node: Node, meeting: usize) -> Sto
             crosses.push(at);
         }
     }
+    // A part that is, at every end, the token that leaves there for a
+    // crossing before it is that token as it leaves, and is not opened.
     // Opened parts that hold one value at every end are one.
+    let mut tokens = Vec::new();
     let mut shared: Vec<Opened> = Vec::new();
-    for &at in &crosses {
+    for (place, &at) in crosses.iter().enumerate() {
         let opened = openings(check, meeting, at)?;
         for path in opened {
+            if let Some(named) = token_named(check, meeting, &crosses[..place], (at, &path))? {
+                tokens.push((at, path, named));
+                continue;
+            }
             let mut joined = None;
             'groups: for (group, members) in shared.iter().enumerate() {
                 let (other, other_path) = members[0].clone();
@@ -152,6 +167,7 @@ pub(crate) fn decide(check: &mut Walking<'_>, node: Node, meeting: usize) -> Sto
         read,
         tuple,
         unreached,
+        tokens,
     };
     check.meetings.change(meeting, |at| {
         ((), Change::Decided(at.decided.replace(decided)))
@@ -219,11 +235,59 @@ pub(crate) fn decide(check: &mut Walking<'_>, node: Node, meeting: usize) -> Sto
     Ok(tuple)
 }
 
+/// The place among `before`, the crossings that come before a part's own,
+/// of the one whose token is that part at every end a value reaches,
+/// where there is one: the part is then that token as it leaves
+/// (`language/syntax.md`, Where paths meet, Parts that differ). The part
+/// is of the token's type, and its value at each end is the token's. None
+/// where no end is reached. O(`before` times the ends).
+// tidy(decides converts_with_parts_open): a part of a token's type that is the token another leaves
+fn token_named(
+    check: &mut Walking<'_>,
+    meeting: usize,
+    before: &[usize],
+    (at, part): (usize, &Opening),
+) -> Stopping<Option<usize>> {
+    if !matches!(part, Opening::Argument(_)) {
+        return Ok(None);
+    }
+    let Some(type_) = opened_type(check, meeting, (at, part))? else {
+        return Ok(None);
+    };
+    let ends = check.meetings[meeting].ends.len();
+    'tokens: for (place, &other) in before.iter().enumerate() {
+        let mut reached = false;
+        for end in 0..ends {
+            let Some(held) = check.meetings[meeting].ends[end]
+                .answers()
+                .map(|answers| answers[other].clone())
+            else {
+                continue;
+            };
+            if !check.asking().converts_with_parts_open(type_, held.type_)? {
+                continue 'tokens;
+            }
+            let value = opened_at(check, meeting, end, (at, part))?;
+            let token =
+                luminus_checker_tokens::moves::mend::held_value(&mut check.asking(), &held)?;
+            if !check.asking().converts_with_parts_open(value, token)? {
+                continue 'tokens;
+            }
+            reached = true;
+        }
+        if reached {
+            return Ok(Some(place));
+        }
+    }
+    Ok(None)
+}
+
 /// The tuple type of the result: the written names at their types, the
 /// value, the opened parts, erased, then the tokens that cross at their
-/// types over those parts.
+/// types over those parts, a part that is the token before it written
+/// as that token's field.
 fn result_type(check: &mut Walking<'_>, meeting: usize) -> Stopping<Typed> {
-    let (written, handed, value, shared, crosses, read, unreached) = {
+    let (written, handed, value, shared, crosses, read, unreached, tokens) = {
         let meeting = &check.meetings[meeting];
         let decided = meeting.decided.as_ref().unwrap();
         (
@@ -234,6 +298,7 @@ fn result_type(check: &mut Walking<'_>, meeting: usize) -> Stopping<Typed> {
             decided.crosses.clone(),
             decided.read.clone(),
             decided.unreached,
+            decided.tokens.clone(),
         )
     };
     let mut fields: Vec<(Option<&str>, Value, Option<luminus_rules::terms::Class>)> = Vec::new();
@@ -306,6 +371,14 @@ fn result_type(check: &mut Walking<'_>, meeting: usize) -> Stopping<Typed> {
                             if *of == at {
                                 replacing.push((part, *value));
                             }
+                        }
+                    }
+                    for (of, part, named) in &tokens {
+                        if *of == at {
+                            let value = check.checker.scope.entries()[depth + first + named]
+                                .local
+                                .into();
+                            replacing.push((part, value));
                         }
                     }
                     let type_ = written_open(

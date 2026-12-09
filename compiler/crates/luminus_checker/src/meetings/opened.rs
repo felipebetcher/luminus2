@@ -1,8 +1,10 @@
 //! **What opens.** Two types are compared from the top, each before any
 //! definition in it is unfolded: a part that converts is kept; where both
 //! are one former, constructor or declared member called on arguments,
-//! the arguments are compared in turn; any other part is opened, and so
-//! is a part that names a local of the `match` at the first end. The
+//! the arguments are compared in turn, a list written as a literal read
+//! as its constructor (`heads`, `as_written`); any other part is opened,
+//! and so is a part that names a local of the `match` at the first end.
+//! A part inside a part opened is opened with it. The
 //! former of the token is never opened. This is anti-unification, the
 //! least general generalization of two terms (Plotkin, "A note on
 //! inductive generalization", 1970; Reynolds, "Transformational systems
@@ -90,6 +92,7 @@ fn replaced(
     if parts.is_empty() {
         return Ok(value);
     }
+    let value = luminus_checker_asking::heads::as_written(&mut check.asking(), value)?;
     let Some(mut values) = arguments(&mut check.asking(), value)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };

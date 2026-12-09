@@ -140,10 +140,12 @@ fn differ(
 }
 
 /// The arguments of a former, a constructor or a declared member called
-/// on them, read before any definition in it is unfolded; none for any
+/// on them, read before any definition in it is unfolded, a list written
+/// as a literal read as its constructor (`as_written`); none for any
 /// other value.
 // tidy(decides shape): where paths meet a type is read before any definition in it unfolds
 pub fn arguments(check: &mut Asking<'_, '_>, value: Value) -> Stopping<Option<Vec<Value>>> {
+    let value = as_written(check, value)?;
     let Some((_, Some(arguments))) = check.typing().shape(value)?.0.member_applied() else {
         return Ok(None);
     };
@@ -160,9 +162,17 @@ pub fn arguments(check: &mut Asking<'_, '_>, value: Value) -> Stopping<Option<Ve
     Ok(Some(values))
 }
 
+/// A value as its head is read where paths meet: a list written as a
+/// literal is the constructor it stands for, whose items are its
+/// arguments (`language/syntax.md`, Where paths meet, Parts that differ).
+pub fn as_written(check: &mut Asking<'_, '_>, value: Value) -> Stopping<Value> {
+    Ok(check.typing().list_as_constructor(value)?)
+}
+
 /// Whether two values are one former, constructor or declared member.
 // tidy(decides shape): where paths meet a type is read before any definition in it unfolds
 fn same_head(check: &mut Asking<'_, '_>, one: Value, other: Value) -> Stopping<bool> {
+    let (one, other) = (as_written(check, one)?, as_written(check, other)?);
     let Some((left, _)) = check.typing().shape(one)?.0.member_applied() else {
         return Ok(false);
     };
@@ -179,7 +189,7 @@ pub fn argument_types(
     value: Value,
     values: &[Value],
 ) -> Stopping<Vec<Value>> {
-    let forced = check.checker.rules.converting().force(value)?;
+    let forced = as_written(check, value)?;
     let Some(declared) = check.checker.rules.writing().head_type(forced)? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };

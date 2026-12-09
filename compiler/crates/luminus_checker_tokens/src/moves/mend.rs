@@ -519,7 +519,7 @@ fn no_record(check: &mut Checker<'_>, node: Node) -> Stop {
 }
 
 /// The value of a token in hand: its local, read through its fields.
-pub(crate) fn held_value(check: &mut Asking<'_, '_>, held: &Held) -> Stopping<Value> {
+pub fn held_value(check: &mut Asking<'_, '_>, held: &Held) -> Stopping<Value> {
     let mut value = Value::local(held.local);
     for &step in &held.path {
         value = check.typing().field_of(value, step)?;

@@ -22,14 +22,14 @@ would touch, a guess from the reading, not a fix tried.
 | B22 | The cast of a field of a row of two sides, quoted as the solution of an unknown | LUS2002 of the unknown | read: the quote writes it in the scope now only (`quote.rs`, `cast_of_row`), since its premises are asked of the family evaluated there | `quote.rs`, `writes.rs` | needs a design | neither |
 | B23 | A loop whose invariants hold two tokens | LUS3002 at the loop, "the content `_` is asked", of the second token | probed: one token as an invariant and the other carried passes; two fail at the entry, the content given or found, the token written or found | unknown | needs reading | the benchmarks of B.13: every loop that writes two blocks |
 | B24 | A constructor of a token whose binder left out is a cell's address, rebuilt after the cell's access is cut by field | LUS4018 at the constructor, "no token in scope answers `_`" | probed: with the address written, `p = p`, it passes; the search asks the token before unification with the expected type finds the address | unknown | needs reading | `bench/trees.lus` writes `p = p` |
+| B25 | A `match` on a value in the program whose value is only tokens, a branch of which calls a function that runs | LUS4003 at the scrutinee | probed: the count reads the scrutinee as the tracked flow of the `match`'s value holds it, `Ghost`, and a call that runs in a branch then needs a tag (`runs.rs`, `taken`, `called`) | `luminus_rules_use_count`, `replay/runs.rs` and `subject_held` | needs reading | neither |
 | B3 | R: a record opened into names before a loop that reads it whole | LUS4018, the same | read: `loops/handed.rs`, `handed_locals` | 2 files, about 100 lines | needs a design | neither |
 | B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | decided equality built (a call cast along a position its result reads); the search not: the type asked holds the content at the other count, and a cut piece's content escapes from the proof of the whole type | `address.rs`, `sliced.rs`, `proof_casts.rs` | needs a design of the search's cast (in the entry) | neither |
 | B9 | A turn that ticks a log of the program's own monoid, then `spend` | LUS2001, the same | read in part: `log_entries.rs`, `as_join` | 2 or 3 files, unknown | needs a design | a cache: one term, two values by when it was evaluated |
 | C5 | A value whose type waits, a token in scope at its meeting, and a later statement that asks the token | LUS4018 there, where the text says LUS2025 or LUS2002 of the value first | probed: the token waits at the meeting of the value until its type is known | unknown | needs reading | neither |
 | C6 | A `match` on a comparison of numbers with no type, in a statement of a loop's body | LUS9003, "this reads what is not known yet", where the text says LUS2002 or accepts | probed: the wait on the numbers' type passes the end of the statement inside the loop to the statement around the loop | unknown | needs reading | neither |
 | C7 | A request in a loop's body that asks the index at a log as it was at the entry, where a call of the loop adds to the log | LUS2001 at the call that adds | read: the end of the request's statement keeps the part (`kept_where_requests_wait`); a request left to wait breaks the reading of the next call's path (probed) | 3 files or more | needs a design | neither |
-| D1 | `Gate(k)`, a type empty only by cases | LUS4023 | read: rule 5 of `g` waits on the entry `n` of `stop`, which only the last step of unification fixes; the meeting reads a rule 5 that waits as "reached" (`meeting.rs`, `ended_since`) | `meeting.rs`, `decision.rs` | the meeting's decision must wait on an end's reach, inside the decision; pressing the unknown at the end was built and refused other programs | neither |
-| D4 | A shell that crosses a meeting, its `taken` naming a token that crosses before it | LUS4018 at the mend after it | the text decided (syntax.md, Where paths meet, Parts that differ): the part is the token as it leaves, what leaves a telescope | `crossing.rs` and `decision.rs`, the tuple of the meeting a telescope over what crosses | needs a design | neither |
+| D1 | `Gate(k)`, a type empty only by cases | LUS4023 | read: rule 5 of `g` waits on the entry `n` of `stop`, which only the last step of unification fixes; the meeting reads a rule 5 that waits as "reached" (`meeting.rs`, `ended_since`), which is what syntax.md, Where paths meet, What waits says | none while the text stands | a question of the text: "What waits" against "What reads an unknown not fixed yet waits for it" (in the entry) | neither |
 | E1 | `examples/lanes.lus` and `examples/tagged.lus` under the plain tuning | LUS9002, the budget `steps` | measured: the plain path spends 626M steps on one definition of `tagged.lus`, 14.3M as written; `lanes.lus` 277 passes `space` too | the runner's rule, `runner/mod.rs` | designed in the entry: B, the count is the work done and a tuning is checked to its answer | a cache: a budget passed depends on the work a shortcut saves |
 | E2 | `an_address_moved_back...` decides again a goal a hole proved before | 7.09G as written | read: four of five holes of the law decided twice; the first repetition, a call that computes nothing read again, is removed | the driver and `SearchKept` | designed in the entry | a cache, as E1 |
 | E3 | A part asked of several pieces, compared by `q <= p` | `arc.lus` 39.2G | read: a goal that fails runs its whole tree of cases; the certificate of the other side, at hand, may not end it | none: the tree is the one the text asks | read and left; each comparison is asked four times at its node, not read | neither |
@@ -286,6 +286,30 @@ first = function (o: Option(Pointer(Pair)), is: Is(o)) -> (value: u64, is: Is(o)
 };
 ```
 
+### B25. A `match` whose value is only tokens, a branch of which calls a function that runs
+
+LUS4003 at the scrutinee `flag`, a parameter of the function, in the
+program. The `match`'s value is a tuple of tokens, out of the program,
+and the count reads its scrutinee as that flow holds it, `Ghost`
+(`replay.rs`, `subject_held`): such a `match` "runs where its branches
+do" (`runs.rs`, `taken`), and a branch that calls a function that runs
+then asks a tag of a value the count reads out of the program
+(`called`). theory.md, Rules, rule 5, refuses only a `match` on a value
+not in the program, erased or held `tracked`; `flag` is neither. A
+function declared `tracked` in the branch, a move, passes.
+
+```
+external Key: tracked Type;
+external held: function (k: Key) -> (k: Key);
+runs = function (flag: Bool, k: Key) -> (k: Key) {
+    match flag {   // LUS4003
+        .Yes { held(k = _); }
+        .No { held(k = _); }
+    };
+    (k = _)
+};
+```
+
 ## Where the text decided and the compiler does not follow
 
 ### C5. A value whose type waits, and a token asked after it
@@ -397,25 +421,23 @@ inner `match`) it says LUS2002, and elsewhere it decides earlier what the
 search found later (`loops/address_and_part.lus` loses its LUS4008,
 `tokens/a_search_apart_from_a_part_that_failed.lus` its LUS4018).
 
-**What the text asks.** "What reads an unknown not fixed yet waits for
-it, and is read once it is fixed, as where it stands" (syntax.md,
-Unification): the end's reach waits on `n`, and the meeting's decision,
-which needs every end's reach, waits with it. That is a decision that
-waits (`decision.rs`), inside the work on the meetings.
-
-**What is there, and what is not.** An end can wait already: `met`
-keeps it as a step (`Step::Leaves`) where a request on its path waits on
-a part of a loop's head, and reads it where it stood once that is
-decided; there the head is decided before the meeting, so the step is
-taken up before `decide`. Here `n` is fixed only by the last step of
-unification, later than the part's walk, and `decide` runs at once after
-it (`writes.rs`, `writing_part`; `join_point.rs`, `loop_`), as does the
-statement in front that opens the tuple (`opened`). So the end that
-waits needs a meeting whose decision is a step that waits on what its
-ends wait on, and a statement reserved in front for the tuple, written
-once it is decided (`in_front.rs`, `reserved_local`). The hypotheses
-mark a binder stuck where rule 5 of it waits (`unify.rs`, `stuck_on`),
-but keep no unknown for that reading alone: the end needs it.
+**What the text says.** Two sentences of the text read this end. One is
+general: "What reads an unknown not fixed yet waits for it, and is read
+once it is fixed, as where it stands" (syntax.md, Unification); read so,
+the end's reach waits on `n`, and the meeting's decision with it. The
+other is said of meetings: "A decision read where paths meet that waits
+on an unknown is not proved there, whatever a later part fixes: ... a
+path whose hypotheses wait to contradict is reached, and asked what
+every path is asked" (syntax.md, Where paths meet, What waits). The
+reach of an end by rule 5 is a decision read where paths meet, and it
+waits on `n`: the end is reached, and LUS4023 is what that sentence
+gives. The compiler follows it. Whether a reach by rule 5 that waits on
+an entry the last step fixes is such a decision is the question: the
+text would say so, and the program then is accepted only once the
+meeting waits on the end (a decision that waits in `decision.rs`, and
+the statement that opens the tuple reserved in front, `in_front.rs`,
+`reserved_local`, written once it is decided). Nothing is built while
+the text stands.
 
 ```
 (Effects, Event, puts, Exited, exit) = std.effects;
@@ -432,42 +454,6 @@ ends = function (word: u32, k: Natural, sized: Sized(add(k, 2)), done: List(Even
         .No { g = stop(sized = sized); keep(n = k, g = g); }   // LUS4023
     };
     puts(text = "done");
-};
-```
-
-### D4. A shell that crosses a meeting, its `taken` naming a token that crosses before it
-
-LUS4018 at `(whole = _)`. Both branches cut the access, and the three
-pieces cross the meeting. The shell's `taken` is `[.(key)]` on each
-path, the `key` of that path, a local of the `match`, so the meeting
-opens it (`crossing.rs`, `names_inside`), an erased value each path
-gives, and the mend after finds no token named in it. The text opens it:
-"The parts of a token's type that differ between the paths are opened"
-(syntax.md, Where paths meet), and on each path the part names that
-path's token. The text now says that a part which is, at every end, the
-token that leaves there in one place is that token as it leaves, the
-tuple of the meeting a telescope as the binders a call finds are. Then
-`crossing.rs` writes the part as the field before it, and `decision.rs`
-gives it at each end. A loop's
-exits meet so too: a shell carried through a loop and mended after it
-is refused the same way, and mended at the exit inside the loop it
-passes.
-
-```
-(Pointer, Access, Shell) = std.memory;
-external Key: tracked Type;
-#[instance]
-external no_mask_of_key: NoMask(Key);
-Locked = type { (count: u64, key: Key) };
-external cut: function (at: ghost Pointer(Locked), v: ghost Locked, whole: Access(at, v))
-    -> (count: Access(at.count.pointer, v.count), key: Key, shell: Shell(at, v, taken = [.(key)]));
-branched = function (flag: Bool, at: Pointer(Locked), v: ghost Locked, whole: Access(at, v))
-    -> (whole: Access(at, v)) {
-    match flag {
-        .Yes { cut(at = at, v = v, whole = _); }
-        .No { cut(at = at, v = v, whole = _); }
-    };
-    (whole = _)   // LUS4018
 };
 ```
 

@@ -140,7 +140,7 @@ use luminus_checker_state::checker::{
 
 mod most;
 pub(crate) use most::keeping_most;
-pub use most::{Most, argument_types, arguments, covering, differing, most};
+pub use most::{Most, argument_types, arguments, as_written, covering, differing, most};
 
 /// The head of a loop in work or decided, by its place among
 /// `Asking::heads`.

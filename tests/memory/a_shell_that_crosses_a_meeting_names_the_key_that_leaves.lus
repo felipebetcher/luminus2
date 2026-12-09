@@ -1,0 +1,44 @@
+//~ RULE syntax.md#where-paths-meet
+// syntax.md, Where paths meet, Parts that differ: a part that is, at every
+// end, the token that leaves there in one place is that token as it
+// leaves, and is not opened. Each path cuts the access, and the shell's
+// `taken` names the `key` of that path, a local of the `match`: it leaves
+// naming the `key` that leaves, so the mend after the meeting finds the
+// token named. The exits of a loop meet so too. Where one path's shell
+// names no key, the part differs as a whole, opens, and the mend finds
+// no token named in it.
+(Pointer, Access, Shell) = std.memory;
+external Key: tracked Type;
+#[instance]
+external no_mask_of_key: NoMask(Key);
+Locked = type { (count: u64, key: Key) };
+external cut: tracked function (at: ghost Pointer(Locked), v: ghost Locked, whole: Access(at, v))
+    -> (count: Access(at.count.pointer, v.count), key: Key, shell: Shell(at, v, taken = [.(key)]));
+external cut_apart: tracked function (at: ghost Pointer(Locked), v: ghost Locked, whole: Access(at, v))
+    -> (count: Access(at.count.pointer, v.count), key: Key, shell: Shell(at, v));
+branched = function (flag: Bool, at: Pointer(Locked), v: ghost Locked, whole: Access(at, v))
+    -> (whole: Access(at, v)) {
+    match flag {
+        .Yes { cut(at = at, v = v, whole = _); }
+        .No { cut(at = at, v = v, whole = _); }
+    };
+    (whole = _)
+};
+at_the_exit = function (limit: u64, at: Pointer(Locked), v: ghost Locked, whole: Access(at, v))
+    -> (whole: Access(at, v)) {
+    i: u64 = 0;
+    loop again {
+        .Yes = i < limit else { .No { cut(at = at, v = v, whole = _); again.break() } };
+        mutable i = i + 1;
+        again()
+    };
+    (whole = _)
+};
+named_on_one_path = function (flag: Bool, at: Pointer(Locked), v: ghost Locked, whole: Access(at, v))
+    -> (whole: Access(at, v)) {
+    match flag {
+        .Yes { cut(at = at, v = v, whole = _); }
+        .No { cut_apart(at = at, v = v, whole = _); }
+    };
+    (whole = _) //~ ERROR LUS4018
+};
