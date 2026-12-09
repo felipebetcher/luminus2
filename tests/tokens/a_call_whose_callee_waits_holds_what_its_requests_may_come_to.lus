@@ -4,6 +4,7 @@
 // they are written (tokens.md, A request that waits). `g`'s type is fixed
 // by `seen`, after the request of `take` is written.
 //~ RULE tokens.md#the-search-for-tokens/a-request-that-waits
+(Effects, puts) = std.effects;
 external F: function (n: Natural) -> free Type;
 external Tok: function (T: Type) -> tracked Type;
 Tag = type (n: Natural) { Make };
@@ -41,4 +42,17 @@ between = tracked function (a: Tok(F(1))) -> (x: u8) {
     tick();
     seen(n = 1, tag = t);
     (x = 0)
+};
+
+// What the call may take is a token in hand where it stands. No access
+// to the text of a literal is: its `Frozen` answers the read of `puts`,
+// which takes nothing the call holds and is answered where it stands, and
+// the access thawed for it is made after the call. The request for
+// `effects` waits for `g()`, and once taken up it is asked at the type
+// of its binder, as the call asked it.
+reads_a_literal = function (a: Tok(F(1)), effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
+    (f = g, tag = t) = make(n = _);
+    g();
+    puts(text = "end");
+    seen(n = 1, tag = t);
 };

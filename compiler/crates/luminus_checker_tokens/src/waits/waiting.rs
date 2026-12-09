@@ -186,9 +186,9 @@ use luminus_rules::{Fresh, Local, Value};
 pub struct Moves {
     node: Node,
     type_: Value,
-    /// The tuple type of the place kept for the moves, and the unknown
-    /// the place is, once it is.
-    place: Option<(Expected, Unknown)>,
+    /// The unknown the place kept for the moves is, and its first name,
+    /// the token, once it is.
+    place: Option<(Unknown, Local)>,
     from: Option<Held>,
     /// The binders of defaults its answer reads beside the one it is kept
     /// on, where it was left to them (`left_to_a_default`): it is taken
@@ -369,13 +369,18 @@ pub(crate) fn deferred_here(
 
 /// The token for the binder of a request whose moves wait: the name of
 /// the first field of the statement reserved for them, at the type of
-/// the binder.
+/// the binder, which the moves answer once taken up (`moves_answered`).
 pub(crate) fn moved_token(
     check: &mut Tokens<'_, '_>,
     node: Node,
     token: Local,
     expected: Expected,
 ) -> Stopping<Typed> {
+    check
+        .tokens
+        .logs
+        .asked_at_binder
+        .insert(token, expected.type_());
     let token = check.typing().variable(Fresh::NEW, token)?;
     crate::call::checked::checked(check, node, token, expected)
 }
@@ -396,16 +401,15 @@ fn moves_answered(check: &mut Tokens<'_, '_>, moves: Moves) -> Stopping<Typed> {
         then: _,
     } = moves;
     // The request at the type of its binder, as the call asked it again
-    // after the search: what the binders given last left open is open in
-    // it. That is the type of the place's token once a token as it stands
-    // fixed it, and the type of the request the call made where none did
-    // and a default fixed what it read. Where the call has not asked it
-    // yet, its type at the search, whose binders given last still stand
+    // after the search (`moved_token`): what the binders given last left
+    // open is open in it. Where the call has not asked it yet, the type
+    // of the request the call made where a default fixed what it read,
+    // or its type at the search, whose binders given last still stand
     // for themselves. A request with no place was kept at its binder, at
     // that type.
     let type_ = match place {
-        Some((expected, until)) => match asked_at_binder(&mut check.checker.rules, expected)? {
-            Some(asked) => asked,
+        Some((until, token)) => match check.tokens.logs.asked_at_binder.get(&token) {
+            Some(&asked) => asked,
             None => asked_again(check, until).unwrap_or(type_),
         },
         None => type_,
@@ -598,22 +602,6 @@ fn asked_again(check: &mut Tokens<'_, '_>, until: Unknown) -> Option<Value> {
     check.checker.rules.converting().entry_type(request)
 }
 
-/// The first field of the tuple type of the statement reserved for
-/// moves, where it is known: the type of the binder of the request.
-fn asked_at_binder(
-    rules: &mut luminus_rules::Check<'_>,
-    expected: Expected,
-) -> Stopping<Option<Value>> {
-    let weak = rules.converting().weak_head(expected.type_())?;
-    let telescope = rules.typing().open(weak)?;
-    let first = rules.converting().parameter(&telescope)?;
-    Ok(rules
-        .converting()
-        .waits_on(first)?
-        .is_none()
-        .then_some(first))
-}
-
 /// What a deferred request takes of its token once its part compares:
 /// the moves `part_taken` writes, then what it takes of the content; or,
 /// where the comparison waits again, its moves reserved again here.
@@ -789,14 +777,36 @@ pub fn claim_holds_in(check: &mut Tokens<'_, '_>, local: Local, path: &[u32]) ->
 /// be a token of its former, at an address not proved apart from the one
 /// asked; with the token claimed, where one is. A claim whose type has no
 /// head yet may come to any former, and so may the claim of a call whose
-/// callee's type is not known (`claim_of_a_call`).
+/// callee's type is not known (`claim_of_a_call`): what its requests may
+/// come to is a token in hand where it stands, so it blocks only a
+/// request of a former some token bound before its mark has. A token
+/// made since, as the access a `Frozen` gives a read, is no token the
+/// claim may take. O(the claims, and the tokens of the former once).
 pub(crate) fn blocking(
     check: &mut Tokens<'_, '_>,
     node: Node,
     asked: &Asked,
 ) -> Stopping<Option<(Unknown, Option<Held>)>> {
+    let mut in_hand: Option<Vec<Held>> = None;
     for claim in holding(check).into_iter().rev() {
         let Some(type_) = claim.type_ else {
+            let live = match in_hand.take() {
+                Some(live) => live,
+                None => crate::search::request::candidates(check, asked.key())?.0,
+            };
+            let stood = live.iter().any(|held| {
+                claim.at.is_none_or(|at| {
+                    luminus_checker_state::path_index::bound_at(
+                        &mut check.checker.rules,
+                        held.local,
+                    )
+                    .is_none_or(|(_, bound)| bound < at)
+                })
+            });
+            in_hand = Some(live);
+            if !stood {
+                continue;
+            }
             return Ok(Some((claim.until, claim.token)));
         };
         let Some(theirs) = read(&mut check.asking(), type_)? else {
@@ -1292,7 +1302,7 @@ fn keep_moves(
         (first_type, expected),
         (at, Some(at)),
     )?;
-    moves.place = Some((place.expected, placeholder));
+    moves.place = Some((placeholder, names[0]));
     let node = moves.node;
     let statement = check
         .tokens

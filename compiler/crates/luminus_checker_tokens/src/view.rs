@@ -153,6 +153,12 @@ luminus_checker_state::logs! {
     /// The second name of each place kept for a step that waits, which
     /// holds what its block leaves (`waiting.rs`, `reserve_place`).
     rests: Appended<Local>,
+    /// The type of the binder each place kept for the moves of a request
+    /// gives its token to, by the first name of the place, once the call
+    /// asks that binder again (`waiting.rs`, `moved_token`): the request
+    /// the moves answer when they are taken up.
+    // tidy(table): no answer: the binder each place of moves gives its token to, by its first name
+    asked_at_binder: TrailedMap<Local, Value>,
 }
 
 /// Where this part stood as an attempt began, field by field
