@@ -163,7 +163,10 @@ other, which its default fills. A call bound in front of its statement is a stat
 ([Blocks](syntax.md#blocks)), and so is the scrutinee of a `match`
 ([`match`](syntax.md#match), The scrutinee). In one call a request that exactly one candidate
 answers is taken first, and this repeats until no request is left that one
-candidate answers; the rest are then answered as above. Among the requests
+candidate answers; the rest are then answered as above. A request taken after
+another of its call is answered after the moves of that one, which stand in
+front of the statement: it finds the tokens as those moves left them, and what
+they stated is in scope for its goals. Among the requests
 taken, a request of a fixed part takes its part before a request of the call
 at a field or a cell of the same token cuts it.
 
