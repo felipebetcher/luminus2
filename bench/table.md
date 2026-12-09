@@ -16,6 +16,11 @@ about 10.5 million instructions of the loader, in both columns.
 | `kinds`: the price of 65,536 parcels by class, 2,000 times | 799,074,899 | 1,060,375,668 | 0.75 |
 | `crc`: CRC-32 of 1 MiB through a table, 150 times | 1,277,218,514 | 1,276,737,533 | 1.00 |
 | `sieve`: the primes below 2^21, 150 times | 1,942,092,982 | 1,941,740,165 | 1.00 |
+| `sort`: heapsort of 65,536 words, 150 times | 2,998,226,872 | 2,992,157,951 | 1.00 |
+| `windows`: 4,096 windows of 64 words, 2,000 times | 463,333,552 | 593,760,636 | 0.78 |
+| `buckets`: 65,536 keys counted by a power of two, 2,000 times | 1,191,639,568 | 1,060,689,432 | 1.12 |
+| `trees`: a tree of depth 16 made, walked and freed, 80 times | 3,887,601,953 | 3,923,899,781 | 0.99 |
+| `chain`: a million pushes and pops, 15 times | 5,194,577,755 | 5,119,396,086 | 1.01 |
 
 What each row found:
 
@@ -38,6 +43,23 @@ What each row found:
   of four. C's `switch` on an enum keeps a default: its enum holds any
   number of its type.
 
-Not measured: `prefix`, `copy`, `jump`, `matmul` and `fannkuch` write two
-blocks in one loop, and a loop whose invariants hold two tokens is
-refused at its entry (`failing.md`, B23).
+- `windows`: an offset and an index add up below the count, so their
+  sum is `add nuw` and LLVM vectorizes the window. In C the sum of two
+  `uint32_t` may wrap, and the vector loop stands behind a test.
+- `buckets`: the remainder by a width the proofs say is a power of two
+  is `udiv` and `msub` here, where C writes the mask, `and`. LLVM learns
+  a power of two from `llvm.assume(ctpop(x) == 1)`, and the copies keep
+  no fact of a field but the range of its niche (`compilation.md`,
+  Layout), which says nothing of a power of two, and a tuple type keeps
+  none. What the copies may keep of a field is a rule of the text.
+- `chain`: `push` gives its `Result` in a record, which the program
+  binds and then matches. After inlining, the two returns of `push` meet
+  in one phi of `{i8, ptr, i64}` that two `extractvalue` read, so LLVM
+  neither splits it nor threads the tag: three instructions a push. The
+  matched callee in place takes a `match` of a call, not of a field of
+  one bound to a name. The pop counts down where C tests the pointer, as
+  the program is written: one instruction a pop.
+
+Not measured: `prefix`, `copy`, `jump`, `matmul`, `scatter` and
+`fannkuch` write two blocks in one loop, and a loop whose invariants
+hold two tokens is refused at its entry (`failing.md`, B23).

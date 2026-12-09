@@ -1,0 +1,149 @@
+// windows.lus
+// Window sums: 2,000 passes over 4,096 windows of 64 numbers each, in a block
+// of 65,536, as windows.c. Each window starts at an offset read from a table
+// of 32-bit offsets, and each number of it is read at the offset and a
+// 32-bit index.
+//
+// What the types say and C does not: an offset and the index within the
+// window add up to less than the count, so the 32-bit sum does not wrap, and
+// its extension to 64 bits is the sum of the extensions: `add nuw`. In C a
+// sum of two `uint32_t` may wrap, so LLVM vectorizes the window behind a test
+// that it does not.
+
+memory = std.memory;
+(Pointer, Access) = std.memory;
+(Effects, Exited, exit, open_heap, close_heap) = std.effects;
+data = bench.data;
+report = bench.report;
+
+// An offset whose window of `w` numbers is inside a block of `n`. The bound
+// is erased, and an offset is a 32-bit word.
+Start = function (n: Natural, w: Natural) -> Type {
+    (at: u32, at_ok: at + w <= n)
+};
+
+// `count` offsets from `seed` for windows of `width` in a block of `size`,
+// whole. The loop is the one of data.lus.
+starts = function (
+    size: u64,
+    width: u32,
+    room: natural(width) < natural(size) = _,
+    small: size < power_of_two(32) = _,
+    count: u64,
+    values: Pointer(Array(Start(size, width), count)),
+    access: Access(values, [.Uninitialized; count]) = _,
+    seed: u64,
+) -> (
+    cells: ghost Array(Start(size, width), count),
+    filled: Filled(cells),
+    access: Access(values, cells),
+) {
+    (to = wide) = convert(sign = .Unsigned, width = .Bits64, x = width);
+    last = size - wide;
+    some: 0 < natural(last) = _;
+    i: u64 = 0;
+    x = seed;
+    loop filling (
+        xs: ghost List(Start(size, width)) = .Nil,
+        xs_ok: i == length(xs),
+        i_ok: natural(i) <= natural(count),
+        cells: ghost Array(Start(size, width), count),
+        cells_ok: Equal(T = List(Content(Start(size, width))), cells, append(contents(xs), replicate(truncated_difference(count, i), .Uninitialized))),
+        access: Access(values, cells),
+    ) {
+        .Yes = i < count else {
+            .No {
+                spare = data.no_spare(contents(xs), k = truncated_difference(count, i), _);
+                filled: Filled(cells) = data.filled_of(xs, _, transitivity(cells_ok, spare), _);
+                (cells)
+            }
+        };
+        y = data.next(x);
+        (result = high) = shift_right(a = y, b = 33);
+        offset = high % last;
+        below = data.rem_below(high, last, some);
+        (to = at) = convert(sign = .Unsigned, width = .Bits32, x = offset);
+        value: Start(size, width) = (at);
+        mutable values[i] = value;
+        after = i + 1;
+        grown = length_of_append_is_sum_of_lengths(xs, .Prepend(value, .Nil));
+        added = data.snoc_at(xs, value, i, _, spare = truncated_difference(count, i), rest = truncated_difference(count, after), _);
+        mutable i = after;
+        mutable x = y;
+        filling(xs = with_last(xs, value))
+    }
+};
+
+// The sum of every window, wrapping. With `small`, the index of a number is
+// a 32-bit word.
+sums = function (
+    size: u64,
+    small: size < power_of_two(32) = _,
+    width: u32,
+    values: Pointer(Array(u64, size)),
+    v: ghost Array(u64, size),
+    v_filled: Filled(v),
+    v_read: Access(values, v) = _,
+    count: u64,
+    table: Pointer(Array(Start(size, width), count)),
+    t: ghost Array(Start(size, width), count),
+    t_filled: Filled(t),
+    t_read: Access(table, t) = _,
+) -> (total: u64, v_read, t_read) {
+    j: u64 = 0;
+    total: u64 = 0;
+    loop windows {
+        .Yes = j < count else { .No { (total) } };
+        (at = start) = table[j];
+        i: u32 = 0;
+        sum: u64 = 0;
+        window: u64 = loop numbers (i_ok: natural(i) <= natural(width)) {
+            .Yes = i < width else { .No { sum } };
+            (to = at) = convert(sign = .Unsigned, width = .Bits64, x = start + i);
+            mutable sum = wrapping_sum(a = sum, b = values[at]).sum;
+            mutable i = i + 1;
+            numbers()
+        };
+        mutable total = wrapping_sum(a = total, b = window).sum;
+        mutable j = j + 1;
+        windows()
+    }
+};
+
+main = function (effects: Effects(.Nil)) -> Exited {
+    open_heap();
+    inputs: Array(u64, 3) = [65536, 4096, 2000];
+    size = inputs[0];
+    count = inputs[1];
+    passes = inputs[2];
+    width: u32 = 64;
+    .Some(value = (at = values)) = memory.allocate_array(T = u64, count = size).made else {
+        .None { exit(status = 1) }
+    };
+    .Some(value = (at = table)) = memory.allocate_array(T = Start(size, width), count).made else {
+        .None { exit(status = 1) }
+    };
+    (cells = v, filled = v_filled) = data.random_u64(count = size, values, seed = 1);
+    (cells = t, filled = t_filled) = starts(size, width, count, values = table, seed = 2);
+    // Each pass adds the pass to one number, so no pass is the one before.
+    r: u64 = 0;
+    total: u64 = 0;
+    loop passing (
+        v: ghost Array(u64, size),
+        v_filled: Filled(v),
+        v_access: Access(values, v),
+    ) {
+        .Yes = r < passes else { .No { } };
+        (total = sum) = sums(size, width, values, v, v_filled, count, table, t, t_filled);
+        at = r % size;
+        mutable values[at] = wrapping_sum(a = values[at], b = r).sum;
+        mutable total = wrapping_sum(a = total, b = sum).sum;
+        mutable r = r + 1;
+        passing()
+    };
+    memory.deallocate_array(at = values);
+    memory.deallocate_array(at = table);
+    close_heap();
+    report.print_hex(value = total);
+    exit(status = 0)
+};

@@ -1,0 +1,124 @@
+// chain.lus
+// A linked stack of std/chain.lus: a million numbers pushed and popped, 15
+// times, as chain.c. Each push is a malloc and each pop a free, as in C.
+//
+// chain.lus gives no walk over a stack that keeps it: its chain of tokens is
+// private, so what reads a node is `pop`. So the program measures what a
+// stack does, the allocator with it.
+//
+// What the types say and C does not: a pop is only of a stack that holds an
+// item, so no pop reads a null head; every node is freed, since a stack
+// that still holds one cannot be dropped; and the sum of the items does not
+// wrap.
+
+(Event, Effects, Exited, exit, open_heap, close_heap) = std.effects;
+(Heap) = std.memory;
+chain = std.chain;
+(Stack) = std.chain;
+report = bench.report;
+
+// A list of length zero is empty.
+nil_of = function (items: List(u64), none: length(items) == 0) -> items == .Nil {
+    match items {
+        .Nil { .Reflexivity }
+        .Prepend(head, tail) { absurd() }
+    }
+};
+
+// The first item of a list and the rest. They are read only where the list
+// is not empty, and `unfold` says that it is the two.
+first_of = ghost function (items: List(u64)) -> u64 {
+    match items {
+        .Nil { 0 }
+        .Prepend(head, tail) { head }
+    }
+};
+
+rest_of = function (items: List(u64)) -> List(u64) {
+    match items {
+        .Nil { .Nil }
+        .Prepend(head, tail) { tail }
+    }
+};
+
+unfold = function (items: List(u64), some: 0 < length(items))
+    -> items == .Prepend(first_of(items), rest_of(items)) {
+    match items {
+        .Nil { absurd() }
+        .Prepend(head, tail) { .Reflexivity }
+    }
+};
+
+shorter = function (items: List(u64), some: 0 < length(items))
+    -> length(items) == .Successor(length(rest_of(items))) {
+    match items {
+        .Nil { absurd() }
+        .Prepend(head, tail) { .Reflexivity }
+    }
+};
+
+// The numbers from `k` to below `count` pushed on `stack`, the last on top.
+// The call of itself is a tail call, which is a loop.
+fill = function (
+    done: List(Event) = _,
+    effects: Effects(done) = _,
+    state: Heap = _,
+    count: u64,
+    k: u64,
+    k_ok: natural(k) <= natural(count) = _,
+    items: ghost List(u64),
+    long: length(items) == k = _,
+    stack: Stack(items),
+) -> (effects = _, state = _, items: ghost List(u64), long: length(items) == count = _, stack: Stack(items)) {
+    .Yes = k < count else { .No { (items, stack) } };
+    (pushed = result) = chain.push(state = _, stack, item = k);
+    match result {
+        .Ok(value = longer) { self(count, k = k + 1, items = .Prepend(k, items), stack = longer) }
+        .Error { match exit(status = 1) { } }
+    }
+};
+
+// The numbers below `count`, pushed, then popped and added up.
+pass = function (done: List(Event) = _, effects: Effects(done) = _, state: Heap = _, count: u64)
+    -> (effects = _, state = _, sum: u64) {
+    (items = items, stack = stack) = fill(count, k = 0, items = .Nil, stack = chain.empty());
+    // Each pop is of a stack that holds `n` items, more than none.
+    n = count;
+    sum: u64 = 0;
+    loop popping (long: length(items) == n) {
+        .Yes = 0 < n else {
+            .No {
+                empty = cast(Family = function (l) { Stack(l) }, value = stack, equal = nil_of(items, _));
+                chain.deallocate(stack = empty);
+                (sum)
+            }
+        };
+        whole = cast(Family = function (l) { Stack(l) }, value = stack, equal = unfold(items, _));
+        less = shorter(items, _);
+        (got = got, stack = rest) = chain.pop(state = _, stack = whole);
+        mutable items = rest_of(items);
+        mutable stack = rest;
+        mutable n = n - 1;
+        mutable sum = wrapping_sum(a = sum, b = got).sum;
+        popping()
+    }
+};
+
+main = function (effects: Effects(.Nil)) -> Exited {
+    open_heap();
+    inputs: Array(u64, 2) = [1000000, 15];
+    count = inputs[0];
+    passes = inputs[1];
+    p: u64 = 0;
+    total: u64 = 0;
+    loop passing {
+        .Yes = p < passes else { .No { } };
+        (sum) = pass(count);
+        mutable total = wrapping_sum(a = total, b = sum).sum;
+        mutable p = p + 1;
+        passing()
+    };
+    close_heap();
+    report.print_hex(value = total);
+    exit(status = 0)
+};

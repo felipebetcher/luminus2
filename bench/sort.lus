@@ -1,0 +1,160 @@
+// sort.lus
+// Heapsort of 65,536 random words, 150 times, each time over new words, as
+// sort.c.
+//
+// What the types say and C does not: each index is inside the block, among
+// them the children 2 * root + 1 and 2 * root + 2, which the loop proves
+// below `end` before it reads them; and the sums that make them do not wrap.
+
+memory = std.memory;
+(Pointer, Access) = std.memory;
+(Effects, Exited, exit, open_heap, close_heap) = std.effects;
+data = bench.data;
+report = bench.report;
+
+// New numbers of the generator over the whole block.
+scramble = function (
+    count: u64,
+    values: Pointer(Array(u64, count)),
+    cells: ghost Array(u64, count) = _,
+    filled: Filled(cells) = _,
+    access: Access(values, cells) = _,
+    seed: u64,
+) -> (cells: ghost Array(u64, count), filled: Filled(cells), access: Access(values, cells)) {
+    i: u64 = 0;
+    x = seed;
+    loop mixing (
+        cells: ghost Array(u64, count),
+        filled: Filled(cells),
+        access: Access(values, cells),
+    ) {
+        .Yes = i < count else { .No { (cells) } };
+        y = data.next(x);
+        mutable values[i] = y;
+        mutable i = i + 1;
+        mutable x = y;
+        mixing()
+    }
+};
+
+// The number at `start` goes down the heap of the cells below `end` until
+// neither child is above it.
+sift = function (
+    count: u64,
+    small: count < power_of_two(62) = _,
+    values: Pointer(Array(u64, count)),
+    cells: ghost Array(u64, count) = _,
+    filled: Filled(cells) = _,
+    access: Access(values, cells) = _,
+    start: u64,
+    end: u64,
+    end_ok: natural(end) <= natural(count) = _,
+    start_ok: natural(start) < natural(end) = _,
+) -> (cells: ghost Array(u64, count), filled: Filled(cells), access: Access(values, cells)) {
+    root = start;
+    fuel = every_natural_is_accessible(n = truncated_difference(end, root));
+    loop sifting (
+        root_ok: natural(root) < natural(end),
+        cells: ghost Array(u64, count),
+        filled: Filled(cells),
+        access: Access(values, cells),
+    ) {
+        child = 2 * root + 1;
+        .Yes = child < end else { .No { (cells) } };
+        larger: (index: u64, inside: natural(index) < natural(end) = _, below: natural(root) < natural(index) = _) =
+            match child + 1 < end {
+                .Yes {
+                    match values[child] < values[child + 1] {
+                        .Yes { (index = child + 1) }
+                        .No { (index = child) }
+                    }
+                }
+                .No { (index = child) }
+            };
+        top = values[root];
+        under = values[larger.index];
+        match top < under {
+            .Yes {
+                mutable values[root] = under;
+                mutable values[larger.index] = top;
+                mutable root = larger.index;
+                mutable fuel = fuel.below(_);
+                sifting()
+            }
+            .No { (cells) }
+        }
+    }
+};
+
+heap_sort = function (
+    count: u64,
+    small: count < power_of_two(62) = _,
+    values: Pointer(Array(u64, count)),
+    cells: ghost Array(u64, count),
+    filled: Filled(cells),
+    access: Access(values, cells) = _,
+) -> (cells: ghost Array(u64, count), filled: Filled(cells), access: Access(values, cells)) {
+    // The heap: each cell from the last parent to the first goes down.
+    k = count / 2;
+    heap: (cells: ghost Array(u64, count), filled: Filled(cells), access: Access(values, cells)) = loop building (
+        k_ok: k <= natural_total_quotient(count, 2),
+        cells: ghost Array(u64, count),
+        filled: Filled(cells),
+        access: Access(values, cells),
+    ) {
+        .Yes = 0 < k else { .No { (cells) } };
+        before = k - 1;
+        (cells = sifted, filled = sifted_filled) = sift(count, values, start = before, end = count);
+        mutable k = before;
+        building(cells = sifted, filled = sifted_filled)
+    };
+    (cells = cells, filled = filled) = heap;
+    // The top of the heap goes behind it, and what was last goes down.
+    end = count;
+    loop taking (
+        end_ok: natural(end) <= natural(count),
+        cells: ghost Array(u64, count),
+        filled: Filled(cells),
+        access: Access(values, cells),
+    ) {
+        .Yes = 1 < end else { .No { (cells) } };
+        last = end - 1;
+        top = values[0];
+        mutable values[0] = values[last];
+        mutable values[last] = top;
+        (cells = sifted, filled = sifted_filled) = sift(count, values, start = 0, end = last);
+        mutable end = last;
+        taking(cells = sifted, filled = sifted_filled)
+    }
+};
+
+main = function (effects: Effects(.Nil)) -> Exited {
+    open_heap();
+    inputs: Array(u64, 2) = [65536, 150];
+    count = inputs[0];
+    passes = inputs[1];
+    .Some(value = (at = values)) = memory.allocate_array(T = u64, count).made else {
+        .None { exit(status = 1) }
+    };
+    (cells = cells, filled = filled) = data.random_u64(count, values, seed = 1);
+    p: u64 = 0;
+    total: u64 = 0;
+    loop passing (
+        cells: ghost Array(u64, count),
+        filled: Filled(cells),
+        access: Access(values, cells),
+    ) {
+        .Yes = p < passes else { .No { } };
+        (cells = mixed, filled = mixed_filled) = scramble(count, values, seed = p);
+        (cells = sorted, filled = sorted_filled) = heap_sort(count, values, cells = mixed, filled = mixed_filled);
+        a = values[p * 7919 % count];
+        b = values[count / 2];
+        mutable total = xor(a = xor(a = total, b = a).result, b).result;
+        mutable p = p + 1;
+        passing(cells = sorted, filled = sorted_filled)
+    };
+    memory.deallocate_array(at = values);
+    close_heap();
+    report.print_hex(value = total);
+    exit(status = 0)
+};
