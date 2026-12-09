@@ -58,7 +58,6 @@ use luminus_checker_tokens::view::HoldsTokens;
 use luminus_checker_tokens::view::Tokens;
 use luminus_rules::HoldsConverting;
 use luminus_rules::HoldsTyping;
-use luminus_rules::HoldsWriting;
 use luminus_rules::terms::Unknown;
 use luminus_rules::{Expected, Fresh, Typed, Value};
 
@@ -77,6 +76,8 @@ pub(crate) struct Meeting<'s> {
     pub(super) handed: Vec<luminus_checker_asking::heads::Handed<'s>>,
     /// The type of its value, as the `match` was asked it.
     pub(super) value: Expected,
+    /// How that type reads what the part writes.
+    pub(super) reading: crate::writes::Reading,
     /// The tokens live where its paths began whose former declares a
     /// log: where each log of a token that crosses starts (`Logged`).
     /// None until its paths begin, where the rows of a `match` have taken
@@ -329,7 +330,7 @@ pub(crate) fn begin<'s>(
     check: &mut Walking<'s>,
     node: Node,
     (written, handed): (Vec<&'s str>, Vec<luminus_checker_asking::heads::Handed<'s>>),
-    (value, begins): (Expected, Begins),
+    (value, reading, begins): (Expected, crate::writes::Reading, Begins),
 ) -> Stopping<(usize, Expected)> {
     let result = crate::walk::entries::unknown_expected(check.checker(), node)?;
     let depth = check.checker.scope.entries().len();
@@ -343,6 +344,7 @@ pub(crate) fn begin<'s>(
         written,
         handed,
         value,
+        reading,
         crossing: None,
         ends: Vec::new(),
         decided: None,
@@ -494,16 +496,16 @@ fn decided_with_nothing_crossing(
 }
 
 /// The type an end's value is asked at: the value of the meeting, as the
-/// part in work reads it where the end stands, under the binders of a
-/// loop's body where the loop's exits meet.
+/// part in work reads it where the end stands (`writes.rs`,
+/// `asked_at_end`).
 fn value_asked(check: &mut Walking<'_>, ends: usize, meeting: usize) -> Stopping<Expected> {
     let outside = check.meetings[meeting].value;
-    let here = check.frames.get::<crate::writes::Ends>(ends).value();
-    if here == outside.type_() {
+    let here = check.frames.get::<crate::writes::Ends>(ends);
+    if here.value() == outside.type_() && !matches!(here.reading, crate::writes::Reading::Bound(_))
+    {
         return Ok(outside);
     }
-    let typed = check.checker.rules.writing().written_typed(here)?;
-    Ok(check.typing().as_expected(&typed)?)
+    crate::writes::asked_at_end(check, ends)
 }
 
 /// The type an end's value is asked at once its meeting is decided: its

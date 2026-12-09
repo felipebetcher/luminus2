@@ -277,7 +277,7 @@ impl Rows {
             // gets it there, as at a leaf (`name_places`).
             |check, _, asked| {
                 let ends = crate::writes::ends_at(check, body);
-                crate::writes::under_binders(check, (&rebinding, level), |check| {
+                crate::writes::under_binders(check, (&rebinding, level, 0), |check| {
                     luminus_checker_tokens::in_front::body(check, (asked, ends), |check| {
                         crate::places::place::binder_cells(check, body, &cells)?;
                         Ok(check_against(check, body, asked)?)

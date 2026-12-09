@@ -151,16 +151,12 @@ pub(crate) fn leave<'s>(
             };
             let closed = closed(check, at_jump, broken_value, |check, _| match jump.breaks {
                 true => {
-                    let asked = check
+                    let ends = check
                         .frames
-                        .get::<crate::writes::Ends>(
-                            check
-                                .frames
-                                .get::<crate::loops::in_work::InWork>(jump.of)
-                                .ends(),
-                        )
-                        .value();
-                    broken(check, broken_value, asked)
+                        .get::<crate::loops::in_work::InWork>(jump.of)
+                        .ends();
+                    let asked = crate::writes::asked_at_end(check, ends)?;
+                    broken(check, broken_value, asked.type_())
                 }
                 false => Ok(Given::Nothing),
             })?;
@@ -191,7 +187,7 @@ pub(crate) fn leave<'s>(
             {
                 return crate::meetings::meeting::end(check, end, (ends, value), expected);
             }
-            let asked = check.frames.get::<crate::writes::Ends>(ends).value();
+            let asked = crate::writes::asked_at_end(check, ends)?.type_();
             let closed = closed(check, end, value, |check, _| {
                 name(check, value, Some(asked))
             })?;

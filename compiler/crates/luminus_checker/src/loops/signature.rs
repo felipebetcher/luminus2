@@ -447,15 +447,17 @@ fn carried_type<'s>(
 /// variables at their types, the binder of its opened parts, whose type is
 /// an unknown, what it carries, each value with parts at its former on
 /// an unknown for each, its invariants as the entry read them, to its
-/// result. The answer is the type, and the parts with the opened binder
-/// where it has them.
+/// result. Where the type of its value names what was bound before the
+/// loop (`writes.rs`, `Reading`), the result names those locals and not
+/// the binders that stand for them. The answer is the type, and the parts
+/// with the opened binder where it has them.
 #[allow(clippy::type_complexity)]
 pub(super) fn signature<'s>(
     check: &mut Walking<'s>,
     (kind, node): (luminus_rules::terms::Kind, Node),
     (written, carried): (&[&'s str], &[Handed<'s>]),
     (invariants, entry): (&[Item], Option<&Entry>),
-    (result, meeting): (Value, Option<usize>),
+    (result, meeting, reading): (Value, Option<usize>, crate::writes::Reading),
     mut fuel: Option<&mut Option<luminus_checker_tokens::call::fuel::Made>>,
 ) -> Stopping<(
     Typed,
@@ -682,30 +684,36 @@ pub(super) fn signature<'s>(
             Place::Fuel => check.checker.scope.enter_own(local, None),
             Place::Invariant(at) => source.bound(check, at, local),
         },
-        |check, _| match meeting {
-            // The result is an unknown under the binders, which the
-            // meeting solves to what it decides, read over them.
-            Some(meeting) => {
-                let typed = luminus_checker_tokens::call::checked::unknown_type(
-                    check.checker(),
-                    at_node(node),
-                )?;
-                let value = check.typing().value(&typed)?;
-                let inner = check
-                    .checker
-                    .rules
-                    .converting()
-                    .waits_on(value)?
-                    .ok_or(luminus_rules::Wrong::malformed())?;
-                crate::meetings::decision::read_under(
-                    &mut check.meetings,
-                    meeting,
-                    (inner, rebinding.clone()),
-                    (level, layout.given()),
-                );
-                Ok(typed)
+        |check, _| {
+            let rebinding = match reading.names_the_written() {
+                true => rebinding.clone(),
+                false => rebinding.leaving_the_first(written.len()),
+            };
+            match meeting {
+                // The result is an unknown under the binders, which the
+                // meeting solves to what it decides, read over them.
+                Some(meeting) => {
+                    let typed = luminus_checker_tokens::call::checked::unknown_type(
+                        check.checker(),
+                        at_node(node),
+                    )?;
+                    let value = check.typing().value(&typed)?;
+                    let inner = check
+                        .checker
+                        .rules
+                        .converting()
+                        .waits_on(value)?
+                        .ok_or(luminus_rules::Wrong::malformed())?;
+                    crate::meetings::decision::read_under(
+                        &mut check.meetings,
+                        meeting,
+                        (inner, rebinding),
+                        (level, layout.given()),
+                    );
+                    Ok(typed)
+                }
+                None => rebinding.written(&mut check.checker, result, level, layout.given()),
             }
-            None => rebinding.written(&mut check.checker, result, level, layout.given()),
         },
     );
     let typed = typed?.0;

@@ -100,13 +100,15 @@ PINS = [
     ("item_knot", "luminus_backend", 7,
      "the leaves of a layout (`lower/laid.rs`): a record's fields, a variant's constructors and "
      "the parts of a held block are laid by the same reading, and each names the shape it holds"),
-    ("item_knot", "luminus_checker", 285,
+    ("item_knot", "luminus_checker", 287,
      "a cycle of items not cut yet; the organising steps cut the knots. A `match` checked against a "
      "binder not fixed yet waits for it (`matches.rs`, `match_checked`), a door of the walk. A press "
      "of the requests that wait takes up the walks they hold (`meeting.rs`, `pressed`), so each "
      "reading that presses, an end, a loop's call, a join point and a meeting's start, is in the "
      "walk's cycle. An end that waits on a part of a loop's head is taken up by the walk's dispatch "
-     "and met again (`meeting.rs`, `left`)"),
+     "and met again (`meeting.rs`, `left`). An end asks its value over the current value of each "
+     "name its part writes (`writes.rs`, `asked_at_end`, by `current_local`, as `exit` reads them), "
+     "and so does a meeting's end (`meeting.rs`, `value_asked`)"),
     ("item_knot", "luminus_checker_asking", 23,
      "a cycle of items not cut yet; the organising steps cut the knots. A press, or the end of a "
      "statement, keeps a part of a loop's head (`heads.rs`, `kept`), as the door does"),

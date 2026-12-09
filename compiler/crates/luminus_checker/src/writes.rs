@@ -32,6 +32,17 @@
 //! place of the locals they stand for, as its body reads them
 //! (`luminus_checker_asking`, `heads.rs`, `Rebinding`).
 //!
+//! **The type of a part's value** reads what the part writes in one of
+//! three ways (`Reading`; `language/syntax.md`, Blocks). With none, the
+//! first end makes it, and it may name them as each end leaves them. The
+//! type written for the name the part is bound to is read where the
+//! name comes into scope: each end asks its value at it over what the
+//! written locals hold there (`asked_at_end`), and the name is bound at
+//! it as the part left them (`expected_after`). A type expected by
+//! anything else names them as they were before the part ran, and no end
+//! reads it again: not the binders of a loop, nor the fields of the
+//! part's result.
+//!
 //! **An end** of a part is a block whose value is the part's. Which part
 //! a block ends is read from the walk by the block's node, never from the
 //! type it is checked against (`hand_on`): a part in work begins at its
@@ -96,6 +107,8 @@ pub(crate) struct Ends<'s> {
     pub(crate) carried: Vec<Handed<'s>>,
     /// The type of its value.
     pub(crate) value: Value,
+    /// How that type reads what the part writes.
+    pub(crate) reading: Reading,
     /// Where it is a label's entry: the label, which each end that
     /// does not jump calls, and the part in work at whose end the
     /// label's sequence stands, so that a jump of that part's stands at
@@ -129,6 +142,119 @@ impl Ends<'_> {
     }
 }
 
+/// How the type of a part's value reads the locals the part writes
+/// (`language/syntax.md`, Blocks; `language/values.md`, `loop`, After
+/// the loop).
+#[derive(Clone, Copy)]
+pub(crate) enum Reading {
+    /// No type: the first end that names nothing bound inside makes it,
+    /// and it names them as each end leaves them.
+    Made,
+    /// A type expected of the part by anything else: it names them as
+    /// they were bound before the part ran, and no end reads it again.
+    Before,
+    /// The type written for the name the part's value is bound to, which
+    /// is read where the name comes into scope: each end asks its value
+    /// at it over what they hold there. The tuple type of the names the
+    /// ends give and of that value, read over them (`asked_at_end`).
+    Bound(Value),
+}
+
+impl Reading {
+    /// Whether the value's field of the part's result names the fields
+    /// of what it writes, before it. O(1).
+    pub(crate) fn names_the_written(self) -> bool {
+        !matches!(self, Self::Before)
+    }
+
+    /// Whether the type is one a statement or a caller declared, read
+    /// under a join point's binders only where they stand for what the
+    /// part carries (`under_binders`). O(1).
+    fn declared(self) -> bool {
+        !matches!(self, Self::Made)
+    }
+}
+
+/// How the type of the value of the part at `node` reads the names it
+/// writes, `written`, those its ends give: `expected` is the type asked
+/// of it, none where it has none. A type that is an unknown is none
+/// yet. O(the names written), beside the places and the parents of the
+/// statement, read once.
+pub(crate) fn reading<'s>(
+    check: &mut Walking<'s>,
+    node: Node,
+    written: &[&'s str],
+    expected: Option<Expected>,
+) -> Stopping<Reading> {
+    let Some(expected) = expected else {
+        return Ok(Reading::Made);
+    };
+    if check
+        .checker
+        .rules
+        .converting()
+        .waits_on(expected.type_())?
+        .is_some()
+    {
+        return Ok(Reading::Made);
+    }
+    let statement = check.checker.here.statement();
+    let (_, parents) = check.statement_walk.name_places(|| places_of(statement));
+    if written_for_its_name(statement, parents, node).is_none() || written.is_empty() {
+        return Ok(Reading::Before);
+    }
+    let tuple = result_type(check, written, &[], expected.type_(), Reading::Made)?;
+    Ok(Reading::Bound(check.typing().value(&tuple)?))
+}
+
+/// The type written for the name the part at `node` is the value of, in
+/// `name: T = part;`: the node of `T`. O(1).
+fn written_for_its_name(
+    statement: luminus_abstract_syntax::Statement<'_>,
+    parents: &[Option<Node>],
+    node: Node,
+) -> Option<Node> {
+    let parent = parents[node.index()]?;
+    if statement.kind(parent) != NodeKind::Definition {
+        return None;
+    }
+    match statement.statement(parent).declaring()? {
+        luminus_abstract_syntax::Declaring::Definition {
+            declared_type,
+            value,
+            ..
+        } => declared_type.filter(|_| value == node),
+        luminus_abstract_syntax::Declaring::Declaration { .. }
+        | luminus_abstract_syntax::Declaring::External { .. } => None,
+    }
+}
+
+/// The type the value of an end of the part in work `ends` is asked at:
+/// the type of the part's value, read over what the names it writes hold
+/// where the walk stands where it is the type written for the name the
+/// part is bound to (`Reading`). O(the names written).
+pub(crate) fn asked_at_end(check: &mut Walking<'_>, ends: usize) -> Stopping<Expected> {
+    let (value, reading, written) = {
+        let ends = check.frames.get::<Ends>(ends);
+        (ends.value, ends.reading, ends.written.clone())
+    };
+    let Reading::Bound(tuple) = reading else {
+        let typed = check.checker.rules.writing().written_typed(value)?;
+        return Ok(check.typing().as_expected(&typed)?);
+    };
+    let weak = check.checker.rules.converting().weak_head(tuple)?;
+    let mut telescope = check.typing().open(weak)?;
+    for name in written {
+        let local = current_local(check, name)?;
+        luminus_checker_asking::unify::give_fitted(
+            &mut check.asking(),
+            &mut telescope,
+            Value::local(local),
+        )?;
+    }
+    Ok(check.typing().parameter_expected(&telescope)?)
+}
+
 /// Of the names a part writes, those read after it: written in what
 /// follows the part on its way out of the body of the function in work,
 /// or handed on by a loop or a part in work around it, at a call or an
@@ -138,7 +264,10 @@ impl Ends<'_> {
 /// exit of a binding with `else` leaves. A name read on no way out of a
 /// part is not handed out of it, so a value used once that its value
 /// takes is not taken twice. A constant is handed out whether read or
-/// not, since where the paths meet the checker computes it. O(the forms around the part, and the log
+/// not, since where the paths meet the checker computes it. Where the
+/// part is the value of a name under a type written for it, `expected`,
+/// the names that type reads are read after: it is the name's type where
+/// the name comes into scope. O(the forms around the part, and the log
 /// of the places of each name), beside the places and the parents of
 /// the statement, read once.
 // tidy(ends): each name once, by `read`
@@ -146,6 +275,7 @@ pub(crate) fn read_after<'s>(
     check: &mut Walking<'s>,
     node: Node,
     names: &[&'s str],
+    expected: Option<Expected>,
 ) -> Stopping<Vec<&'s str>> {
     let statement = check.checker.here.statement();
     let body = check
@@ -154,6 +284,10 @@ pub(crate) fn read_after<'s>(
         .unwrap_or_else(|| statement.root());
     let (places, parents) = check.statement_walk.name_places(|| places_of(statement));
     let end = |node: Node| end(statement, node);
+    // The type written for the name the part is bound to is read where
+    // the name comes into scope, after the part (`language/syntax.md`,
+    // Blocks).
+    let bound = expected.filter(|_| written_for_its_name(statement, parents, node).is_some());
     // The ranges of tokens that follow the part on its way out.
     let mut after = Vec::new();
     let (mut at, mut leaving) = (node, false);
@@ -251,6 +385,21 @@ pub(crate) fn read_after<'s>(
         .zip(read)
         .map(|(name, read)| read || constant(check, name))
         .collect();
+    if let Some(bound) = bound
+        && let Some(named) = check
+            .checker
+            .rules
+            .counting()
+            .locals_named(bound.type_())
+            .refused_as_none()?
+    {
+        for (at, name) in names.iter().enumerate() {
+            if matches!(local_of(&check.checker.scope, name), Some((local, _)) if named.contains(&local))
+            {
+                read[at] = true;
+            }
+        }
+    }
     // A name read after whose type names another of them hands that one
     // out too: after the part its type reads the value the other had at
     // the same end (`language/values.md`, `loop`, After the loop).
@@ -300,7 +449,7 @@ pub(crate) fn handed_out<'s>(
     carried: &[Handed<'s>],
 ) -> Stopping<Vec<Handed<'s>>> {
     let named: Vec<&'s str> = carried.iter().filter_map(|handed| handed.name).collect();
-    let read = read_after(check, node, &named)?;
+    let read = read_after(check, node, &named, None)?;
     let mut out = Vec::new();
     let mut locals = Vec::new();
     for &handed in carried {
@@ -469,12 +618,13 @@ pub(crate) fn type_of(check: &Walking<'_>, name: &str) -> Stopping<Value> {
 }
 
 /// The tuple type of a part's result: its written names at their types,
-/// its value, then what it carries.
+/// its value, read over them as `reading` says, then what it carries.
 fn result_type<'s>(
     check: &mut Walking<'s>,
     written: &[&'s str],
     carried: &[Handed<'s>],
     value: Value,
+    reading: Reading,
 ) -> Stopping<Typed> {
     let mut fields = Vec::with_capacity(written.len() + carried.len() + 1);
     for name in written {
@@ -507,7 +657,8 @@ fn result_type<'s>(
                 }
                 None => fields[position],
             };
-            let type_ = rebinding.written(&mut check.checker, type_, level, position)?;
+            let open = value_open(reading, written.len(), position);
+            let type_ = rebinding.written(&mut check.checker, type_, level, open)?;
             let name = name.map(|name| check.checker.rules.name(name));
             Ok::<_, Stop>(BinderPart {
                 name,
@@ -519,6 +670,17 @@ fn result_type<'s>(
         |_, _, _, _| Ok(DefaultPart::Written),
         |check, _, local| check.checker.scope.enter(None, local),
     )
+}
+
+/// How many fields before it the field at `position` of a part's result
+/// names, of a part that writes `written` names: the value's names none
+/// where its type names what was bound before the part (`Reading`).
+/// O(1).
+pub(crate) fn value_open(reading: Reading, written: usize, position: usize) -> usize {
+    match position == written && !reading.names_the_written() {
+        true => 0,
+        false => position,
+    }
 }
 
 /// The part in work whose end the block, `match` or loop at `node` is.
@@ -569,34 +731,50 @@ pub(crate) fn ends_begun<'s>(
 
 /// Walks a body that reads the binders of a join point in place of the
 /// locals they stand for: the value of each part in work is read under
-/// them while it is walked, as an end there gives it.
+/// them while it is walked, as an end there gives it. Of a type
+/// declared, a statement's or a caller's, the first `written` binders,
+/// which stand for what the join point writes, are not read: it names
+/// those locals as they were before the part ran, and an end that reads
+/// them again reads them where it stands (`Reading`).
 pub(crate) fn under_binders<'s, T>(
     check: &mut Walking<'s>,
-    (rebinding, inside): (&Rebinding, WriterLevel),
+    (rebinding, inside, written): (&Rebinding, WriterLevel, usize),
     walk: impl FnOnce(&mut Walking<'s>) -> Stopping<T>,
 ) -> Stopping<T> {
-    let ends: Vec<(usize, Value)> = check
+    let ends: Vec<(usize, Value, Reading)> = check
         .frames
         .iter::<Ends>()
-        .map(|(at, end)| (at, end.value))
+        .map(|(at, end)| (at, end.value, end.reading))
         .collect();
+    let carried = rebinding.leaving_the_first(written);
     let mut seen = Vec::with_capacity(ends.len());
-    for (at, value) in ends {
-        seen.push((at, rebinding.read(&mut check.asking(), value, inside)?));
+    for (at, value, reading) in ends {
+        let under = match reading.declared() {
+            true => &carried,
+            false => rebinding,
+        };
+        let reading = match reading {
+            Reading::Bound(tuple) => {
+                Reading::Bound(carried.read(&mut check.asking(), tuple, inside)?)
+            }
+            Reading::Made | Reading::Before => reading,
+        };
+        seen.push((at, under.read(&mut check.asking(), value, inside)?, reading));
     }
     luminus_structures::setting::with(check, ValuesOfEnds(seen), walk)
 }
 
-/// The value each part in work gives where it ends, by the place of its
-/// frame, for the extent of a walk (`luminus_structures`, `setting.rs`):
-/// what each gave before is put back after. Each change is on the trail
-/// of the frames, so an attempt given up inside the walk takes it back
-/// too. O(the parts given).
-struct ValuesOfEnds(Vec<(usize, Value)>);
+/// The value each part in work gives where it ends, and how it reads
+/// what the part writes, by the place of its frame, for the extent of a
+/// walk (`luminus_structures`, `setting.rs`): what each gave before is
+/// put back after. Each change is on the trail of the frames, so an
+/// attempt given up inside the walk takes it back too. O(the parts
+/// given).
+struct ValuesOfEnds(Vec<(usize, Value, Reading)>);
 
 impl<'s> luminus_structures::setting::Setting<Walking<'s>> for ValuesOfEnds {
     /// What each part gave before, by the place of its frame.
-    type Before = Vec<(usize, Value)>;
+    type Before = Vec<(usize, Value, Reading)>;
 
     fn put(self, check: &mut Walking<'s>, _: luminus_structures::setting::Bracket) -> Self::Before {
         give_ends(check, self.0)
@@ -613,14 +791,24 @@ impl<'s> luminus_structures::setting::Setting<Walking<'s>> for ValuesOfEnds {
 
 /// Gives each part in work the value at the place of its frame, and
 /// what each gave before.
-fn give_ends(check: &mut Walking<'_>, values: Vec<(usize, Value)>) -> Vec<(usize, Value)> {
+fn give_ends(
+    check: &mut Walking<'_>,
+    values: Vec<(usize, Value, Reading)>,
+) -> Vec<(usize, Value, Reading)> {
     let mut before = Vec::with_capacity(values.len());
-    for (at, value) in values {
-        let gave = check.frames.change::<Ends, Value>(at, |frame| {
+    for (at, value, reading) in values {
+        let (gave, read) = check.frames.change::<Ends, (Value, Reading)>(at, |frame| {
             let gave = std::mem::replace(&mut frame.value, value);
-            (gave, Box::new(move |frame| frame.value = gave))
+            let read = std::mem::replace(&mut frame.reading, reading);
+            (
+                (gave, read),
+                Box::new(move |frame| {
+                    frame.value = gave;
+                    frame.reading = read;
+                }),
+            )
         });
-        before.push((at, gave));
+        before.push((at, gave, read));
     }
     before
 }
@@ -712,9 +900,7 @@ pub(crate) fn exit<'s>(
                 check.typing().variable(Fresh::NEW, local)
             })?,
             None => {
-                let asked = check.frames.get::<Ends>(ends).value;
-                let asked = check.checker.rules.writing().written_typed(asked)?;
-                let asked = check.typing().as_expected(&asked)?;
+                let asked = asked_at_end(check, ends)?;
                 luminus_rules::Typing::part_apart(check, |check| {
                     crate::blocks::block::block_value(check, node, None, Some(asked))
                 })?
@@ -934,7 +1120,7 @@ pub(crate) fn writing_part<'s, B>(
         return label(check, node, expected).map(Some);
     }
     let written = written_locals(check, node)?;
-    let written = read_after(check, node, &written)?;
+    let written = read_after(check, node, &written, expected)?;
     // Where nothing runs nothing is counted, and no token is spent on a
     // path: the ends meet only where code runs or is tracked.
     let meets = meets.filter(|_| !check.checker.rules.count_kept().position_here().erased());
@@ -942,6 +1128,7 @@ pub(crate) fn writing_part<'s, B>(
         return Ok(None);
     }
     let subject = check.checker.rules.counting().subject();
+    let reading = reading(check, node, &written, expected)?;
     let value = match expected {
         Some(expected) => expected,
         None => {
@@ -958,12 +1145,12 @@ pub(crate) fn writing_part<'s, B>(
                 check,
                 node,
                 (written.clone(), Vec::new()),
-                (value, begins),
+                (value, reading, begins),
             )?;
             (result, Some(meeting))
         }
         None => {
-            let result = result_type(check, &written, &[], value.type_())?;
+            let result = result_type(check, &written, &[], value.type_(), reading)?;
             (check.typing().as_expected(&result)?, None)
         }
     };
@@ -976,6 +1163,7 @@ pub(crate) fn writing_part<'s, B>(
             written: written.clone(),
             carried: Vec::new(),
             value: value.type_(),
+            reading,
             label: None,
             depth,
             meeting,
@@ -1021,7 +1209,7 @@ pub(crate) fn writing_part<'s, B>(
         None => Vec::new(),
     };
     let opened = opened(check, node, &subject, walked, &written, &after)?;
-    let value = expected_after(check, node, &opened, (expected.is_some(), &written), value)?;
+    let value = expected_after(check, node, &opened, reading, value)?;
     for name in constants {
         let Some((local, _)) = local_of(&check.checker.scope, name) else {
             return Err(luminus_rules::Wrong::malformed().into());
@@ -1036,24 +1224,23 @@ pub(crate) fn writing_part<'s, B>(
 }
 
 /// The type the value of a part that writes locals bound outside it is
-/// checked against, once its tuple is opened: where a type was expected
-/// of it, that type names those locals as the part leaves them
-/// (`language/values.md`, `loop`, After the loop), which is the type the
+/// checked against, once its tuple is opened: where it is the type
+/// written for the name the part is bound to, which names those locals
+/// as the part leaves them (`language/syntax.md`, Blocks), the type the
 /// tuple gives its value, `opened`, or, where the part jumps out of
 /// itself, the type of the label's parameter for it (`labels.rs`,
-/// `label`), and the binding whose value the part is binds its name at
-/// it (`binding.rs`, `bind_with`). Elsewhere `value`, the type asked.
-/// O(1).
+/// `label`), and the binding binds its name at it (`binding.rs`,
+/// `bind_with`). Elsewhere `value`, the type asked. O(1).
 pub(crate) fn expected_after(
     check: &mut Walking<'_>,
     node: Node,
     opened: &Typed,
-    (expected, written): (bool, &[&str]),
+    reading: Reading,
     value: Expected,
 ) -> Stopping<Expected> {
-    if !expected || written.is_empty() {
+    let Reading::Bound(_) = reading else {
         return Ok(value);
-    }
+    };
     let read = check.typing().as_type(opened.type_())?;
     check.statement_walk.read_after(node, read);
     Ok(read)

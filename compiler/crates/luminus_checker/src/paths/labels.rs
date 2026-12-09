@@ -93,9 +93,10 @@ pub(crate) fn jumps_out(check: &Walking<'_>, node: Node) -> bool {
 fn handed_to_label<'s>(
     check: &mut Walking<'s>,
     node: Node,
+    declared: Option<Expected>,
 ) -> Stopping<(Vec<&'s str>, Vec<Handed<'s>>)> {
     let written = written_locals(check, node)?;
-    let written = read_after(check, node, &written)?;
+    let written = read_after(check, node, &written, declared)?;
     let statement = check.checker.here.statement();
     // A call of the loop in work after the part passes all it writes
     // and carries.
@@ -147,7 +148,8 @@ pub(crate) fn label<'s>(
     node: Node,
     declared: Option<Expected>,
 ) -> Stopping<Typed> {
-    let (written, carried) = handed_to_label(check, node)?;
+    let (written, carried) = handed_to_label(check, node, declared)?;
+    let reading = crate::writes::reading(check, node, &written, declared)?;
     let value = match declared {
         Some(declared) => declared,
         None => {
@@ -187,7 +189,7 @@ pub(crate) fn label<'s>(
                             check,
                             kind,
                             (&written, &carried),
-                            value.type_(),
+                            (value.type_(), reading),
                             result.type_(),
                         )
                     })?;
@@ -208,6 +210,7 @@ pub(crate) fn label<'s>(
                             written: written.clone(),
                             carried: carried.clone(),
                             value: value.type_(),
+                            reading,
                             label: Some((binding.name(), outer)),
                             depth,
                             meeting: None,
@@ -261,13 +264,8 @@ pub(crate) fn label<'s>(
     let parameter = check.typing().variable(Fresh::NEW, value)?;
     // The value comes out at the type of its parameter, which names what
     // the part writes as its end left it (`writes::expected_after`).
-    let declared_value = crate::writes::expected_after(
-        check,
-        node,
-        &parameter,
-        (declared.is_some(), &written),
-        declared_value,
-    )?;
+    let declared_value =
+        crate::writes::expected_after(check, node, &parameter, reading, declared_value)?;
     luminus_checker_tokens::call::checked::checked(
         &mut check.tokens(),
         node,
@@ -277,12 +275,13 @@ pub(crate) fn label<'s>(
 }
 
 /// The function type of a label: what its part writes and is used once
-/// after it at their types, and its value, to the type of its sequence.
+/// after it at their types, and its value, read over them as `reading`
+/// says, to the type of its sequence.
 fn label_signature<'s>(
     check: &mut Walking<'s>,
     kind: luminus_rules::terms::Kind,
     (written, carried): (&[&'s str], &[Handed<'s>]),
-    value: Value,
+    (value, reading): (Value, crate::writes::Reading),
     result: Value,
 ) -> Stopping<Typed> {
     let mut given: Vec<(Option<&'s str>, Value)> = Vec::new();
@@ -303,7 +302,8 @@ fn label_signature<'s>(
         (None, None),
         |check, position, _| {
             let (name, type_) = given[position];
-            let type_ = rebinding.written(&mut check.checker, type_, level, position)?;
+            let open = crate::writes::value_open(reading, written.len(), position);
+            let type_ = rebinding.written(&mut check.checker, type_, level, open)?;
             let name = name.map(|name| check.checker.rules.name(name));
             Ok::<_, Stop>(BinderPart {
                 name,

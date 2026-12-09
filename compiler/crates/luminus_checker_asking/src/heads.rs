@@ -1359,6 +1359,18 @@ impl Rebinding {
         Ok(Self { locals })
     }
 
+    /// The same binders, the first `count` of which stand for no local:
+    /// a type read under them keeps the locals those stood for. O(the
+    /// binders).
+    #[must_use]
+    pub fn leaving_the_first(&self, count: usize) -> Self {
+        let mut locals = self.locals.clone();
+        for local in locals.iter_mut().take(count) {
+            *local = None;
+        }
+        Self { locals }
+    }
+
     /// The local the binder at `position` stands for, none where it
     /// stands for no local.
     pub fn stood_for(&self, position: usize) -> Option<luminus_rules::Local> {

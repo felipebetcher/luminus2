@@ -129,7 +129,7 @@ pub(crate) fn loop_<'s>(
         .nothing_runs()
     {
         true => written.clone(),
-        false => read_after(check, node, &written)?,
+        false => read_after(check, node, &written, expected)?,
     };
     let handed = (handed_written, handed_out(check, node, &carried)?);
     // At an end of another part a loop that jumps to a loop around it
@@ -156,6 +156,7 @@ pub(crate) fn loop_<'s>(
     let (ends, own_ends, own) = match inherited {
         Some(ends) => (ends, None, None),
         None => {
+            let reading = crate::writes::reading(check, node, &handed.0, expected)?;
             let value = match expected {
                 Some(expected) => expected,
                 None => {
@@ -174,7 +175,7 @@ pub(crate) fn loop_<'s>(
                 check,
                 node,
                 (handed.0.clone(), named.clone()),
-                (value, crate::meetings::meeting::Begins::Here),
+                (value, reading, crate::meetings::meeting::Begins::Here),
             )?;
             let depth = check.checker.scope.entries().len();
             let own_ends = crate::writes::ends_begun(
@@ -184,13 +185,18 @@ pub(crate) fn loop_<'s>(
                     written: handed.0.clone(),
                     carried: named.clone(),
                     value: value.type_(),
+                    reading,
                     label: None,
                     depth,
                     meeting: Some(meeting),
                     tails: Vec::new(),
                 },
             );
-            (own_ends.place(), Some(own_ends), Some((value, meeting)))
+            (
+                own_ends.place(),
+                Some(own_ends),
+                Some((value, meeting, reading)),
+            )
         }
     };
     let walked = join_point(
@@ -205,7 +211,7 @@ pub(crate) fn loop_<'s>(
     let walked = walked.and_then(|join| {
         // What its exits give is decided before the entry calls it.
         let tuple = match own {
-            Some((_, meeting)) => crate::meetings::decision::decide(
+            Some((_, meeting, _)) => crate::meetings::decision::decide(
                 check,
                 node,
                 meeting,
@@ -221,7 +227,7 @@ pub(crate) fn loop_<'s>(
         end_ends(check, own_ends)?;
     }
     let (call, tuple) = walked?;
-    let Some((value, meeting)) = own else {
+    let Some((value, meeting, reading)) = own else {
         // The call is the end itself.
         return match expected {
             Some(expected) => luminus_checker_tokens::call::checked::checked(
@@ -244,15 +250,10 @@ pub(crate) fn loop_<'s>(
     let after = crate::meetings::decision::opened_fields(check, meeting);
     let opened = opened(check, node, &subject, call, &handed.0, &after)?;
     // The value comes out at the type its field states, which fits the
-    // one expected read as the exit left the written variables, waiting
+    // one expected, read as the exit left the written variables where it
+    // is the type written for the name the loop is bound to, and waits
     // where an unknown does.
-    let value = crate::writes::expected_after(
-        check,
-        node,
-        &opened,
-        (expected.is_some(), &handed.0),
-        value,
-    )?;
+    let value = crate::writes::expected_after(check, node, &opened, reading, value)?;
     luminus_checker_tokens::call::checked::checked(&mut check.tokens(), node, opened, value)
 }
 
@@ -309,7 +310,10 @@ fn join_in<'s>(
     // A loop that may end has a fuel, last, whose measure is found once
     // its body is walked (`measure.rs`).
     let fueled = !unbounded && crate::termination::fuel::available(&mut check.checker.members);
-    let result = check.frames.get::<Ends>(ends).result;
+    let (result, reading) = {
+        let ends = check.frames.get::<Ends>(ends);
+        (ends.result, ends.reading)
+    };
     // Where its exits meet and what crosses is not decided yet, its result
     // is decided with the meeting, and read under its binders.
     let meeting = check
@@ -331,7 +335,7 @@ fn join_in<'s>(
         parts,
         (written, carried),
         (invariants, entry),
-        (result.type_(), meeting),
+        (result.type_(), meeting, reading),
         fuel,
     )?;
     let layout = Layout {
@@ -455,7 +459,7 @@ fn join_in<'s>(
                     let reads = (rebinding.clone(), level, layout.given());
                     luminus_checker_asking::heads::enters(&mut check.asking, head, reads, &binders);
                 }
-                under_binders(check, (&rebinding, level), |check| {
+                under_binders(check, (&rebinding, level, written.len()), |check| {
                     luminus_checker_tokens::in_front::body(check, (asked, Some(ends)), |check| {
                         let walked = self::body(check, body, asked)?;
                         if let Some(head) = head {

@@ -1,7 +1,7 @@
-// values.md, `loop`, After the loop: a type declared for the loop's value
-// names the written variables as the exit left them. Each exit gives a
-// proof over `count` as it is there, and after the loop `done.zero` is
-// over `count` as the exit left it.
+// values.md, `loop`, After the loop: a type written for the name the
+// loop's value is bound to names the written variables as the exit left
+// them. Each exit gives a proof over `count` as it is there, and after the
+// loop `done.zero` is over `count` as the exit left it.
 holds = function (n: u64, zero: n == 0) -> u64 { n };
 counted_down = function () -> u64 { //~ RULE values.md#loop/after-the-loop
     count: u64 = 3;
@@ -18,7 +18,8 @@ counted_down = function () -> u64 { //~ RULE values.md#loop/after-the-loop
 };
 
 // An exit where the written variable does not hold what the type says
-// owes the proof there.
+// owes the proof there: the hole is asked `2 == 0`, over `count` as the
+// exit leaves it.
 too_early = function () -> u64 {
     count: u64 = 3;
     done: (zero: count == 0) = loop step {

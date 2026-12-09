@@ -1,0 +1,177 @@
+// syntax.md, Blocks: a type written for the name a statement binds is
+// the type of that name, read where the name comes into scope, after the
+// statement ran. It names each outside local a block, `match` or `loop`
+// of the statement writes as that part left it, and each end of the part
+// gives its value at it, over what the written locals hold there. A type
+// expected of the part by anything else names what was bound before the
+// part ran, and no end reads it again.
+holds = function (n: u64, zero: n == 0) -> u64 { n };
+
+// An exit after a write: the proof is over `count` as it is there.
+by_loop = function () -> u64 { //~ RULE syntax.md#blocks/bindings
+    count: u64 = 3;
+    done: (zero: count == 0) = loop step { //~ RULE values.md#loop/after-the-loop
+        mutable count = 0;
+        step.break((zero = _))
+    };
+    holds(n = count, zero = done.zero)
+};
+
+by_block = function () -> u64 {
+    count: u64 = 3;
+    done: (zero: count == 0) = {
+        mutable count = 0;
+        (zero = _)
+    };
+    holds(n = count, zero = done.zero)
+};
+
+by_match = function (k: u64) -> u64 {
+    count: u64 = 3;
+    done: (zero: count == 0) = match k == 0 {
+        .Yes { mutable count = 0; (zero = _) }
+        .No { mutable count = 0; (zero = _) }
+    };
+    holds(n = count, zero = done.zero)
+};
+
+// The old value is not what the type names: `count` is 0 at the end.
+the_old_value = function () -> u64 {
+    count: u64 = 3;
+    done: (three: count == 3) = {
+        mutable count = 0;
+        (three = _) //~ ERROR LUS3001
+    };
+    count
+};
+
+// Nothing after the part reads `count` but the type: the part still
+// hands it out, since the name's type reads it.
+read_by_the_type_alone = function () -> u64 {
+    count: u64 = 3;
+    done: (zero: count == 0) = loop step { mutable count = 0; step.break((zero = _)) };
+    in_a_block: (zero: count == 0) = { mutable count = 0; (zero = _) };
+    5
+};
+
+// A block whose path leaves a loop around it.
+past_an_outer_break = function (n: u64) -> u64 {
+    left: u64 = n;
+    loop going {
+        .Yes = left > 0 else { .No { going.break(0) } };
+        count: u64 = 3;
+        done: (zero: count == 0) = {
+            .Yes = left > 3 else { .No { going.break(1) } };
+            mutable count = 0;
+            (zero = _)
+        };
+        mutable left = left - 1;
+        going()
+    }
+};
+
+// A `match` and a block that leave a loop around them.
+by_match_past_an_outer_break = function (n: u64) -> u64 {
+    r: u64 = 0;
+    loop going (high: natural(r) <= natural(n)) {
+        start = r;
+        held: (high: natural(r) <= natural(n), up: natural(start) <= natural(r)) = match r < n {
+            .Yes {
+                mutable r = r + 1;
+                (high = _, up = _)
+            }
+            .No { going.break(r) }
+        };
+        .Yes = r < n else { .No { going.break(r) } };
+        mutable r = r + 1;
+        going()
+    }
+};
+
+by_block_past_an_outer_break = function (n: u64) -> u64 {
+    r: u64 = 0;
+    loop going (high: natural(r) <= natural(n)) {
+        start = r;
+        held: (high: natural(r) <= natural(n), up: natural(start) <= natural(r)) = {
+            .Yes = r < n else { .No { going.break(r) } };
+            mutable r = r + 1;
+            (high = _, up = _)
+        };
+        .Yes = r < n else { .No { going.break(r) } };
+        mutable r = r + 1;
+        going()
+    }
+};
+
+// Three loops deep: the middle loop's exit after an inner loop that
+// leaves the outer one gives its value over `r` as it is there.
+three_deep = function (n: u64, stop: u64, step: u64) -> u64 {
+    r: u64 = 0;
+    loop going (high: natural(r) <= natural(n)) {
+        start = r;
+        held: (high: natural(r) <= natural(n), up: natural(start) <= natural(r)) = loop middle (high: natural(r) <= natural(n), up: natural(start) <= natural(r)) {
+            first = r;
+            deep: (high: natural(r) <= natural(n), up: natural(first) <= natural(r)) = loop inner (high: natural(r) <= natural(n), up: natural(first) <= natural(r)) {
+                .Yes = r < n else { .No { going.break(r) } };
+                .No = r == stop else { .Yes { inner.break((high = _, up = _)) } };
+                mutable r = r + 1;
+                inner()
+            };
+            .No = r == step else { .Yes { middle.break((high = deep.high, up = _)) } };
+            .Yes = r < n else { .No { going.break(r) } };
+            mutable r = r + 1;
+            middle()
+        };
+        .Yes = r < n else { .No { going.break(r) } };
+        mutable r = r + 1;
+        going()
+    }
+};
+
+// The type the result expects names the parameter as the caller gave
+// it, not the loop's `count`, even where the loop knows its own is 0.
+the_result_names_the_parameter = function (count: u64) -> (zero: count == 0) {
+    loop step {
+        .No = count == 0 else { .Yes { step.break((zero = _)) } }; //~ ERROR LUS3001
+        mutable count = count - 1;
+        step()
+    }
+};
+
+// The same loop, its value bound to a name under a type written for it.
+the_name_reads_the_exit = function (count: u64) -> u64 {
+    done: (zero: count == 0) = loop step {
+        .No = count == 0 else { .Yes { step.break((zero = _)) } };
+        mutable count = count - 1;
+        step()
+    };
+    count
+};
+
+// A result type names the parameter as the caller gave it.
+a_result_type = function (count: u64) -> (zero: count == 0) {
+    loop step { mutable count = 0; step.break((zero = _)) } //~ ERROR LUS3001
+};
+
+// The same with the body's own block.
+the_body_block = function (count: u64) -> (zero: count == 0) { mutable count = 0; (zero = _) }; //~ ERROR LUS3001
+
+// A binder of a call is over the argument bound before the part.
+a_binder_of_a_call = function () -> u64 {
+    count: u64 = 3;
+    holds(n = count, zero = loop step { mutable count = 0; step.break(_) }) //~ ERROR LUS3001
+};
+
+// The proof is over the new `count`, not over the value named before.
+named_before = function () -> u64 {
+    count: u64 = 3;
+    before = count;
+    done: (zero: count == 0) = loop step { mutable count = 0; step.break((zero = _)) };
+    holds(n = before, zero = done.zero) //~ ERROR LUS2001
+};
+
+// The name is over the new local, the result type over the parameter.
+the_name_against_the_result = function (count: u64) -> (zero: count == 0) {
+    done: (zero: count == 0) = loop step { mutable count = 0; step.break((zero = _)) };
+    done //~ ERROR LUS2001
+};

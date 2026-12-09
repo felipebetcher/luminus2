@@ -1,8 +1,9 @@
-// values.md, `loop`, After the loop: a type declared for the loop's value
-// names the written variables as the exit left them, where a path of the
-// loop leaves a loop around it too. The inner loop is then the entry of
-// the code after it (The translation), and its value comes out at the
-// type that code is given, over `r` as the exit left it.
+// values.md, `loop`, After the loop: a type written for the name the
+// loop's value is bound to names the written variables as the exit left
+// them, where a path of the loop leaves a loop around it too. The inner
+// loop is then the entry of the code after it (The translation), and its
+// value comes out at the type that code is given, over `r` as the exit
+// left it.
 holds = function (r: u64, n: u64, high: natural(r) <= natural(n)) -> u64 { r };
 
 // The inner loop leaves the outer one by `break`, and `held` is read

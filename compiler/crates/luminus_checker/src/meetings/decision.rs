@@ -301,17 +301,19 @@ fn token_named(
 }
 
 /// The tuple type of the result: the written names at their types, the
-/// value, the opened parts, erased, then the tokens that cross at their
+/// value, read over them as the meeting's reading says (`writes.rs`,
+/// `Reading`), the opened parts, erased, then the tokens that cross at their
 /// types over those parts, a part that is the token before it written
 /// as that token's field.
 fn result_type(check: &mut Walking<'_>, meeting: usize) -> Stopping<Typed> {
-    let (written, handed, value, shared, crosses, read, unreached, tokens) = {
+    let (written, handed, value, reading, shared, crosses, read, unreached, tokens) = {
         let meeting = &check.meetings[meeting];
         let decided = meeting.decided.as_ref().unwrap();
         (
             meeting.written.clone(),
             meeting.handed.clone(),
             meeting.value.type_(),
+            meeting.reading,
             decided.shared.clone(),
             decided.crosses.clone(),
             decided.read.clone(),
@@ -421,7 +423,8 @@ fn result_type(check: &mut Walking<'_>, meeting: usize) -> Stopping<Typed> {
                 }
                 None => fields[position],
             };
-            let type_ = rebinding.written(&mut check.checker, type_, level, position)?;
+            let open = crate::writes::value_open(reading, written.len(), position);
+            let type_ = rebinding.written(&mut check.checker, type_, level, open)?;
             let name = name.map(|name| check.checker.rules.name(name));
             Ok::<_, Stop>(BinderPart {
                 name,
