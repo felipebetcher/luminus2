@@ -429,7 +429,8 @@ fn given_kept(check: &mut Checker<'_>, own: &Own, proof: Value) -> Stopping<bool
 /// Runs `ask` within the budgets of the question in work, made here
 /// where none is: what a search may spend is one budget for the
 /// outermost goal and every goal asked while it is. The one maker of
-/// the budget (`budget`).
+/// the budget (`budget`). The hypotheses its goals read go with the
+/// outermost question (`SearchKept::question_ends`).
 // tidy(decides question_budget): the one maker of the budget of the question in work
 fn searching<'s, L: luminus_checker_goals::view::HoldsSearching<'s>, T>(
     check: &mut L,
@@ -442,7 +443,12 @@ fn searching<'s, L: luminus_checker_goals::view::HoldsSearching<'s>, T>(
             luminus_checker_goals::view::QuestionBudget::new(limits.splits, limits.operations),
         ))
     });
-    luminus_structures::setting::with(check, budget, ask)
+    let outermost = budget.is_some();
+    let asked = luminus_structures::setting::with(check, budget, ask);
+    if outermost {
+        check.searching().searching.question_ends();
+    }
+    asked
 }
 
 /// `run`, within the budget of cases it set.

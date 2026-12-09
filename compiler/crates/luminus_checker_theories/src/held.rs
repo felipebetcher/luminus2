@@ -35,7 +35,10 @@
 //!
 //! **The algorithm.** A problem is a reading kept open (`HeldReading`)
 //! and the hypotheses it read, by their place. Each hypothesis given is
-//! read once. Each atom new to it is then given, once, what the checker
+//! read once, and once for the question where the goal before it in
+//! the question was given it too: a goal one level down the search reads
+//! only the hypothesis its level adds (`luminus_checker_goals`,
+//! `hypotheses_read.rs`). Each atom new to it is then given, once, what the checker
 //! states of it (`decided.rs`): its range where it is the number of a
 //! view, the bound of an address in hand, the facts of the tokens at it,
 //! the bounds of a `depth`, the step of a `length` of an array, and what
@@ -66,11 +69,12 @@
 //! solution.
 
 use luminus_checker_asking::view::HoldsAsking;
+use luminus_checker_goals::hypotheses_read::HypothesesRead;
 use luminus_decision_procedures::{Answer as Searched, decide};
 use luminus_rules::HoldsConverting;
 use luminus_rules::terms::arithmetic::Form;
-use luminus_rules::{Budget, HeldGoal, HeldReading, Local, ProofStep, Reading, StandsFor, Value};
-use luminus_structures::{Integer, Map, Rational, Set};
+use luminus_rules::{Budget, HeldGoal, Local, ProofStep, Reading, StandsFor, Value};
+use luminus_structures::{Integer, Map, Rational};
 
 use luminus_checker_goals::goal::Goal;
 use luminus_checker_goals::view::Searching;
@@ -78,13 +82,11 @@ use luminus_checker_state::checker::{Answered as _, Stopping};
 
 /// The problem one question holds.
 pub(crate) struct Held {
-    reading: HeldReading,
-    /// Each hypothesis read, by its place in the reading: those given,
-    /// then what the checker made of them, in the order read.
-    hypotheses: Vec<(Value, Value)>,
-    /// The hypotheses read, each once.
-    // tidy(table): no answer: the hypotheses the problem read, so each is read once
-    read: Set<(Value, Value)>,
+    /// The reading, and each hypothesis read, by its place: those given,
+    /// then what the checker made of them, in the order read; those
+    /// given kept for the next goal of the question
+    /// (`luminus_checker_goals`, `hypotheses_read.rs`).
+    read: HypothesesRead,
     /// How many unknowns were given what the checker states of their
     /// atoms: those before this.
     stated: usize,
@@ -141,12 +143,16 @@ pub(crate) struct Solved {
 }
 
 impl Held {
-    /// A problem of no hypothesis.
+    /// A problem of no hypothesis, which no goal after it shares.
     pub(crate) fn new() -> Self {
+        Self::over(HypothesesRead::new(None))
+    }
+
+    /// A problem over the hypotheses the goals of the question in work
+    /// were given (`given`).
+    pub(crate) fn over(read: HypothesesRead) -> Self {
         Self {
-            reading: HeldReading::new(),
-            hypotheses: Vec::new(),
-            read: Set::default(),
+            read,
             stated: 0,
             bounded: Vec::new(),
             facts: None,
@@ -160,14 +166,19 @@ impl Held {
         }
     }
 
+    /// What it read, for the next goal of the question.
+    pub(crate) fn into_read(self) -> HypothesesRead {
+        self.read
+    }
+
     /// Each hypothesis read, by its place.
     pub(crate) fn hypotheses(&self) -> &[(Value, Value)] {
-        &self.hypotheses
+        self.read.hypotheses()
     }
 
     /// What was read.
     pub(crate) fn reading(&self) -> &Reading {
-        self.reading.reading()
+        self.read.reading().reading()
     }
 
     /// Reads hypotheses not read yet, then states what the checker makes
@@ -185,21 +196,57 @@ impl Held {
         self.state(check, goal, rules)
     }
 
+    /// Reads the hypotheses a goal is given, then states what the
+    /// checker makes of the atoms they bring, as `extend` does: those
+    /// the goals before it in the question were given and it begins
+    /// with are read already (`HypothesesRead::begin`).
+    pub(crate) fn extend_given(
+        &mut self,
+        check: &mut Searching<'_, '_>,
+        goal: &Goal<'_>,
+        given: &[(Value, Value)],
+        rules: Option<&mut crate::conditional::Stepping>,
+    ) -> Stopping<()> {
+        let read = match check.checker.rules.limits().tuning.shortcuts.hypotheses {
+            true => self.read.begin(given),
+            false => self.read.begin(&[]),
+        };
+        for &hypothesis in &given[read..] {
+            self.read_one(check, hypothesis)?;
+            let settled = check
+                .checker
+                .rules
+                .converting()
+                .unknown_left(hypothesis.1)?
+                .is_none();
+            self.read.given_read(hypothesis, settled);
+        }
+        self.state(check, goal, rules)
+    }
+
     fn read_each(
         &mut self,
         check: &mut Searching<'_, '_>,
         hypotheses: impl IntoIterator<Item = (Value, Value)>,
     ) -> Stopping<()> {
         for hypothesis in hypotheses {
-            if !self.read.insert(hypothesis) {
-                continue;
-            }
-            self.hypotheses.push(hypothesis);
+            self.read_one(check, hypothesis)?;
+        }
+        Ok(())
+    }
+
+    /// Reads a hypothesis, where it was not read.
+    fn read_one(
+        &mut self,
+        check: &mut Searching<'_, '_>,
+        hypothesis: (Value, Value),
+    ) -> Stopping<()> {
+        if self.read.is_new(hypothesis) {
             check
                 .checker
                 .rules
                 .converting()
-                .read_held_hypothesis(&mut self.reading, hypothesis.1)?;
+                .read_held_hypothesis(self.read.reading_mut(), hypothesis.1)?;
         }
         Ok(())
     }
@@ -219,11 +266,12 @@ impl Held {
             if self.stopped.is_some() {
                 return Ok(());
             }
-            let unknowns = self.reading.reading().unknowns.len();
+            let unknowns = self.read.reading().reading().unknowns.len();
             if self.stated == unknowns {
                 return Ok(());
             }
-            let new: Vec<StandsFor> = self.reading.reading().unknowns[self.stated..].to_vec();
+            let new: Vec<StandsFor> =
+                self.read.reading().reading().unknowns[self.stated..].to_vec();
             self.stated = unknowns;
             let mut made = crate::decided::ranges(&mut check.asking(), &new)?;
             made.extend(crate::decided::in_hand_bounds(
@@ -269,7 +317,7 @@ impl Held {
             .checker
             .rules
             .converting()
-            .read_held_terms(&mut self.reading, &opened)?
+            .read_held_terms(self.read.reading_mut(), &opened)?
         {
             return Ok(None);
         }
@@ -285,7 +333,7 @@ impl Held {
         goal: &Goal<'_>,
         opened: &HeldGoal,
     ) -> Stopping<Option<Asked>> {
-        self.reading.aside(|held| {
+        self.read.reading_mut().aside(|held| {
             if !check
                 .checker
                 .rules
@@ -358,12 +406,11 @@ impl Held {
         if let Some(form) = self.numbers.get(&(of, value)) {
             return Ok(form.clone());
         }
-        let form =
-            check
-                .checker
-                .rules
-                .converting()
-                .read_held_number(&mut self.reading, of, value)?;
+        let form = check.checker.rules.converting().read_held_number(
+            self.read.reading_mut(),
+            of,
+            value,
+        )?;
         self.numbers.insert((of, value), form.clone());
         self.state(check, goal, None)?;
         Ok(form)
@@ -432,7 +479,7 @@ impl Held {
         check: &mut Searching<'_, '_>,
         goal: &Goal<'_>,
     ) -> Stopping<Option<&[Rational]>> {
-        let problem = &self.reading.reading().problem;
+        let problem = &self.read.reading().reading().problem;
         let size = (
             problem.unknowns,
             problem.facts.len(),
@@ -443,7 +490,7 @@ impl Held {
             if *luminus_checker_goals::goal::budget(check, goal)?.operations() == 0 {
                 return Ok(None);
             }
-            let reading = self.reading.reading();
+            let reading = self.read.reading().reading();
             let found = match decide(
                 &reading.problem,
                 luminus_checker_goals::goal::budget(check, goal)?.operations(),

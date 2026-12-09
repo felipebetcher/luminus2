@@ -1024,6 +1024,7 @@ pub(crate) fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)
                 called: _,
                 conditions: _,
                 linear_forms: _,
+                hypotheses: _,
             },
         stacks: Stacks { room: _, first: _ },
         woken: _,

@@ -66,6 +66,7 @@ pub struct Shapes {
 
 /// Where a table stood, to come back to (`Shapes::truncate`).
 #[must_use]
+#[derive(Clone, Copy)]
 pub struct ShapesMark {
     numbers: usize,
     of: usize,

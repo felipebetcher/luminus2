@@ -121,13 +121,30 @@ pub fn arithmetic(check: &mut Searching<'_, '_>, goal: &Goal<'_>) -> Stopping<An
 /// The arithmetic of a goal, from hypotheses, each a value and its type:
 /// one problem held for the question (`held.rs`), the goal asked of it,
 /// and of the closure what it proves of the atoms where that does not
-/// refute it.
-// tidy(waits carried): answers for good: a wait on the goal's own hole is no goal here; any other
-// passes up
+/// refute it. The problem is read over the hypotheses the goals before
+/// it in the question were given, which it gives back on every path
+/// (`luminus_checker_goals`, `hypotheses_read.rs`).
 fn from_hypotheses(
     check: &mut Searching<'_, '_>,
     goal: &Goal<'_>,
     hypotheses: Vec<(Value, Value)>,
+) -> Stopping<Answer> {
+    let refinement = check.checker.rules.converting().refinement();
+    let read = check.searching.hypotheses_read(refinement);
+    let mut held = Held::over(read);
+    let answer = asked_over(check, goal, hypotheses, &mut held);
+    check.searching.hypotheses_read_back(held.into_read());
+    answer
+}
+
+/// `from_hypotheses`, over the problem `held`.
+// tidy(waits carried): answers for good: a wait on the goal's own hole is no goal here; any other
+// passes up
+fn asked_over(
+    check: &mut Searching<'_, '_>,
+    goal: &Goal<'_>,
+    hypotheses: Vec<(Value, Value)>,
+    held: &mut Held,
 ) -> Stopping<Answer> {
     let hole = goal.hole();
     let type_ = goal.type_();
@@ -137,8 +154,7 @@ fn from_hypotheses(
     let of_values = through_views(&mut check.asking(), &hypotheses)?;
     hypotheses.extend(of_values);
     let mut stepping = crate::conditional::Stepping::default();
-    let mut held = Held::new();
-    held.extend(check, goal, hypotheses, Some(&mut stepping))?;
+    held.extend_given(check, goal, &hypotheses, Some(&mut stepping))?;
     let Some(opened) = held.terms(check, goal, type_, Some(&mut stepping))? else {
         // A goal read nothing of where it meets an unknown: it is read
         // once the unknown is solved.
@@ -195,7 +211,7 @@ fn from_hypotheses(
             check,
             goal,
             (&atoms, &fractions, &calls),
-            &mut held,
+            held,
             &mut stepping,
         )?;
         let mut rules = stepping.take_steps();

@@ -15,6 +15,7 @@ pub mod case_readers;
 mod conditions_kept;
 pub mod decisions;
 pub mod goal;
+pub mod hypotheses_read;
 pub mod in_work;
 pub mod lemmas;
 mod proofs_kept;

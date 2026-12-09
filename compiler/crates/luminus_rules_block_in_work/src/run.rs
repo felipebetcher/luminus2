@@ -619,6 +619,12 @@ pub struct Shortcuts {
     /// (`luminus_rules_conversion`, `linear_forms.rs`). Off, each
     /// comparison reads both values again, with no form kept.
     pub linear_forms: bool,
+    /// The hypotheses a goal of decided arithmetic is given stay read for
+    /// the next goal of its question, which reads only those after the
+    /// prefix the two share (`luminus_checker_goals`,
+    /// `hypotheses_read.rs`). Off, each goal reads its hypotheses from
+    /// nothing.
+    pub hypotheses: bool,
 }
 
 impl Shortcuts {
@@ -639,6 +645,7 @@ impl Shortcuts {
         called: true,
         conditions: true,
         linear_forms: true,
+        hypotheses: true,
     };
     /// None taken.
     pub const NONE: Self = Self {
@@ -657,6 +664,7 @@ impl Shortcuts {
         called: false,
         conditions: false,
         linear_forms: false,
+        hypotheses: false,
     };
 }
 

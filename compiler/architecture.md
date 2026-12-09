@@ -1129,7 +1129,10 @@ search, a question holds one reading open (`luminus_checker_theories`,
 `held.rs`): each hypothesis read once, what the checker states of each
 atom read once, and each goal, and each pair of numbers the closure asks
 of, stated after a mark and taken back, as an incremental solver pushes
-and pops; a pair is first looked at in a solution of the problem kept
+and pops. The hypotheses a goal is given stay read for the next goal of
+the outermost question, which reads only those after the prefix the two
+share (`luminus_checker_goals`, `hypotheses_read.rs`), so a level of the
+search reads the one hypothesis it adds; an attempt given up drops them; a pair is first looked at in a solution of the problem kept
 while the problem does not change. The certificate of a goal refuted is
 then found again over the hypotheses it names: the checker writes the
 goal of the term over them, typed as the rule types it

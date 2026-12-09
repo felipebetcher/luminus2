@@ -52,9 +52,11 @@ pub struct HeldGoal {
     result: Value,
 }
 
-/// Where a reading kept open stood (`HeldReading::aside`): the length of
-/// each of its parts, every one of which only grows while it is read.
-struct HeldMark {
+/// Where a reading kept open stood (`HeldReading::aside`, `mark`): the
+/// length of each of its parts, every one of which only grows while it
+/// is read.
+#[derive(Clone, Copy)]
+pub struct HeldMark {
     unknowns: u32,
     facts: usize,
     differences: usize,
@@ -73,6 +75,9 @@ struct HeldMark {
     positive: usize,
     depth_facts: usize,
     hypotheses: usize,
+    shapes: luminus_values::shape::ShapesMark,
+    atom_shapes: luminus_values::shape::ShapesMark,
+    keys: crate::arithmetic::atom_keys::AtomKeysMark,
 }
 
 impl Default for HeldReading {
@@ -110,8 +115,12 @@ impl HeldReading {
         answer
     }
 
-    /// Where it stands now. O(1).
-    fn mark(&self) -> HeldMark {
+    /// Where it stands now, for whoever takes it back there (`back`),
+    /// as a solver kept across questions pops to a level. O(1).
+    #[must_use]
+    pub fn mark(&mut self) -> HeldMark {
+        let shapes = luminus_structures::Part::mark(&mut self.reader.shapes);
+        let atom_shapes = luminus_structures::Part::mark(&mut self.reader.atom_shapes);
         let reader = &self.reader;
         let reading = &reader.reading;
         HeldMark {
@@ -133,11 +142,14 @@ impl HeldReading {
             positive: reader.positive.len(),
             depth_facts: reader.depth_facts.len(),
             hypotheses: self.hypotheses,
+            shapes,
+            atom_shapes,
+            keys: reader.keys.mark(),
         }
     }
 
     /// Takes back what was read since a mark. O(what was read since).
-    fn back(&mut self, mark: HeldMark) {
+    pub fn back(&mut self, mark: HeldMark) {
         let reader = &mut self.reader;
         let reading = &mut reader.reading;
         let problem = &mut reading.problem;
@@ -165,6 +177,9 @@ impl HeldReading {
         reader.positive.truncate(mark.positive);
         reader.depth_facts.truncate(mark.depth_facts);
         reader.depth_sources.truncate(mark.depth_facts);
+        luminus_structures::Part::back(&mut reader.shapes, mark.shapes);
+        luminus_structures::Part::back(&mut reader.atom_shapes, mark.atom_shapes);
+        reader.keys.back(mark.keys);
         self.hypotheses = mark.hypotheses;
     }
 }

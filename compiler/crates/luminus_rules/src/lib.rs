@@ -67,7 +67,7 @@ pub use luminus_rules_block_in_work::stated::{
     RowsByBlock, RowsInForce, StatedRow, StatedRows, Unanswered,
 };
 pub use luminus_rules_conversion::addresses::AddressStep;
-pub use luminus_rules_conversion::arithmetic::held_reading::{HeldGoal, HeldReading};
+pub use luminus_rules_conversion::arithmetic::held_reading::{HeldGoal, HeldMark, HeldReading};
 pub use luminus_rules_conversion::arithmetic::propositions::Relation;
 pub use luminus_rules_conversion::arithmetic::reader::{Reading, Source, StandsFor};
 pub use luminus_rules_conversion::built::Built;

@@ -174,7 +174,37 @@ enum KeyPart {
     Arithmetic,
 }
 
+/// Where the keys stood, to come back to (`AtomKeys::back`).
+#[derive(Clone, Copy)]
+pub(super) struct AtomKeysMark {
+    numbers: usize,
+    of: usize,
+    spines: usize,
+    positions: usize,
+}
+
 impl AtomKeys {
+    /// Where the keys stand: their lengths. O(1).
+    pub(super) fn mark(&self) -> AtomKeysMark {
+        AtomKeysMark {
+            numbers: self.numbers.len(),
+            of: self.of.len(),
+            spines: self.spines.len(),
+            positions: self.positions.len(),
+        }
+    }
+
+    /// Comes back to a mark: what was keyed since goes. A key made
+    /// since names parts numbered before or since, never one the other
+    /// way, so what stays names only what stays. O(what was keyed
+    /// since).
+    pub(super) fn back(&mut self, mark: AtomKeysMark) {
+        self.numbers.truncate(mark.numbers);
+        self.of.truncate(mark.of);
+        self.spines.truncate(mark.spines);
+        self.positions.truncate(mark.positions);
+    }
+
     fn number(&mut self, part: KeyPart) -> u32 {
         let next = self.numbers.len() as u32;
         *self.numbers.entry(part).or_insert(next)

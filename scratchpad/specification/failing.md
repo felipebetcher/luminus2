@@ -27,7 +27,7 @@ would touch, a guess from the reading, not a fix tried.
 | E1 | What the plain tuning holds on `examples/lanes.lus` and `examples/tagged.lus` | not compared: a budget passed under a tuning is no answer, and the run names the definitions (4 under the plain tuning, 9 where binary answers by its definition) | measured: about 20 bytes resident a step under the plain tuning; two defects in the entry | `machine.rs`, `opening.rs`, the region's tables | two defects, not fixed | a cache: answers written that nothing reads |
 | E2 | `an_address_moved_back...` decides again a goal a hole proved before | 7.09G as written | read: four of five holes of the law decided twice; the first repetition, a call that computes nothing read again, is removed | the driver and `SearchKept` | designed in the entry | a cache, as E1 |
 | E3 | A part asked of several pieces, compared by `q <= p` | `arc.lus` 39.2G | read: a goal that fails runs its whole tree of cases; the certificate of the other side, at hand, may not end it | none: the tree is the one the text asks | read and left; each comparison is asked four times at its node, not read | neither |
-| E5 | A search that nests a hypothesis a level reads them all at each | LUS9002 at 453.6G instructions, 1,690 a step | measured: a new `Held` per question reads every hypothesis in scope | `decided.rs`, `held_reading.rs` | designed in the entry, not built | neither |
+| E5 | A search that nests a hypothesis a level | LUS9002 at 225.6G instructions, 840 a step | measured: the levels share one reading of their hypotheses; what is left is flat | none: the depth the steps reach is the program's | built | neither |
 | F2 | X: writers that announced the subject after the part | no program, before the fix or after | read | done | fixed at each writer | neither |
 | F5 | `merged` reads `natural_sum` as offered | no program | read | small | a run without the role grows unbounded first | neither |
 | G1 | The marks of an attempt still written by hand | no program fails | read and measured: the two copies restore nothing in the quick run | `luminus_structures`, `kept.rs`, the walks, `ends.rs` | designed in the entry: stacks of work as brackets, `ConversionKept` by `parts!`, `Judged` a closure | neither |
@@ -441,7 +441,7 @@ an atom the tree read, and the refinement in force. The driver collects
 none of these today; each decider would report what it read, as decided
 arithmetic does in the words of its failure.
 
-### E5. A search that nests a hypothesis a level reads them all at each
+### E5. A search that nests a hypothesis a level
 
 ```
 Again = ghost type (n: Natural) { (small: n < 3, rest: function (more: n < 4) -> Self(n)) };
@@ -449,38 +449,21 @@ again = function (n: Natural, small: n < 2) -> Again(n) { _ };       // LUS9002
 ```
 
 The search for the hole nests one level for each `rest`, each under one
-more hypothesis. LUS9002 at `steps` (2^28) after 453.6G instructions,
-1,690 a step; 647G and 2,410 a step before the locals a decided goal
-reads were found by one walk of each value (`decided.rs`, `read_locals`,
-where a walk for each local and each value read each value once a
-local) and the variables a goal opens were deduplicated by a set
-(`goal.rs`, `opened_variables`).
+more hypothesis, and never ends: LUS9002 at `steps` (2^28) is the
+answer. It takes 225.6G instructions there, 840 a step; 454.7G and 1,694
+a step before the levels shared one reading of their hypotheses
+(`luminus_checker_goals`, `hypotheses_read.rs`), where each question of
+decided arithmetic read every hypothesis in scope again and the search
+paid the square of its depth. A goal now reads the hypotheses the goal
+before it in the question was given once, and its own one more.
 
-**The repetition left.** Decided arithmetic is a third of the work, and
-`read_held_hypothesis` most of that: each question makes a new `Held`
-(`decided.rs`, `from_hypotheses`) and reads every hypothesis in scope
-again, so the question at depth `d` reads `d` hypotheses and the search
-pays the square of its depth. The fix is a reading the levels share:
-the `Held` of a level is that of the level above with its one new
-hypothesis read, kept on the search beside its attempt and taken back
-with it. That needs the atoms a reading numbers to stay valid below
-the level that numbered them, which `Reading` does not promise now. Not
-built.
+**The memory.** The peak is 736 MB, 497 MB before: the same steps reach
+deeper, 2,040 hypotheses at 2^26 steps where 1,601 were reached, and
+each level holds about 105 KB either way (`one_constructor_built`,
+`one_constructor`). It grows with the depth, not with what is read.
 
 **The constant.** The rest is flat: the machine's loop, the lookups of
-kept answers, and allocation. Over the run 77.9 GB is allocated and
-freed, about 290 bytes a step.
-
-**The memory.** By a sampling heap profiler (one allocation in each
-megabyte on average, drawn at random, with its stack), at 2^26, 2^27 and
-2^28 steps: what is live when `steps` refuses is 49, 62 and 78 MB; the
-most live during the run is 186, 310 and 685 MB (the profiler's own
-stacks included). The 509 MB of footprint is that peak: the search
-nested where the budget stops it, freed as the refusal unwinds. Of
-what the profile sampled at the peak, 165 of 207 MB are the levels of
-the search (`one_constructor_built`, `one_constructor`, and the reading
-of `from_hypotheses`). It grows with the depth the steps reach, not with
-the answers given again: the log of reads holds nothing.
+kept answers, and allocation.
 
 ## With no program
 

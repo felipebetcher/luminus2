@@ -53,6 +53,10 @@ pub struct SearchKept {
     /// The way from a decider back up to the driver (`goal.rs`,
     /// `DriverAbove`): set where the part is made, and never changed.
     driver_above: crate::goal::DriverAbove,
+    /// The hypotheses the goals of the question in work were given,
+    /// read for the next (`hypotheses_read.rs`); none while a goal reads
+    /// it, and none between questions.
+    hypotheses_read: Option<crate::hypotheses_read::HypothesesRead>,
 }
 
 /// What a function of the search is given: the checker, what the
@@ -159,7 +163,36 @@ impl SearchKept {
             proofs: crate::proofs_kept::ProofsKept::default(),
             logs: Logs::default(),
             driver_above,
+            hypotheses_read: None,
         }
+    }
+
+    /// The hypotheses the goals of the question in work were given, read
+    /// under `refinement`, for a goal to read its own over (`begin`), or
+    /// a reading of none where they were read under another or none is
+    /// kept. The goal gives it back (`hypotheses_read_back`). O(1).
+    pub fn hypotheses_read(
+        &mut self,
+        refinement: Option<luminus_rules::Refinement>,
+    ) -> crate::hypotheses_read::HypothesesRead {
+        match self.hypotheses_read.take() {
+            Some(read) if read.refinement() == refinement => read,
+            Some(_) | None => crate::hypotheses_read::HypothesesRead::new(refinement),
+        }
+    }
+
+    /// A goal gives back the hypotheses it read, those it was given and
+    /// nothing of its own (`HypothesesRead::back_to_given`). O(what it
+    /// read of its own).
+    pub fn hypotheses_read_back(&mut self, mut read: crate::hypotheses_read::HypothesesRead) {
+        read.back_to_given();
+        self.hypotheses_read = Some(read);
+    }
+
+    /// The outermost question ends: an unknown may be solved before the
+    /// next, and a hypothesis read so would read otherwise.
+    pub fn question_ends(&mut self) {
+        self.hypotheses_read = None;
     }
 
     /// The way from a decider back up to the driver (`goal.rs`,
@@ -286,6 +319,8 @@ impl Part for SearchKept {
             logs,
             // Set where the part is made, and never changed.
             driver_above: _,
+            // Dropped where an attempt is given up (`back`).
+            hypotheses_read: _,
         } = self;
         Mark {
             closing: *closing,
@@ -310,6 +345,13 @@ impl Part for SearchKept {
         self.conditions.truncate(mark.conditions);
         self.proofs.truncate(mark.proofs);
         self.logs.back(mark.logs);
+        // The reading kept where the attempt began keeps what it had read
+        // then; one made since may read values the attempt made, and
+        // goes. One a goal reads now is out, and that goal gives it back.
+        // The values the attempt made are taken back and their handles
+        // given again, which the reading's tables would read as the
+        // values they held (`hypotheses_read.rs`).
+        self.hypotheses_read = None;
     }
 }
 
