@@ -1,0 +1,17 @@
+// "At the call a key is erased" (`values.md`, Keys), so a C prototype
+// holds "its binders in the program that have a size" and no key: `labs`
+// declared with a key of a record of code addresses takes one `long`, and
+// a second declaration of it with no key is the same C function.
+//~ RULE compilation.md#declared-functions
+(Effects, puts) = std.effects;
+Twice = free type { (apply: function (x: i64) -> i64) };
+doubled = function (x: i64) -> i64 { wrapping_sum(a = x, b = x).sum };
+external keyed: function (by: constant Twice, value: i64) -> i64 = "labs";
+external labs: function (value: i64) -> i64;
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
+    got = keyed(by = .(apply = doubled), value = -4);
+    match wrapping_sum(a = got, b = labs(value = -3)).sum == 7 {
+        .Yes { puts(text = "the key is erased"); } //~ PRINTS the key is erased
+        .No { puts(text = "the key crossed"); }
+    }
+};

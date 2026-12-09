@@ -19,7 +19,8 @@
 //! two declarations of one symbol that differ only there are one C
 //! function.
 //!
-//! **The prototype** is the binders that have bytes, in order, how many
+//! **The prototype** is the binders in the program that have bytes, in
+//! order, a key and a `Type` binder erased (`values.md`, Keys), how many
 //! of them stand before `...`, and the result where it has bytes
 //! (`luminus_copies`, `Prototype`). Two declarations of one symbol agree
 //! where they are equal but after `...`, where each call passes what it
@@ -46,6 +47,7 @@ use crate::value::{RigidNode, Value};
 use luminus_copies::{CType, Crossing, Layout, Layouts, Machine, Prototype};
 use luminus_rules_block_in_work::run::{Refusal, Wrong};
 use luminus_rules_conversion::class::Answer;
+use luminus_rules_conversion::rules_only::CheckedForRules;
 use luminus_rules_layout::rules_only::LayoutForRules;
 use luminus_structures::Id;
 
@@ -187,9 +189,16 @@ impl<'s> Check<'s> {
             if variadic == Some(position) {
                 before = Some(parameters.len());
             }
-            let held = self.converting().next_binder(&telescope)?.mark;
+            let binder = self.converting().next_binder(&telescope)?;
             let type_ = self.converting().parameter(&telescope)?;
-            if !matches!(held, Some(Class::Ghost | Class::Tracked))
+            // A key is erased at the call (`values.md`, Keys), and a
+            // `Type` binder too: neither is in the program.
+            let computed = self
+                .converting()
+                .computed_argument(Some(Kind::Runs), &binder, type_)?
+                .computed();
+            if !computed
+                && !matches!(binder.mark, Some(Class::Ghost | Class::Tracked))
                 && self.converting().in_program(type_)? != Some(Answer::No)
             {
                 let Some(laid) = self.converting().laid(words, type_, &mut laying)? else {

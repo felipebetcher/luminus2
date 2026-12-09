@@ -102,7 +102,7 @@ pub fn lower(
         data: reached_data,
         valued,
         lifted,
-    } = reached(copies, main)?;
+    } = reached(copies, main, implementations)?;
     let conventions = conventions(&calls);
     let int = MachineType::Integer(Width::Bits32);
     let entry = program.declare(Declared {
@@ -488,7 +488,11 @@ struct Reached {
     lifted: Vec<(Id<Copy>, Id<Node>)>,
 }
 
-fn reached(copies: &Copies, main: Id<Copy>) -> Result<Reached, NotLowered> {
+fn reached(
+    copies: &Copies,
+    main: Id<Copy>,
+    implementations: &[Option<Implementation>],
+) -> Result<Reached, NotLowered> {
     let mut order = vec![main];
     let mut place: Map<Id<Copy>, usize> = Map::default();
     place.insert(main, 0);
@@ -549,6 +553,25 @@ fn reached(copies: &Copies, main: Id<Copy>) -> Result<Reached, NotLowered> {
                 && data_met.insert(cell)
             {
                 data.push(cell);
+            }
+            // A C call passes the binders of its prototype, and nothing
+            // of a key, which is erased at the call (`values.md`, Keys).
+            if let Node::Call {
+                callee: Callee::Declared(declared),
+                arguments,
+            } = read
+                && let Some(Implementation::Symbol(_)) =
+                    implementations.get(declared.index()).cloned().flatten()
+            {
+                let arguments = copies.items(arguments);
+                let crossing = copies.declared(declared).crossing.as_ref();
+                nodes.extend(
+                    crossing
+                        .iter()
+                        .flat_map(|crossing| &crossing.binders)
+                        .filter_map(|&binder| arguments.get(binder as usize)),
+                );
+                continue;
             }
             parts(copies, read, &mut nodes);
         }
