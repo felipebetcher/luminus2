@@ -23,7 +23,7 @@ would touch, a guess from the reading, not a fix tried.
 | B43 | A call that is no term in an operand of a comparison, the `match` on the decision with a default branch | LUS4021 at a call of a row: "a call that is no term stands where nothing runs" | read and probed: the operand is walked apart and given to the decision unbound (`calls/call.rs`, `walked`), and the exclusion of the default branch writes the call into a type (`search/motives.rs`, `excluded`) | the operands of an operator, `bound_in_front.rs` | needs reading | `rows-behind-name` of six programs of the backend, 150 checks of the closing run (`tests/meetings/waits.txt`) |
 | B44 | A loop that carries a token whose type reads a ghost of its invariants, in the value of a `break` of a loop around it | LUS9003 at the inner loop, "reads what is not known yet" | probed: with the loop around it gone it checks; with no `Filled` the same nesting untyped is LUS2002, and typed with one `Access` LUS4020 | unknown | not read | `through-loop` of `loops/each_token_of_the_invariants_is_found_at_the_entry.lus`, 19 checks |
 | B45 | A loop that carries two tokens, in a row of a `match` in a row of a `match` on a value that waits | LUS2002 at the loop: "no token in scope [...] answers `rb`" | probed: with one `match`, or with one token, it checks | unknown | not read | pairs of `under-default`, `under-waiting-match`, `binding-with-else` and `rows-behind-name` of `loops/each_token_of_the_invariants_is_found_at_the_entry.lus`, 8 checks |
-| B46 | A `main` declared ahead that reads a `Device` its build holds | LUS9003 at the body of `main` under `build` | probed: with no declaration ahead it builds | unknown | not read | `declared-ahead` of `externals/a_held_value_is_read_from_a_device_and_written_to_one.lus`, 19 checks |
+| B46 | A `main` declared ahead that reads a `Device` or writes a cell of static memory its build holds | LUS9003 at the body of `main` under `build` | probed: with no declaration ahead it builds, for either token | unknown | not read | `declared-ahead` of `externals/a_held_value_is_read_from_a_device_and_written_to_one.lus`, 19 checks |
 | B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | decided equality built (a call cast along a position its result reads); the search not: the type asked holds the content at the other count, and a cut piece's content escapes from the proof of the whole type | `address.rs`, `sliced.rs`, `proof_casts.rs` | needs a design of the search's cast (in the entry) | neither |
 | C7 | A request in a loop's body that asks the index at a log as it was at the entry, where a call of the loop adds to the log | LUS2001 at the call that adds | read: the end of the request's statement keeps the part (`kept_where_requests_wait`); a request left to wait leaves a token of no type, and the next request finds none (probed) | `waiting.rs`, `heads.rs` | needs a design | neither |
 | E1 | What the plain tuning holds on `examples/lanes.lus` and `examples/tagged.lus` | not compared: a budget passed under a tuning is no answer, and the run names the definitions (4 under the plain tuning, 9 where binary answers by its definition) | measured: about 20 bytes resident a step under the plain tuning; two defects in the entry | `machine.rs`, `opening.rs`, the region's tables | two defects, not fixed | a cache: answers written that nothing reads |
@@ -332,9 +332,24 @@ main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {   // LUS
 };
 ```
 
-The `Device` of `SCREEN` is a token the build gives `main`; `check`
-names no root of a build, so there its `main` holds none, and the `read`
-is LUS4018. Not read.
+The same at `ceec53254` of the access to a cell of static memory, which
+library.md, `main`, gives `main` from its first statement as it gives a
+`Device`, and `root_module.rs` to a type a statement declares for it:
+
+```
+(Effects) = std.effects;
+memory = std.memory;
+counter = memory.static(T = u64, value = 0);
+main: function (effects: Effects(.Nil)) -> (effects: Effects(_));
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_)) {   // LUS9003
+    mutable counter.dereference = 1;
+    (effects = effects)
+};
+```
+
+The `Device` of `SCREEN` and the access to `counter` are tokens the build
+gives `main`; `check` names no root of a build, so there its `main` holds
+none, and the `read` and the write are LUS4018. Not read.
 
 ## Where the text decided and the compiler does not follow
 
