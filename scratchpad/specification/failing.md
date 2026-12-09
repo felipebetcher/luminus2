@@ -197,7 +197,28 @@ inner loop is LUS4018 at its entry. With another name for the inner
 loop it passes; the name of the value each binds does not matter. The
 rewrite `through-loop` of the test of meetings wraps a body in a loop
 named `meeting_loop`, so a program whose own loop has that name fails
-there. Not read.
+there. Not read. With a record opened before the loops and carried by
+them whole, the same nesting is LUS2008 at the inner loop's `{`: "a
+binder that runs is left out" (`loops/a_record_opened_before_a_loop_that_reads_it_whole.lus`,
+`through-loop`, met where a run of `computation/ loops/ matching/` drew
+it); with another name for the inner loop it checks:
+
+```
+(Pointer, Access) = std.memory;
+Half = (values: Pointer(Array(u64, 4)), items: List(u64) = _, long: length(items) == 4 = _, read: Access(values, items) = _);
+sum_half = function (state: Half) -> Option((total: u64, state: Half)) {
+    meeting: Option((total: u64, state: Half)) = loop meeting_loop {
+        meeting_loop.break({
+            (values) = state;
+            meeting: Option((total: u64, state: Half)) = loop meeting_loop {   // LUS2008
+                meeting_loop.break(.Some(value = (total = 0, state = state)))
+            };
+            meeting
+        })
+    };
+    meeting
+};
+```
 
 ```
 (Pointer, Access) = std.memory;
