@@ -409,7 +409,8 @@ roles! {
     SequentialReadModifyWrite = "sequential_read_modify_write"
         known(Known::Instruction(Instruction::Sequential { at: 0 }))
         row(Row::SequentialUpdate),
-    Resolve = "resolve" known(Known::Instruction(Instruction::Resolution)),
+    Resolve = "resolve" known(Known::Instruction(Instruction::Resolution))
+        row(Row::Resolve),
     // A turn that waits (`language/concurrency.md`, A turn that waits): the
     // signals a loop names, the observation a region admits after its
     // instruction, its token, and the wait the checker gives where a call

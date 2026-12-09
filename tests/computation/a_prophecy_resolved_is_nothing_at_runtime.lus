@@ -1,0 +1,15 @@
+// `prophecy.resolve` is in the backend's table, and is nothing
+// (compilation.md, Declared functions): the value it is given is read by no
+// instruction, and what it gives back is erased.
+//~ RULE compilation.md#declared-functions
+
+(Effects, puts) = std.effects;
+prophecy = std.prophecy;
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
+    (values = future) = prophecy.new(V = u64);
+    got: u64 = 7;
+    (same = told) = prophecy.resolve(value = got);
+    prophecy.end();
+    puts(text = "resolved"); //~ PRINTS resolved
+};

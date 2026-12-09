@@ -7,7 +7,8 @@
 //! `pack` and `unpack` the leaves they are given at the same laid, and
 //! `address` is the number of an address; `==` and `!=` of two
 //! addresses are "one comparison of their numbers", `icmp` of two
-//! pointers.
+//! pointers. `resolve` of `prophecy.lus` is nothing (`compilation.md`,
+//! Declared functions).
 //!
 //! Each fact an instruction carries is a sentence of the library's text
 //! of its row, and no other is written:
@@ -472,6 +473,7 @@ pub(super) fn instruction(
     // The sign and the width of the first operand, where it is an integer.
     let leaves = match (row, prototype.parameters().first().and_then(integer)) {
         (Row::SameBits, _) => operands.to_vec(),
+        (Row::Resolve, _) => Vec::new(),
         (Row::ByteOfNumber, _) => vec![writer.bits(one(0)?, MachineType::Byte)],
         (Row::NumberOfByte, _) => vec![writer.bits(one(0)?, MachineType::Integer(Width::Bits8))],
         // `ptrtoint` exposes the address (`llvm/scalars.rs`).

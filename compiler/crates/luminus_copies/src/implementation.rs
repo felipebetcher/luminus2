@@ -200,6 +200,9 @@ pub enum Row {
     /// store of a cell at the layout of their `Type` argument.
     DeviceRead,
     DeviceWrite,
+    /// `resolve` of `prophecy.lus`: nothing, its value read by no
+    /// instruction and its result erased.
+    Resolve,
 }
 
 /// How a declared function runs.
