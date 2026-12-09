@@ -462,6 +462,13 @@ Two defects found on the way, not fixed:
   collection frees is not given back: 13.6 GB allocated against 5.6 GB
   resident.
 
+Over every program, the closing run at `d97b31fc2` names 4 definitions
+under the plain tuning and 398 where a function computed in binary
+answers by its definition: 93 of the library, 93 of `tests/loops`, 56 of
+`tests/memory`, 43 of the examples, 41 of `tests/literals`, the rest in
+eleven folders. No earlier count over every program is kept to compare
+it with.
+
 **The bound of 200 s a piece is gone** (`programs.rs`). It caught loops
 of waiting work taken up and left in place (`9ac5a99ee`). Taking up a
 step of waiting work now spends a step of the budget
