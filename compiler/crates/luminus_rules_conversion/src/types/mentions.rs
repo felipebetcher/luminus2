@@ -166,6 +166,34 @@ impl<'s> Converting<'_, 's> {
         Ok(named)
     }
 
+    /// Each local a value names, walking through the value of a local
+    /// with one but those of `opaque`, as `names_any_through` does: `met`
+    /// is told each local the walk meets, a local with a value before
+    /// its value. Those `names_any_through` finds for any list are those
+    /// told here, in one walk of the value where asking each local alone
+    /// walks it once for each. O(the value), as `mentions`.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn locals_named_through(
+        &mut self,
+        value: Value,
+        opaque: &[Local],
+        met: &mut dyn FnMut(Local),
+    ) -> Result<(), Wrong> {
+        let mut sought = |found: Met| {
+            if let Met::Local(local) = found {
+                met(local);
+            }
+            false
+        };
+        let mut walk = Walk::new(&mut sought);
+        walk.opaque = opaque;
+        self.mentions(&mut walk, value, false)?;
+        Ok(())
+    }
+
     /// Whether a value names no variable and holds no unknown, as written:
     /// a closed value, which conversion alone compares. A definition
     /// stated to unfold only on closed arguments unfolds where they

@@ -540,7 +540,7 @@ impl Goal<'_> {
     /// the scope: the binders it opened, then, where it is a branch of a
     /// proof by cases, the proof of each hypothesis of the branch as made
     /// (a variable, or a path of one, which names none) and the fields
-    /// the splits made. Each once, in that order. O(them, squared).
+    /// the splits made. Each once, in that order. O(them).
     ///
     /// # Errors
     ///
@@ -549,13 +549,15 @@ impl Goal<'_> {
         let mut opened: Vec<luminus_rules::Local> =
             self.parameters().map(|&(local, _, _)| local).collect();
         if let Some(within) = self.within() {
+            let mut seen: luminus_structures::Set<luminus_rules::Local> =
+                opened.iter().copied().collect();
             let mut branch = Vec::new();
             for &(proof, _) in &within.hypotheses {
                 branch.extend(proof.as_it_stands_or_fault()?.local());
             }
             branch.extend(within.made.iter().map(|&(local, _)| local));
             for local in branch {
-                if !opened.contains(&local) {
+                if seen.insert(local) {
                     opened.push(local);
                 }
             }

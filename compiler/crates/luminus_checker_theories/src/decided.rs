@@ -508,8 +508,8 @@ pub(crate) fn through_views(
 /// `a` as `.Successor(a1)`: each binder comes after those its type reads,
 /// through the values of the locals with one.
 ///
-/// O(what is read times the scope), and for the order O(the binders
-/// times what their types read through values).
+/// O(what is read), each value read walked once, and for the order
+/// O(the binders times what their types read through values).
 // tidy(ends): each local of the scope once, by `taken` and `seen`
 fn read_locals(
     check: &mut luminus_checker_state::checker::Checker<'_>,
@@ -520,20 +520,23 @@ fn read_locals(
     let goal = of.type_();
     // The locals of the scope, then the binders the goal opened, then
     // those of the branches of a proof by cases it stands in.
-    let mut scope: Vec<luminus_rules::Local> = check
+    let mut scope: Vec<luminus_rules::Local> = Vec::new();
+    let mut position_of: luminus_structures::Map<luminus_rules::Local, usize> =
+        luminus_structures::Map::default();
+    let entries: Vec<luminus_rules::Local> = check
         .scope
         .entries()
         .iter()
         .map(|entry| entry.local)
         .collect();
-    for local in of.opened_variables()? {
-        if !scope.contains(&local) {
-            scope.push(local);
-        }
-    }
     // Then those the steps before the term name.
-    for &local in before {
-        if !scope.contains(&local) {
+    for local in entries
+        .into_iter()
+        .chain(of.opened_variables()?)
+        .chain(before.iter().copied())
+    {
+        if !position_of.contains_key(&local) {
+            position_of.insert(local, scope.len());
             scope.push(local);
         }
     }
@@ -559,14 +562,8 @@ fn read_locals(
     let mut taken = vec![false; scope.len()];
     let mut work: Vec<Value> = std::iter::once(goal).chain(types.iter().copied()).collect();
     while let Some(value) = work.pop() {
-        for position in 0..scope.len() {
-            if taken[position]
-                || !check.rules.converting().names_any_through(
-                    value,
-                    &[scope[position]],
-                    &proofs,
-                )?
-            {
+        for position in named_positions(check, value, &position_of, &proofs)? {
+            if taken[position] {
                 continue;
             }
             taken[position] = true;
@@ -599,15 +596,8 @@ fn read_locals(
         let mut seen = vec![false; scope.len()];
         let mut work = vec![check.rules.local_type(scope[binder])];
         while let Some(value) = work.pop() {
-            for position in 0..scope.len() {
+            for position in named_positions(check, value, &position_of, &proofs)? {
                 if seen[position] || !taken[position] || position == binder {
-                    continue;
-                }
-                if !check.rules.converting().names_any_through(
-                    value,
-                    &[scope[position]],
-                    &proofs,
-                )? {
                     continue;
                 }
                 seen[position] = true;
@@ -632,6 +622,28 @@ fn read_locals(
         order.push(scope[binders[at]]);
     }
     Ok(order)
+}
+
+/// The positions in the scope of the locals a value names through the
+/// values of those with one but `proofs` (`locals_named_through`), in
+/// the order of the scope: one walk of the value. O(the value), and the
+/// sort of what it names.
+fn named_positions(
+    check: &mut luminus_checker_state::checker::Checker<'_>,
+    value: Value,
+    position_of: &luminus_structures::Map<luminus_rules::Local, usize>,
+    proofs: &[luminus_rules::Local],
+) -> Stopping<Vec<usize>> {
+    let mut positions = Vec::new();
+    check
+        .rules
+        .converting()
+        .locals_named_through(value, proofs, &mut |local| {
+            positions.extend(position_of.get(&local).copied());
+        })?;
+    positions.sort_unstable();
+    positions.dedup();
+    Ok(positions)
 }
 
 /// The goal of the decided term of `goal` over hypotheses of `types`,
