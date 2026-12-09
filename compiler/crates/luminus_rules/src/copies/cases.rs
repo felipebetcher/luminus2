@@ -692,13 +692,9 @@ impl<'s> Check<'s> {
                 let Some((frame, given, (rest, names, hypotheses))) = into else {
                     let value = writing.map(|writing| {
                         let node = ending(writing);
-                        // A case of no arm on a value not in the program is
-                        // a proof that nothing reaches it, which nothing
-                        // reads.
-                        if written.is_empty() && scrutinee_node.is_none() {
-                            writing.copies.write(node, Node::Erased);
-                            return node;
-                        }
+                        // A case of no arm, on a value in the program or
+                        // not, is a path nothing reaches, and is written
+                        // so: what runs there has ended.
                         let (scrutinee, arms) = arms_written(writing);
                         writing.wait_case(length, node, scrutinee, arms);
                         node

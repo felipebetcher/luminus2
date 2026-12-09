@@ -1005,6 +1005,13 @@ impl<'a, 'program> Walk<'a, 'program> {
     /// A `match`: the arm of each constructor, in place where one arm
     /// takes every constructor, else a switch to a block for each arm.
     fn branch(&mut self, arms: List, expect: Expect, exit: Exit) -> Result<(), NotLowered> {
+        // A match of no arm is a path the rules proved nothing reaches: it
+        // ends there.
+        if self.around.copies.items(arms).is_empty() {
+            self.take_one()?;
+            self.writer()?.unreachable();
+            return Ok(());
+        }
         let scrutinee = self.scrutinee()?;
         let written = self.arms(arms)?;
         self.cases(&scrutinee, written, expect, exit)

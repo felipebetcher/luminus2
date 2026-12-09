@@ -1,0 +1,22 @@
+// A `match` of no branch on a token, where a value that runs is asked,
+// ends its path: the function gives its result on every other path.
+//~ RULE syntax.md#match
+(Effects, puts) = std.effects;
+
+Held = tracked type (o: Option(u64)) {
+    Holding(x: ghost u64 = _): Self(.Some(value = x)),
+};
+
+value_of = function (o: Option(u64), held: Held(o)) -> u64 {
+    .Some(value = v) = o else { .None { match held { } } };
+    .Holding = held;
+    v
+};
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
+    seven = value_of(o = .Some(value = 7), held = .Holding);
+    match seven == 7 {
+        .Yes { puts(text = "seven"); } //~ PRINTS seven
+        .No { puts(text = "wrong"); }
+    };
+};
