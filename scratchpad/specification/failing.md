@@ -123,6 +123,12 @@ design: the parts a telescope, each over the parts before it, as the
 row of two sides is (`RowNode::Sides`), the cast of a binder along the
 part of that binder.
 
+Read: the change is the node `RowNode::Fields`, the rule that types the
+parts of an equality (`forms/equality.rs`), `give_cast` and the proof a
+cast of a binder says (`CastProof`), in `luminus_values`,
+`luminus_rules_conversion` and `luminus_rules_typing`: no small piece of
+it stands alone.
+
 ```
 shaped = function (A: Type, B: Type, P: function (a: A) -> Type, Q: function (b: B) -> Type,
     same: Equal((a: A, b: P(a)), (a: B, b: Q(a))), x: A) -> Unit {
@@ -144,6 +150,20 @@ cannot evaluate it, and the cast escapes: LUS2002. Bound with no
 unknown, `held = v`, it passes. The design: the premises asked of values
 that do not hang on the scope the term is written in, or the
 environment of the unknown's scope to evaluate the family in.
+
+Read: the family and the tuple type before the field are terms written
+at the depth of the quote, and a term is evaluated only in an
+environment of that depth. The scope now is the only environment to
+hand. Cut down to the unknown's depth it holds the unknown's locals
+only while that scope is still open around the step; a scope that
+closed since gives its levels to other locals, and a premise asked over
+those may be answered wrongly either way. So the design is the first
+one: the premises asked of values made in the scope now, the field's
+type at each side read off the telescope of the fields given that
+side's fields before it, and only the term written at the unknown's
+depth. What no function makes yet is the value of the tuple type of the
+fields before the field from a telescope, at which the two tuples are
+compared.
 
 ```
 look = function (T: Type = _, a: T = _, b: T = _, p: Equal(a, b)) -> Unit { .() };
