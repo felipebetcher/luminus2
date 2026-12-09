@@ -297,9 +297,15 @@ fn met_in_one_binder(
 }
 
 /// Walks a part apart, to find its type before the call it is an
-/// operand of is known.
+/// operand of is known. A part that gives a new value is bound in front
+/// of its statement, as an entry of a call is, and the operand is its
+/// name (`language/syntax.md`, Blocks: a call that is no term inside an
+/// expression is bound in front "as an operator is"): the call never
+/// stands in the type of what the operator gives.
 pub(crate) fn walked(check: &mut Walking<'_>, node: Node) -> Stopping<Operand> {
+    let began = check.checker.rules.counting().began();
     let part = luminus_rules::Typing::part_apart(check, |check| infer(check, node))?;
+    let part = crate::front::bound_in_front::named(check, node, began, part)?;
     Ok(Operand::Walked { node, part })
 }
 

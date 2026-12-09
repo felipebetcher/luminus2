@@ -7,7 +7,7 @@ meetings with the net, `pairs=all`. Git keeps what was closed.
 
 The quick run passes: `programs: 921 programs, 0 failed, 0 owed`. `OWED`
 is empty. What fails is in two places: `tests/meetings/waits.txt`
-(B43 to B46: the closing run at `860a9fdd7`), and the small
+(B44 to B46 and B48: the closing run at `860a9fdd7`), and the small
 programs below, which no test holds.
 
 "Read" means the function named was read and the claim follows from it.
@@ -20,11 +20,11 @@ would touch, a guess from the reading, not a fix tried.
 | B29 | A loop whose body takes no token, after a record opened into names that is read whole after the loop | LUS4001 twice, at the loop and at the record | read: the loop hands every token of the scope (`loops/handed.rs`, `handed_locals`), the entry spends each, and one no path takes comes back with no name | the count of a join point (`luminus_rules_use_count`), the meeting of a loop's exits, `handed.rs` | designed in the entry, several pieces | neither |
 | B35 | An `else` branch that ends a block of the heap, in a function with no `Heap` | LUS9003 at the branch ("reads what is not known yet") where LUS4018 is due | not read: with the `Heap` taken and given back the function checks | unknown | not read | neither |
 | B37 | A read of a cell in an inner loop whose branch jumps to the outer loop, the accesses carried by both | LUS9003 at the read: "the search's reading of the path and the count's parted" | probed, not reduced: two smaller programs of the same shape check | unknown | not read | `bench/fannkuch.lus`, written with the jump after the inner loop |
-| B43 | A call that is no term in an operand of a comparison, the `match` on the decision with a default branch | LUS4021 at a call of a row: "a call that is no term stands where nothing runs" | read and probed: the operand is walked apart and given to the decision unbound (`calls/call.rs`, `walked`), and the exclusion of the default branch writes the call into a type (`search/motives.rs`, `excluded`) | the operands of an operator, `bound_in_front.rs` | needs reading | `rows-behind-name` of six programs of the backend, 150 checks of the closing run (`tests/meetings/waits.txt`) |
 | B44 | A loop that carries a token whose type reads a ghost of its invariants, in the value of a `break` of a loop around it | LUS9003 at the inner loop, "reads what is not known yet" | probed: with the loop around it gone it checks; with no `Filled` the same nesting untyped is LUS2002, and typed with one `Access` LUS4020 | unknown | not read | `through-loop` of `loops/each_token_of_the_invariants_is_found_at_the_entry.lus`, 19 checks |
 | B45 | A loop that carries two tokens, in a row of a `match` in a row of a `match` on a value that waits | LUS2002 at the loop: "no token in scope [...] answers `rb`" | probed: with one `match`, or with one token, it checks | unknown | not read | pairs of `under-default`, `under-waiting-match`, `binding-with-else` and `rows-behind-name` of `loops/each_token_of_the_invariants_is_found_at_the_entry.lus`, 8 checks |
 | B46 | A `main` declared ahead that reads a `Device` or writes a cell of static memory its build holds | LUS9003 at the body of `main` under `build` | probed: with no declaration ahead it builds, for either token | unknown | not read | `declared-ahead` of `externals/a_held_value_is_read_from_a_device_and_written_to_one.lus`, 19 checks |
 | B47 | A `type` declared in the body of a loop that carries a token, the function under two rewrites of the meetings | LUS9003 at the loop: "the checker gave a rule a part walked in another place" | not read: no rewrite alone faults, and the program as written faults under the tuning that holds what a solution wakes to the end of its statement; the same before the press where an inner loop's paths meet | unknown | not read | neither |
+| B48 | A comparison of a call that is no term in the body of a loop whose fuel reads it | LUS4021 at the call: "a call that is no term stands where nothing runs" | read: the fuel reads each test `a < b` of the body for a candidate, walking its operands where the fuel's type stands (`termination/fuel.rs`, `operand`); the walk of a call that is no term logs its fault in the count, which the attempt keeps where it gives the candidate up only on a refusal | `fuel.rs` | small | `through-loop` of `actions/an_operand_that_is_no_term_is_bound_in_front.lus` |
 | B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | decided equality built (a call cast along a position its result reads); the search not: the type asked holds the content at the other count, and a cut piece's content escapes from the proof of the whole type | `address.rs`, `sliced.rs`, `proof_casts.rs` | needs a design of the search's cast (in the entry) | neither |
 | C7 | A request in a loop's body that asks the index at a log as it was at the entry, where a call of the loop adds to the log | LUS2001 at the call that adds | read: the end of the request's statement keeps the part (`kept_where_requests_wait`); a request left to wait leaves a token of no type, and the next request finds none (probed) | `waiting.rs`, `heads.rs` | needs a design | neither |
 | E1 | What the plain tuning holds on `examples/lanes.lus` and `examples/tagged.lus` | not compared: a budget passed under a tuning is no answer, and the run names the definitions (4 under the plain tuning, 9 where binary answers by its definition) | measured: about 20 bytes resident a step under the plain tuning; two defects in the entry | `machine.rs`, `opening.rs`, the region's tables | two defects, not fixed | a cache: answers written that nothing reads |
@@ -231,38 +231,6 @@ before the read, a branch that calls the outer loop) check.
         }
 ```
 
-### B43. A call that is no term in an operand of a comparison
-
-syntax.md, Match: a branch "is checked as a branch where code runs [...]
-a call that is no term stands in it". theory.md, Rules, 6: such a call
-"gives new values that only its result type speaks of", and stands in no
-type (LUS4021). At `860a9fdd7` this is LUS4021 at the `puts` of `.Yes`;
-with `.No` in place of the default, or with the call bound to a name
-before the `match`, it checks:
-
-```
-(Effects, puts) = std.effects;
-digits = function (cells: Array(u64, 5)) -> u64 { cells[2] };
-main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
-    match digits(cells = [1; 5]) == 1 {
-        .Yes { puts(text = "a"); }      // LUS4021
-        other { puts(text = "c"); }
-    };
-};
-```
-
-`digits` takes a value used once, so its call is no term. An entry of a
-call the source writes is bound in front where it gives a new value
-(`calls/entries.rs`, `named`); an operand of an operator is walked apart
-(`calls/call.rs`, `walked`) and given to the call of the
-decision as it is, so the type of the decision holds the call. The
-default branch states its exclusion of `.Yes`, `function (proof,
-Equal(scrutinee, .Yes(proof))) -> Empty`, which the search for tokens
-writes as a term (`search/motives.rs`, `excluded`): the rule of the call
-refuses it in that erased binder. `rows-behind-name` puts the rows of a
-`match` after the first behind a default, so each program of the backend
-whose `main` compares a held value fails it.
-
 ### B44. A loop in the value of a `break` of a loop around it
 
 values.md, `loop`: `loop l { l.break(e) }` is `e`. At `860a9fdd7` this is
@@ -378,6 +346,33 @@ typed = function (at: Pointer(u64), h: Access(at, 0)) -> (h: Access(at, 0)) {
     }
 };
 ```
+
+### B48. A comparison of a call that is no term, where a loop reads its fuel
+
+values.md, Termination: an inferred measure is "only where no list goes
+down", and its candidates are `truncated_difference(natural(b),
+natural(a))` "for each test `a < b` with a side that leaves". A measure
+stands in a type, where a call that is no term does not (theory.md,
+Rules, 6), and this loop has no call of itself, so no measure is asked.
+At `860a9fdd7` this is LUS4021 at `eat` and at `make`; with the loop
+gone, or with `+` in place of `<`, it checks:
+
+```
+Resource = linear type { Of(bits: u64) };
+external make: function (bits: u64) -> Resource;
+external eat: function (resource: Resource) -> u64;
+one = function (bits: u64) -> u64 {
+    loop l { l.break(match eat(resource = make(bits)) < 2 { .Yes { 1 } .No { 0 } }) }   // LUS4021
+};
+```
+
+The fuel walks each operand in an attempt, aside, in an erased position
+(`termination/fuel.rs`, `operand`). The call of `eat` is no term there,
+and the count logs that as a fault where the call is written
+(`luminus_rules_use_count`, `log/writes.rs`, `called`): the walk ends
+with no refusal, the attempt keeps it, and the fault is said at the end
+of the block. An operand whose walk holds a call that is no term walks
+nowhere a type stands, and gives no candidate.
 
 ## Where the text decided and the compiler does not follow
 

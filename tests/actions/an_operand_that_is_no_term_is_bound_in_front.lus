@@ -1,0 +1,26 @@
+// A call that is no term as an operand of an operator is bound in front
+// of its statement, as an argument is: the comparison decides on its
+// name, so the hypothesis of the default branch, that the decision is no
+// `.Yes`, is a type that holds no call.
+//~ RULE syntax.md#blocks/a-call-that-is-no-term
+//~ RULE syntax.md#match/the-hypotheses-of-a-branch
+Resource = linear type { Of(bits: u64) };
+external make: function (bits: u64) -> Resource;
+external eat: function (resource: Resource) -> u64;
+
+eaten = function (bits: u64) -> u64 {
+    kept: u64 = match eat(resource = make(bits)) == 1 {
+        .Yes { eat(resource = make(bits)) }
+        other { 0 }
+    };
+    kept
+};
+
+// Both operands, bound left to right.
+both = function (bits: u64) -> u64 {
+    kept: u64 = match eat(resource = make(bits)) < eat(resource = make(bits)) {
+        .Yes { eat(resource = make(bits)) }
+        other { 0 }
+    };
+    kept
+};
