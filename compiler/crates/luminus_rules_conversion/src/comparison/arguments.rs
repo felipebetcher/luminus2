@@ -444,7 +444,10 @@ impl<'s> Converting<'_, 's> {
     ) -> Answer<Option<crate::types::telescope::Telescope>> {
         Ok(match type_.as_it_stands_or_fault()? {
             ValueForm::FunctionType(closure) => Some(self.telescope_of(closure)?),
-            ValueForm::Over(over) => Some(self.over_telescope(over)?),
+            // The tuple type of the indices of a `type` is no function type.
+            ValueForm::Over(over) if self.machine.region()[over].indices().is_none() => {
+                Some(self.over_telescope(over)?)
+            }
             ValueForm::Sort(..)
             | ValueForm::Function(_)
             | ValueForm::Rigid(_)
@@ -455,6 +458,7 @@ impl<'s> Converting<'_, 's> {
             | ValueForm::Unknown(_)
             | ValueForm::Neutral(_)
             | ValueForm::Suspended(_)
+            | ValueForm::Over(_)
             | ValueForm::Literal(_) => None,
         })
     }

@@ -908,7 +908,9 @@ impl RowNode {
                 left,
                 right,
             } => Some((former, left, right)),
-            Self::Shape { .. } | Self::Sides { .. } | Self::Over { .. } => None,
+            Self::Shape { .. } | Self::Sides { .. } | Self::Over { .. } | Self::Indices { .. } => {
+                None
+            }
         }
     }
 
@@ -923,7 +925,10 @@ impl RowNode {
                 left,
                 right,
             } => Some((former, sort, left, right)),
-            Self::Pointwise { .. } | Self::Sides { .. } | Self::Over { .. } => None,
+            Self::Pointwise { .. }
+            | Self::Sides { .. }
+            | Self::Over { .. }
+            | Self::Indices { .. } => None,
         }
     }
 
@@ -937,7 +942,10 @@ impl RowNode {
                 sides,
                 parameters,
             } => Some((former, sides, parameters)),
-            Self::Pointwise { .. } | Self::Shape { .. } | Self::Over { .. } => None,
+            Self::Pointwise { .. }
+            | Self::Shape { .. }
+            | Self::Over { .. }
+            | Self::Indices { .. } => None,
         }
     }
 
@@ -955,13 +963,32 @@ impl RowNode {
                 part,
                 proofs,
             } => Some((former, sort, left, right, part, proofs)),
-            Self::Pointwise { .. } | Self::Shape { .. } | Self::Sides { .. } => None,
+            Self::Pointwise { .. }
+            | Self::Shape { .. }
+            | Self::Sides { .. }
+            | Self::Indices { .. } => None,
+        }
+    }
+
+    /// The tuple type of the indices of an application of a `type`: the
+    /// type applied. O(1).
+    #[must_use]
+    pub fn indices(self) -> Option<Value> {
+        match self {
+            Self::Indices { of } => Some(of),
+            Self::Pointwise { .. }
+            | Self::Shape { .. }
+            | Self::Sides { .. }
+            | Self::Over { .. } => None,
         }
     }
 }
 
 /// What a telescope that shows the row of an `Equal` adds to the
-/// binders it is over (`equality.rs`).
+/// binders it is over (`equality.rs`), and the types no term writes
+/// that are read through a telescope: a part of the equality of two
+/// types of one shape, read as a function type, and the tuple type of
+/// the indices of a `type`, read as a tuple type.
 #[derive(Clone, Copy, Debug)]
 // tidy(asked_whole): a question of `RowNode`
 pub enum RowNode {
@@ -1013,6 +1040,12 @@ pub enum RowNode {
         part: Part,
         proofs: Arguments,
     },
+    /// The tuple type of the indices of an application of a `type`, at
+    /// its parameters: the binders of the former past its parameters,
+    /// read as the fields of a tuple type. The equation of several
+    /// indices is the `Equal` of two tuples at it (`equality.rs`,
+    /// `index_equation`). No term writes it, so it is a value of its own.
+    Indices { of: Value },
 }
 
 /// Which part of the equality of two types of one shape a row type is
@@ -1032,7 +1065,9 @@ pub enum Part {
     /// Over every field of the constructor of that number of a `type`
     /// with an index, the `Equal` of the two equations of the index the
     /// constructor holds: the indices of each type against those the
-    /// constructor gives at the fields (Fordism).
+    /// constructor gives at the fields (Fordism), as two tuples at the
+    /// tuple type of the indices where there are several
+    /// (`RowNode::Indices`).
     Index { constructor: ConstructorNumber },
     /// Over two values of the first quotient's type, the `Equal` of the
     /// two equalities of classes: the first relation's at the values,

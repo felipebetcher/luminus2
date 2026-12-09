@@ -145,8 +145,8 @@ pub enum Shape {
     Function(Closure),
     /// A row type: a function type to an equality.
     Row,
-    /// A tuple type.
-    Tuple(Closure),
+    /// A tuple type, or the tuple type of the indices of a `type`.
+    Tuple(crate::types::telescope::TupleType),
     /// A `type` at its arguments.
     Former(RigidNode),
     /// A declared former, or a declared type, with the polarity of each
@@ -489,11 +489,14 @@ impl<'s> Converting<'_, 's> {
         if let Some(unknown) = self.machine.flexible(type_) {
             return Ok((type_, Shape::Unknown(unknown)));
         }
-        let shape = match type_.as_it_stands_or_fault()? {
+        let form = type_.as_it_stands_or_fault()?;
+        let shape = match form {
             ValueForm::Sort(..) => Shape::Sort,
             ValueForm::FunctionType(closure) => Shape::Function(closure),
-            ValueForm::Over(_) => Shape::Row,
-            ValueForm::TupleType(closure) => Shape::Tuple(closure),
+            ValueForm::TupleType(_) | ValueForm::Over(_) => match self.tuple_type_read(form) {
+                Some(tuple) => Shape::Tuple(tuple),
+                None => Shape::Row,
+            },
             ValueForm::Rigid(rigid) => {
                 let node = self.machine.region()[rigid];
                 match self.machine.declaration(self.writer, node.global()) {
@@ -567,8 +570,8 @@ impl<'s> Converting<'_, 's> {
                 };
                 each(self, part)
             }
-            Shape::Tuple(closure) => {
-                let telescope = self.telescope_of(closure)?;
+            Shape::Tuple(tuple) => {
+                let telescope = self.tuple_telescope(tuple)?;
                 self.each_field(telescope, None, each)
             }
             Shape::Former(node) => {

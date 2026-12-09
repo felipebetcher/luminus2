@@ -45,11 +45,13 @@ of_three_binders = function (
 };
 
 // One `type` at two runs of arguments: the part of the second field of
-// its constructor, over the first.
+// its constructor, over the first, which is written over the fields
+// past the parameters where it is bound whole.
 of_a_type = function (A: Type, B: Type, P: function (a: A) -> Type, Q: function (b: B) -> Type,
     same: Equal(Pair(A, P), Pair(B, Q)), x: A) -> Unit {
     (first, second) = same;
     kept = second(x);
+    whole = second;
     .()
 };
 

@@ -42,7 +42,47 @@ use luminus_terms::Kind;
 use luminus_terms::Kinded;
 use luminus_values::value::ValueForm;
 
+/// A type read as a tuple type: one a term wrote, or the tuple type of
+/// the indices of a `type` (`RowNode::Indices`), which no term writes.
+#[derive(Clone, Copy, Debug)]
+pub enum TupleType {
+    Written(Closure),
+    Indices(crate::value::Over),
+}
+
 impl<'s> Converting<'_, 's> {
+    /// What a value at its weak head is as a tuple type, where it is one.
+    /// O(1).
+    pub(crate) fn tuple_type_read(&self, head: impl Into<AsItStands>) -> Option<TupleType> {
+        match head.into() {
+            ValueForm::TupleType(closure) => Some(TupleType::Written(closure)),
+            ValueForm::Over(over) => self.machine.region()[over]
+                .indices()
+                .map(|_| TupleType::Indices(over)),
+            ValueForm::Sort(..)
+            | ValueForm::FunctionType(_)
+            | ValueForm::Function(_)
+            | ValueForm::Rigid(_)
+            | ValueForm::Constructed(_)
+            | ValueForm::Tuple(_)
+            | ValueForm::Local(_)
+            | ValueForm::Unknown(_)
+            | ValueForm::Neutral(_)
+            | ValueForm::Suspended(_)
+            | ValueForm::Literal(_) => None,
+        }
+    }
+
+    /// The fields of a tuple type, what stands before them given: nothing
+    /// for a tuple type a term wrote, the parameters of the `type` for
+    /// the tuple type of its indices. O(1) beside those parameters.
+    pub fn tuple_telescope(&mut self, tuple: TupleType) -> Result<Telescope, Wrong> {
+        match tuple {
+            TupleType::Written(closure) => self.telescope_of(closure),
+            TupleType::Indices(over) => self.over_telescope(over),
+        }
+    }
+
     /// The telescope of a function type, with no binder given.
     ///
     /// # Errors
@@ -415,8 +455,12 @@ impl<'s> TelescopeForRules<'s> for Converting<'_, 's> {
     fn telescope_or(&mut self, type_: Value, wrong: Wrong) -> Rule<Telescope> {
         match self.settled_head(type_)?.head() {
             SettledHead::FunctionType(closure) => Ok(self.telescope_of(closure)?),
-            SettledHead::Over(over) => Ok(self.over_telescope(over)?),
+            // The tuple type of the indices of a `type` is no function type.
+            SettledHead::Over(over) if self.machine.region()[over].indices().is_none() => {
+                Ok(self.over_telescope(over)?)
+            }
             other @ (SettledHead::Sort(..)
+            | SettledHead::Over(_)
             | SettledHead::Function(_)
             | SettledHead::Rigid(_)
             | SettledHead::Constructed(_)
@@ -539,6 +583,11 @@ impl<'s> TelescopeForRules<'s> for Converting<'_, 's> {
 
     fn over_telescope(&mut self, over: crate::value::Over) -> Result<Telescope, Wrong> {
         let node = self.machine.region()[over];
+        if let Some(of) = node.indices() {
+            let mut telescope = self.indices_binders(of)?;
+            telescope.kind = Some(Kind::Runs);
+            return Ok(telescope);
+        }
         let mut telescope = self.row_part_binders(node)?.ok_or(Wrong::malformed())?;
         telescope.kind = Some(Kind::Erased);
         telescope.row = Some(over);
@@ -571,11 +620,16 @@ impl<'s> TelescopeForRules<'s> for Converting<'_, 's> {
     }
 
     fn record_read(&mut self, head: impl Into<AsItStands>) -> Result<Option<Record>, Wrong> {
-        let former = match head.into() {
-            ValueForm::TupleType(closure) => {
+        let head = head.into();
+        let former = match head {
+            ValueForm::TupleType(_) | ValueForm::Over(_) => {
+                let Some(tuple) = self.tuple_type_read(head) else {
+                    return Ok(None);
+                };
+                let telescope = self.tuple_telescope(tuple)?;
                 return Ok(Some(Record {
-                    telescope: Some(self.telescope_of(closure)?),
-                    parameters: 0,
+                    parameters: telescope.given(),
+                    telescope: Some(telescope),
                     constructor: None,
                 }));
             }
@@ -589,7 +643,6 @@ impl<'s> TelescopeForRules<'s> for Converting<'_, 's> {
             | ValueForm::Unknown(_)
             | ValueForm::Neutral(_)
             | ValueForm::Suspended(_)
-            | ValueForm::Over(_)
             | ValueForm::Literal(_) => return Ok(None),
         };
         // Eta reads a value as its constructor at its fields: only where

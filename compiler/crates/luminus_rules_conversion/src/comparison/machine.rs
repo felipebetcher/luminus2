@@ -1315,8 +1315,23 @@ impl<'s> Converting<'_, 's> {
         // A row type against a function type, or another row type: binder
         // by binder, then the two results.
         if left.as_it_stands().over().is_some() || right.as_it_stands().over().is_some() {
-            return Ok(match (self.binders_of(left)?, self.binders_of(right)?) {
-                (Some(one), Some(other)) => self.telescopes_begin(rests, one, other, true, mode)?,
+            // The tuple type of the indices of a `type` against another
+            // tuple type: field by field.
+            let tuples = (
+                self.tuple_type_read(left.as_it_stands()),
+                self.tuple_type_read(right.as_it_stands()),
+            );
+            return Ok(match tuples {
+                (Some(one), Some(other)) => {
+                    let (one, other) = (self.tuple_telescope(one)?, self.tuple_telescope(other)?);
+                    self.telescopes_begin(rests, one, other, false, mode)?
+                }
+                (None, None) => match (self.binders_of(left)?, self.binders_of(right)?) {
+                    (Some(one), Some(other)) => {
+                        self.telescopes_begin(rests, one, other, true, mode)?
+                    }
+                    _ => Step::Answer(self.different()),
+                },
                 _ => Step::Answer(self.different()),
             });
         }

@@ -1037,6 +1037,9 @@ impl Quote {
         entered: &[Value],
     ) -> Result<Term, Escape> {
         let mut telescope = check.open(value)?;
+        // What the telescope gives before its binders (the parameters of
+        // a `type` whose fields a row type is over) is no binder.
+        let first = telescope.given();
         let bound = self.bound.len();
         let mut binders =
             Vec::with_capacity(closed.len() + entered.len() + telescope.count() as usize);
@@ -1057,8 +1060,8 @@ impl Quote {
                 },
             ));
         }
-        for position in 0..telescope.count() {
-            if position == 1 {
+        for position in first..telescope.count() {
+            if position == first + 1 {
                 self.entered(check, entered, &mut binders)?;
             }
             let shape = check.binder_shape(&telescope)?;
@@ -1085,7 +1088,7 @@ impl Quote {
                 },
             ));
         }
-        if telescope.count() < 2 {
+        if telescope.count() - first < 2 {
             self.entered(check, entered, &mut binders)?;
         }
         let inside = match of {

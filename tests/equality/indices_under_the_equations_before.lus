@@ -1,0 +1,101 @@
+// The equation of the indices a constructor holds is the equality of two
+// tuples at the telescope of the indices: those of the type, and those
+// the constructor gives at its fields. One index gives `Equal(X, x, y)`;
+// several give the tuple of the equations, each under those before it,
+// an index whose type reads an earlier one cast along the equations
+// before it.
+//~ RULE theory.md#conversion-and-equality/two-applications-of-one-type
+
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+
+Fin = type (n: Natural) {
+    First: Self(Natural.Successor(Natural.Zero)),
+};
+
+// The type of the second index reads the first.
+Two = type (n: Natural, f: Fin(n)) {
+    Made(m: Natural, g: Fin(m)): Self(m, g),
+};
+
+of_two_indices = function (n: Natural, f: Fin(n), k: Natural, h: Fin(k),
+    same: Equal(Two(n, f), Two(k, h)), m: Natural, g: Fin(m)) -> Unit {
+    (first, second, index) = same;
+    held = index(m, g);
+    .()
+};
+
+// The part of the equations, written out: the equality of the two
+// equations, each the `Equal` of two tuples.
+written = function (n: Natural, f: Fin(n), k: Natural, h: Fin(k),
+    same: Equal(Two(n, f), Two(k, h)), m: Natural, g: Fin(m)) -> Unit {
+    (first, second, index) = same;
+    held: Equal(Equal(T = (n: Natural, f: Fin(n)), (n, f), (m, g)), Equal(T = (n: Natural, f: Fin(n)), (k, h), (m, g))) = index(m, g);
+    .()
+};
+
+// An equation is read by its fields: the first is that of the first
+// index.
+read = function (n: Natural, f: Fin(n), k: Natural, h: Fin(k),
+    same: Equal(Two(n, f), Two(k, h)), m: Natural, g: Fin(m),
+    equation: Equal(T = (n: Natural, f: Fin(n)), (n, f), (m, g))) -> Equal(k, m) {
+    (first, second, index) = same;
+    (to, back) = index(m, g);
+    (of_the_first, of_the_second) = to(equation);
+    of_the_first
+};
+
+// The sides of an equation are in their order: the index of the type,
+// then the one the constructor gives.
+swapped = function (n: Natural, f: Fin(n), k: Natural, h: Fin(k),
+    same: Equal(Two(n, f), Two(k, h)), m: Natural, g: Fin(m)) -> Unit {
+    (first, second, index) = same;
+    held: Equal(Equal(T = (n: Natural, f: Fin(n)), (m, g), (n, f)), Equal(T = (n: Natural, f: Fin(n)), (m, g), (k, h))) = index(m, g); //~ ERROR LUS2001
+    .()
+};
+
+// Three indices, the third reading the two before it.
+Same = type (n: Natural, f: Fin(n)) {
+    It,
+};
+
+Three = type (n: Natural, f: Fin(n), s: Same(n, f)) {
+    Link(m: Natural, g: Fin(m), w: Same(m, g)): Self(m, g, w),
+};
+
+of_three_indices = function (n: Natural, f: Fin(n), s: Same(n, f), k: Natural, h: Fin(k), t: Same(k, h),
+    same: Equal(Three(n, f, s), Three(k, h, t)), m: Natural, g: Fin(m), w: Same(m, g)) -> Unit {
+    (first, second, third, index) = same;
+    held = index(m, g, w);
+    .()
+};
+
+// Indices after parameters, given by fields whose types read one
+// another, at two runs of arguments whose fields are cast.
+Pointed = type (T: Type, P: function (t: T) -> Type, t: T, v: P(t)) {
+    Point(at: T, value: P(at)): Self(T, P, at, value),
+};
+
+of_fields = function (A: Type, B: Type, P: function (a: A) -> Type, Q: function (b: B) -> Type,
+    a: A, x: P(a), b: B, y: Q(b), same: Equal(Pointed(A, P, a, x), Pointed(B, Q, b, y)), c: A, z: P(c)) -> Unit {
+    (first, second, index) = same;
+    of_second = second(c);
+    held = index(c, z);
+    .()
+};
+
+// Two constructors: the equations of each, under its own fields.
+Either = type (n: Natural, f: Fin(n)) {
+    Left(m: Natural, g: Fin(m)): Self(m, g),
+    Right(m: Natural, g: Fin(m)): Self(m, g),
+};
+
+of_two_constructors = function (n: Natural, f: Fin(n), k: Natural, h: Fin(k),
+    same: Equal(Either(n, f), Either(k, h)), m: Natural, g: Fin(m)) -> Unit {
+    (left_first, left_second, left_index, right_first, right_second, right_index) = same;
+    of_left = left_index(m, g);
+    of_right = right_index(m, g);
+    .()
+};

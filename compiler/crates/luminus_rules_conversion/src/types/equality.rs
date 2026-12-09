@@ -72,8 +72,11 @@
 //! Fordism (section 5.2): each a parameter, and each constructor a field
 //! more, the equation of the indices it gives with those of the type, so
 //! the row holds under all the fields the equality of the two equations
-//! (`Part::Index`). A quotient's classes are one by its relation, which
-//! no field holds: its row holds, over two values, the equality of
+//! (`Part::Index`). The equation of several indices is the `Equal` of
+//! two tuples at the tuple type of the indices (`RowNode::Indices`),
+//! whose row is that of any tuple: each equation under those before
+//! it. A quotient's classes are one by its relation, which no field
+//! holds: its row holds, over two values, the equality of
 //! their two equalities of classes (`Part::Related`), as CC^obs compares
 //! two quotient types. Each part is one `RowNode::Over`, a type over the
 //! binders it is under, which `row_part_binders` gives and
@@ -221,54 +224,6 @@ fn fields_with_no_name(count: usize) -> OwnBlock {
     own
 }
 
-/// The tuple type of so many types with no names, `function (A1, ...,
-/// An) -> (A1, ..., An)`: the conjunction of propositions. One block for
-/// each count, made once for the process.
-fn conjunction(count: usize) -> OwnBlock {
-    static MADE: Mutex<Vec<Option<OwnBlock>>> = Mutex::new(Vec::new());
-    let mut made = MADE
-        .lock()
-        .expect("no thread panics while it holds the conjunctions");
-    if made.len() <= count {
-        made.resize(count + 1, None);
-    }
-    let own: OwnBlock = made[count].get_or_insert_with(|| {
-        let mut builder = TermBuilder::new();
-        let nothing = builder.tuple_type(&[]);
-        let unnamed = |type_| Binder {
-            type_,
-            name: None,
-            mark: None,
-            constant: false,
-            default: Default::Written,
-        };
-        let types: Vec<_> = (0..count).map(|_| builder.bind()).collect();
-        let fields: Vec<_> = types
-            .iter()
-            .map(|type_| {
-                let variable = builder.variable(*type_);
-                (builder.bind(), unnamed(variable.term()))
-            })
-            .collect();
-        let tuple = builder.tuple_type(&fields);
-        let binders: Vec<_> = types
-            .iter()
-            .map(|type_| (*type_, unnamed(nothing.term())))
-            .collect();
-        let function = builder.function(Kind::Erased, &binders, tuple);
-        let member = builder.reserve();
-        builder.define(member, nothing, function);
-        let block = builder
-            .freeze()
-            .expect("the block of a conjunction is closed and whole");
-        let Some((_, body)) = block.declaration(member).and_then(Declaration::definition) else {
-            unreachable!("the member was defined");
-        };
-        Box::leak(Box::new((Arc::new(block), body)))
-    });
-    own
-}
-
 /// The types the rows write that no block of a program holds: for two
 /// types `A` and `B`, `(to: function (p: A) -> B, back: function (q: B)
 /// -> A)`. One block for the process, made once.
@@ -384,13 +339,24 @@ impl<'s> Converting<'_, 's> {
                     _ => Ok(None),
                 }
             }
-            ValueForm::TupleType(fields) => {
-                let count = self.telescope_of(fields)?.count();
+            ValueForm::TupleType(_) | ValueForm::Over(_) => {
+                let Some(tuple) = self.tuple_type_read(of.as_it_stands()) else {
+                    return Ok(None);
+                };
+                let telescope = self.tuple_telescope(tuple)?;
+                let (before, count) = (telescope.given(), telescope.count());
                 let sides = [equality.left, equality.right].map(Side::Fields);
-                let telescopes = |check: &mut Self| check.telescope_of(fields);
-                let tuple = ByConstructors::of_a_tuple();
-                self.fields_row(tuple, equality.former, telescopes, 0, count, sides)
-                    .map(Some)
+                let telescopes = |check: &mut Self| check.tuple_telescope(tuple);
+                let by_constructors = ByConstructors::of_a_tuple();
+                self.fields_row(
+                    by_constructors,
+                    equality.former,
+                    telescopes,
+                    before,
+                    count,
+                    sides,
+                )
+                .map(Some)
             }
             ValueForm::Rigid(rigid) => {
                 let node = self.machine.region()[rigid];
@@ -453,7 +419,6 @@ impl<'s> Converting<'_, 's> {
             | ValueForm::Unknown(_)
             | ValueForm::Neutral(_)
             | ValueForm::Suspended(_)
-            | ValueForm::Over(_)
             | ValueForm::Literal(_) => Ok(None),
         }
     }
@@ -462,13 +427,17 @@ impl<'s> Converting<'_, 's> {
     /// apart by the marks of their binders (`Check::marks_apart`); none
     /// where a class is not known, and no for any other two types.
     fn binders_apart(&mut self, left: Value, right: Value) -> Answer<Option<bool>> {
-        let (mut left, mut right) = match (
+        let (left, right) = (
             self.weak_head(left)?.as_it_stands(),
             self.weak_head(right)?.as_it_stands(),
+        );
+        let (mut left, mut right) = match (
+            (left.function_type(), right.function_type()),
+            (self.tuple_type_read(left), self.tuple_type_read(right)),
         ) {
-            (ValueForm::FunctionType(left), ValueForm::FunctionType(right))
-            | (ValueForm::TupleType(left), ValueForm::TupleType(right)) => {
-                (self.telescope_of(left)?, self.telescope_of(right)?)
+            ((Some(left), Some(right)), _) => (self.telescope_of(left)?, self.telescope_of(right)?),
+            (_, (Some(left), Some(right))) => {
+                (self.tuple_telescope(left)?, self.tuple_telescope(right)?)
             }
             _ => return Ok(Some(false)),
         };
@@ -584,27 +553,29 @@ impl<'s> Converting<'_, 's> {
                 })
                 .collect()
         };
-        Ok(Some(match (left.as_it_stands(), right.as_it_stands()) {
-            (ValueForm::FunctionType(closure), ValueForm::FunctionType(_)) => {
-                binders(self.telescope_of(closure)?.count())
-            }
-            (ValueForm::TupleType(closure), ValueForm::TupleType(_)) => {
-                match self.telescope_of(closure)?.count().checked_sub(1) {
-                    Some(last) => binders(last),
-                    None => Vec::new(),
+        let (left, right) = (left.as_it_stands(), right.as_it_stands());
+        let tuples = (self.tuple_type_read(left), self.tuple_type_read(right));
+        Ok(Some(
+            match ((left.function_type(), right.function_type()), tuples) {
+                ((Some(closure), Some(_)), _) => binders(self.telescope_of(closure)?.count()),
+                (_, (Some(tuple), Some(_))) => {
+                    let telescope = self.tuple_telescope(tuple)?;
+                    match (telescope.count() - telescope.given()).checked_sub(1) {
+                        Some(last) => binders(last),
+                        None => Vec::new(),
+                    }
                 }
-            }
-            _ => {
-                let region = self.machine.region();
-                let (Some(node), Some(_)) = (
-                    left.as_it_stands().member_applied(region),
-                    right.as_it_stands().member_applied(region),
-                ) else {
-                    return Ok(None);
-                };
-                return self.parts_of_one_former(node, upto);
-            }
-        }))
+                _ => {
+                    let region = self.machine.region();
+                    let (Some(node), Some(_)) =
+                        (left.member_applied(region), right.member_applied(region))
+                    else {
+                        return Ok(None);
+                    };
+                    return self.parts_of_one_former(node, upto);
+                }
+            },
+        ))
     }
 
     /// The parts of the equality of two applications of one `type`, its
@@ -779,10 +750,14 @@ impl<'s> Converting<'_, 's> {
         type_: Value,
         constructor: Option<ConstructorNumber>,
     ) -> Answer<Option<Telescope>> {
-        match (self.weak_head(type_)?.as_it_stands(), constructor) {
-            (ValueForm::FunctionType(closure) | ValueForm::TupleType(closure), None) => {
-                Ok(Some(self.telescope_of(closure)?))
-            }
+        let head = self.weak_head(type_)?.as_it_stands();
+        if constructor.is_none()
+            && let Some(tuple) = self.tuple_type_read(head)
+        {
+            return Ok(Some(self.tuple_telescope(tuple)?));
+        }
+        match (head, constructor) {
+            (ValueForm::FunctionType(closure), None) => Ok(Some(self.telescope_of(closure)?)),
             (ValueForm::Rigid(rigid), Some(number)) => {
                 let node = self.machine.region()[rigid];
                 let constructor = self
@@ -901,12 +876,14 @@ impl<'s> Converting<'_, 's> {
     }
 
     /// The equation of the indices a constructor holds (Fordism, TOPLAS
-    /// 2025, section 5.2): of each index of `type_`, `Equal(X, x, y)` with
-    /// the index `y` of the same place in `result`, the type the
-    /// constructor gives, cast to the type `X` of `x` where the two are
-    /// not one as written. One index gives its equation; several give
-    /// the tuple of their equations, each cast under the indices before
-    /// it, which is their conjunction. O(the indices).
+    /// 2025, section 5.2): the equality of two tuples at the tuple type of
+    /// the indices (`RowNode::Indices`), the indices of `type_` and those
+    /// of `result`, the type the constructor gives. One index gives
+    /// `Equal(X, x, y)`. Several give the `Equal` of the two tuples, whose
+    /// row is the tuple of the equations, each under those before it: an
+    /// index whose type reads an earlier one is cast along the equations
+    /// before it, as a field of any tuple is (`fields_row`). O(the
+    /// indices).
     fn index_equation(&mut self, former: RigidNode, type_: Value, result: Value) -> Answer<Value> {
         let (type_, result) = (self.weak_head(type_)?, self.weak_head(result)?);
         let region = self.machine.region();
@@ -920,36 +897,52 @@ impl<'s> Converting<'_, 's> {
         let (Some(at), Some(given)) = (of_type.arguments(), of_result.arguments()) else {
             return Err(Wrong::malformed());
         };
-        if at.count() != given.count() {
-            return Err(Wrong::malformed());
-        }
-        let declared = self.machine.declared_type(self.writer, of_type.mention())?;
-        let Some(closure) = self.weak_head(declared)?.as_it_stands().function_type() else {
+        let (Some(of_one), Some(of_other)) = (at.skipping(parameters), given.skipping(parameters))
+        else {
             return Err(Wrong::malformed());
         };
-        let (mut one, mut other) = (self.telescope_of(closure)?, self.telescope_of(closure)?);
-        let mut equations = Vec::new();
-        for position in 0..at.count() {
-            let (x, y) = (
-                self.argument_at(at, position)?,
-                self.argument_at(given, position)?,
-            );
-            if position >= parameters {
-                let (of_x, of_y) = (self.parameter(&one)?, self.parameter(&other)?);
-                let seen = if self.one_shape_as_written(of_y, of_x)? {
-                    y
-                } else {
-                    self.cast_value(of_y, of_x, y)
-                };
-                equations.push(self.equal_at(former, of_x, x, seen)?);
-            }
-            self.give(&mut one, x)?;
-            self.give(&mut other, y)?;
+        if of_one.count() != of_other.count() {
+            return Err(Wrong::malformed());
         }
-        match equations[..] {
-            [equation] => Ok(equation),
-            _ => self.conjunction(&equations),
+        if of_one.count() == 1 {
+            let telescope = self.indices_binders(type_)?;
+            let of = self.parameter(&telescope)?;
+            let (x, y) = (self.argument_at(of_one, 0)?, self.argument_at(of_other, 0)?);
+            return self.equal_at(former, of, x, y);
         }
+        let indices = Value::over(self.machine.values().row(RowNode::Indices { of: type_ }));
+        let one = self.machine.values().tuple(of_one);
+        let other = self.machine.values().tuple(of_other);
+        self.equal_at(former, indices, one, other)
+    }
+
+    /// The binders of the indices of an application of a `type`, its
+    /// parameters given: the fields of the tuple type of its indices
+    /// (`RowNode::Indices`). O(the parameters).
+    pub(super) fn indices_binders(&mut self, of: Value) -> Answer<Telescope> {
+        let Some(node) = self
+            .weak_head(of)?
+            .as_it_stands_or_fault()?
+            .member_applied(self.machine.region())
+        else {
+            return Err(Wrong::malformed());
+        };
+        let parameters = self.machine.parameters(self.writer, node.global())?;
+        let given = node.arguments().ok_or(Wrong::malformed())?;
+        let declared = self.machine.declared_type(self.writer, node.mention())?;
+        let Some(closure) = self
+            .weak_head(declared)?
+            .as_it_stands_or_fault()?
+            .function_type()
+        else {
+            return Err(Wrong::malformed());
+        };
+        let mut telescope = self.telescope_of(closure)?;
+        for position in 0..parameters {
+            let argument = self.argument_at(given, position)?;
+            self.give(&mut telescope, argument)?;
+        }
+        Ok(telescope)
     }
 
     /// `Equivalent(T, Related, objective, x, y)` of a quotient type: the
@@ -1006,17 +999,6 @@ impl<'s> Converting<'_, 's> {
         Ok(self
             .machine
             .member_at(self.writer, RigidNode::new(mention, Some(arguments)))?)
-    }
-
-    /// The tuple type of propositions with no names: their conjunction.
-    fn conjunction(&mut self, parts: &[Value]) -> Answer<Value> {
-        let (block, function) = conjunction(parts.len());
-        let instance = self.machine.reading_of(block)?;
-        let function =
-            self.machine
-                .evaluate(self.writer, instance, *function, Environment::EMPTY)?;
-        let given = self.values(parts);
-        Ok(self.machine.applied(self.writer, function, given)?)
     }
 
     /// The row of an equality at a `type`, by how its two sides are
@@ -1207,9 +1189,16 @@ impl<'s> Converting<'_, 's> {
                     Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
                 }
             }
-            ValueForm::TupleType(closure) => {
-                let node = self.machine.region()[closure];
-                Some(TypeHead::Tuple(self.machine.shape(self.writer, node)?.1))
+            ValueForm::TupleType(_) | ValueForm::Over(_) => {
+                match self.tuple_type_read(type_.as_it_stands()) {
+                    Some(tuple) => {
+                        let telescope = self.tuple_telescope(tuple)?;
+                        Some(TypeHead::Tuple(
+                            (telescope.count() - telescope.given()) as usize,
+                        ))
+                    }
+                    None => None,
+                }
             }
             ValueForm::Rigid(rigid) => {
                 let global = self.machine.region()[rigid].global();
@@ -1227,7 +1216,6 @@ impl<'s> Converting<'_, 's> {
             | ValueForm::Unknown(_)
             | ValueForm::Neutral(_)
             | ValueForm::Suspended(_)
-            | ValueForm::Over(_)
             | ValueForm::Literal(_) => None,
         })
     }
@@ -1480,9 +1468,17 @@ impl<'s> Converting<'_, 's> {
 
     /// A function type or a tuple type as the row it would be.
     pub(crate) fn row_of_binders(&mut self, type_: Value) -> Answer<Option<Row>> {
-        Ok(match self.weak_head(type_)?.as_it_stands() {
+        let type_ = self.weak_head(type_)?.as_it_stands();
+        Ok(match type_ {
             ValueForm::FunctionType(closure) => Some(Row::Pointwise(self.telescope_of(closure)?)),
-            ValueForm::TupleType(closure) => Some(Row::Fields(self.telescope_of(closure)?, 0)),
+            ValueForm::TupleType(_) | ValueForm::Over(_) => match self.tuple_type_read(type_) {
+                Some(tuple) => {
+                    let telescope = self.tuple_telescope(tuple)?;
+                    let before = telescope.given();
+                    Some(Row::Fields(telescope, before))
+                }
+                None => None,
+            },
             ValueForm::Sort(..)
             | ValueForm::Function(_)
             | ValueForm::Rigid(_)
@@ -1492,7 +1488,6 @@ impl<'s> Converting<'_, 's> {
             | ValueForm::Unknown(_)
             | ValueForm::Neutral(_)
             | ValueForm::Suspended(_)
-            | ValueForm::Over(_)
             | ValueForm::Literal(_) => None,
         })
     }
