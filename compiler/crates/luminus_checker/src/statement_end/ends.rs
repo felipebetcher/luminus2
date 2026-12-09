@@ -23,7 +23,10 @@
 //! so in turn, until a round makes none.
 //! A step woken that nothing took up then is a fault of the compiler,
 //! said where the step stands (`unknowns::woken_left`).
-//! What waits after that is "cannot infer" for the oldest unknown left;
+//! What waits after that is "cannot infer" for the oldest unknown left,
+//! or, where that is the type of a block, a loop or a `match` that
+//! nothing expected, for the part of that type its walk left open, said
+//! by what the part is (`of_the_type`);
 //! a comparison owed past it is asked once more where the block ends,
 //! by the rules (`Check::block_ends`). A definition that holds a part
 //! that failed (`Purpose::Failed`) fails there instead, and says nothing
@@ -361,6 +364,112 @@ fn stages_and_woken(
     }
 }
 
+/// Whether the unknown at `index` is left open where the definition
+/// ends: not found, not given up, not a value the end of the block
+/// decides, and not what a place leaves, which is said of its place.
+/// O(1).
+fn left_open(check: &mut Walking<'_>, index: usize) -> bool {
+    let entry = luminus_checker_state::checker::unknowns(&mut check.checker)
+        .at(index)
+        .clone();
+    let writer = check.checker.rules.writer();
+    let found = match entry.role {
+        Purpose::Kind => writer.kind_found(entry.unknown).is_some(),
+        // None is left here: a definition that holds one failed.
+        Purpose::Failed(_) => true,
+        Purpose::Late
+        | Purpose::Hole
+        | Purpose::Binder { .. }
+        | Purpose::Token { .. }
+        | Purpose::Made
+        | Purpose::Part
+        | Purpose::Place { .. }
+        | Purpose::Left
+        | Purpose::LoopValue { .. } => writer.solution(entry.unknown).is_some(),
+    };
+    // A value the end of the block decides is not found yet.
+    let late = check.asking.is_late(entry.unknown);
+    // What a place leaves is open while its place is, said of that.
+    let left = matches!(entry.role, Purpose::Left);
+    !check.checker.rules.entry_given_up(entry.unknown) && !found && !late && !left
+}
+
+/// Whether the unknown at `index` is the type of a block, a loop or a
+/// `match` that nothing expected, made where it stands. O(1).
+fn made_for_its_ends(check: &mut Walking<'_>, index: usize) -> bool {
+    let entry = luminus_checker_state::checker::unknowns(&mut check.checker)
+        .at(index)
+        .clone();
+    match entry.role {
+        Purpose::LoopValue { .. } => true,
+        Purpose::Made => {
+            let written = check.checker.here.written(entry.place);
+            match written.at {
+                At::Node(node) => match written.statement.type_source(node) {
+                    TypeSource::EndsIn => true,
+                    TypeSource::Named
+                    | TypeSource::Own
+                    | TypeSource::Constructor { .. }
+                    | TypeSource::Lambda
+                    | TypeSource::Hole
+                    | TypeSource::Literal { .. }
+                    | TypeSource::Tuple
+                    | TypeSource::List
+                    | TypeSource::Array
+                    | TypeSource::Arithmetic(_) => false,
+                },
+                At::Text(_) | At::First(_) | At::Before(_) => false,
+            }
+        }
+        Purpose::Late
+        | Purpose::Hole
+        | Purpose::Binder { .. }
+        | Purpose::Token { .. }
+        | Purpose::Part
+        | Purpose::Place { .. }
+        | Purpose::Left
+        | Purpose::Kind
+        | Purpose::Failed(_) => false,
+    }
+}
+
+/// The first part made after the type at `index`, left open, whose type
+/// waits on that type at its head: a part whose walk waits to the end
+/// (`Purpose::Part`), or a place whose part's walk is kept on it
+/// (`Purpose::Place`). O(the unknowns made after it).
+fn of_the_type(check: &mut Walking<'_>, index: usize, count: usize) -> Stopping<Option<usize>> {
+    let type_ = luminus_checker_state::checker::unknowns(&mut check.checker)
+        .at(index)
+        .unknown;
+    for later in index + 1..count {
+        let entry = luminus_checker_state::checker::unknowns(&mut check.checker)
+            .at(later)
+            .clone();
+        let part_type = match entry.role {
+            Purpose::Part => check.checker.rules.converting().entry_type(entry.unknown),
+            Purpose::Place { of } => Some(of),
+            Purpose::Late
+            | Purpose::Hole
+            | Purpose::Binder { .. }
+            | Purpose::Token { .. }
+            | Purpose::Made
+            | Purpose::Left
+            | Purpose::Kind
+            | Purpose::Failed(_)
+            | Purpose::LoopValue { .. } => None,
+        };
+        let Some(part_type) = part_type else {
+            continue;
+        };
+        if left_open(check, later)
+            && check.checker.rules.converting().waits_on(part_type)? == Some(type_)
+        {
+            return Ok(Some(later));
+        }
+    }
+    Ok(None)
+}
+
 /// `finish`, where held wakes are taken up.
 // tidy(as_it_stands): the words of an error where a statement ends: a type expected that is an
 // unknown at its head gives none
@@ -418,33 +527,18 @@ fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
         }
         return Err(luminus_checker_state::checker::Stop::Reported);
     }
-    let unsolved = (first..count).find(|&index| {
-        let entry = luminus_checker_state::checker::unknowns(&mut check.checker)
-            .at(index)
-            .clone();
-        let writer = check.checker.rules.writer();
-        let found = match entry.role {
-            Purpose::Kind => writer.kind_found(entry.unknown).is_some(),
-            // None is left here: a definition that holds one failed.
-            Purpose::Failed(_) => true,
-            Purpose::Late
-            | Purpose::Hole
-            | Purpose::Binder { .. }
-            | Purpose::Token { .. }
-            | Purpose::Made
-            | Purpose::Part
-            | Purpose::Place { .. }
-            | Purpose::Left
-            | Purpose::LoopValue { .. } => writer.solution(entry.unknown).is_some(),
-        };
-        // A value the end of the block decides is not found yet.
-        let late = check.asking.is_late(entry.unknown);
-        // What a place leaves is open while its place is, said of that.
-        let left = matches!(entry.role, Purpose::Left);
-        !check.checker.rules.entry_given_up(entry.unknown) && !found && !late && !left
-    });
-    let Some(index) = unsolved else {
+    let Some(index) = (first..count).find(|&index| left_open(check, index)) else {
         return Ok(());
+    };
+    // The type of a block, a loop or a `match` with nothing expected of
+    // it is open because the part it ends in gives none: the fault is
+    // that part's, said by what it is (syntax.md, Constructors: "`.Some`
+    // with no type around it is LUS2025"). A `_` written is a hole, said
+    // as one (syntax.md, Holes).
+    let index = if made_for_its_ends(check, index) {
+        of_the_type(check, index, count)?.unwrap_or(index)
+    } else {
+        index
     };
     // What is left open where an error was said in the statement may
     // rest on it.

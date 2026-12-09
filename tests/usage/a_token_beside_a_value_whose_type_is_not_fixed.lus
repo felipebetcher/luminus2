@@ -4,8 +4,9 @@
 // in it whatever the class of its other fields comes to. A loop or a
 // `match` bound with no type gives the token it carries beside its value,
 // and where nothing fixes the value's type the token is still in hand
-// after it: what is said is that the type is not fixed, where the
-// definition ends.
+// after it: what is said is what leaves the type open, where the
+// definition ends: a number of no type (LUS2002) and a constructor with
+// no type around it (LUS2025, syntax.md, Constructors).
 (Pointer, Access) = std.memory;
 external touch: function (at: ghost Pointer(u64), v: ghost u64, whole: Access(at, v)) -> (whole: Access(at, v));
 a_loop = function (at: Pointer(u64), v: ghost u64, whole: Access(at, v)) -> (whole: Access(at, v)) {
@@ -13,6 +14,6 @@ a_loop = function (at: Pointer(u64), v: ghost u64, whole: Access(at, v)) -> (who
     (whole = _)
 };
 a_match = function (flag: Bool, at: Pointer(u64), v: ghost u64, whole: Access(at, v)) -> (whole: Access(at, v)) {
-    x = match flag { .Yes { touch(at = at, v = v, whole = _); .() } .No { .() } }; //~ ERROR LUS2002
+    x = match flag { .Yes { touch(at = at, v = v, whole = _); .() } .No { .() } }; //~ ERROR LUS2025
     (whole = _)
 };

@@ -28,7 +28,6 @@ would touch, a guess from the reading, not a fix tried.
 | B3 | R: a record opened into names before a loop that reads it whole | LUS4018, the same | read: `loops/handed.rs`, `handed_locals` | 2 files, about 100 lines | needs a design | neither |
 | B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | decided equality built (a call cast along a position its result reads); the search not: the type asked holds the content at the other count, and a cut piece's content escapes from the proof of the whole type | `address.rs`, `sliced.rs`, `proof_casts.rs` | needs a design of the search's cast (in the entry) | neither |
 | B9 | A turn that ticks a log of the program's own monoid, then `spend` | LUS2001, the same | read in part: `log_entries.rs`, `as_join` | 2 or 3 files, unknown | needs a design | a cache: one term, two values by when it was evaluated |
-| C5 | A value whose type waits, a token in scope at its meeting, and a later statement that asks the token | LUS4018 there, where the text says LUS2025 or LUS2002 of the value first | probed: the token waits at the meeting of the value until its type is known | unknown | needs reading | neither |
 | C7 | A request in a loop's body that asks the index at a log as it was at the entry, where a call of the loop adds to the log | LUS2001 at the call that adds | read: the end of the request's statement keeps the part (`kept_where_requests_wait`); a request left to wait breaks the reading of the next call's path (probed) | 3 files or more | needs a design | neither |
 | D1 | `Gate(k)`, a type empty only by cases | LUS4023 | read: rule 5 of `g` waits on the entry `n` of `stop`, which only the last step of unification fixes; the meeting reads a rule 5 that waits as "reached" (`meeting.rs`, `ended_since`), which is what syntax.md, Where paths meet, What waits says | none while the text stands | a question of the text: "What waits" against "What reads an unknown not fixed yet waits for it" (in the entry) | neither |
 | E1 | `examples/lanes.lus` and `examples/tagged.lus` under the plain tuning | LUS9002, the budget `steps` | measured: the plain path spends 626M steps on one definition of `tagged.lus`, 14.3M as written; under it `lanes.lus` holds about 20 bytes resident a step, 5.6 GB at 2^28 | the runner's rule, `runner/mod.rs` | B built and measured: the raise holds tens of gigabytes on `lanes.lus`; whether the plain tuning's LUS9002 is compared is open | a cache: a budget passed depends on the work a shortcut saves |
@@ -381,34 +380,6 @@ main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
 ```
 
 ## Where the text decided and the compiler does not follow
-
-### C5. A value whose type waits, and a token asked after it
-
-The text refuses each program below for its value, and the compiler says
-LUS4018 at the statement after it instead. A block written as a statement
-that ends in `.()`: syntax.md, Constructors, "`.Some` with no type around
-it is LUS2025, and so is `.(a, b)`", and a statement `e;` expects nothing
-(syntax.md, Blocks). A loop bound with no type whose exit gives `.()` or
-`5`: LUS2025, or LUS2002 for the number. Alone, each says that code. A
-token in scope where the value's paths meet waits there until the value's
-type is known (syntax.md, Where paths meet: it leaves "as a token of the
-scope outside ... or in the value"), and the search of the next statement
-finds none. Probed, not read.
-
-```
-(Pointer, Access, at_offset) = std.memory;
-external consume: function (k: Natural = _, at: ghost Pointer(Array(u64, k)), c: ghost Array(u64, k) = _, held: Access(at, c) = _) -> Unit;
-after_one = function (n: Natural, at: Pointer(Array(u64, n)), i: Natural, inside: i < n,
-    c: ghost Array(u64, truncated_difference(n, i)),
-    tail: Access(at_offset(at, i, count = truncated_difference(n, i)), c)) -> Unit {
-    {
-        consume(at = at_offset(at, i, count = 1));
-        .()   // LUS2025 by the text
-    };
-    consume(at = at_offset(at, .Successor(i), count = truncated_difference(truncated_difference(n, i), 1)));   // LUS4018
-    .()
-};
-```
 
 ### C7. A request in the body that asks the index at a log at the entry
 

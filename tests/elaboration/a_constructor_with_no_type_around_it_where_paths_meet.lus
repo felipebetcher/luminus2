@@ -1,0 +1,68 @@
+//~ RULE syntax.md#application/constructors
+// A block or a loop with no type around it, a token in scope where its
+// paths meet: the type of its value waits on its end, and the
+// constructor there takes its type from nothing (LUS2025). The number is
+// LUS2002, since no integer type is the default.
+(Pointer, Access, at_offset) = std.memory;
+
+external consume: function (
+    k: Natural = _,
+    at: ghost Pointer(Array(u64, k)),
+    c: ghost Array(u64, k) = _,
+    held: Access(at, c) = _,
+) -> Unit;
+
+a_block = function (
+    n: Natural,
+    at: Pointer(Array(u64, n)),
+    i: Natural,
+    inside: i < n,
+    c: ghost Array(u64, truncated_difference(n, i)),
+    tail: Access(at_offset(at, i, count = truncated_difference(n, i)), c),
+) -> Unit {
+    {
+        consume(at = at_offset(at, i, count = 1));
+        .() //~ ERROR LUS2025
+    };
+    consume(at = at_offset(at, .Successor(i), count = truncated_difference(truncated_difference(n, i), 1)));
+    .()
+};
+
+a_loop = function (
+    n: Natural,
+    at: Pointer(Array(u64, n)),
+    i: Natural,
+    inside: i < n,
+    c: ghost Array(u64, truncated_difference(n, i)),
+    tail: Access(at_offset(at, i, count = truncated_difference(n, i)), c),
+) -> Unit {
+    x = loop inner {
+        consume(at = at_offset(at, i, count = 1));
+        inner.break(.()) //~ ERROR LUS2025
+    };
+    consume(at = at_offset(at, .Successor(i), count = truncated_difference(truncated_difference(n, i), 1)));
+    .()
+};
+
+a_number = function (
+    n: Natural,
+    at: Pointer(Array(u64, n)),
+    i: Natural,
+    inside: i < n,
+    c: ghost Array(u64, truncated_difference(n, i)),
+    tail: Access(at_offset(at, i, count = truncated_difference(n, i)), c),
+) -> Unit {
+    x = loop inner {
+        consume(at = at_offset(at, i, count = 1));
+        inner.break(5) //~ ERROR LUS2002
+    };
+    consume(at = at_offset(at, .Successor(i), count = truncated_difference(truncated_difference(n, i), 1)));
+    .()
+};
+
+alone = function () -> Unit {
+    x = loop inner {
+        inner.break(.()) //~ ERROR LUS2025
+    };
+    .()
+};
