@@ -1,0 +1,27 @@
+// theory.md, Rules, 5: a value in the program whose type has no tag is taken
+// apart where its indices leave one constructor, and the `match` binds that
+// constructor's fields and compiles to its branch; an arm of another
+// constructor is unreachable code. `Pick` has no tag (compilation.md,
+// Layout): at `Pick(.Left)` and at a key `.Left` only `First` fits, so the
+// default arm of `other` is never written.
+(Effects, puts) = std.effects;
+
+Side = type { Left, Right };
+Pick = type (on: Side) { First(x: u32): Self(.Left), Second(y: u64): Self(.Right) };
+
+other = function (v: Pick(.Left)) -> u32 {
+    match v { .First(x) { x } _ { 0 } }
+};
+
+under = function (on: constant Side, v: Pick(on)) -> u32 {
+    match on { .Left { match v { .First(x) { x } } } .Right { 7 } }
+};
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
+    b = other(v = .First(x = 3));
+    c = under(on = .Left, v = .First(x = 3));
+    match wrapping_sum(a = b, b = c).sum == 6 {
+        .Yes { puts(text = "six"); } //~ PRINTS six
+        .No { puts(text = "not six"); }
+    }
+};

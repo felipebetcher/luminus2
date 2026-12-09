@@ -692,6 +692,20 @@ impl<'s> Check<'s> {
             }
             None => {
                 let type_ = self.converting().matched_type(taken)?;
+                // Where the type leaves one constructor, the case binds its
+                // fields and compiles to its branch (`theory.md`, Rules,
+                // 5): an arm of another is unreachable code, not walked.
+                let alone = match type_ {
+                    Some(type_) => self.converting().alone(type_)?,
+                    None => None,
+                };
+                let (arms, default) = match alone {
+                    Some(alone) => match arms.iter().find(|(number, _)| *number == alone) {
+                        Some(arm) => (std::slice::from_ref(arm), None),
+                        None => (&[][..], default),
+                    },
+                    None => (arms, default),
+                };
                 let mut written = Vec::new();
                 for &(number, branch) in arms {
                     let environment =
