@@ -25,10 +25,10 @@ would touch, a guess from the reading, not a fix tried.
 | B26 | A loop bound at a declared type that names a written variable | LUS2001 at the loop: expected `(zero: Equal(count✝, 0))`, found `(zero: Equal(count, 0))` | probed: the declared type is read before the loop, `count` there the value bound before it, and the loop's value at its exit's | unknown | a reading of the text to settle first (in the entry) | `bench/` binds a loop's count through a typed tuple of its result |
 | B27 | A function that calls itself, a binder that runs left out with `= _`, and a token that names it | LUS9003 "a definition walked again with a fuel is refused where its first walk was not", twice, beside LUS2022 and LUS2008 | not read: the walk of the cycle with a fuel refuses what its first walk did not | unknown | needs reading | neither: the program is wrong, and only the fault is extra |
 | B28 | A ghost binder left out that nothing fixes, then a `match` on the call's value that the checker computes | LUS9003 "the hypotheses a decided goal used do not decide it alone" at the arm the value does not take | probed: with the binder given it passes | unknown | needs reading | neither |
-| B3 | R: a record opened into names before a loop that reads it whole | LUS4018, the same | read: `loops/handed.rs`, `handed_locals` | 2 files, about 100 lines | needs a design | neither |
+| B29 | A loop whose body takes no token, after a record opened into names that is read whole after the loop | LUS4001 twice, at the loop and at the record | read: the loop hands every token of the scope (`loops/handed.rs`, `handed_locals`), and one no path takes comes back with no name | `handed.rs`, the loop's meeting | needs a design | neither |
 | B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | decided equality built (a call cast along a position its result reads); the search not: the type asked holds the content at the other count, and a cut piece's content escapes from the proof of the whole type | `address.rs`, `sliced.rs`, `proof_casts.rs` | needs a design of the search's cast (in the entry) | neither |
 | B9 | A turn that ticks a log of the program's own monoid, then `spend` | LUS2001, the same | read in part: `log_entries.rs`, `as_join` | 2 or 3 files, unknown | needs a design | a cache: one term, two values by when it was evaluated |
-| C7 | A request in a loop's body that asks the index at a log as it was at the entry, where a call of the loop adds to the log | LUS2001 at the call that adds | read: the end of the request's statement keeps the part (`kept_where_requests_wait`); a request left to wait breaks the reading of the next call's path (probed) | 3 files or more | needs a design | neither |
+| C7 | A request in a loop's body that asks the index at a log as it was at the entry, where a call of the loop adds to the log | LUS2001 at the call that adds | read: the end of the request's statement keeps the part (`kept_where_requests_wait`); a request left to wait leaves a token of no type, and the next request finds none (probed) | `waiting.rs`, `heads.rs` | needs a design | neither |
 | D1 | `Gate(k)`, a type empty only by cases | LUS4023 | read: rule 5 of `g` waits on the entry `n` of `stop`, which only the last step of unification fixes; the meeting reads a rule 5 that waits as "reached" (`meeting.rs`, `ended_since`), which is what syntax.md, Where paths meet, What waits says | none while the text stands | a question of the text: "What waits" against "What reads an unknown not fixed yet waits for it" (in the entry) | neither |
 | E1 | `examples/lanes.lus` and `examples/tagged.lus` under the plain tuning | LUS9002, the budget `steps` | measured: the plain path spends 626M steps on one definition of `tagged.lus`, 14.3M as written; under it `lanes.lus` holds about 20 bytes resident a step, 5.6 GB at 2^28 | the runner's rule, `runner/mod.rs` | B built and measured: the raise holds tens of gigabytes on `lanes.lus`; whether the plain tuning's LUS9002 is compared is open | a cache: a budget passed depends on the work a shortcut saves |
 | E2 | `an_address_moved_back...` decides again a goal a hole proved before | 7.09G as written | read: four of five holes of the law decided twice; the first repetition, a call that computes nothing read again, is removed | the driver and `SearchKept` | designed in the entry | a cache, as E1 |
@@ -44,28 +44,6 @@ would touch, a guess from the reading, not a fix tried.
 | G3 | What an order of the work still reaches | no program fails | read: no program found; nothing refuses the next reader or the next order | the door `as_it_stands`, `Readings`, the walk of 4 forms | designed in the entry | a cache: an answer read "no" of an unknown |
 
 ## Refused where the text accepts
-
-### B3. R: a record opened into names before a loop that reads it whole
-
-LUS4018 at the loop. The loop is handed the record's names and the record
-too, by name, as a binder of its type, so the entry gives a token twice.
-The body would read the record as the constructor of the loop's binders
-for its names, which nothing writes (`loops/handed.rs`, `handed_locals`
-hands a local whose type names one handed, not one whose value does).
-The entry opens no local the body names (`loops/entry.rs`,
-`opened_at_entry`), for this.
-
-```
-(Pointer, Access) = std.memory;
-Half = (values: Pointer(Array(u64, 4)), items: List(u64) = _, long: length(items) == 4 = _, read: Access(values, items) = _);
-sum_half = function (state: Half) -> Option((total: u64, state: Half)) {
-    (values) = state;
-    meeting: Option((total: u64, state: Half)) = loop meeting_loop {   // LUS4018
-        meeting_loop.break(.Some(value = (total = 0, state = state)))
-    };
-    meeting
-};
-```
 
 ### B6. A range that ends where the token ends only by arithmetic
 
@@ -379,6 +357,32 @@ main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
 };
 ```
 
+### B29. A token a loop takes on no path, out of a record read after it
+
+LUS4001 at the loop ("`_` is used once, and a path ends without using
+it") and at `state` ("used here again"). values.md, `loop`, Tokens: a
+value used once "that the body uses and does not write enters the loop",
+and the tokens a loop takes come back after it with no name. The body
+here uses nothing, so nothing enters, and `state` is whole after the
+loop. The compiler hands each token of the scope, since a request of the
+body may take one where no name reads it (`handed_locals`, `tokens`), and
+gives it back after the loop as a new local, so the path `read` of
+`state` is spent. The design: a token no path of the loop takes is the
+binder at every call and exit, and after the loop the local it was, as
+a value that crosses a meeting unchanged is shared.
+
+```
+(Pointer, Access) = std.memory;
+Half = (values: Pointer(Array(u64, 4)), items: List(u64) = _, long: length(items) == 4 = _, read: Access(values, items) = _);
+not_read = function (state: Half) -> Half {
+    (values) = state;
+    meeting: u64 = loop meeting_loop {     // LUS4001
+        meeting_loop.break(0)
+    };
+    state                                   // LUS4001
+};
+```
+
 ## Where the text decided and the compiler does not follow
 
 ### C7. A request in the body that asks the index at a log at the entry
@@ -399,6 +403,15 @@ keeps a place whose second name leaves tokens of no type yet, and the
 next call of the loop reads its path through it: the count then breaks
 (probed, `loop_heads.rs`, `path`). An exit waits and is refused at the
 exit (`tests/loops/an_exit_reads_the_log_once_the_head_is_decided.lus`).
+
+Probed with the part not kept (`settled_statement` in
+`statement_end/ends.rs` with no call of `kept_where_requests_wait`): the
+request waits, and the next request, `puts`, finds no token, since what
+the waiting request leaves in scope has no type yet (LUS4018 at `puts`).
+So the design lies in the search's waiting: a request whose answer is
+known but whose comparison of the index waits on the head gives its
+token with its type and leaves the comparison to wait (`waiting.rs`,
+`left_to_a_default`).
 
 ```
 (Effects, Event, puts) = std.effects;

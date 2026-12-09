@@ -1,0 +1,20 @@
+//~ RULE values.md#loop/tokens
+// A record opened into names before a loop that reads it whole: the
+// loop carries the record, and its token enters with it, as a path of
+// it (memory.md, Records: `v` alone uses every field), not beside it.
+(Pointer, Access) = std.memory;
+
+Half = (
+    values: Pointer(Array(u64, 4)),
+    items: List(u64) = _,
+    long: length(items) == 4 = _,
+    read: Access(values, items) = _,
+);
+
+sum_half = function (state: Half) -> Option((total: u64, state: Half)) {
+    (values) = state;
+    meeting: Option((total: u64, state: Half)) = loop meeting_loop {
+        meeting_loop.break(.Some(value = (total = 0, state = state)))
+    };
+    meeting
+};

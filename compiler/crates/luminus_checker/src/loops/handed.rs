@@ -160,7 +160,9 @@ pub(super) fn named_in<'s>(check: &Walking<'s>, body: Node, written: &[&'s str])
 /// would use. Where `tokens` is given, each token of the scope too, but
 /// the locals it names: a loop's written variables, which are binders
 /// of its own and enter as its written variables, not as what it
-/// carries (`language/values.md`, `loop`, Tokens). Its types are written over the
+/// carries (`language/values.md`, `loop`, Tokens); and but a token that
+/// a value used once it reads holds by its value, which enters with that
+/// value (`held_by_one_carried`). Its types are written over the
 /// binders before it (`Rebinding`), so a local left outside would keep
 /// a type over the local outside, which no longer converts with the
 /// binder's: a fact of the scope would not be found for the binder. In
@@ -189,8 +191,23 @@ pub(crate) fn handed_locals<'s>(
         None => Vec::new(),
     };
     let written = tokens.unwrap_or_default();
+    // The values used once the body reads, which it carries whole.
+    let mut carried_whole = Vec::new();
+    if !live.is_empty() {
+        for &name in &read {
+            if let Some((local, _)) = local_of(&check.checker.scope, name)
+                && !bound.contains(&name)
+                && used_once(&mut check.tokens(), local)?
+            {
+                carried_whole.push(local);
+            }
+        }
+    }
     for (position, local) in live {
-        if handed.iter().any(|&(_, _, at)| at == local) || written.contains(&local) {
+        if handed.iter().any(|&(_, _, at)| at == local)
+            || written.contains(&local)
+            || held_by_one_carried(check, local, &carried_whole)?
+        {
             continue;
         }
         let name = check.checker.scope.entries()[position].name.filter(|name| {
@@ -271,6 +288,31 @@ pub(crate) fn handed_locals<'s>(
     }
     handed.sort_by_key(|&(position, _, _)| position);
     Ok(handed.into_iter().map(|(_, handed, _)| handed).collect())
+}
+
+/// Whether a token is a path of a value the body carries whole: one whose
+/// value, not its type, names it. The value enters with its paths
+/// (`language/memory.md`, Records: "`v` alone uses every field"), so
+/// the token is not handed beside it. O(the dependents of the token).
+fn held_by_one_carried(
+    check: &mut luminus_checker_tokens::view::Tokens<'_, '_>,
+    token: luminus_rules::Local,
+    carried: &[luminus_rules::Local],
+) -> Stopping<bool> {
+    use luminus_checker_state::dependents::{Named, Through, dependents_of};
+    if carried.is_empty() {
+        return Ok(false);
+    }
+    let by_type = dependents_of(check.checker, token, (Through::Type, Named::AsItStands))?;
+    Ok(dependents_of(
+        check.checker,
+        token,
+        (Through::TypeOrValue, Named::AsItStands),
+    )?
+    .iter()
+    .any(|&(_, local)| {
+        carried.contains(&local) && !by_type.iter().any(|&(_, typed)| typed == local)
+    }))
 }
 
 /// What a label whose body is the rest of the block of a statement is
