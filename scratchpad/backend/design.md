@@ -762,9 +762,10 @@ costs more than it.
   IR features of LLVM 19 to 21. Upstream LLVM 21 on Linux was not tried
   here.
 - **When `noalias` is sound for a `Pointer`.** A pointer may be made
-  again from a number (`from_exposed`), and LLVM's provenance for
-  `inttoptr` is loose. The rule of move 6 must say why no such pointer
-  reaches the cells during the call. That is not settled.
+  again from a number (`from_exposed`), and LLVM takes an `inttoptr` to
+  alias no `noalias` argument the call has not captured. The design in
+  `facts.md` drops the mark from a binder whose cells such a pointer
+  reaches. It waits on the owner's answers there, section 3.
 - **The sizes.** They are scaled from the old code. The lowering may come
   out smaller, since erasure, instances and layout leave it.
 - **Whether text IR is slow to parse for large programs.** Not measured.

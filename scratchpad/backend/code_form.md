@@ -407,7 +407,7 @@ turns off.
 | returns | that, and every call it makes returns: a copy that does, or a row known to return; no C call, and not `exit` | `willreturn` | a C function may loop or end the process; found bottom-up over the cycles, once |
 | does not unwind | the language has no unwinding | `nounwind` | as clang writes it on every C function |
 | a power of two | a ghost fact of a parameter whose type plays that role | `llvm.assume(ctpop(x) == 1)` | the proof; the old `buckets` was 8.2 times faster with it |
-| no alias, read only, dereferenceable | B.15 | `noalias`, `readonly`, `dereferenceable` | not settled (`design.md`, 7) |
+| no alias, read only, dereferenceable | B.15 | `noalias`, `readonly`, `dereferenceable` | designed in `facts.md`, not built |
 
 C has `nsw` only for signed types, `inbounds` for `a[k]`, and none of the
 rest without a hand annotation (`design.md`, 4).
