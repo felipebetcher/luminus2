@@ -551,6 +551,279 @@ pub(crate) enum Operation {
     Slot { size: u64, align: u32 },
 }
 
+/// What a copy of an instruction into another body gives each value and
+/// each list it reads: its own.
+pub(crate) trait Renumber {
+    fn value(&mut self, value: Id<Value>) -> Id<Value>;
+    fn operands(&mut self, operands: Operands) -> Operands;
+    fn mask(&mut self, mask: Mask) -> Mask;
+}
+
+impl Operation {
+    /// The operation reading, for each value and list, the one `into`
+    /// gives for it; every other field as it is.
+    pub(crate) fn renumbered(self, into: &mut impl Renumber) -> Self {
+        match self {
+            Self::Constant { .. }
+            | Self::DataAddress(_)
+            | Self::Undefined(_)
+            | Self::FunctionAddress(_)
+            | Self::Fence(_)
+            | Self::Slot { .. } => self,
+            Self::Choose {
+                condition,
+                chosen,
+                other,
+            } => Self::Choose {
+                condition: into.value(condition),
+                chosen: into.value(chosen),
+                other: into.value(other),
+            },
+            Self::Compare {
+                comparison,
+                left,
+                right,
+            } => Self::Compare {
+                comparison,
+                left: into.value(left),
+                right: into.value(right),
+            },
+            Self::CompareFloats {
+                comparison,
+                left,
+                right,
+            } => Self::CompareFloats {
+                comparison,
+                left: into.value(left),
+                right: into.value(right),
+            },
+            Self::Call {
+                function,
+                arguments,
+            } => Self::Call {
+                function,
+                arguments: into.operands(arguments),
+            },
+            Self::CallSymbol { symbol, arguments } => Self::CallSymbol {
+                symbol,
+                arguments: into.operands(arguments),
+            },
+            Self::CallCode {
+                callee,
+                c_type,
+                arguments,
+            } => Self::CallCode {
+                callee: into.value(callee),
+                c_type,
+                arguments: into.operands(arguments),
+            },
+            Self::Binary {
+                operation,
+                left,
+                right,
+            } => Self::Binary {
+                operation,
+                left: into.value(left),
+                right: into.value(right),
+            },
+            Self::Unary { operation, operand } => Self::Unary {
+                operation,
+                operand: into.value(operand),
+            },
+            Self::Convert {
+                operand,
+                to,
+                signed,
+                no_wrap,
+            } => Self::Convert {
+                operand: into.value(operand),
+                to,
+                signed,
+                no_wrap,
+            },
+            Self::Wide {
+                operation,
+                operands,
+            } => Self::Wide {
+                operation,
+                operands: into.operands(operands),
+            },
+            Self::Overflowing {
+                operation,
+                signed,
+                left,
+                right,
+            } => Self::Overflowing {
+                operation,
+                signed,
+                left: into.value(left),
+                right: into.value(right),
+            },
+            Self::FloatClass { class, operand } => Self::FloatClass {
+                class,
+                operand: into.value(operand),
+            },
+            Self::Bits { operand, to } => Self::Bits {
+                operand: into.value(operand),
+                to,
+            },
+            Self::NumberOfAddress(operand) => Self::NumberOfAddress(into.value(operand)),
+            Self::AddressOfNumber(operand) => Self::AddressOfNumber(into.value(operand)),
+            Self::Freeze(operand) => Self::Freeze(into.value(operand)),
+            Self::Float {
+                operation,
+                operands,
+            } => Self::Float {
+                operation,
+                operands: into.operands(operands),
+            },
+            Self::FloatOfInteger {
+                operand,
+                to,
+                signed,
+            } => Self::FloatOfInteger {
+                operand: into.value(operand),
+                to,
+                signed,
+            },
+            Self::IntegerOfFloat {
+                operand,
+                to,
+                signed,
+            } => Self::IntegerOfFloat {
+                operand: into.value(operand),
+                to,
+                signed,
+            },
+            Self::FloatOfFloat { operand, to } => Self::FloatOfFloat {
+                operand: into.value(operand),
+                to,
+            },
+            Self::Splat { operand, lanes } => Self::Splat {
+                operand: into.value(operand),
+                lanes,
+            },
+            Self::Shuffle { left, right, mask } => Self::Shuffle {
+                left: into.value(left),
+                right: into.value(right),
+                mask: into.mask(mask),
+            },
+            Self::Extract { vector, index } => Self::Extract {
+                vector: into.value(vector),
+                index: into.value(index),
+            },
+            Self::Insert {
+                vector,
+                value: inserted,
+                index,
+            } => Self::Insert {
+                vector: into.value(vector),
+                value: into.value(inserted),
+                index: into.value(index),
+            },
+            Self::Mask {
+                comparison,
+                left,
+                right,
+            } => Self::Mask {
+                comparison,
+                left: into.value(left),
+                right: into.value(right),
+            },
+            Self::Select {
+                mask,
+                chosen,
+                other,
+            } => Self::Select {
+                mask: into.value(mask),
+                chosen: into.value(chosen),
+                other: into.value(other),
+            },
+            Self::Reduce { reduction, vector } => Self::Reduce {
+                reduction,
+                vector: into.value(vector),
+            },
+            Self::AtomicLoad {
+                address,
+                machine_type,
+                order,
+            } => Self::AtomicLoad {
+                address: into.value(address),
+                machine_type,
+                order,
+            },
+            Self::AtomicStore {
+                address,
+                value: stored,
+                order,
+            } => Self::AtomicStore {
+                address: into.value(address),
+                value: into.value(stored),
+                order,
+            },
+            Self::CompareExchange {
+                address,
+                expected,
+                desired,
+                success,
+                failure,
+            } => Self::CompareExchange {
+                address: into.value(address),
+                expected: into.value(expected),
+                desired: into.value(desired),
+                success,
+                failure,
+            },
+            Self::AtomicUpdate {
+                update,
+                address,
+                by,
+                order,
+            } => Self::AtomicUpdate {
+                update,
+                address: into.value(address),
+                by: into.value(by),
+                order,
+            },
+            Self::Load {
+                address,
+                machine_type,
+                align,
+                volatile,
+            } => Self::Load {
+                address: into.value(address),
+                machine_type,
+                align,
+                volatile,
+            },
+            Self::Store {
+                address,
+                value: stored,
+                align,
+                volatile,
+            } => Self::Store {
+                address: into.value(address),
+                value: into.value(stored),
+                align,
+                volatile,
+            },
+            Self::Offset { base, bytes } => Self::Offset {
+                base: into.value(base),
+                bytes,
+            },
+            Self::Element { base, index, size } => Self::Element {
+                base: into.value(base),
+                index: into.value(index),
+                size,
+            },
+            Self::Step { base, bytes } => Self::Step {
+                base: into.value(base),
+                bytes: into.value(bytes),
+            },
+        }
+    }
+}
+
 /// An instruction: what it does and the values it defines.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Instruction {

@@ -1,0 +1,71 @@
+// A `match` of a call's result reads the tag the call gives and jumps,
+// with the fields of its constructor: where the callee's ends give
+// their constructors, through a call that gives back another's result,
+// through a niche, and where the tag is no constant.
+//~ RULE compilation.md#control
+(Effects, puts) = std.effects;
+(wrapping_sum) = std.fixed_integers;
+(Pointer) = std.memory;
+
+Shape = type { Point, Line(length: u64), Square(side: u64, corner: u64) };
+
+shape_of = function (n: u64) -> Shape {
+    match n % 3 == 0 {
+        .Yes { .Point }
+        .No {
+            match n % 3 == 1 {
+                .Yes { .Line(length = n) }
+                .No { .Square(side = n, corner = 5) }
+            }
+        }
+    }
+};
+
+// Gives back the result of another call as it is.
+passed = function (n: u64) -> Shape { shape_of(n) };
+
+// The tag is the argument's, no constant.
+kept = function (shape: Shape) -> Shape { shape };
+
+// A niche: an address, or none.
+found = function (n: u64, at: Pointer(u64)) -> Option(Pointer(u64)) {
+    match n < 4 {
+        .Yes { .Some(value = at) }
+        .No { .None }
+    }
+};
+
+weight = function (n: u64) -> u64 {
+    match passed(n) {
+        .Point { 1 }
+        .Line(length) { length }
+        .Square(side, corner) { wrapping_sum(a = side, b = corner).sum }
+    }
+};
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
+    // 1 + 4 + (5 + 5) + 1 + 7
+    total = wrapping_sum(a = weight(n = 3), b = weight(n = 4)).sum;
+    total = wrapping_sum(a = total, b = weight(n = 5)).sum;
+    total = wrapping_sum(a = total, b = weight(n = 6)).sum;
+    total = wrapping_sum(a = total, b = weight(n = 7)).sum;
+    match total == 23 {
+        .Yes { puts(text = "weights"); } //~ PRINTS weights
+        .No { puts(text = "wrong weights"); }
+    };
+    match kept(shape = shape_of(n = 2)) {
+        .Square(side, corner = _) {
+            match side == 2 {
+                .Yes { puts(text = "kept"); } //~ PRINTS kept
+                .No { puts(text = "wrong side"); }
+            }
+        }
+        .Point { puts(text = "wrong shape"); }
+        .Line(length = _) { puts(text = "wrong shape"); }
+    };
+    cell: u64 = 9;
+    match found(n = 2, at = cell.pointer) {
+        .Some(value = _) { puts(text = "found"); } //~ PRINTS found
+        .None { puts(text = "none"); }
+    };
+};

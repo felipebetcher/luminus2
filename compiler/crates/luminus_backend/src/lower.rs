@@ -56,6 +56,7 @@ mod body;
 mod built;
 mod calls;
 mod image;
+mod in_place;
 mod laid;
 mod memory;
 mod not_lowered;
@@ -237,33 +238,15 @@ pub fn lower(
         functions_written: &functions_written,
         cells: &cells,
     };
+    // Callees before their callers, so a call matched where it returns
+    // finds its callee written (`body/in_place.rs`); `main` last.
+    let callees_first = strongly_connected(&calls);
+    for &copy in callees_first
+        .iter()
+        .flatten()
+        .filter(|&&place| place != 0)
+        .map(|&place| &reached[place])
     {
-        let (builder, start) =
-            FunctionBuilder::new(&mut program, entry).ok_or(NotLowered::Fault("no entry"))?;
-        let body = copies
-            .copy(main)
-            .body()
-            .ok_or(NotLowered::Fault("a copy with no body"))?;
-        let walk = body::Walk::new(&around, &mut laids, (main, &[]), builder, start)?;
-        let body::Ran {
-            mut builder,
-            open,
-            last,
-        } = walk.run(body, None, false)?;
-        if let Some(paused) = open {
-            if last.is_some_and(|leaves| !leaves.is_empty()) {
-                return Err(waits(Form::MainWithValues));
-            }
-            let mut writer = builder.resume(paused);
-            let status = writer.constant(int, 0);
-            writer.give(&[status]);
-        }
-        let body = builder
-            .finish()
-            .map_err(|_| NotLowered::Fault("a block left unwritten"))?;
-        define(&mut program, entry, body).map_err(NotLowered::Refused)?;
-    }
-    for &copy in reached.iter().skip(1) {
         let function = *functions
             .get(&copy)
             .ok_or(NotLowered::Fault("a copy reached with no function"))?;
@@ -290,6 +273,32 @@ pub fn lower(
             .finish()
             .map_err(|_| NotLowered::Fault("a block left unwritten"))?;
         define(&mut program, function, body).map_err(NotLowered::Refused)?;
+    }
+    {
+        let (builder, start) =
+            FunctionBuilder::new(&mut program, entry).ok_or(NotLowered::Fault("no entry"))?;
+        let body = copies
+            .copy(main)
+            .body()
+            .ok_or(NotLowered::Fault("a copy with no body"))?;
+        let walk = body::Walk::new(&around, &mut laids, (main, &[]), builder, start)?;
+        let body::Ran {
+            mut builder,
+            open,
+            last,
+        } = walk.run(body, None, false)?;
+        if let Some(paused) = open {
+            if last.is_some_and(|leaves| !leaves.is_empty()) {
+                return Err(waits(Form::MainWithValues));
+            }
+            let mut writer = builder.resume(paused);
+            let status = writer.constant(int, 0);
+            writer.give(&[status]);
+        }
+        let body = builder
+            .finish()
+            .map_err(|_| NotLowered::Fault("a block left unwritten"))?;
+        define(&mut program, entry, body).map_err(NotLowered::Refused)?;
     }
     for &(copy, node) in &lifted {
         let (

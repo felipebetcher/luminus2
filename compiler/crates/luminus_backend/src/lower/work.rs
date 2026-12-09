@@ -64,6 +64,15 @@ pub(super) struct Made {
     pub(super) laid: Option<Id<Laid>>,
 }
 
+/// A `match` of the result of a call, where the call returns: its arms,
+/// the shape its value is expected to have and where it goes.
+#[derive(Clone, Copy)]
+pub(super) struct Matched {
+    pub(super) arms: List,
+    pub(super) expect: Expect,
+    pub(super) exit: Exit,
+}
+
 /// The scrutinee of an arm.
 #[derive(Clone)]
 pub(super) struct Scrutinee {
@@ -127,6 +136,7 @@ pub(super) enum Work {
         function: Id<Function>,
         arguments: usize,
         laid: Option<Id<Laid>>,
+        matched: Option<Matched>,
     },
     /// The last value taken `count` times, as an array of this shape.
     Repeat {

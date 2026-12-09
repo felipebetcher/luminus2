@@ -40,6 +40,10 @@ use crate::code::program::Program;
 use crate::code::types::{MachineType, Precision, Width};
 use luminus_structures::{Id, Table};
 
+mod in_place;
+
+pub(crate) use in_place::InPlace;
+
 /// A block reserved and not written yet. Opening it consumes it.
 #[must_use]
 pub struct Reserved {
@@ -199,6 +203,11 @@ impl<'program> FunctionBuilder<'program> {
             block: paused.block,
             start: paused.start,
         }
+    }
+
+    /// The parameters of a block reserved.
+    pub(crate) fn parameters_of(&self, reserved: &Reserved) -> Values {
+        self.parameters(reserved.block)
     }
 
     fn parameters(&self, block: Id<Block>) -> Values {
