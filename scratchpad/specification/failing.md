@@ -30,15 +30,16 @@ would touch, a guess from the reading, not a fix tried.
 | C6 | A `match` on a comparison of numbers with no type, in a statement of a loop's body | LUS9003, "this reads what is not known yet", where the text says LUS2002 or accepts | probed: the wait on the numbers' type passes the end of the statement inside the loop to the statement around the loop | unknown | needs reading | neither |
 | C7 | A request in a loop's body that asks the index at a log as it was at the entry, where a call of the loop adds to the log | LUS2001 at the call that adds | read: the end of the request's statement keeps the part (`kept_where_requests_wait`); a request left to wait breaks the reading of the next call's path (probed) | 3 files or more | needs a design | neither |
 | D1 | `Gate(k)`, a type empty only by cases | LUS4023 | read: rule 5 of `g` waits on the entry `n` of `stop`, which only the last step of unification fixes; the meeting reads a rule 5 that waits as "reached" (`meeting.rs`, `ended_since`), which is what syntax.md, Where paths meet, What waits says | none while the text stands | a question of the text: "What waits" against "What reads an unknown not fixed yet waits for it" (in the entry) | neither |
-| E1 | `examples/lanes.lus` and `examples/tagged.lus` under the plain tuning | LUS9002, the budget `steps` | measured: the plain path spends 626M steps on one definition of `tagged.lus`, 14.3M as written; `lanes.lus` 277 passes `space` too | the runner's rule, `runner/mod.rs` | designed in the entry: B, the count is the work done and a tuning is checked to its answer | a cache: a budget passed depends on the work a shortcut saves |
+| E1 | `examples/lanes.lus` and `examples/tagged.lus` under the plain tuning | LUS9002, the budget `steps` | measured: the plain path spends 626M steps on one definition of `tagged.lus`, 14.3M as written; under it `lanes.lus` holds about 20 bytes resident a step, 5.6 GB at 2^28 | the runner's rule, `runner/mod.rs` | B built and measured: the raise holds tens of gigabytes on `lanes.lus`; whether the plain tuning's LUS9002 is compared is open | a cache: a budget passed depends on the work a shortcut saves |
 | E2 | `an_address_moved_back...` decides again a goal a hole proved before | 7.09G as written | read: four of five holes of the law decided twice; the first repetition, a call that computes nothing read again, is removed | the driver and `SearchKept` | designed in the entry | a cache, as E1 |
 | E3 | A part asked of several pieces, compared by `q <= p` | `arc.lus` 39.2G | read: a goal that fails runs its whole tree of cases; the certificate of the other side, at hand, may not end it | none: the tree is the one the text asks | read and left; each comparison is asked four times at its node, not read | neither |
+| E5 | A search that nests a hypothesis a level reads them all at each | LUS9002 at 453.6G instructions, 1,690 a step | measured: a new `Held` per question reads every hypothesis in scope | `decided.rs`, `held_reading.rs` | designed in the entry, not built | neither |
 | F1 | U11: moves taken up that wait again inside their place | no program | read | unknown | needs a design | neither |
 | F2 | X: writers that announced the subject after the part | no program, before the fix or after | read | done | fixed at each writer | neither |
 | F3 | D: a call judged at its site that names a binder the goal opens | no program | read | unknown | needs a design | neither |
 | F5 | `merged` reads `natural_sum` as offered | no program | read | small | a run without the role grows unbounded first | neither |
 | F6 | A request written after a call whose callee waits | LUS4020 where the text accepts; LUS9003 where it says LUS4018 | read and probed: a step that waits claims nothing, so a later search reads none of its uses (`path_index.rs`) | `waiting.rs`, `steps.rs`, the replay's `certify` | designed in the entry | a cache: the order of the log |
-| G1 | The marks of an attempt still written by hand | no program fails | read | unknown | needs a design | neither |
+| G1 | The marks of an attempt still written by hand | no program fails | read and measured: the two copies restore nothing in the quick run | `luminus_structures`, `kept.rs`, the walks, `ends.rs` | designed in the entry: stacks of work as brackets, `ConversionKept` by `parts!`, `Judged` a closure | neither |
 | G2 | The layers of the rules after the ports | no program fails | read | unknown | needs a design | neither |
 | G3 | What an order of the work still reaches | no program fails | read: no program found; nothing refuses the next reader or the next order | the door `as_it_stands`, `Readings`, the walk of 4 forms | designed in the entry | a cache: an answer read "no" of an unknown |
 
@@ -631,9 +632,9 @@ kept crosses a check now: a check empties the region it is handed
 disk, an answer an editor reuses) is charged the steps it cost when it
 was made, as Lean's `passedHeartbeats`: then a check counts the same
 cold or warm. Costs: the runner's rule; the closing run spends the
-plain path's real work on the two examples, about 160 s of one thread
-for `lanes.lus`, and its bytes past the budget `space`, which is raised
-with the steps; one `u64` on
+plain path's real work on the two examples, 143 s of one thread for
+`lanes.lus` to reach 2^28 steps and more past it, and its bytes, which
+grow with the steps (below); one `u64` on
 what crosses a check, when something does.
 
 **C. A budget no shortcut moves.** Count what every tuning does alike,
@@ -649,6 +650,55 @@ not. Lean counts the same way for the same reason, and charges only
 what crosses from another run: so should we, where an answer first
 crosses a check.
 
+
+**B tried, and it does not fit.** The runner's rule was built: a tuning
+that passes a budget checked again with every budget 64 times its own,
+in one check. Under the plain tuning `lanes.lus` reached 6.4 GB resident
+within nine minutes and kept growing at about 200 MB a second, and was
+stopped. Measured under that tuning at the default budget, with no
+raise: 143 s, 5.6 GB resident at the most. A sampling heap profile
+(one allocation in each megabyte on average, at random as tcmalloc
+draws them, with its stack) where `steps` passes: 13.6 GB allocated and
+not freed, of which the region's tables of nodes are 10 GB (neutral 3.5,
+rigid 3.2, frames 2.1 + 1.1, literals 0.5, closures 0.3, each a vector at
+its doubled capacity) and the answers kept about those nodes 1.8 GB
+(`KeptAnswers::keep_stuck`, `keep_through`). So the plain path holds
+about 20 bytes resident for each step, and checking `lanes.lus` to its
+answer under it holds that much for every step past 2^28 it needs,
+which was not measured; with no collection, as the plain tuning has,
+it passes `space`. The raise cannot be paid on this machine, and a
+rule that may cost tens of gigabytes on one example cannot be the
+closing run's.
+
+Two defects found on the way, not fixed:
+
+- Under the plain tuning the answers `Through` and `Stuck` stand for
+  are written and never read (`machine.rs`, `Pending::Through`;
+  `opening.rs`, `keep_waiting`): the shortcut gates their reading
+  alone. 1.8 GB of the 13.6 above. `rules_of_computation.rs` reads
+  `kept_through` with no gate, so writing them only under the shortcut
+  changes what that walk follows; that reader decides first.
+- The region's tables keep the capacity they doubled to, so what a
+  collection frees is not given back: 13.6 GB allocated against 5.6 GB
+  resident.
+
+**What is left to decide.** (1) The plain tuning's LUS9002 is no
+answer and is not compared, as for the smaller bound: a budget counts
+the work of a check (`errors.md`, Limits), which a tuning changes. What
+is then not seen is a shortcut that makes a check end that would not
+end without it. (2) Or the plain path is made to hold what it reads
+and not what it made, and the raise measured again. The text settles
+(1) as allowed; whether the net may give up that comparison is not a
+question of the text.
+
+**The bound of 200 s a piece is gone** (`programs.rs`). It caught loops
+of waiting work taken up and left in place (`9ac5a99ee`). Taking up a
+step of waiting work now spends a step of the budget
+(`Check::step_taken_up`, called by `unknowns::drain_since`, the one loop
+that takes such work up), so such a loop ends in LUS9002. The one thing
+no budget counts is the run of a built program (`runner/ran.rs`,
+`Command::output`): a program that never ends holds its piece, and no
+count of the compiler can bound it, since it is not the compiler's work.
 ### E2. The costliest programs
 
 Counted with `perf stat -e instructions` on this machine, less the base
@@ -744,6 +794,47 @@ an atom the tree read, and the refinement in force. The driver collects
 none of these today; each decider would report what it read, as decided
 arithmetic does in the words of its failure.
 
+### E5. A search that nests a hypothesis a level reads them all at each
+
+```
+Again = ghost type (n: Natural) { (small: n < 3, rest: function (more: n < 4) -> Self(n)) };
+again = function (n: Natural, small: n < 2) -> Again(n) { _ };       // LUS9002
+```
+
+The search for the hole nests one level for each `rest`, each under one
+more hypothesis. LUS9002 at `steps` (2^28) after 453.6G instructions,
+1,690 a step; 647G and 2,410 a step before the locals a decided goal
+reads were found by one walk of each value (`decided.rs`, `read_locals`,
+where a walk for each local and each value read each value once a
+local) and the variables a goal opens were deduplicated by a set
+(`goal.rs`, `opened_variables`).
+
+**The repetition left.** Decided arithmetic is a third of the work, and
+`read_held_hypothesis` most of that: each question makes a new `Held`
+(`decided.rs`, `from_hypotheses`) and reads every hypothesis in scope
+again, so the question at depth `d` reads `d` hypotheses and the search
+pays the square of its depth. The fix is a reading the levels share:
+the `Held` of a level is that of the level above with its one new
+hypothesis read, kept on the search beside its attempt and taken back
+with it. That needs the atoms a reading numbers to stay valid below
+the level that numbered them, which `Reading` does not promise now. Not
+built.
+
+**The constant.** The rest is flat: the machine's loop, the lookups of
+kept answers, and allocation. Over the run 77.9 GB is allocated and
+freed, about 290 bytes a step.
+
+**The memory.** By a sampling heap profiler (one allocation in each
+megabyte on average, drawn at random, with its stack), at 2^26, 2^27 and
+2^28 steps: what is live when `steps` refuses is 49, 62 and 78 MB; the
+most live during the run is 186, 310 and 685 MB (the profiler's own
+stacks included). The 509 MB of footprint is that peak: the search
+nested where the budget stops it, freed as the refusal unwinds. Of
+what the profile sampled at the peak, 165 of 207 MB are the levels of
+the search (`one_constructor_built`, `one_constructor`, and the reading
+of `from_hypotheses`). It grows with the depth the steps reach, not with
+the answers given again: the log of reads holds nothing.
+
 ## With no program
 
 Each was tried once and no program reaches it.
@@ -753,6 +844,25 @@ Each was tried once and no program reaches it.
   unsolved: the owed comparison of the entry with the raised value waits
   on the entry alone (`unify.rs`, `owed_compared`). The defaults alone
   are handled (`tokens/a_request_waits_for_each_default_it_reads.lus`).
+  Tried again after the cases of a hypothesis and the kept value of a
+  reserved name came in: a request that waits on `?n`, the hypothesis
+  `half_of(?n) <= p` as in `tokens/a_request_fixed_later.lus`, whose part
+  asked is `third_of(?m)`, `?m` the entry of a call `pick(m = _)` that a
+  later statement fixes. Its moves would be taken up on `?n` and wait
+  again on `?m`. With `?m` written it is accepted; with `?n` written
+  and `?m` left, it is refused all the same, LUS2001 at the request,
+  `part = third_of(0)` expected and `part = p` found: the request is
+  answered by the token as it stands where its statement ends, and the
+  comparison fails once `?m` is fixed. So the moves never wait inside
+  their place: a request whose part asked waits on an unknown is
+  answered at its statement's end, not left to wait. The code F1 needs
+  is unreachable while that holds; it is reached where a request whose
+  part asked holds an unknown waits for it as a request on a
+  hypothesis does. The text does not say which: "A request that waits"
+  names an unknown in a hypothesis the deciders read, and "Where the
+  search runs" says LUS2002 where nothing fixes the unknown, which a
+  later statement here does. The question is the text's.
+
 - F2. The writers of a field and of a call (`checked.rs`,
   `field_written`; `called.rs`, `call_written`) take the part as a
   function, which they run after they announce the subject, as the
@@ -771,8 +881,18 @@ Each was tried once and no program reaches it.
   look whose content is the parameter of a function inside a value, is
   written in the goal and judged there (`luminus_rules_writer`,
   `writes.rs`, `closed_decided`). Lean lifts such a proof whole, closed
-  over the inner binder too. The checker writes no such call: those it
-  writes inside a function name only locals of the site.
+  over the inner binder too. No program reaches it. A goal the checker
+  decides is a proposition, so every binder it opens is held `ghost` (a
+  `ghost function` takes no counted value, LUS2057), and a look over a
+  binder held `ghost` is refused (tokens.md, A look: LUS4021). Tried
+  after the cases of a hypothesis and the mark of a failed definition
+  came in: a look over a binder of a `ghost function` value is LUS4021;
+  a look over the binder of a `tracked function` value is accepted,
+  with its holes decided inside the function, where the binder is a
+  local of the site, the case written. The shape is reachable only
+  where a look may take a binder held `ghost`, or a decided hole stand
+  for a `tracked function`, and the text allows neither.
+
 - F5. `merged` (`addresses.rs`) takes `natural_sum` as offered: where the
   run plays none, two offsets stay two steps, where the law of two offsets
   needs the role. To say LUS1004 it needs a place, and it reads an
@@ -796,13 +916,66 @@ Each was tried once and no program reaches it.
 ### G1. The marks of an attempt still written by hand
 
 Every attempt is a bracket (`luminus_rules_typing`, `layer.rs`), and each
-part of the state marks itself (`Part`). `Comparisons` and `Walking` are
-copied whole at each mark (`ConversionKept::mark`); whether they can be
-marked by their lengths is `structure/designs/close-attempts.md` §10's
-experiment. One mark is no bracket: `Judged` keeps the mark of the end of
-a block across what its driver reads, and takes it back before the block
-is frozen; only the rules can make one (`mark_whole`), and no attempt runs
-on a `Judged`.
+part of the state marks itself (`Part`). Two marks are still written by
+hand.
+
+**`ConversionKept::mark` names its fields by reading them.** `mark`,
+`keep` and `back` (`kept.rs`) read `self.comparisons`, `self.walking`
+and the facts about levels; they do not destructure `self`, so a field
+added to `ConversionKept` builds with no word on how it comes back.
+`TypingKept` and `mark_whole` destructure, and `parts!` names every
+field. The two copied whole are not parts of an attempt at all: they
+are the stacks of the walks and comparisons in work (`rows_in_work`,
+`matches_in_work`, `calls_in_work`; `inside`, `chosen`, `made`, `any`),
+which a walk pushes and pops itself. Measured over the quick run with
+a probe at each mark and each take-back: 159,745 marks, each copying
+256 bytes, the two structures' own size, and no allocation, since every
+stack is empty at every mark; at 73,416 take-backs no stack stood below
+or past its mark and no scalar of the two differed. The copy restores
+nothing, and by the code it cannot: the walks cut their stacks back to
+the length they found (`walk.rs`, `read_former`, `each_field`), and the
+comparison machine, whose rows are pushed in one step and popped in a
+later one, cuts them back where its run ends refused (`machine.rs`,
+`run`). Each is a bracket written by hand, which the copy at a mark
+duplicates.
+
+**`Judged` is a mark across code of whoever drives the rules.** It holds
+the `Stood` of the end of a block while the checker reads what was
+refused (`Reads`), and takes it back before the block is frozen
+(`ends.rs`). The rules run the driver's code inside a bracket everywhere
+else (`compiler/CLAUDE.md`); here the bracket is two calls the driver
+makes in order.
+
+**The type.** Two changes, each closing a shape that can be forgotten:
+
+- A stack of work in progress is a `Nesting<T>` of `luminus_structures`,
+  whose one way in is a bracket, `within(value, |nesting| ...)`, that
+  pops on every path; a stack whose push and pop are steps of one
+  machine is opened by the machine's run, `Nesting::run`, which takes
+  its length and cuts back to it on every path, as `run` does by hand. A `Nesting` is no
+  `Part`: what an attempt opens inside it is closed by its own
+  brackets, so the mark records nothing for it. `ConversionKept` then
+  holds parts only, and is written by `parts!` with the region's
+  answers as one part (`ValuesBeside`), the facts about levels and
+  their count as another, and the externals as a part that does not
+  change; a field added is a part by its type or does not build.
+- `Judged` becomes the closure of `Check::block_ends`: the rules mark,
+  run the judgments, hand the driver a `Reads` to say what was refused,
+  take the mark back and admit or give up, in one function. The driver
+  never holds a mark.
+
+**Lengths against copies.** Marking the seven stacks by length is 56
+bytes a mark against 256 copied now, with no allocation either way in
+the quick run: 9 MB against 41 MB over the run, nothing next to its
+work. The cost does not decide it; the structure does. A length mark at
+each attempt is a third copy of what the walks' brackets already do,
+and still a mark written by hand.
+
+**Recommended.** The `Nesting` brackets with `ConversionKept` written by
+`parts!`, and `Judged` as the closure of `block_ends`: then a part of an
+attempt is named by its type and a stack of work closes where it opens,
+so neither can be forgotten. Not a length mark alone: it keeps the hand-
+written mark and fixes a cost the run does not show.
 
 ### G2. The layers of the rules after the ports to parts and views
 
