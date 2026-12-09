@@ -36,14 +36,14 @@ pub enum Form {
     /// A function written in a body, a function value, or a call of one.
     FunctionValue,
     /// A value past the leaves a value holds that is not held in memory
-    /// yet: a value of a C type, or one a device reads or writes.
+    /// yet: one a device reads or writes, or one of more bytes than the
+    /// compiler's own numbers count.
     Memory,
     /// The address of a field in a cell whose type stays stuck at the
     /// copy, so that its layout is not known.
     FieldAddress,
-    /// A value crossing to C that the code form does not pass as its
-    /// leaves: a variant whose slots share bytes, or a value past the
-    /// leaves a value holds.
+    /// A value crossing to C that the code form does not pass yet: a
+    /// variant whose slots share bytes.
     CrossesInMemory,
     /// A static cell whose value is no number, tuple, constructor or
     /// array of them, or holds an address.
@@ -120,7 +120,7 @@ impl Form {
                 "B.9",
             ),
             Self::Memory => (
-                "a value past the leaves a value holds that is of a C type, or a device's",
+                "a value past the leaves a value holds that a device reads or writes, or past the bytes counted",
                 "compilation.md#values",
                 "B.14",
             ),
@@ -130,7 +130,7 @@ impl Form {
                 "B.10",
             ),
             Self::CrossesInMemory => (
-                "a value crossing to C as the bytes of a union whose members share them, or past the leaves a value holds",
+                "a value crossing to C as the bytes of a union whose members share them",
                 "compilation.md#declared-functions",
                 "B.14",
             ),

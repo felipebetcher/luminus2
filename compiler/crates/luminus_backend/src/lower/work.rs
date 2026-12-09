@@ -10,6 +10,7 @@ use crate::code::function::{Block, Value};
 use crate::lower::held::Turned;
 use crate::lower::laid::Laid;
 use crate::lower::memory::{Access, Cell};
+use crate::lower::not_lowered::NotLowered;
 use crate::lower::rows::Key;
 use crate::lower::runs::Runs;
 use luminus_copies::{Copies, Copy, List, Node, Slot};
@@ -24,6 +25,17 @@ pub(super) enum Expect {
     Own,
     /// Nothing: the node runs for what it does.
     Nothing,
+}
+
+/// What a call calls.
+#[derive(Clone, Copy)]
+pub(super) enum Callee {
+    /// A C symbol.
+    Symbol(Id<Symbol>),
+    /// The code address of the value below the arguments, at a C type.
+    Code(Id<CFunctionType>),
+    /// A function of the program.
+    Copy(Id<Function>),
 }
 
 /// Where a value goes once it is made.
@@ -101,9 +113,10 @@ pub(super) enum Work {
     Exit(Exit),
     /// Bind the last value made to a slot, or to none.
     Bind(Option<Slot>),
-    /// Call a C symbol with the leaves of the last `arguments` values.
+    /// Call `callee` with the leaves of the last `arguments` values, its
+    /// result of the shape `laid`, kept where `kept` says.
     Call {
-        symbol: Id<Symbol>,
+        callee: Callee,
         arguments: usize,
         kept: bool,
         laid: Option<Id<Laid>>,
@@ -112,13 +125,6 @@ pub(super) enum Work {
     /// `arguments` values.
     Thread {
         declared: usize,
-        arguments: usize,
-        laid: Option<Id<Laid>>,
-    },
-    /// Call the code address of the value below the last `arguments`
-    /// values, at a C type, with their leaves.
-    CallCode {
-        c_type: Id<CFunctionType>,
         arguments: usize,
         laid: Option<Id<Laid>>,
     },
@@ -142,12 +148,6 @@ pub(super) enum Work {
     /// End the process: call `exit` with the status the last value is.
     End {
         symbol: Id<Symbol>,
-    },
-    /// Call a function of the program with the last values.
-    CallCopy {
-        function: Id<Function>,
-        arguments: usize,
-        laid: Option<Id<Laid>>,
     },
     /// The last value taken `count` times, as an array of this shape.
     Repeat {
@@ -229,6 +229,45 @@ pub(super) enum Work {
         laid: Option<Id<Laid>>,
         height: usize,
     },
+}
+
+/// The values made and not taken yet, the last made last.
+#[derive(Default)]
+pub(super) struct Values(Vec<Made>);
+
+impl Values {
+    pub(super) fn push(&mut self, leaves: Vec<Id<Value>>, laid: Option<Id<Laid>>) {
+        self.0.push(Made { leaves, laid });
+    }
+
+    pub(super) fn push_made(&mut self, made: Made) {
+        self.0.push(made);
+    }
+
+    /// The last `count` values, in the order they were made.
+    pub(super) fn take(&mut self, count: usize) -> Result<Vec<Made>, NotLowered> {
+        let start = self
+            .0
+            .len()
+            .checked_sub(count)
+            .ok_or(NotLowered::Fault("fewer values than the work takes"))?;
+        Ok(self.0.split_off(start))
+    }
+
+    pub(super) fn take_one(&mut self) -> Result<Made, NotLowered> {
+        self.0
+            .pop()
+            .ok_or(NotLowered::Fault("no value where the work takes one"))
+    }
+
+    /// How many values wait, which a construct takes the stack back to.
+    pub(super) fn height(&self) -> usize {
+        self.0.len()
+    }
+
+    pub(super) fn truncate(&mut self, height: usize) {
+        self.0.truncate(height);
+    }
 }
 
 /// The leaves of values, in order.

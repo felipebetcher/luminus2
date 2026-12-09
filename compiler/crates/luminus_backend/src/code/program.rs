@@ -95,8 +95,15 @@ impl Program {
                 None => crosses = false,
             }
         }
-        let results = match prototype.result() {
-            Some(c_type) => leaves(c_type),
+        // A held result is given back in a block the caller passes
+        // first, C's `sret`, as a function of the program gives one.
+        let results = match prototype.result().and_then(c_layout) {
+            Some(layout) if layout.held() => {
+                parameters.insert(0, MachineType::Address);
+                Some(Vec::new())
+            }
+            Some(layout) => layout.leaves(),
+            None if prototype.result().is_some() => None,
             None => Some(Vec::new()),
         };
         let signature = match results {

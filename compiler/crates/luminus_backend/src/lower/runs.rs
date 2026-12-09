@@ -66,9 +66,8 @@ pub(super) enum Runs {
     Constant(Option<Id<Layout>>),
     /// A C symbol whose prototype the copies do not keep.
     NoPrototype,
-    /// A C symbol of a prototype the code form does not pass as leaves
-    /// yet: a value C reads as the bytes of a union whose slots share
-    /// them, or one past the leaves a value holds.
+    /// A C symbol of a prototype the code form does not pass yet: a value
+    /// C reads as the bytes of a union whose slots share them.
     InMemory,
     /// `spawn` or `join`.
     Thread(Thread),

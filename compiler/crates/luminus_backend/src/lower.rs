@@ -189,13 +189,19 @@ pub fn lower(
         };
         let bound = bound_slots(copies, parameters)?;
         let mut leaves = Vec::new();
+        // A held result is given back in a block C passes first.
+        let mut held = Vec::new();
+        if let Some(result) = copies.prototype(prototype).result() {
+            let laid = laids.of_c(result)?;
+            if let Some(block) = laids.held(laid) {
+                held.push(held_parameter(0, Passed::Result, block)?);
+                leaves.push(MachineType::Address);
+            }
+        }
         let frame = copies.frame(copy);
         for slot in &bound {
             if let Some(layout) = frame.get(slot.0 as usize).copied().flatten() {
                 let laid = laids.of_layout(copies.layouts(), layout)?;
-                if laids.held(laid).is_some() {
-                    return Err(waits(Form::CrossesInMemory));
-                }
                 leaves.extend_from_slice(&laids.get(laid).leaves);
             }
         }
@@ -209,17 +215,20 @@ pub fn lower(
             ));
         }
         let results = signature.results().to_vec();
-        let function = program.declare(Declared {
-            name: format!("function.{}", node.index()),
-            parameters: leaves
-                .into_iter()
-                .map(|machine_type| (machine_type, ScalarFacts::default()))
-                .collect(),
-            results,
-            convention: Convention::C,
-            facts: FunctionFacts::default(),
-            c_type: Some(c_type),
-        });
+        let function = program.declare_held(
+            Declared {
+                name: format!("function.{}", node.index()),
+                parameters: leaves
+                    .into_iter()
+                    .map(|machine_type| (machine_type, ScalarFacts::default()))
+                    .collect(),
+                results,
+                convention: Convention::C,
+                facts: FunctionFacts::default(),
+                c_type: Some(c_type),
+            },
+            held,
+        );
         functions_written.insert(node, function);
     }
     let mut cells = Map::default();
@@ -375,14 +384,13 @@ fn declare_entry(
         .prototype()
         .ok_or(waits(Form::NoPrototype))?;
     let c_type = program.c_type(copies.prototype(prototype).clone());
+    // A held value crosses as its address, and a held result in the
+    // block C passes first, as the copy's function takes them.
     let Signed {
         parameters,
         results,
         held,
     } = signature(copies, laids, copy, convention)?;
-    if !held.is_empty() {
-        return Err(waits(Form::CrossesInMemory));
-    }
     let leaves = program
         .c_signature(c_type)
         .ok_or(waits(Form::VariantOfNoTag))?;
@@ -395,14 +403,17 @@ fn declare_entry(
         .function(function)
         .map(|declared| declared.parameter_facts().to_vec())
         .unwrap_or_default();
-    Ok(program.declare(Declared {
-        name,
-        parameters: parameters.into_iter().zip(facts).collect(),
-        results,
-        convention,
-        facts: FunctionFacts::default(),
-        c_type: Some(c_type),
-    }))
+    Ok(program.declare_held(
+        Declared {
+            name,
+            parameters: parameters.into_iter().zip(facts).collect(),
+            results,
+            convention,
+            facts: FunctionFacts::default(),
+            c_type: Some(c_type),
+        },
+        held,
+    ))
 }
 
 /// The copies `main` and the symbols of the root module reach, `main`

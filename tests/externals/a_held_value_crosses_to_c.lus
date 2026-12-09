@@ -1,0 +1,18 @@
+// A held value crosses to C as C passes a struct of its size: `Big`, of
+// 5002 words, is past the leaves a value holds. `swapped_in_c` takes and
+// gives one, and C calls `made` and `ends` of the root module, which give
+// and take one, from `through_c` in the C file beside this one, which
+// `luminus_cli/tests/command.rs` links and runs.
+//~ RULE compilation.md#declared-functions
+(Effects, exit, Exited) = std.effects;
+(wrapping_sum) = std.fixed_integers;
+Big = type { (head: u64, cells: Array(u64, 5000), tail: u64) };
+external swapped_in_c: function (big: Big) -> Big;
+external through_c: function (n: u64) -> u64;
+public made = function (n: u64) -> Big {
+    .(head = n, cells = [n; 5000], tail = wrapping_sum(a = n, b = 1).sum)
+};
+public ends = function (big: Big) -> u64 { wrapping_sum(a = big.head, b = big.tail).sum };
+main = function (effects: Effects(.Nil)) -> Exited { //~ BUILD
+    exit(status = through_c(n = ends(big = swapped_in_c(big = made(n = 10)))))
+};

@@ -746,7 +746,7 @@ impl BlockWriter<'_, '_> {
     }
 
     /// A cell of the frame (`Operation::Slot`).
-    pub(crate) fn slot(&mut self, size: u64, align: u32) -> Id<Value> {
+    pub fn slot(&mut self, size: u64, align: u32) -> Id<Value> {
         self.one(Operation::Slot { size, align }, MachineType::Address)
     }
 

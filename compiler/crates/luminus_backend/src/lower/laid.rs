@@ -432,27 +432,7 @@ impl Laids {
                         None => None,
                     });
                 }
-                let leaves: usize = parts
-                    .iter()
-                    .flatten()
-                    .map(|&(_, laid)| self.count(laid))
-                    .sum();
-                if leaves > MOST_LEAVES
-                    || parts
-                        .iter()
-                        .flatten()
-                        .any(|&(_, laid)| self.held(laid).is_some())
-                {
-                    held(layouts.size_and_align(layout), Inside::Record(parts))
-                } else {
-                    let mut record = Building::default();
-                    for part in parts {
-                        let part =
-                            part.map(|(offset, laid)| record.add(self.get(laid), laid, offset));
-                        record.parts.push(part);
-                    }
-                    record.finished()
-                }
+                self.record(parts, || Ok(layouts.size_and_align(layout)))?
             }
             Layout::Tagged {
                 records,
@@ -604,6 +584,34 @@ impl Laids {
         }
     }
 
+    /// A record of these parts: held where a part is held or their
+    /// leaves are more than a value holds, a block of the bytes and the
+    /// alignment `whole` gives.
+    fn record(
+        &self,
+        parts: Parts,
+        whole: impl FnOnce() -> Result<(u64, u64), NotLowered>,
+    ) -> Result<Laid, NotLowered> {
+        let leaves: usize = parts
+            .iter()
+            .flatten()
+            .map(|&(_, laid)| self.count(laid))
+            .sum();
+        let any_held = parts
+            .iter()
+            .flatten()
+            .any(|&(_, laid)| self.held(laid).is_some());
+        if leaves > MOST_LEAVES || any_held {
+            return Ok(held(whole()?, Inside::Record(parts)));
+        }
+        let mut record = Building::default();
+        for part in parts {
+            let part = part.map(|(offset, laid)| record.add(self.get(laid), laid, offset));
+            record.parts.push(part);
+        }
+        Ok(record.finished())
+    }
+
     fn any_held(&self, records: &[Id<Laid>]) -> bool {
         records.iter().any(|&record| self.held(record).is_some())
     }
@@ -637,11 +645,25 @@ impl Laids {
             CType::Array(element, count) => {
                 let size = c_layout(element).ok_or(waits(Form::Memory))?.size;
                 let laid = self.of_c(element)?;
-                self.array(laid, *count, size)?
+                let leaves = usize::try_from(*count)
+                    .ok()
+                    .and_then(|count| count.checked_mul(self.count(laid)));
+                if self.held(laid).is_some() || leaves.is_none_or(|leaves| leaves > MOST_LEAVES) {
+                    held(
+                        whole(c_type)?,
+                        Inside::Array {
+                            element: laid,
+                            count: *count,
+                            size,
+                        },
+                    )
+                } else {
+                    self.array(laid, *count, size)?
+                }
             }
             CType::Unaligned(inner) => return self.of_c(inner),
             CType::Record(fields) => {
-                let mut record = Building::default();
+                let mut parts = Vec::with_capacity(fields.len());
                 let mut offset: u64 = 0;
                 for field in fields {
                     let layout = c_layout(field).ok_or(waits(Form::Memory))?;
@@ -651,12 +673,10 @@ impl Laids {
                         layout.align
                     };
                     offset = offset.next_multiple_of(align.max(1));
-                    let laid = self.of_c(field)?;
-                    let part = record.add(self.get(laid), laid, offset);
-                    record.parts.push(Some(part));
+                    parts.push(Some((offset, self.of_c(field)?)));
                     offset += layout.size;
                 }
-                fitting(record.finished())?
+                self.record(parts, || whole(c_type))?
             }
             CType::Variant { records, tag, .. } => {
                 if *tag == 0 {
@@ -669,11 +689,23 @@ impl Laids {
                     laid.push(self.of_c(record)?);
                 }
                 let tag_type = MachineType::Integer(width(u64::from(*tag))?);
-                fitting(self.slotted(
-                    Some(tag_type),
-                    u64::from(*tag).next_multiple_of(align),
-                    &laid,
-                ))?
+                let start = u64::from(*tag).next_multiple_of(align);
+                let slotted = if self.any_held(&laid) {
+                    None
+                } else {
+                    Some(self.slotted(Some(tag_type), start, &laid))
+                };
+                match slotted {
+                    Some(slotted) if slotted.leaves.len() <= MOST_LEAVES => slotted,
+                    Some(_) | None => held(
+                        whole(c_type)?,
+                        Inside::Variant {
+                            records: laid,
+                            start,
+                            says: Says::Tag(tag_type),
+                        },
+                    ),
+                }
             }
         };
         let laid = self.table.push(laid);
@@ -840,13 +872,10 @@ impl Building {
     }
 }
 
-/// A shape of leaves, which waits where it has more than a value of
-/// leaves holds: of a C type, or of a variant not held yet.
-fn fitting(laid: Laid) -> Result<Laid, NotLowered> {
-    if laid.leaves.len() > MOST_LEAVES {
-        return Err(waits(Form::Memory));
-    }
-    Ok(laid)
+/// The bytes and the alignment of a C type.
+fn whole(c_type: &CType) -> Result<(u64, u64), NotLowered> {
+    let layout = c_layout(c_type).ok_or(waits(Form::Memory))?;
+    Ok((layout.size, layout.align))
 }
 
 /// A held value of a block of these bytes and alignment: one leaf, its

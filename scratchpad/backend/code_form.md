@@ -222,8 +222,16 @@ tag at offset 0, the number of its niche at the niche's offset for each
 constructor but the held one, or, with no tag, nothing, the indices
 leaving one constructor at each copy. A `match` loads that scalar, and
 a value of no tag is taken apart by one arm with no load.
-Not held yet: a held value that crosses to C and a held state of a
-thread, which wait (LUS9004). A
+A held value crosses to C as C passes a struct of its size. As an
+argument it is copied into a slot where the ABI gives the callee the
+place to write (the address of a caller's copy on arm64) or asks more
+alignment than the block has, and is passed by its address where
+`byval` makes the copy already (x86_64), as clang does (`CGCall.cpp`,
+`EmitCall`). A held result is given in the block the call passes first,
+`sret`, which is the call's destination, as for a call of the program.
+An entry C calls takes the block of a held argument at the address C
+gives, since it writes none, and gives a held result in C's `sret`
+block. Not held yet: a held state of a thread, which waits (LUS9004). A
 static cell of a held type is laid as its bytes, as any other. A held
 value that is closed, a number, a tuple, a record or the items of an
 array, each closed, as a constant is at each mention, is its bytes in

@@ -13,15 +13,17 @@
 //!
 //! Time: O(the arguments of the call). Space: the work pushed.
 
-use crate::code::CFunctionType;
 use crate::code::declarations::Function;
+use crate::code::declarations::Symbol;
+use crate::code::function::Value;
+use crate::code::{BlockWriter, CFunctionType, NoWrap, Width};
 use crate::lower::image::constant;
 use crate::lower::laid::{Laid, Laids};
 use crate::lower::memory::{self, Access};
 use crate::lower::not_lowered::{Form, NotLowered};
 use crate::lower::rows::key_values;
 use crate::lower::runs::{Runs, text_bytes};
-use crate::lower::work::{Around, Exit, Expect, Work};
+use crate::lower::work::{Around, Callee, Exit, Expect, Work};
 use luminus_copies::{Copy, Layout, Node, Prototype, Row};
 use luminus_structures::Id;
 
@@ -129,7 +131,7 @@ pub(super) fn call(
             let operands = operands?;
             let laid = declared_result(copies, laids, declared, prototype.result())?;
             work.push(Work::Call {
-                symbol: *symbol,
+                callee: Callee::Symbol(*symbol),
                 arguments: operands.len(),
                 kept: *kept,
                 laid,
@@ -246,9 +248,10 @@ pub(super) fn call_copy(
         .result()
         .map(|layout| laids.of_layout(copies.layouts(), layout))
         .transpose()?;
-    work.push(Work::CallCopy {
-        function,
+    work.push(Work::Call {
+        callee: Callee::Copy(function),
         arguments: given.len(),
+        kept: true,
         laid,
     });
     for (&argument, expect) in given.iter().zip(expected).rev() {
@@ -294,9 +297,10 @@ pub(super) fn call_value(
         }
         _ => result_laid(laids, prototype.result())?,
     };
-    work.push(Work::CallCode {
-        c_type,
+    work.push(Work::Call {
+        callee: Callee::Code(c_type),
         arguments: given.len(),
+        kept: true,
         laid,
     });
     let mut expected = Vec::with_capacity(given.len());
@@ -307,5 +311,21 @@ pub(super) fn call_value(
         work.push(Work::Lower(argument, expect, Exit::Push));
     }
     work.push(Work::Lower(function, Expect::Own, Exit::Push));
+    Ok(())
+}
+
+/// The end of the process: `exit` of the status, which C converts to its
+/// `int`, its low 32 bits.
+pub(super) fn end(
+    mut writer: BlockWriter<'_, '_>,
+    symbol: Id<Symbol>,
+    status: &[Id<Value>],
+) -> Result<(), NotLowered> {
+    let &[status] = status else {
+        return Err(NotLowered::Fault("a status of other than one word"));
+    };
+    let status = writer.convert(status, Width::Bits32, false, NoWrap::default());
+    writer.call_symbol(symbol, &[status]);
+    writer.unreachable();
     Ok(())
 }

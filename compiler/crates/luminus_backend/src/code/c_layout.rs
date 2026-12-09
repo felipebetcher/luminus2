@@ -26,7 +26,7 @@ use luminus_structures::Set;
 /// The most leaves a value of the code form is held as.
 // tidy(constant): where a value is held in memory and not as its leaves (`lib.rs`), which changes
 // no answer
-pub(crate) const MOST_LEAVES: usize = 4096;
+pub const MOST_LEAVES: usize = 4096;
 
 /// A scalar of a C type, at its offset.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -86,12 +86,33 @@ impl CLayout {
             .then_some(slots)
     }
 
-    /// The machine types of the slots, none where they are more than the
-    /// form holds as values and the value is held in memory (`lib.rs`).
+    /// The leaves of a value of the type in the code form: the machine
+    /// types of its slots, or the one address of a value held in memory,
+    /// whose slots are more than a value holds (`code_form.md`, Held
+    /// values). None where two slots of a value not held share a byte.
     pub(crate) fn leaves(&self) -> Option<Vec<MachineType>> {
+        if self.held() {
+            return Some(vec![MachineType::Address]);
+        }
         self.slots()
-            .filter(|slots| slots.len() <= MOST_LEAVES)
             .map(|slots| slots.iter().map(|slot| slot.machine_type).collect())
+    }
+
+    /// Whether a value of the type is held in memory: its slots, one for
+    /// each offset and machine type, are more than a value of the code
+    /// form holds, as the lowering counts them (`lower/laid.rs`).
+    pub(crate) fn held(&self) -> bool {
+        if !self.variant {
+            return self.scalars.len() > MOST_LEAVES;
+        }
+        let mut seen = Set::default();
+        for scalar in &self.scalars {
+            seen.insert((scalar.offset, scalar.machine_type));
+            if seen.len() > MOST_LEAVES {
+                return true;
+            }
+        }
+        false
     }
 }
 

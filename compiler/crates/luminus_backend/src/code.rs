@@ -24,6 +24,7 @@ mod verify;
 
 pub(crate) use builder::Paused;
 pub use builder::{BlockWriter, FunctionBuilder, Reserved, Unfinished};
+pub use c_layout::MOST_LEAVES;
 pub use declarations::{
     CFunctionType, Convention, Cycle, Declared, Function, FunctionFacts, Range, ScalarFacts, Symbol,
 };

@@ -952,24 +952,52 @@ impl Writer<'_> {
         let declaration = Declaration::of(shape);
         let operands = self.body.operands(arguments);
         let mut given = Vec::new();
+        let mut taken = 0;
         if let Some(result) = &shape.result
             && let Crossing::Memory { align, .. } = result.crossing
         {
-            let slot = self.slot(index, "r", result.layout.size);
+            // A held result is given back in the block the call's first
+            // operand is; any other is read from a slot.
+            let block = if result.layout.held() {
+                let Some(&block) = operands.first() else {
+                    return;
+                };
+                taken = 1;
+                self.operand(block)
+            } else {
+                self.slot(index, "r", result.layout.size)
+            };
             given.push(format!(
-                "ptr sret([{} x i8]) align {align} {slot}",
+                "ptr sret([{} x i8]) align {align} {block}",
                 result.layout.size
             ));
         }
-        let mut taken = 0;
         for (place, crossed) in shape.parameters.iter().enumerate() {
-            let count = crossed.layout.slots().map_or(0, |slots| slots.len());
+            let count = crossed.layout.leaves().map_or(0, |leaves| leaves.len());
             let Some(values) = operands.get(taken..taken + count) else {
                 return;
             };
             taken += count;
             let label = place.to_string();
             match &crossed.crossing {
+                // A held value is its block, aligned to its type: LLVM
+                // copies it where `byval` asks no more alignment, and
+                // any other is copied first, as C may write what it is
+                // given.
+                Crossing::Memory { byval, align } if crossed.layout.held() => {
+                    let size = crossed.layout.size;
+                    let mut block = self.operand(values[0]);
+                    if !*byval || *align > crossed.layout.align {
+                        let slot = self.slot(index, &label, size);
+                        self.copy_block(&slot, &block, size, crossed.layout.align);
+                        block = slot;
+                    }
+                    given.push(if *byval {
+                        format!("ptr byval([{size} x i8]) align {align} {block}")
+                    } else {
+                        format!("ptr {block}")
+                    });
+                }
                 Crossing::Scalar { text, extension } => {
                     let value = self.converted(values[0], text, &format!("%a{index}.{place}"));
                     given.push(format!("{text}{extension} {value}"));
@@ -1062,6 +1090,9 @@ impl Writer<'_> {
                     &results.iter().collect::<Vec<_>>(),
                 );
             }
+            Crossing::Memory { .. } if result.layout.held() => {
+                let _ = writeln!(self.out, "  {call}");
+            }
             Crossing::Memory { .. } => {
                 let _ = writeln!(self.out, "  {call}");
                 let slot = format!("%s{index}.r");
@@ -1075,11 +1106,28 @@ impl Writer<'_> {
     }
 
     /// The leaves of an entry's parameters made of what C passes: a
-    /// scalar as itself, parts through a slot, memory loaded.
+    /// scalar as itself, parts through a slot, memory loaded, and a held
+    /// value the address C gives, which the entry never writes; first,
+    /// the block of a held result.
     fn prologue(&mut self, shape: &Shape, leaves: &[Id<Value>]) {
         let mut taken = 0;
+        if shape
+            .result
+            .as_ref()
+            .is_some_and(|result| result.layout.held())
+        {
+            let Some(block) = leaves.first() else {
+                return;
+            };
+            let _ = writeln!(
+                self.out,
+                "  %v{} = getelementptr i8, ptr %ret, i64 0",
+                block.index()
+            );
+            taken = 1;
+        }
         for (place, crossed) in shape.parameters.iter().enumerate() {
-            let count = crossed.layout.slots().map_or(0, |slots| slots.len());
+            let count = crossed.layout.leaves().map_or(0, |leaves| leaves.len());
             let Some(values) = leaves.get(taken..taken + count) else {
                 return;
             };
@@ -1112,6 +1160,15 @@ impl Writer<'_> {
                         );
                     }
                     self.load((&slot, 16), &crossed.layout, values);
+                }
+                Crossing::Memory { .. } if crossed.layout.held() => {
+                    for value in values {
+                        let _ = writeln!(
+                            self.out,
+                            "  %v{} = getelementptr i8, ptr %c{place}, i64 0",
+                            value.index()
+                        );
+                    }
                 }
                 Crossing::Memory { align, .. } => {
                     self.load((&format!("%c{place}"), *align), &crossed.layout, values);
@@ -1170,6 +1227,9 @@ impl Writer<'_> {
                 }
                 let _ = writeln!(self.out, "  ret {returned} {built}");
             }
+            Crossing::Memory { .. } if result.layout.held() => {
+                let _ = writeln!(self.out, "  ret void");
+            }
             Crossing::Memory { align, .. } => {
                 let at = format!("%ret.b{block}");
                 let _ = writeln!(self.out, "  {at} = getelementptr i8, ptr %ret, i64 0");
@@ -1177,6 +1237,17 @@ impl Writer<'_> {
                 let _ = writeln!(self.out, "  ret void");
             }
         }
+    }
+
+    /// A copy of `bytes` from the block at `from` to the one at `to`,
+    /// each aligned to `align`.
+    fn copy_block(&mut self, to: &str, from: &str, bytes: u64, align: u64) {
+        self.intrinsics
+            .insert("declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)".to_owned());
+        let _ = writeln!(
+            self.out,
+            "  call void @llvm.memcpy.p0.p0.i64(ptr align {align} {to}, ptr align {align} {from}, i64 {bytes}, i1 false)"
+        );
     }
 
     /// A slot of the entry block of at least these bytes, aligned to 16.

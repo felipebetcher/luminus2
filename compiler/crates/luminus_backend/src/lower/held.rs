@@ -400,23 +400,24 @@ impl Own {
         }
         Vec::new()
     }
+}
 
-    /// The arguments of a call of a function whose parameters `callee`
-    /// are blocks, and the block its result is given back in: the one
-    /// the value goes into, else a slot.
-    pub(super) fn call_arguments(
-        writer: &mut BlockWriter<'_, '_>,
-        callee: &[HeldParameter],
-        mut given: Vec<Id<Value>>,
-        into: Option<Id<Value>>,
-    ) -> (Vec<Id<Value>>, Option<Id<Value>>) {
-        let result = callee
-            .iter()
-            .find(|one| one.passed == Passed::Result)
-            .map(|one| into.unwrap_or_else(|| writer.slot(one.bytes, one.align)));
-        if let Some(block) = result {
-            given.insert(0, block);
-        }
-        (given, result)
+/// The arguments of a call, and the block its held result is given back
+/// in, first among them.
+pub(super) type Called = (Vec<Id<Value>>, Option<Id<Value>>);
+
+/// The arguments of a call whose result is a block of `result` bytes and
+/// alignment, where it is one, given in the block the value goes into,
+/// else in a slot of the call's place: C's `sret`.
+pub(super) fn with_result(
+    writer: &mut BlockWriter<'_, '_>,
+    mut given: Vec<Id<Value>>,
+    result: Option<(u64, u32)>,
+    into: Option<Id<Value>>,
+) -> Called {
+    let block = result.map(|(bytes, align)| into.unwrap_or_else(|| writer.slot(bytes, align)));
+    if let Some(block) = block {
+        given.insert(0, block);
     }
+    (given, block)
 }

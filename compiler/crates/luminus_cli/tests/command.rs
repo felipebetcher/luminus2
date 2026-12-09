@@ -733,6 +733,21 @@ fn c_calls_each_symbol_of_the_root_module_by_its_name() {
 }
 
 #[test]
+fn a_held_value_crosses_to_c() {
+    // `swapped_in_c` takes and gives a struct of 5002 words, and C calls
+    // `made` and `ends`, which give and take one: (10 + 11) is made in C
+    // into 21 + 22 - 1.
+    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests");
+    let c_file = tests.join("externals/a_held_value_crosses_to_c.c");
+    let (status, written) = run(
+        &["run"],
+        &[&c_file.display().to_string()],
+        "externals/a_held_value_crosses_to_c.lus",
+    );
+    assert_eq!(status, 42, "{written}");
+}
+
+#[test]
 fn a_form_the_lowering_does_not_write_yet_is_lus9004() {
     // A variant whose members share bytes crosses to C, which the
     // lowering does not write yet (row B.14 of the plan).

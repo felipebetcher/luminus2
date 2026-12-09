@@ -22,7 +22,10 @@
 //! checks. On the other target the same text is
 //! compiled. A variant crosses as its slots, its leaves in the code
 //! form, so a leaf checker of one is given the slots; one whose slots
-//! share a byte is declared and not called, as its call waits.
+//! share a byte is declared and not called, as its call waits. A value
+//! past `MOST_LEAVES` is held, one leaf that is the address of its block,
+//! so its checker of leaves takes that address and reads each scalar
+//! through it.
 //!
 //! What `clang` writes goes under `compiler/target/tmp`.
 
@@ -30,8 +33,8 @@ mod c_prototypes;
 
 use c_prototypes::{CWriter, c_prelude, parted, size_align};
 use luminus_backend::code::{
-    Convention, Declared, FunctionBuilder, FunctionFacts, MachineType, Precision, Program,
-    ScalarFacts, Symbol, Width, define,
+    BlockWriter, Convention, Declared, FunctionBuilder, FunctionFacts, MOST_LEAVES, MachineType,
+    Precision, Program, ScalarFacts, Symbol, Width, define,
 };
 use luminus_backend::llvm::llvm_text;
 use luminus_backend::target::triple;
@@ -235,6 +238,24 @@ fn prototypes() -> Vec<Prototype> {
             prototypes.push(both(variant(records.clone(), tag)));
         }
     }
+    // Values past the leaves a value holds: a struct and a tagged variant
+    // as both, a struct as a parameter among scalars and as the result.
+    let big = CType::Record(vec![
+        number(1, false),
+        CType::Array(Box::new(F64), MOST_LEAVES as u64),
+        number(4, true),
+    ]);
+    prototypes.push(both(big.clone()));
+    prototypes.push(both(variant(
+        vec![big.clone(), same(&number(1, false), 1)],
+        4,
+    )));
+    prototypes.push(Prototype::new(
+        vec![number(4, false), big.clone(), F32],
+        None,
+        Some(number(8, false)),
+    ));
+    prototypes.push(Prototype::new(vec![F64], None, Some(big)));
     // Generated structs.
     let mut random = Random(0x9E37_79B9_7F4A_7C15);
     for _ in 0..400 {
@@ -294,6 +315,25 @@ fn leaves(c_type: &CType, path: &str, out: &mut Vec<(CType, String)>) {
     let mut placed = Vec::new();
     place(c_type, (path, 0), &mut placed);
     out.extend(placed.into_iter().map(|(leaf, path, _)| (leaf, path)));
+}
+
+/// Whether a value of the type is held: past `MOST_LEAVES` leaves, each
+/// slot of a variant once.
+fn held(c_type: &CType) -> bool {
+    let mut scalars = Vec::new();
+    leaves(c_type, "", &mut scalars);
+    scalars.len() > MOST_LEAVES
+}
+
+/// The leaves of a value of the type in the code form: its scalars, or
+/// the address of its block where it is held.
+fn code_leaves(c_type: &CType) -> Vec<MachineType> {
+    if held(c_type) {
+        return vec![MachineType::Address];
+    }
+    let mut scalars = Vec::new();
+    leaves(c_type, "", &mut scalars);
+    scalars.iter().map(|(leaf, _)| machine(leaf)).collect()
 }
 
 /// The scalars of a C type with their paths and their offsets from `at`.
@@ -433,18 +473,29 @@ fn c_calls(called: &[(usize, &Prototype)], target: Target) -> String {
                 functions,
                 "void c{k}_{j}({name} x) {{ {name} e = m{k}_{j}(); {checks}}}"
             );
-            let parameters: Vec<String> = scalars
-                .iter()
-                .enumerate()
-                .map(|(place, (scalar, _))| format!("{} l{place}", writer.type_name(scalar)))
-                .collect();
-            let checks: String = scalars
-                .iter()
-                .enumerate()
-                .map(|(place, (_, path))| {
-                    format!("if (memcmp(&l{place}, &e{path}, sizeof l{place})) bad[{k}] = 1; ")
-                })
-                .collect();
+            let (parameters, checks): (Vec<String>, String) = if held(c_type) {
+                let checks = scalars
+                    .iter()
+                    .map(|(_, path)| {
+                        format!("if (memcmp(&(*x){path}, &e{path}, sizeof e{path})) bad[{k}] = 1; ")
+                    })
+                    .collect();
+                (vec![format!("const {name} *x")], checks)
+            } else {
+                let parameters = scalars
+                    .iter()
+                    .enumerate()
+                    .map(|(place, (scalar, _))| format!("{} l{place}", writer.type_name(scalar)))
+                    .collect();
+                let checks = scalars
+                    .iter()
+                    .enumerate()
+                    .map(|(place, (_, path))| {
+                        format!("if (memcmp(&l{place}, &e{path}, sizeof l{place})) bad[{k}] = 1; ")
+                    })
+                    .collect();
+                (parameters, checks)
+            };
             let _ = writeln!(
                 functions,
                 "void l{k}_{j}({}) {{ {name} e = m{k}_{j}(); {checks}}}",
@@ -550,8 +601,12 @@ fn calls(called: &[(usize, &Prototype)]) -> Program {
             leaves(c_type, "", &mut scalars);
             let maker = Prototype::new(Vec::new(), None, Some((*c_type).clone()));
             let whole = Prototype::new(vec![(*c_type).clone()], None, None);
-            let by_leaves =
-                Prototype::new(scalars.into_iter().map(|leaf| leaf.0).collect(), None, None);
+            let scalars = if held(c_type) {
+                vec![CType::Address]
+            } else {
+                scalars.into_iter().map(|leaf| leaf.0).collect()
+            };
+            let by_leaves = Prototype::new(scalars, None, None);
             symbols.insert(
                 j.clone(),
                 (
@@ -572,17 +627,31 @@ fn calls(called: &[(usize, &Prototype)]) -> Program {
         });
         let (mut builder, entry) = FunctionBuilder::new(&mut program, test).expect("declared");
         let mut writer = builder.open(entry);
+        // A held result is given in the block passed first.
+        let made = |writer: &mut BlockWriter<'_, '_>, symbol, c_type: &CType, given: &[_]| {
+            if held(c_type) {
+                let (size, align) = size_align(c_type);
+                let block = writer.slot(size, u32::try_from(align).expect("an alignment"));
+                let _ = writer.call_symbol(symbol, &[&[block], given].concat());
+                vec![block]
+            } else {
+                writer.call_symbol(symbol, given).iter().collect()
+            }
+        };
         let mut arguments = Vec::new();
-        for j in 0..prototype.parameters().len() {
+        for (j, c_type) in prototype.parameters().iter().enumerate() {
             let (maker, _, by_leaves) = symbols[&j.to_string()];
-            let made: Vec<_> = writer.call_symbol(maker, &[]).iter().collect();
+            let made = made(&mut writer, maker, c_type, &[]);
             let _ = writer.call_symbol(by_leaves, &made);
             arguments.extend(made);
         }
-        let result: Vec<_> = writer
-            .call_symbol(called_symbol, &arguments)
-            .iter()
-            .collect();
+        let result = match prototype.result() {
+            Some(c_type) => made(&mut writer, called_symbol, c_type, &arguments),
+            None => writer
+                .call_symbol(called_symbol, &arguments)
+                .iter()
+                .collect(),
+        };
         if let Some(&(_, whole, by_leaves)) = symbols.get("r") {
             let _ = writer.call_symbol(whole, &result);
             let _ = writer.call_symbol(by_leaves, &result);
@@ -610,20 +679,18 @@ fn called_entry(
     symbols: &BTreeMap<String, Checkers>,
 ) {
     let c_type = program.c_type(prototype.clone());
-    let leaves = |c_type: &CType| {
-        let mut scalars = Vec::new();
-        leaves(c_type, "", &mut scalars);
-        scalars.into_iter().map(|(leaf, _)| machine(&leaf))
-    };
-    let parameters = prototype
-        .parameters()
-        .iter()
-        .flat_map(leaves)
+    // A held result is given in the block C passes first.
+    let block = prototype.result().is_some_and(held);
+    let parameters = block
+        .then_some(MachineType::Address)
+        .into_iter()
+        .chain(prototype.parameters().iter().flat_map(code_leaves))
         .map(|machine_type| (machine_type, ScalarFacts::default()))
         .collect();
     let results = prototype
         .result()
-        .map(|result| leaves(result).collect())
+        .filter(|_| !block)
+        .map(code_leaves)
         .unwrap_or_default();
     let called = program.declare(Declared {
         name: format!("g{k}"),
@@ -636,15 +703,19 @@ fn called_entry(
     let (mut builder, start) = FunctionBuilder::new(program, called).expect("declared");
     let mut writer = builder.open(start);
     let given: Vec<_> = writer.parameters().iter().collect();
-    let mut taken = 0;
+    let mut taken = usize::from(block);
     for (j, c_type) in prototype.parameters().iter().enumerate() {
-        let count = leaves(c_type).count();
+        let count = code_leaves(c_type).len();
         let (_, whole, by_leaves) = symbols[&j.to_string()];
         let _ = writer.call_symbol(whole, &given[taken..taken + count]);
         let _ = writer.call_symbol(by_leaves, &given[taken..taken + count]);
         taken += count;
     }
     let result: Vec<_> = match symbols.get("r") {
+        Some(&(maker, _, _)) if block => {
+            let _ = writer.call_symbol(maker, &given[..1]);
+            Vec::new()
+        }
         Some(&(maker, _, _)) => writer.call_symbol(maker, &[]).iter().collect(),
         None => Vec::new(),
     };
