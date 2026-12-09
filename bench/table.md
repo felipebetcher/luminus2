@@ -69,9 +69,11 @@ What each row found:
 The six below write two blocks in one loop. In both builds of each,
 LLVM inlines every function into `main`, where each block is the result
 of a `malloc`, which LLVM tells apart from any other: no loop of the
-six stands behind a test of overlap, in either build. So these rows
-measure no `noalias` (`scratchpad/backend/facts.md`, part 1): it would
-tell LLVM what the inlining already told it.
+six stands behind a test of overlap, in either build. The halves of
+`scatter` are one `malloc`, and there no build vectorizes the store at
+a place read from a table. So these rows measure no `noalias`
+(`scratchpad/backend/facts.md`, part 1): it would tell LLVM what the
+inlining already told it.
 
 - `prefix`: the running sum is a chain from one cell to the next, so
   neither build vectorizes it, and the two loops are the same. The sum
