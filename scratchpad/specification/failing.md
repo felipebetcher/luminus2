@@ -20,7 +20,6 @@ would touch, a guess from the reading, not a fix tried.
 | B34 | A loop inside a loop that names it as the outer one is named, a token carried | LUS4018 at the inner loop, "no token in scope answers `Access(p, _(_))`" | probed: with another label it passes, and the name of the value bound does not matter; not read | unknown | needs reading | the rewrite `through-loop` of any program whose own loop is named `meeting_loop`, as `loops/a_record_opened_before_a_loop_that_reads_it_whole.lus` (`tests/meetings/waits.txt`) |
 | B35 | An `else` branch that ends a block of the heap, in a function with no `Heap` | LUS9003 at the branch ("reads what is not known yet") where LUS4018 is due | not read: with the `Heap` taken and given back the function checks | unknown | not read | neither |
 | B37 | A read of a cell in an inner loop whose branch jumps to the outer loop, the accesses carried by both | LUS9003 at the read: "the search's reading of the path and the count's parted" | probed, not reduced: two smaller programs of the same shape check | unknown | not read | `bench/fannkuch.lus`, written with the jump after the inner loop |
-| B38 | The tokens of `main` under `luminus check` | LUS4018 at the first call that asks the `Mask` or the `Obligations` of `main` | probed: `build` and the runner give them; `check` does not | the command `check` | not read | `tests/concurrency/main_holds.lus` fails under `check` |
 | B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | decided equality built (a call cast along a position its result reads); the search not: the type asked holds the content at the other count, and a cut piece's content escapes from the proof of the whole type | `address.rs`, `sliced.rs`, `proof_casts.rs` | needs a design of the search's cast (in the entry) | neither |
 | C7 | A request in a loop's body that asks the index at a log as it was at the entry, where a call of the loop adds to the log | LUS2001 at the call that adds | read: the end of the request's statement keeps the part (`kept_where_requests_wait`); a request left to wait leaves a token of no type, and the next request finds none (probed) | `waiting.rs`, `heads.rs` | needs a design | neither |
 | E1 | What the plain tuning holds on `examples/lanes.lus` and `examples/tagged.lus` | not compared: a budget passed under a tuning is no answer, and the run names the definitions (4 under the plain tuning, 9 where binary answers by its definition) | measured: about 20 bytes resident a step under the plain tuning; two defects in the entry | `machine.rs`, `opening.rs`, the region's tables | two defects, not fixed | a cache: answers written that nothing reads |
@@ -274,15 +273,6 @@ before the read, a branch that calls the outer loop) check.
             rotating(q_cells = turned, q_filled = turned_filled)
         }
 ```
-
-### B38. The tokens of `main` under `luminus check`
-
-At `3ce34f709`, `luminus check --root std=library
-tests/concurrency/main_holds.lus` says LUS4018 at `idle();`. library.md,
-`main`: the `Mask` of the first thread and its `Obligations` "are in
-scope in `main` from its first statement, with no name". `luminus build`
-of the same file and the runner accept it. So a program that calls a
-function asking them is refused by `check` alone.
 
 ## Where the text decided and the compiler does not follow
 
