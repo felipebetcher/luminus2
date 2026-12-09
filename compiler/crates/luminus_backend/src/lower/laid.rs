@@ -26,8 +26,8 @@
 //!   field and cell, is held (`code_form.md`, Held values): one leaf, the
 //!   address of a block of its layout's bytes. Its shape names its parts
 //!   and their offsets and no leaf of theirs, so an array of a million
-//!   cells is one entry. A variant of the niche shape or of no tag is not
-//!   held yet.
+//!   cells is one entry. A held variant's block says its constructor by
+//!   its tag, by the number of its niche, or, with no tag, not at all.
 //!
 //! Each layout is laid once and named by an index, as the rules name it
 //! once (`language/compilation.md`, Layout): two values of one shape read
@@ -99,13 +99,74 @@ pub(super) enum Inside {
         count: u64,
         size: u64,
     },
-    /// The tag at offset 0, an integer of this type, and the record of
-    /// each constructor at `start`.
-    Tagged {
-        tag: MachineType,
-        start: u64,
+    /// The record of each constructor at `start`, and what says which
+    /// constructor the block holds.
+    Variant {
         records: Vec<Id<Laid>>,
+        start: u64,
+        says: Says,
     },
+}
+
+/// What says which constructor a held variant holds.
+#[derive(Clone, Copy)]
+pub(super) enum Says {
+    /// The tag at offset 0, an integer of this type: the number of the
+    /// constructor.
+    Tag(MachineType),
+    /// The scalar of this type at `at`, the niche: `low + j` for the
+    /// `j`-th constructor but `held`, and any other number `held`.
+    Niche {
+        at: u64,
+        scalar: MachineType,
+        held: usize,
+        low: u128,
+    },
+    /// Nothing: the indices leave one constructor at each copy.
+    Nothing,
+}
+
+impl Says {
+    /// The scalar a match reads, at its offset.
+    pub(super) fn read(self) -> Option<(u64, MachineType)> {
+        match self {
+            Self::Tag(tag) => Some((0, tag)),
+            Self::Niche { at, scalar, .. } => Some((at, scalar)),
+            Self::Nothing => None,
+        }
+    }
+
+    /// The number a value of `constructor` stores in the scalar a match
+    /// reads, at its offset: none where it stores none, as the niche's
+    /// held constructor, whose record holds the scalar.
+    pub(super) fn of(self, constructor: usize) -> Option<(u64, MachineType, u128)> {
+        match self {
+            Self::Tag(tag) => Some((0, tag, constructor as u128)),
+            Self::Niche {
+                at,
+                scalar,
+                held,
+                low,
+            } if constructor != held => {
+                let rank = if constructor < held {
+                    constructor
+                } else {
+                    constructor - 1
+                };
+                Some((at, scalar, low + rank as u128))
+            }
+            Self::Niche { .. } | Self::Nothing => None,
+        }
+    }
+
+    /// How a match takes the scalar it reads, the value's one leaf.
+    fn kind(self) -> Kind {
+        match self {
+            Self::Tag(_) => Kind::Tagged,
+            Self::Niche { held, low, .. } => Kind::Niche { leaf: 0, held, low },
+            Self::Nothing => Kind::Untagged,
+        }
+    }
 }
 
 /// A field of a record: where its leaves start in the record's, its
@@ -265,7 +326,7 @@ impl Laids {
     ) -> Result<Option<(u64, Id<Laid>)>, NotLowered> {
         let (start, record) = match &self.get(laid).shape {
             Shaped::Held(Held {
-                inside: Inside::Tagged { start, records, .. },
+                inside: Inside::Variant { start, records, .. },
                 ..
             }) => (
                 *start,
@@ -297,9 +358,9 @@ impl Laids {
         match &self.get(laid).shape {
             Shaped::Variant { kind, constructors } => Ok((Some(*kind), constructors.len())),
             Shaped::Held(Held {
-                inside: Inside::Tagged { records, .. },
+                inside: Inside::Variant { records, says, .. },
                 ..
-            }) => Ok((Some(Kind::Tagged), records.len())),
+            }) => Ok((Some(says.kind()), records.len())),
             Shaped::Record(_)
             | Shaped::Held(Held {
                 inside: Inside::Record(_),
@@ -410,24 +471,36 @@ impl Laids {
                     Some(laid) if laid.leaves.len() <= MOST_LEAVES => laid,
                     Some(_) | None => held(
                         layouts.size_and_align(layout),
-                        Inside::Tagged {
-                            tag,
-                            start,
+                        Inside::Variant {
                             records,
+                            start,
+                            says: Says::Tag(tag),
                         },
                     ),
                 }
             }
             Layout::Untagged { records, .. } => {
                 let records = self.all_of_layout(layouts, layouts.records(records))?;
-                if self.any_held(&records) {
-                    return Err(waits(Form::Memory));
+                let slotted = if self.any_held(&records) {
+                    None
+                } else {
+                    Some(self.slotted(None, 0, &records))
+                };
+                match slotted {
+                    Some(laid) if laid.leaves.len() <= MOST_LEAVES => laid,
+                    Some(_) | None => held(
+                        layouts.size_and_align(layout),
+                        Inside::Variant {
+                            records,
+                            start: 0,
+                            says: Says::Nothing,
+                        },
+                    ),
                 }
-                fitting(self.slotted(None, 0, &records))?
             }
             Layout::Niche {
                 records,
-                held,
+                held: kept,
                 at,
                 width: bytes,
                 low,
@@ -435,14 +508,100 @@ impl Laids {
             } => {
                 let records = self.all_of_layout(layouts, layouts.records(records))?;
                 if self.any_held(&records) {
-                    return Err(waits(Form::Memory));
+                    let record = *records
+                        .get(kept as usize)
+                        .ok_or(NotLowered::Fault("a niche of no record held"))?;
+                    let scalar = self.niche_scalar(record, at, bytes)?;
+                    held(
+                        layouts.size_and_align(layout),
+                        Inside::Variant {
+                            records,
+                            start: 0,
+                            says: Says::Niche {
+                                at,
+                                scalar,
+                                held: kept as usize,
+                                low,
+                            },
+                        },
+                    )
+                } else {
+                    self.niche(&records, kept, at, bytes, low)?
                 }
-                self.niche(&records, held, at, bytes, low)?
             }
         };
         let laid = self.table.push(laid);
         self.of_layout.insert(layout, laid);
         Ok(laid)
+    }
+
+    /// The scalar of `bytes` at `at` in a value of the shape `laid`, a
+    /// niche: an integer or an address, found through the parts of held
+    /// values, one part a step.
+    fn niche_scalar(
+        &self,
+        mut laid: Id<Laid>,
+        mut at: u64,
+        bytes: u8,
+    ) -> Result<MachineType, NotLowered> {
+        let found = loop {
+            let shaped = self.get(laid);
+            let Shaped::Held(held) = &shaped.shape else {
+                break shaped
+                    .offsets
+                    .iter()
+                    .zip(&shaped.leaves)
+                    .find(|&(&offset, scalar)| {
+                        offset == at && scalar.bytes() == Some(u64::from(bytes))
+                    })
+                    .map(|(_, &scalar)| scalar);
+            };
+            let inner = match &held.inside {
+                Inside::Record(parts) => parts
+                    .iter()
+                    .flatten()
+                    .copied()
+                    .rfind(|&(offset, part)| offset <= at && at < offset + self.size_of(part)),
+                &Inside::Array { element, size, .. } if size > 0 => Some((at - at % size, element)),
+                Inside::Array { .. } => None,
+                Inside::Variant { says, .. } => {
+                    break says
+                        .read()
+                        .filter(|&(offset, scalar)| {
+                            offset == at && scalar.bytes() == Some(u64::from(bytes))
+                        })
+                        .map(|(_, scalar)| scalar);
+                }
+            };
+            let Some((offset, part)) = inner else {
+                break None;
+            };
+            at -= offset;
+            laid = part;
+        };
+        match found {
+            Some(scalar @ (MachineType::Integer(_) | MachineType::Address)) => Ok(scalar),
+            Some(MachineType::Code) => Err(waits(Form::NicheOfCode)),
+            Some(_) | None => Err(NotLowered::Fault("a niche at no number of its record")),
+        }
+    }
+
+    /// The bytes a value of this shape spans: a held one's block, else
+    /// to the end of its last leaf.
+    fn size_of(&self, laid: Id<Laid>) -> u64 {
+        let shaped = self.get(laid);
+        match &shaped.shape {
+            Shaped::Held(held) => held.size,
+            Shaped::Scalar | Shaped::Record(_) | Shaped::Variant { .. } | Shaped::Array { .. } => {
+                shaped
+                    .offsets
+                    .iter()
+                    .zip(&shaped.leaves)
+                    .map(|(&offset, leaf)| offset + leaf.bytes().unwrap_or(0))
+                    .max()
+                    .unwrap_or(0)
+            }
+        }
     }
 
     fn any_held(&self, records: &[Id<Laid>]) -> bool {

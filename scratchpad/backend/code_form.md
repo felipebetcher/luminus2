@@ -217,15 +217,21 @@ construction. Zig's half-written reads cannot happen here: a result
 location is only the caller's fresh slot or the slot of the return,
 never a block a value still being read lives in.
 
-Not held yet: a held value that crosses to C, a held state of a thread,
-and a variant of the niche shape or with no tag, which wait (LUS9004). A
+A held variant's block says its constructor as its layout does: its
+tag at offset 0, the number of its niche at the niche's offset for each
+constructor but the held one, or, with no tag, nothing, the indices
+leaving one constructor at each copy. A `match` loads that scalar, and
+a value of no tag is taken apart by one arm with no load.
+Not held yet: a held value that crosses to C and a held state of a
+thread, which wait (LUS9004). A
 static cell of a held type is laid as its bytes, as any other. A held
-value that is closed, a number, a tuple, a constructor or the items of
-an array, each closed, as a constant is at each mention, is its bytes
-in read-only data, once, and its value their address: its block is
-never written, so no mention copies it. One that holds `[e; n]` stays
-`n` stores of `e` (`compilation.md`, Values), so its bytes in the
-program follow the nodes written: clang copies a large initializer of
+value that is closed, a number, a tuple, a record or the items of an
+array, each closed, as a constant is at each mention, is its bytes in
+read-only data, once, and its value their address: its block is never
+written, so no mention copies it. One that holds `[e; n]` stays `n`
+stores of `e`, and one that holds a variant its tag and its
+constructor's leaves, no other byte (`compilation.md`, Values), so the
+bytes laid in the program follow the numbers written: clang copies a large initializer of
 a local from a private constant, and sets one of a repeated byte by
 `memset` (`CGDecl.cpp`, `emitStoresForConstant`, recalled). Not elided yet: a parameter a result names is
 copied into the result's block, where the text gives it back in place

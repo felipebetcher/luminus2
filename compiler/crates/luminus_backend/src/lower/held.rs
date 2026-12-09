@@ -9,7 +9,7 @@
 //!   stores of `e` (`language/compilation.md`, Values).
 //! - A field of a held value is a view, the address stepped by its
 //!   offset, where the field is held; else its leaves loaded. A `match`
-//!   loads the tag.
+//!   loads the tag, or the scalar of the niche.
 //! - A written variable of a loop that is held has two blocks of the
 //!   loop's, and a turn copies its new value into the one its current
 //!   value is not in. The copies of a turn are a parallel move: a value
@@ -33,8 +33,9 @@ use crate::lower::memory::{self, Place, align_word, aligned};
 use crate::lower::not_lowered::NotLowered;
 use luminus_structures::Id;
 
-/// The type of a tag and the number it holds.
-type Tag = (MachineType, usize);
+/// Where the scalar that says a variant's constructor is, its type and
+/// the number it holds.
+type Tag = (u64, MachineType, u128);
 
 /// The offset and shape of each field of a held value made of the
 /// record of `constructor`, or of a held record or array, and the tag
@@ -63,10 +64,10 @@ pub(super) fn fields_of(
             None,
         )),
         (
-            Inside::Tagged {
-                tag,
-                start,
+            Inside::Variant {
                 records,
+                start,
+                says,
             },
             Some(constructor),
         ) => {
@@ -78,9 +79,9 @@ pub(super) fn fields_of(
                 .into_iter()
                 .map(|part| part.map(|(offset, laid)| (start + offset, laid)))
                 .collect();
-            Ok((parts, Some((*tag, constructor))))
+            Ok((parts, says.of(constructor)))
         }
-        (Inside::Record(_) | Inside::Array { .. } | Inside::Tagged { .. }, _) => Err(
+        (Inside::Record(_) | Inside::Array { .. } | Inside::Variant { .. }, _) => Err(
             NotLowered::Fault("a held value made of other fields than its shape"),
         ),
     }
@@ -107,10 +108,11 @@ pub(super) fn build(
         ));
     }
     let mut writer = builder.resume(paused);
-    if let Some((machine_type, number)) = tag {
-        let bits = number_bits(number as u128, machine_type)?;
+    if let Some((offset, machine_type, number)) = tag {
+        let bits = number_bits(number, machine_type)?;
         let tag = writer.constant(machine_type, bits);
-        writer.store(block, tag, align_word(held.align)?);
+        let at = writer.offset(block, offset);
+        writer.store(at, tag, align_word(aligned(held.align, offset))?);
     }
     let mut paused = writer.pause();
     for (part, leaves) in parts.iter().zip(fields) {
@@ -279,7 +281,8 @@ pub(super) fn field(
     Ok((paused, (leaves, Some(part))))
 }
 
-/// The tag of a held variant at `address`.
+/// The scalar that says the constructor of a held variant at `address`:
+/// its tag, or its niche.
 pub(super) fn tag(
     writer: &mut BlockWriter<'_, '_>,
     laids: &Laids,
@@ -288,10 +291,14 @@ pub(super) fn tag(
     let held = laids
         .held(laid)
         .ok_or(NotLowered::Fault("a tag read of no held value"))?;
-    let Inside::Tagged { tag, .. } = held.inside else {
-        return Err(NotLowered::Fault("a held value taken apart of no tag"));
+    let Inside::Variant { says, .. } = held.inside else {
+        return Err(NotLowered::Fault("a held value taken apart of no variant"));
     };
-    Ok(writer.load(address, tag, align_word(held.align)?))
+    let (offset, scalar) = says
+        .read()
+        .ok_or(NotLowered::Fault("a held value of no tag read by its tag"))?;
+    let at = writer.offset(address, offset);
+    Ok(writer.load(at, scalar, align_word(aligned(held.align, offset))?))
 }
 
 /// The two blocks of a held written variable of a loop, the leaf it is

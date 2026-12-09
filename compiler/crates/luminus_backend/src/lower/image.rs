@@ -16,7 +16,7 @@
 
 use crate::code::types::MachineType;
 use crate::lower::built::{bits, number_bits, number_of};
-use crate::lower::laid::{Held, Inside, Kind, Laids, Shaped};
+use crate::lower::laid::{Held, Inside, Kind, Laid, Laids, Shaped};
 use crate::lower::not_lowered::{Form, NotLowered, waits};
 use luminus_copies::{Copies, Layout, List, Node};
 use luminus_structures::Id;
@@ -24,8 +24,8 @@ use luminus_structures::Id;
 /// A part of the value still to lay: a node at its shape, or the fields
 /// of a record, each at the offset of the record.
 enum Pending {
-    Value(Id<Node>, Id<crate::lower::laid::Laid>, u64),
-    Fields(List, Id<crate::lower::laid::Laid>, u64),
+    Value(Id<Node>, Id<Laid>, u64),
+    Fields(List, Id<Laid>, u64),
 }
 
 /// The bytes of a constant at the layout of its type, and their
@@ -53,20 +53,32 @@ pub(super) fn image(
     image_of(copies, laids, (laid, size), value)
 }
 
-/// Whether a value is a held value's bytes in read-only data, laid once,
-/// its value their address (`language/compilation.md`, Values): a
-/// number, a tuple, a constructor or the items of an array, each of
-/// them closed, with no `[e; n]`, which is `n` stores of `e` and stays
-/// so. Its bytes then follow the nodes written.
-pub(super) fn closed(copies: &Copies, value: Id<Node>) -> bool {
+/// Whether a value of the shape `laid` is a held value's bytes in
+/// read-only data, laid once, its value their address
+/// (`language/compilation.md`, Values): a number, a tuple, a record or
+/// the items of an array, each of them closed. A variant writes its tag
+/// and its constructor's leaves and no other byte, and `[e; n]` is `n`
+/// stores of `e`: a value that holds either is built by its stores. So
+/// the bytes laid follow the numbers written.
+pub(super) fn closed(copies: &Copies, laids: &Laids, value: (Id<Node>, Id<Laid>)) -> bool {
     let mut pending = vec![value];
-    while let Some(node) = pending.pop() {
-        match copies.read(node) {
-            Node::Number { .. } | Node::Erased => {}
-            Node::Tuple(parts) | Node::Constructed { fields: parts, .. } | Node::Items(parts) => {
-                pending.extend_from_slice(copies.items(parts));
+    while let Some((node, laid)) = pending.pop() {
+        let fields = match copies.read(node) {
+            Node::Number { .. } | Node::Erased => continue,
+            Node::Tuple(fields)
+            | Node::Constructed {
+                constructor: 0,
+                fields,
+            } => fields,
+            Node::Items(items) => {
+                let Ok((element, _)) = laids.cells(laid) else {
+                    return false;
+                };
+                pending.extend(copies.items(items).iter().map(|&item| (item, element)));
+                continue;
             }
-            Node::Unwritten
+            Node::Constructed { .. }
+            | Node::Unwritten
             | Node::Local(_)
             | Node::Data(_)
             | Node::Repeated { .. }
@@ -85,6 +97,22 @@ pub(super) fn closed(copies: &Copies, value: Id<Node>) -> bool {
             | Node::Label { .. }
             | Node::Jump { .. }
             | Node::Assume { .. } => return false,
+        };
+        // A record's fields, each at its part: a variant's constructor
+        // is no record.
+        let Ok(parts) = laids.parts(laid) else {
+            return false;
+        };
+        let fields = copies.items(fields);
+        if fields.len() != parts.len() {
+            return false;
+        }
+        for (&field, part) in fields.iter().zip(parts) {
+            match part {
+                Some((_, part)) => pending.push((field, part)),
+                None if copies.read(field) == Node::Erased => {}
+                None => return false,
+            }
         }
     }
     true
@@ -94,7 +122,7 @@ pub(super) fn closed(copies: &Copies, value: Id<Node>) -> bool {
 pub(super) fn image_of(
     copies: &Copies,
     laids: &Laids,
-    (laid, size): (Id<crate::lower::laid::Laid>, u64),
+    (laid, size): (Id<Laid>, u64),
     value: Id<Node>,
 ) -> Result<Vec<u8>, NotLowered> {
     let size = usize::try_from(size).map_err(|_| waits(Form::Memory))?;
@@ -145,10 +173,10 @@ pub(super) fn image_of(
                     (
                         Shaped::Held(Held {
                             inside:
-                                Inside::Tagged {
-                                    tag,
-                                    start,
+                                Inside::Variant {
                                     records,
+                                    start,
+                                    says,
                                 },
                             ..
                         }),
@@ -160,12 +188,14 @@ pub(super) fn image_of(
                         let record = *records
                             .get(constructor as usize)
                             .ok_or(NotLowered::Fault("a constructor its type does not have"))?;
-                        put(
-                            &mut bytes,
-                            offset,
-                            *tag,
-                            number_bits(u128::from(constructor), *tag)?,
-                        )?;
+                        if let Some((at, scalar, number)) = says.of(constructor as usize) {
+                            put(
+                                &mut bytes,
+                                offset + at,
+                                scalar,
+                                number_bits(number, scalar)?,
+                            )?;
+                        }
                         pending.push(Pending::Fields(fields, record, offset + start));
                     }
                     (

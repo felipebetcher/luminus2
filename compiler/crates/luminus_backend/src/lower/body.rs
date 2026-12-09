@@ -828,7 +828,7 @@ impl<'a, 'program> Walk<'a, 'program> {
         let copies = self.around.copies;
         if let Expect::Laid(laid) = expect
             && let Some(held) = self.laids.held(laid)
-            && image::closed(copies, node)
+            && image::closed(copies, self.laids, (node, laid))
         {
             let bytes = image::image_of(copies, self.laids, (laid, held.size), node)?;
             let align = held.align;

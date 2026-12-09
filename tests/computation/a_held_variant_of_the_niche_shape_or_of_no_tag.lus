@@ -1,0 +1,77 @@
+// A held variant of the niche shape is the block of its held
+// constructor, every other constructor a number of its niche; one with
+// no tag is the block of the constructor its indices leave. A `match`
+// loads the scalar of the niche, and reads nothing of a value with no
+// tag (`language/compilation.md`, Layout and Control).
+//~ RULE compilation.md#layout
+//~ RULE compilation.md#control
+(Effects, puts) = std.effects;
+(read) = std.memory;
+
+// The niche is `head`, whose fact leaves out every number from 200.
+Big = type { (head: u64, small: natural(head) < 200 = _, cells: Array(u64, 5000)) };
+Maybe = type { Nothing, Unknown, Some(big: Big) };
+
+made = function (n: u64) -> Maybe {
+    match n < 100 {
+        .Yes { .Some(big = .(head = n, cells = [n; 5000])) }
+        .No {
+            match n < 500 {
+                .Yes { .Unknown }
+                .No { .Nothing }
+            }
+        }
+    }
+};
+
+seen = function (maybe: Maybe) -> u64 {
+    match maybe {
+        .Nothing { 0 }
+        .Unknown { 1 }
+        .Some(big) { big.cells[17] }
+    }
+};
+
+// Written to a cell and read back.
+kept = function (n: u64) -> u64 {
+    cell: Maybe = made(n = n);
+    (got = back) = read(at = cell.pointer);
+    seen(maybe = back)
+};
+
+// One constructor at each copy: no tag.
+Box = type (n: Natural) {
+    Small: Self(0),
+    Large(cells: Array(u64, 5000)): Self(1),
+};
+
+large = function (k: u64) -> Box(1) { .Large(cells = [k; 5000]) };
+
+inside = function (box: Box(1)) -> u64 {
+    match box {
+        .Large(cells) { cells[4321] }
+    }
+};
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
+    match seen(maybe = made(n = 7)) == 7 {
+        .Yes { puts(text = "the held constructor"); } //~ PRINTS the held constructor
+        .No { puts(text = "wrong"); }
+    };
+    match seen(maybe = made(n = 300)) == 1 {
+        .Yes { puts(text = "one in the niche"); } //~ PRINTS one in the niche
+        .No { puts(text = "wrong"); }
+    };
+    match seen(maybe = made(n = 900)) == 0 {
+        .Yes { puts(text = "the other in the niche"); } //~ PRINTS the other in the niche
+        .No { puts(text = "wrong"); }
+    };
+    match kept(n = 300) == 1 {
+        .Yes { puts(text = "kept in a cell"); } //~ PRINTS kept in a cell
+        .No { puts(text = "wrong"); }
+    };
+    match inside(box = large(k = 8)) == 8 {
+        .Yes { puts(text = "no tag"); } //~ PRINTS no tag
+        .No { puts(text = "wrong"); }
+    };
+};
