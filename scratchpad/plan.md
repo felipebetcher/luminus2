@@ -105,4 +105,27 @@ Opened by the owner on 8 December, with the costliest program first.
 | F.7: `Plain` (D2): the index, which reaches `bytes.lus`, three lemmas and `model/`; the array, one reader of an instance for a goal that is a judgment | Not started. Each half a design | `Plain(Sized(0))` holds and `Plain(Array(Tok, 3))` says LUS3005 |
 | F.10: a token bound from a call's result, its part asked `<= 1` (B18) | Done: refused by the text as written. The function of B18 returns `Natural` and holds no binder used once, so it is erased and every binder is held `ghost` (theory.md, Three kinds of function); tokens.md states no fact "of a binder held at `ghost`". In a function that runs or is tracked, the token bound from the result gives the fact | `tests/tokens/a_token_bound_from_a_result.lus` |
 | F.11: a loop given as the value of another loop's `break` (B17), and a block written as a statement (B16) | Done: B17 `42ca9ae2a`, a loop takes the type expected of it as a block and a `match` do. B16 is refused by the text (syntax.md, Constructors: `.(a, b)` "with no type around it is LUS2025"), and said LUS4018 first, C5, now closed, with the shapes B17's reading found beside it, B19, B20 and C6 | `tests/loops/a_loop_given_as_the_value_of_a_break.lus` passes, and B16 and B17 leave `failing.md` |
-| The rest of `failing.md` | Not sized | sized after F.6, from what is left |
+| The rest of `failing.md` | One row a task, in the order below | the three ends below |
+
+### What ends the work, and the order
+
+The language is whole when three things hold:
+
+1. The closing run fails nothing.
+2. Every program of `bench/` and `examples/` is written the plain way: no
+   header says it was written around a defect.
+3. Every example builds, and every one that runs here runs; nothing
+   `compilation.md` describes is LUS9004.
+
+The rows of `failing.md` are taken in this order, by what each keeps from
+those ends:
+
+1. What a program of `bench/` was written around: B36, B37, E6.
+2. What the closing run fails: B30, B33.
+3. What refuses a program the text accepts and no program here has met:
+   B34, B38, B35, then B29, C7 and B6, which each need a design.
+4. What fails no program (E1, E2, E3, E5, F2, F5, G1, G2, G3) waits for
+   the three ends. A row of it moves up where a program meets it.
+
+After the three ends, the measure is new programs: each one written in
+the language that the compiler refuses against the text is a row of 1.
