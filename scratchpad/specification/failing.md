@@ -27,6 +27,7 @@ would touch, a guess from the reading, not a fix tried.
 | E3 | A part asked of several pieces, compared by `q <= p` | `arc.lus` 39.2G | read: a goal that fails runs its whole tree of cases; the certificate of the other side, at hand, may not end it | none: the tree is the one the text asks | read and left; each comparison is asked four times at its node, not read | neither |
 | E5 | A search that nests a hypothesis a level | LUS9002 at 225.6G instructions, 840 a step | measured: the levels share one reading of their hypotheses; what is left is flat | none: the depth the steps reach is the program's | built | neither |
 | E6 | Two halves of a block, each a repeat compared with a repeat | `bench/jump.lus` written with halves checks in 109.7G at 1,024 nodes and 136.0G, 557 MB at 65,536 | probed: conversion takes a `replicate` call at a closed count to its weak head one copy at a time, against the repeat literal a signature writes or another call: 16 openings a node | conversion of a repeat: a literal `[e; n]` against the call `replicate(m, e)`, and two such calls | needs a design: a repeat that is a call compared as a repeat, by its count and its item | `bench/jump.lus`, written in four blocks around it |
+| E7 | A `match` under two `or`s in a function whose result `main` tests | LUS9002 at the test in `main`, by `check` and by `run`, at the default budget of 2^28 steps and at 2^32 | probed: one `or` checks, and so do two with no `match`; the stack spins in `read_until` (`rules_of_computation.rs`) under `split_waits` of `main`'s `match` (`patterns/tree.rs`), through `closed_integer` and `named_by_equation`; not read | unknown | not read | none in the suite |
 | F2 | X: writers that announced the subject after the part | no program, before the fix or after | read | done | fixed at each writer | neither |
 | F5 | `merged` reads `natural_sum` as offered | no program | read | small | a run without the role grows unbounded first | neither |
 | F7 | A meeting decided before its ends, all of which turn out refuted, gives no `Empty` | no program | by report | `decided_early.rs`, `decision.rs` | not read | neither |
@@ -527,6 +528,29 @@ size = 2 * count;
 (piece = next) = memory.slice(at = links_of, from = 0, count);
 (piece = next2) = memory.slice(at = links_of, from = count, count);
 ```
+
+### E7. A `match` under two `or`s, in a function `main` tests
+
+```
+(Effects, puts) = std.effects;
+(or) = std.fixed_integers;
+wrong = function (x: u32) -> u64 {
+    or(a = or(a = match x == 4 { .Yes { 0 } .No { 1 } }, b = 2).result, b = 4).result
+};
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
+    match wrong(x = 3) == 0 { .Yes { puts(text = "none"); } .No { puts(text = "some"); } }
+};
+```
+
+`luminus check` and `luminus run` are LUS9002 at the `match` of `main`,
+with the budget of steps at 2^28 and at 2^32. With one `or`, or with two
+around no `match`, it runs and prints `some`. The value tested is closed:
+`wrong(x = 3)` is 7. Sampled, not read: the check of `main`'s `match`
+asks whether the scrutinee waits (`split_waits`), and its weak head goes
+through `closed_integer` and `named_by_equation` into `read_until` of
+the rules of computation, nested past sixty frames. Met while narrowing
+a cost of the walk of copies on `examples/lanes.lus`, whose `wrong` is
+of this shape; `lanes.lus` itself checks.
 
 ## With no program
 
