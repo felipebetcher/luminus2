@@ -60,6 +60,7 @@ mod constructions;
 mod facts;
 mod held;
 mod image;
+mod instruction_entry;
 mod laid;
 mod memory;
 mod not_lowered;
@@ -102,6 +103,7 @@ pub fn lower(
         data: reached_data,
         valued,
         lifted,
+        instructions,
     } = reached(copies, main, implementations)?;
     let conventions = conventions(&calls);
     let int = MachineType::Integer(Width::Bits32);
@@ -231,6 +233,17 @@ pub fn lower(
         );
         functions_written.insert(node, function);
     }
+    // An instruction used as a value is the function that holds it
+    // (`language/compilation.md`, Declared functions).
+    let mut instruction_entries = Map::default();
+    for &declared in &instructions {
+        let Some(runs) = runs.get(declared.index()) else {
+            continue;
+        };
+        let name = format!("instruction.{}", declared.index());
+        let entry = instruction_entry::entry((&mut program, &mut laids), declared, runs, name)?;
+        instruction_entries.insert(declared, entry);
+    }
     let mut cells = Map::default();
     for &data in &reached_data {
         let cell = copies.data(data);
@@ -259,6 +272,7 @@ pub fn lower(
         functions: &functions,
         entries: &entries,
         functions_written: &functions_written,
+        instruction_entries: &instruction_entries,
         cells: &cells,
     };
     // Callees before their callers, so a call matched where it returns
@@ -476,8 +490,9 @@ fn declare_entry(
 /// The copies `main` and the symbols of the root module reach, `main`
 /// first, then each symbol's, each once in the order met,
 /// the calls of each, by their places in that order, the static cells
-/// they read, each once, the copies used as values, each once, and the
-/// functions written in their bodies that stand as values.
+/// they read, each once, the copies used as values, each once, the
+/// functions written in their bodies that stand as values, and the
+/// declared functions of a row used as values, each once.
 struct Reached {
     order: Vec<Id<Copy>>,
     calls: Vec<Vec<usize>>,
@@ -486,6 +501,7 @@ struct Reached {
     /// The functions written in a body that stand as values, each with
     /// the copy whose frame it reads.
     lifted: Vec<(Id<Copy>, Id<Node>)>,
+    instructions: Vec<Id<luminus_copies::Declared>>,
 }
 
 fn reached(
@@ -509,6 +525,8 @@ fn reached(
     let mut joins: Set<Id<Node>> = Set::default();
     let mut lifted = Vec::new();
     let mut valued_met: Set<Id<Copy>> = Set::default();
+    let mut instructions = Vec::new();
+    let mut instructions_met: Set<Id<luminus_copies::Declared>> = Set::default();
     let mut next = 0;
     while let Some(&copy) = order.get(next) {
         let body = copies
@@ -549,6 +567,13 @@ fn reached(
                     valued.push(callee);
                 }
             }
+            if let Node::Code(Callee::Declared(declared)) = read
+                && let Some(Implementation::Row(_)) =
+                    implementations.get(declared.index()).cloned().flatten()
+                && instructions_met.insert(declared)
+            {
+                instructions.push(declared);
+            }
             if let Node::Data(cell) = read
                 && data_met.insert(cell)
             {
@@ -584,6 +609,7 @@ fn reached(
         data,
         valued,
         lifted,
+        instructions,
     })
 }
 

@@ -306,6 +306,9 @@ pub(super) struct Around<'a> {
     /// The entry C calls of each function written in a body that stands
     /// as a value, by its node.
     pub(super) functions_written: &'a Map<Id<Node>, Id<Function>>,
+    /// The function that holds each instruction used as a value, by its
+    /// declared function.
+    pub(super) instruction_entries: &'a Map<Id<luminus_copies::Declared>, Id<Function>>,
     /// The object of each static cell the copies reach.
     pub(super) cells: &'a Map<Id<luminus_copies::Data>, Id<Data>>,
 }

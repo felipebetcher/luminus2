@@ -1,0 +1,17 @@
+// compilation.md, Declared functions: a declared function used as a function
+// value is the lambda that calls it, so an instruction is passed as the
+// function that holds it. `bytes.number` is an instruction of the backend's
+// table, and `apply` calls it through its code address.
+(Effects, puts) = std.effects;
+bytes = std.bytes;
+
+apply = function (f: function (n: u8) -> Byte, n: u8) -> u8 {
+    bytes.value(b = f(n))
+};
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
+    match apply(f = bytes.number, n = 7) == 7 {
+        .Yes { puts(text = "seven"); } //~ PRINTS seven
+        .No { puts(text = "not seven"); }
+    }
+};
