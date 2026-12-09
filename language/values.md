@@ -413,11 +413,13 @@ inside it. `self` names the innermost `function`, never a loop
   ([`match`](syntax.md#match), A path that has ended).
 - **After the loop** each written variable holds the value it had at the exit
   taken, at its type read over those values, and the type of the value may
-  name them. A type declared for the loop's value, or expected of it, names
-  them so too: in `done: (zero: count == 0) = loop step { ... }`, with `count`
-  written by the body, each exit gives a proof over `count` as it is there,
-  and after the loop `done.zero` is over `count` as the exit left it. What
-  else is known is what the value of the exit says. An
+  name them. A type written for the name the loop's value is bound to names
+  them so too ([Blocks](syntax.md#blocks)): in
+  `done: (zero: count == 0) = loop step { ... }`, with `count` written by the
+  body, each exit gives a proof over `count` as it is there, and after the
+  loop `done.zero` is over `count` as the exit left it. A type expected of
+  the loop by anything else names what was bound before the loop ran, and no
+  exit reads it again. What else is known is what the value of the exit says. An
   invariant need not hold at an exit, and what the body learned stays in it.
 - **Tokens.** The body reads the locals around it as they are, a loop being no
   value that holds them. A value used once from outside that the body uses and

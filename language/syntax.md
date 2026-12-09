@@ -1360,6 +1360,20 @@ runs: the parts of the statement written before it are bound before it, and
 read what was there before it ran. `y: Natural = x + { mutable x = a; x };`
 adds the old `x` to `a`.
 
+A type written for the name a statement binds is the type of that name, read
+where the name comes into scope, after the statement ran: it names each
+outside local a block, `match` or `loop` of the statement writes as that part
+left it. In `done: (zero: count == 0) = { mutable count = 0; (zero = _) };`
+the hole is asked over the new `count`, and `done.zero` is over `count` as it
+is after the statement. Where the part is the value bound, each of its ends
+gives its value at that type read over what the written locals hold there. To
+keep a fact of the old value, name it first: `before = count;`. A type
+expected of a part by anything else, as the type of the result of the
+function or of a binder of a call, names what was bound before the part ran,
+and no end reads it again: in
+`holds(n = count, zero = { mutable count = 0; _ })` the hole is asked over the
+old `count`, which `n` holds.
+
 `constant` is [Constants and keys](values.md#constants-and-keys).
 
 **Patterns in a binding.** `pattern = e; rest` is
