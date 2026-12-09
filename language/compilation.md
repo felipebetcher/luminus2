@@ -148,7 +148,11 @@ branch, is LUS6008. How many instances a cycle may make is in
   is one block ([`match`](syntax.md#match)).
 - A call in tail position to the enclosing definition, or to one of its
   cycle of forward declarations, is a jump, so such calls run in constant
-  stack. A recursive call anywhere else uses the stack; where a call of a
+  stack. A call that stands in a block one of whose cells is still live, that
+  of a local with an address or of an `alloca`
+  ([The stack](library.md#the-stack)), is not in tail position: the cell ends
+  at the `}`, after the call comes back, so the call may read it, and it uses
+  the stack. A recursive call anywhere else uses the stack; where a call of a
   loop may stand is in [`loop`](values.md#loop).
 - A `loop` is compiled in place: its written variables are in registers, a
   call of its name jumps to the top, and a call of its `break` past its end.
