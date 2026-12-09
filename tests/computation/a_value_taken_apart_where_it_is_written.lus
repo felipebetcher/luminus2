@@ -1,0 +1,35 @@
+// A value taken apart where it is written, with no name: a field of a
+// tuple and a `match` on a constructor (`compilation.md`, Values and
+// Control). Each part runs, in order, and the field or the arm is that
+// part: "A field step is a constant offset", and here the offset is the
+// part itself.
+//~ RULE compilation.md#values
+//~ RULE compilation.md#control
+(Effects, Event, puts) = std.effects;
+
+Meeting = free type { Here(at: u32), There };
+
+first = function (done: List(Event) = _, effects: Effects(done) = _) -> (effects: Effects(append(_, done)), value: u32) {
+    puts(text = "first");
+    (value = 1)
+};
+second = function (done: List(Event) = _, effects: Effects(done) = _) -> (effects: Effects(append(_, done)), value: u32) {
+    puts(text = "second");
+    (value = 2)
+};
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
+    x: u32 = (a = first().value, b = second().value).b; //~ PRINTS first
+    //~ PRINTS second
+    y: u32 = match Meeting.Here(at = 5) { .Here(at) { at } .There { 0 } };
+    .Here(at = z) = Meeting.Here(at = 3);
+    match Meeting.There {
+        .Here(at) { puts(text = "here"); }
+        .There {
+            match wrapping_sum(a = wrapping_sum(a = x, b = y).sum, b = z).sum == 10 {
+                .Yes { puts(text = "taken apart"); } //~ PRINTS taken apart
+                .No { puts(text = "wrong"); }
+            }
+        }
+    }
+};

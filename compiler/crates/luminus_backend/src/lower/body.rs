@@ -459,6 +459,14 @@ impl<'a, 'program> Walk<'a, 'program> {
             }
             Work::Construct { laid, constructor } => self.construct(laid, constructor),
             Work::Select { field } => self.select(field),
+            Work::Keep { count, kept } => {
+                let mut parts = self.made.take(count)?;
+                if kept >= parts.len() {
+                    return Err(NotLowered::Fault("a field past the parts written"));
+                }
+                self.made.push_made(parts.swap_remove(kept));
+                Ok(())
+            }
             Work::Branch { arms, expect, exit } => self.branch(arms, expect, exit),
             Work::Take {
                 constructor,
@@ -628,6 +636,12 @@ impl<'a, 'program> Walk<'a, 'program> {
                 return Ok(());
             }
             Node::Match { scrutinee, arms } => {
+                if let Some(arm) = self.arm_in_place(scrutinee, arms)? {
+                    let (fields, body) = arm;
+                    self.work.push(Work::Lower(body, expect, exit));
+                    self.bind_parts(scrutinee, fields)?;
+                    return Ok(());
+                }
                 self.work.push(Work::Branch { arms, expect, exit });
                 self.work
                     .push(Work::Lower(scrutinee, Expect::Own, Exit::Push));
@@ -697,6 +711,26 @@ impl<'a, 'program> Walk<'a, 'program> {
                 fields,
             } => self.made_of_parts((node, fields), Some(constructor), expect)?,
             Node::Field { value, field } => {
+                // A field of a value written where it is taken is that
+                // part, the others run for what they do: the value needs
+                // no shape of its own.
+                if let Node::Tuple(parts) | Node::Constructed { fields: parts, .. } =
+                    copies.read(value)
+                {
+                    let parts = copies.items(parts);
+                    self.work.push(Work::Keep {
+                        count: parts.len(),
+                        kept: field as usize,
+                    });
+                    for (place, &part) in parts.iter().enumerate().rev() {
+                        let expect = match place == field as usize {
+                            true => expect,
+                            false => Expect::Nothing,
+                        };
+                        self.work.push(Work::Lower(part, expect, Exit::Push));
+                    }
+                    return Ok(());
+                }
                 self.work.push(Work::Select { field });
                 self.work.push(Work::Lower(value, Expect::Own, Exit::Push));
             }
@@ -916,6 +950,15 @@ impl<'a, 'program> Walk<'a, 'program> {
                 fields,
                 others,
             } => {
+                if let Node::Constructed {
+                    constructor: written,
+                    ..
+                } = copies.read(scrutinee)
+                    && written == constructor
+                {
+                    self.bind_parts(scrutinee, fields)?;
+                    return Ok(());
+                }
                 self.work.push(Work::Take {
                     constructor,
                     fields,
@@ -1005,6 +1048,56 @@ impl<'a, 'program> Walk<'a, 'program> {
             held::field(&mut self.builder, paused, self.laids, (address, laid), at)?;
         self.current = Some(paused);
         Ok(Made { leaves, laid })
+    }
+
+    /// The arm a `match` takes where its value is a constructor written
+    /// in place, with no tag to read: its fields and its body.
+    fn arm_in_place(
+        &self,
+        scrutinee: Id<Node>,
+        arms: List,
+    ) -> Result<Option<(List, Id<Node>)>, NotLowered> {
+        let copies = self.around.copies;
+        let Node::Constructed { constructor, .. } = copies.read(scrutinee) else {
+            return Ok(None);
+        };
+        let written = arms::arms(copies, arms)?;
+        let arm = written
+            .iter()
+            .find(|arm| arm.0 == Some(constructor))
+            .or_else(|| written.iter().find(|arm| arm.0.is_none()))
+            .ok_or(NotLowered::Fault(
+                "a constructor written in place with no arm",
+            ))?;
+        let body = arm
+            .2
+            .ok_or(NotLowered::Fault("an arm of a match with no body"))?;
+        Ok(Some((arm.1, body)))
+    }
+
+    /// Binds each field of a value taken apart where it is written, a
+    /// constructor, to the part written for it: its slot, or nothing
+    /// where the field is erased, in the order of the parts.
+    fn bind_parts(&mut self, value: Id<Node>, fields: List) -> Result<(), NotLowered> {
+        let copies = self.around.copies;
+        let Node::Constructed { fields: parts, .. } = copies.read(value) else {
+            return Err(NotLowered::Fault("parts bound of no constructor"));
+        };
+        let parts = copies.items(parts);
+        let fields = copies.items(fields);
+        for (place, &part) in parts.iter().enumerate().rev() {
+            let slot = match fields.get(place).map(|&field| copies.read(field)) {
+                Some(Node::Local(slot)) => Some(slot),
+                _ => None,
+            };
+            let expect = match slot {
+                Some(slot) => self.expect_of_slot(slot)?,
+                None => Expect::Nothing,
+            };
+            self.work.push(Work::Bind(slot));
+            self.work.push(Work::Lower(part, expect, Exit::Push));
+        }
+        Ok(())
     }
 
     /// A `match`: the arm of each constructor, in place where one arm

@@ -203,6 +203,12 @@ pub(super) enum Work {
     Select {
         field: u32,
     },
+    /// Of the last `count` values, the parts of a value written where it
+    /// is taken apart, the one at `kept`.
+    Keep {
+        count: usize,
+        kept: usize,
+    },
     /// Take the last value apart by the arms of a `match`.
     Branch {
         arms: List,

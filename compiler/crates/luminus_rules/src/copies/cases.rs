@@ -869,7 +869,13 @@ impl<'s> Check<'s> {
             }
             Some(Placed::Join(_)) | None => {}
         }
-        Ok(match self.converting().matched_type(taken)? {
+        // A value of no variable, as a constructor written in place, is of
+        // the type its head says.
+        let type_ = match self.converting().matched_type(taken)? {
+            Some(type_) => Some(type_),
+            None => self.typing().type_of_value(taken)?,
+        };
+        Ok(match type_ {
             Some(type_) => match self.converting().held(None, type_, Held::Linear)? {
                 Held::Ghost | Held::Tracked => Taken::Erased,
                 Held::Linear | Held::Free => Taken::Runs(Some(type_)),
