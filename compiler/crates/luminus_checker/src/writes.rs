@@ -1038,9 +1038,11 @@ pub(crate) fn writing_part<'s, B>(
 /// checked against, once its tuple is opened: where a type was expected
 /// of it, that type names those locals as the part leaves them
 /// (`language/values.md`, `loop`, After the loop), which is the type the
-/// tuple gives its value, `opened`, and the binding whose value the part
-/// is binds its name at it (`binding.rs`, `bind_with`). Elsewhere `value`,
-/// the type asked. O(1).
+/// tuple gives its value, `opened`, or, where the part jumps out of
+/// itself, the type of the label's parameter for it (`labels.rs`,
+/// `label`), and the binding whose value the part is binds its name at
+/// it (`binding.rs`, `bind_with`). Elsewhere `value`, the type asked.
+/// O(1).
 pub(crate) fn expected_after(
     check: &mut Walking<'_>,
     node: Node,

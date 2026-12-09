@@ -259,6 +259,15 @@ pub(crate) fn label<'s>(
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let parameter = check.typing().variable(Fresh::NEW, value)?;
+    // The value comes out at the type of its parameter, which names what
+    // the part writes as its end left it (`writes::expected_after`).
+    let declared_value = crate::writes::expected_after(
+        check,
+        node,
+        &parameter,
+        (declared.is_some(), &written),
+        declared_value,
+    )?;
     luminus_checker_tokens::call::checked::checked(
         &mut check.tokens(),
         node,

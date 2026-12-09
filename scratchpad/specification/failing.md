@@ -20,11 +20,11 @@ would touch, a guess from the reading, not a fix tried.
 | B29 | A loop whose body takes no token, after a record opened into names that is read whole after the loop | LUS4001 twice, at the loop and at the record | read: the loop hands every token of the scope (`loops/handed.rs`, `handed_locals`), and one no path takes comes back with no name | `handed.rs`, the loop's meeting | needs a design | neither |
 | B34 | A loop inside a loop that names it as the outer one is named, a token carried | LUS4018 at the inner loop, "no token in scope answers `Access(p, _(_))`" | probed: with another label it passes, and the name of the value bound does not matter; not read | unknown | needs reading | the rewrite `through-loop` of any program whose own loop is named `meeting_loop` |
 | B35 | An `else` branch that ends a block of the heap, in a function with no `Heap` | LUS9003 at the branch ("reads what is not known yet") where LUS4018 is due | not read: with the `Heap` taken and given back the function checks | unknown | not read | neither |
-| B36 | A type declared for an inner loop's value, where the inner loop leaves the outer one by `break` | LUS2001: the type names a written variable as before the loop (`r✝`) | probed: without the outer `break` the type names it as the exit left it | unknown | not read | `bench/fannkuch.lus`, written with an exit that says how it ended |
 | B37 | A read of a cell in an inner loop whose branch jumps to the outer loop, the accesses carried by both | LUS9003 at the read: "the search's reading of the path and the count's parted" | probed, not reduced: two smaller programs of the same shape check | unknown | not read | `bench/fannkuch.lus`, written with the jump after the inner loop |
 | B38 | The tokens of `main` under `luminus check` | LUS4018 at the first call that asks the `Mask` or the `Obligations` of `main` | probed: `build` and the runner give them; `check` does not | the command `check` | not read | `tests/concurrency/main_holds.lus` fails under `check` |
 | B39 | A `match` on a token whose index a pattern refined, in a loop inside a loop | LUS9003 at the `match`, `quote.rs:174` | read: the end of the block decides a binding set aside (`luminus_checker_asking`, `actions.rs`, `settle`; `writes.rs`, `settle_late`), whose value names a local of a type that waits out of the scope of its unknown; the escape is said as a fault. With one loop, or with a binding `.Held = is;` in place of the `match`, it passes | unknown | needs reading | 2 meetings of `tokens/a_token_refined_by_a_pattern_in_the_body.lus`, `reduce-binding-pattern` with `through-loop` in either order |
 | B40 | `spawn` of a state bound to a value made in a block or a `match` | LUS4018 at the `spawn`: "no token in scope answers `_`: none of its former is in scope", the token gone to the value the block ends in | probed: with the state a literal bound directly it runs; the same with a `u64` state, so no layout is in it; not read | unknown | not read | 2 meetings of `tests/concurrency/a_held_state_crosses_to_a_thread.lus`, `bound-local` and `under-match` (`tests/meetings/waits.txt`) |
+| B41 | An end of a part that writes a local, after a write of it, where a type is declared for the part's value | LUS3001 or LUS2001 at the end: its value is asked over the local as the part began, or as the loop's head binds it (`count✝`) | read: `path_end.rs`, `leave`, and `meetings/meeting.rs`, `value_asked`, ask the value at `Ends::value`, which no end reads again over the current values | the ends of a part, `writes.rs` | needs a design, and the text for a block and a `match` (in the entry) | the neighbours of `loops/a_declared_value_of_a_loop_that_leaves_an_outer_one.lus`: three loops deep, a block or a `match` that leaves an outer loop |
 | B6 | A token at a range whose count is the one asked only by arithmetic | LUS4001 after a cut, LUS4008 with none | decided equality built (a call cast along a position its result reads); the search not: the type asked holds the content at the other count, and a cut piece's content escapes from the proof of the whole type | `address.rs`, `sliced.rs`, `proof_casts.rs` | needs a design of the search's cast (in the entry) | neither |
 | C7 | A request in a loop's body that asks the index at a log as it was at the entry, where a call of the loop adds to the log | LUS2001 at the call that adds | read: the end of the request's statement keeps the part (`kept_where_requests_wait`); a request left to wait leaves a token of no type, and the next request finds none (probed) | `waiting.rs`, `heads.rs` | needs a design | neither |
 | E1 | What the plain tuning holds on `examples/lanes.lus` and `examples/tagged.lus` | not compared: a budget passed under a tuning is no answer, and the run names the definitions (4 under the plain tuning, 9 where binary answers by its definition) | measured: about 20 bytes resident a step under the plain tuning; two defects in the entry | `machine.rs`, `opening.rs`, the region's tables | two defects, not fixed | a cache: answers written that nothing reads |
@@ -213,33 +213,6 @@ two = function (count: u64) -> Option(u64) {
 };
 ```
 
-### B36. A type declared for an inner loop's value, past an outer `break`
-
-At `3ce34f709`, LUS2001: "expected `(high: natural(r✝) <= natural(n))`,
-found `(high: natural(r) <= natural(n))`". values.md, `loop`, After the
-loop: "A type declared for the loop's value, or expected of it, names
-them so too": each exit gives a proof over `r` as it is there. Without
-`going.break(r)` in the inner loop, the type is read so (the program
-then fails only to end, rightly: the inner loop's value says nothing of
-`r` against its entry).
-
-```
-outer = function (n: u64) -> u64 {
-    r: u64 = 0;
-    loop going (high: natural(r) <= natural(n)) {
-        held: (high: natural(r) <= natural(n)) = loop inner (high: natural(r) <= natural(n)) {   // LUS2001
-            .Yes = r < n else { .No { going.break(r) } };
-            .No = r % 3 == 0 else { .Yes { inner.break() } };
-            mutable r = r + 1;
-            inner()
-        };
-        .Yes = r < n else { .No { going.break(r) } };
-        mutable r = r + 1;
-        going()
-    }
-};
-```
-
 ### B37. A read in an inner loop whose branch jumps to the outer loop
 
 At `3ce34f709`, LUS9003 at `c[r]`: "the search's reading of the path
@@ -333,6 +306,85 @@ first = function (o: Option(Pointer(Pair)), is: Is(o)) -> (value: u64, is: Is(o)
     outer
 };
 ```
+
+### B41. An end after a write, under a type declared for the part's value
+
+At `30f0b991c`. values.md, `loop`, After the loop: "each exit gives a
+proof over `count` as it is there". An exit after a write of `count`
+gives it over `count` as the loop's head binds it:
+
+```
+holds = function (n: u64, zero: n == 0) -> u64 { n };
+in_loop = function () -> u64 {
+    count: u64 = 3;
+    done: (zero: count == 0) = loop step {
+        mutable count = 0;
+        step.break((zero = _))   // LUS3001: `Equal(natural(count✝), 0)`
+    };
+    holds(n = count, zero = done.zero)
+};
+```
+
+The end asks its value at `Ends::value` (`paths/path_end.rs`, `leave`,
+at an end and at a `break`; `meetings/meeting.rs`, `value_asked`): the
+type expected, read over the written variables as the part began, or
+under a loop's binders as its head binds them (`writes.rs`,
+`under_binders`). No end reads it again over the values it has. The
+tuple the end gives then asks the value over those values (`writes.rs`,
+`exit`), so a proof over the old values is refused there (LUS2001).
+`decided_asked` reads the field over the current values, but only for a
+meeting whose scrutinee is abstracted.
+
+Three loops deep, a `break` of the middle loop after an inner loop that
+leaves the outer one says LUS2001 at its value, `r✝` against `r`: after
+the inner loop `r` is a parameter of the code after it, and the middle
+loop's value is read over its head's `r`:
+
+```
+outer = function (n: u64) -> u64 {
+    r: u64 = 0;
+    loop going (high: natural(r) <= natural(n)) {
+        start = r;
+        held: (high: natural(r) <= natural(n), up: natural(start) <= natural(r)) = loop middle (high: natural(r) <= natural(n), up: natural(start) <= natural(r)) {
+            first = r;
+            deep: (high: natural(r) <= natural(n), up: natural(first) <= natural(r)) = loop inner (high: natural(r) <= natural(n), up: natural(first) <= natural(r)) {
+                .Yes = r < n else { .No { going.break(r) } };
+                .No = r % 3 == 0 else { .Yes { inner.break((high = _, up = _)) } };
+                mutable r = r + 1;
+                inner()
+            };
+            .No = r % 5 == 0 else { .Yes { middle.break((high = _, up = _)) } };   // LUS2001
+            .Yes = r < n else { .No { going.break(r) } };
+            mutable r = r + 1;
+            middle()
+        };
+        .Yes = r < n else { .No { going.break(r) } };
+        mutable r = r + 1;
+        going()
+    }
+};
+```
+
+A block or a `match` refuses both readings of the type declared:
+
+```
+by_block = function () -> u64 {
+    count: u64 = 3;
+    done: (three: count == 3) = {   // LUS2001: `(three: Equal(count✝, 3))`
+        mutable count = 0;
+        (three = _)
+    };
+    count
+};
+```
+
+asks the hole over `count` before the block, and the tuple then over
+`count` after it; with `(zero: count == 0)` the hole fails (LUS3001).
+After the part, `done` is bound at the type over `count` as the part
+left it (`writes.rs`, `expected_after`). Which reading the text gives a
+block and a `match` is open: values.md says it of a loop alone, and
+syntax.md, Blocks, says the parts of a statement written before a block
+"read what was there before it ran".
 
 ## Where the text decided and the compiler does not follow
 
