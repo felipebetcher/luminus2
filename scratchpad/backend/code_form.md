@@ -86,6 +86,82 @@ frame (LangRef, `musttail`, read in `design.md`), and the matched callee
 in place reads constructors as values. The prototype shows the result at
 1.00 of C (`design.md`, 4).
 
+**Held values.** A value whose layout has more leaves than the bound,
+counted through every field and cell, is held: one leaf, the address of
+a block of its size and alignment whose bytes are its layout, as a cell
+holds it (`compilation.md`, Layout). A record, an array or a variant
+with such a part is held whole. Its laid shape names its parts and
+their offsets, never its leaves, so an array of a million cells is one
+entry. Three facts carry the design:
+
+1. *A block is never written once its value is made.* Values do not
+   change: `mutable` binds a new value. So a held value is shared by
+   address wherever it goes, with no copy: a binding, a field of it (the
+   address stepped by the field's offset, a view), an arm of a `match`
+   (the tag loaded from the block, each field a view or the loads of its
+   leaves), an argument, a phi of a join. A part that is not held is
+   read from the block by one load for each leaf, by the code of a read
+   of a cell (`lower/memory.rs`).
+2. *A block is written only where it is made*, and each place that makes
+   one has its own slot of the frame: a construction, the result of a
+   call, a read of a cell. A slot is written again only when its place
+   runs again, so a value made there must be dead by then. Within one
+   turn of the body that holds. A value that crosses a turn is the one
+   way an older value lives on: at each turn the walk copies each held
+   written variable into the loop's own block for it, `memmove`, since
+   the new value may be a view into the old. That copy is the one the
+   design keeps: a block is copied into another only where one of the
+   two is written while the other is still read.
+3. *A result is given into a block its caller passes*, C's `sret`: the
+   slot of the call's place. A construction that is the function's value
+   is made in that block directly, the named return of C++ and the
+   return place `_0` of rustc's MIR; a tail call passes the block it was
+   given on; any other value given back is copied into it. A result that
+   is a parameter the result names (`compilation.md`, Values: "given back
+   in place: nothing is copied") is not given back at all: the caller's
+   argument is the result.
+
+Arguments go by address, since no callee writes a block it is given:
+where it gives a parameter an address, its cell is a new block, written
+by one copy, as a cell of any value. The one exception is a tail call of
+a cycle, whose frame is gone when the callee reads: there a held
+parameter is `byval`, which LLVM copies into the argument area a
+`tailcc` callee takes over (rustc's `become` copies an indirect argument
+into the caller's own slot for it, for the same reason). Checked here on
+arm64: a million `musttail` calls of a `tailcc` function with a 40,000
+byte `byval` argument, and with an `sret` passed on, at `-O0` and `-O2`,
+in constant stack.
+
+How the others do it, and what is taken. rustc passes a large argument
+`PassMode::Indirect` and copies it into a scratch slot unless the
+operand is a move, since its callee owns and may write the place
+(`rustc_codegen_ssa/src/mir/block.rs`, `codegen_argument`, `by_move`);
+a call writes its result into its destination place, given as `sret`
+(`make_return_place`); the callee's `_0` is the `sret` parameter
+(`mir/mod.rs`); and the copies MIR building leaves are merged by
+destination propagation, by liveness (`rustc_mir_transform/src/
+dest_prop.rs`). clang copies an indirect aggregate argument only where
+the ABI asks or the alignment falls short (`CGCall.cpp`, `EmitCall`),
+marks one the callee destroys `dead_on_return`, and gives a call the
+slot of the expression it initializes (`CGExprAgg.cpp`,
+`withReturnValueSlot`, `ReturnValueSlot`); a local returned by name is
+made in the return slot (`CGDecl.cpp`, `isNRVOVariable`). Zig hands an
+expression a result location, a pointer to store into
+(`AstGen.zig`, `ResultInfo.Loc.ptr`, `ret_ptr`), only where a part is
+written through it (`AstRlAnnotate.zig`), and a construction that reads
+its own destination then reads it half written. Taken: the result
+location of a construction and of a call, and the return slot. Not
+taken: the copy of a non-moved argument, which rustc and clang make
+because a callee may write its arguments and ours writes none; and
+destination propagation, whose work the rule of fact 2 does by
+construction. Zig's half-written reads cannot happen here: a result
+location is only the caller's fresh slot or the slot of the return,
+never a block a value still being read lives in.
+
+Not held yet: a held value that crosses to C, a held state of a thread,
+a held constant (its address in read-only data would be the value), and
+a variant with no tag, which wait (LUS9004).
+
 **Blocks and joins.** A function is its blocks; the first is the entry and
 its parameters are the function's. No block jumps to the entry, as in
 LLVM and Cranelift (read: Cranelift `verifier/mod.rs` header). A block is
@@ -268,8 +344,10 @@ calls, so a callee put in place is already finished.
    function's tail call of itself is written the same way: LLVM turns it
    into a loop and vectorizes it (`self_tail_call.ll`, this round).
 4. **The facts of the proofs** (table below).
-5. **Copies of held values elided** (B.14): a moved linear value is never
-   read again, which LLVM's `memcpyopt` cannot know.
+5. **Copies of held values elided** (B.14, Held values in section 1):
+   a held value is shared by address, made in the block it is given
+   back in, and copied only across a turn, which LLVM's `memcpyopt`
+   cannot know: it does not know a block is never written again.
 
 **LLVM's**: inlining, SROA, value numbering, hoisting, unrolling,
 vectorization, CFG simplification, constant folding, instruction
@@ -504,6 +582,17 @@ Read in this round:
   to 4; Ullrich and de Moura, "Counting immutable beans", IFL 2019, pages
   1 to 3; Maurer et al., "Compiling without continuations", through the
   note of `reference/papers`.
+
+Read for held values: rustc `rustc_target/src/callconv/mod.rs`
+(`PassMode::Indirect`), `rustc_codegen_ssa/src/mir/block.rs`
+(`codegen_argument`, the tail call's temporaries, `make_return_place`),
+`mir/mod.rs` (the return place), `rustc_mir_transform/src/dest_prop.rs`
+(head); clang `CGCall.h` (`ReturnValueSlot`), `CGCall.cpp` (indirect
+arguments, `dead_on_return`), `CGExprAgg.cpp` (`withReturnValueSlot`),
+`CGDecl.cpp` (`isNRVOVariable`); LLVM `LangRef.md` (`sret`,
+`dead_on_return`); Zig `lib/std/zig/AstGen.zig` (`ResultInfo.Loc`),
+`AstRlAnnotate.zig` (head). Recalled, not read: Zig's issue of a result
+location read while it is written.
 
 Recalled, not read: Kennedy, "Compiling with continuations, continued"
 (three addresses tried: Microsoft Research gave a 502 page, the other two
