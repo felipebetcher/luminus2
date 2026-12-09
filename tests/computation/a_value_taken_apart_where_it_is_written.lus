@@ -7,7 +7,7 @@
 //~ RULE compilation.md#control
 (Effects, Event, puts) = std.effects;
 
-Meeting = free type { Here(at: u32), There };
+Spot = free type { Here(at: u32), There };
 
 first = function (done: List(Event) = _, effects: Effects(done) = _) -> (effects: Effects(append(_, done)), value: u32) {
     puts(text = "first");
@@ -21,9 +21,9 @@ second = function (done: List(Event) = _, effects: Effects(done) = _) -> (effect
 main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
     x: u32 = (a = first().value, b = second().value).b; //~ PRINTS first
     //~ PRINTS second
-    y: u32 = match Meeting.Here(at = 5) { .Here(at) { at } .There { 0 } };
-    .Here(at = z) = Meeting.Here(at = 3);
-    match Meeting.There {
+    y: u32 = match Spot.Here(at = 5) { .Here(at) { at } .There { 0 } };
+    .Here(at = z) = Spot.Here(at = 3);
+    match Spot.There {
         .Here(at) { puts(text = "here"); }
         .There {
             match wrapping_sum(a = wrapping_sum(a = x, b = y).sum, b = z).sum == 10 {
