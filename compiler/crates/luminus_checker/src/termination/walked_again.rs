@@ -11,7 +11,10 @@
 //! (`TermBuilder::rewrite_body`). The scopes of a statement end with it,
 //! so the walk of the source is the one that has the hypotheses of each
 //! call. What the second walk says but the measure's verdict the first
-//! said; any other error of it is a fault of the compiler. A part whose
+//! said: where the first walk was refused, the second's other errors
+//! rest on that refusal and are withdrawn, as rustc's errors that rest
+//! on an `ErrorGuaranteed`; where it was not, any other error of the
+//! second walk is a fault of the compiler. A part whose
 //! declared types name its definitions, or whose instance binder grows
 //! (LUS6004), is not walked again.
 //!
@@ -64,18 +67,21 @@ pub(crate) fn again_owed<'s>(
 }
 
 /// What a second walk said since `diagnostics`: the measure's verdict
-/// stands, the first walk said the rest of what the source says, and an
-/// error the first walk did not give is a fault of the compiler.
-fn verdicts_only(check: &mut Checker<'_>, diagnostics: usize) {
+/// stands, and the first walk said the rest of what the source says.
+/// Where it was refused (`refused`), an error of the second walk rests
+/// on that refusal and is withdrawn; where it was not, an error is a
+/// fault of the compiler. O(what the second walk said).
+fn verdicts_only(check: &mut Checker<'_>, diagnostics: usize, refused: bool) {
     let said = check.said.take_said_since(diagnostics);
     for diagnostic in said {
         let measure = matches!(
             diagnostic.code,
             Code::CannotProveItEnds | Code::BudgetPassed
         );
-        if measure {
+        let error = diagnostic.code.severity() == luminus_diagnostics::Severity::Error;
+        if measure || !error {
             check.said.say(diagnostic);
-        } else if diagnostic.code.severity() == luminus_diagnostics::Severity::Error {
+        } else if !refused {
             let place = diagnostic.place;
             check.said.say(diagnostic);
             check.said.say(luminus_diagnostics::Diagnostic::new(
@@ -87,6 +93,17 @@ fn verdicts_only(check: &mut Checker<'_>, diagnostics: usize) {
             ));
         }
     }
+}
+
+/// Whether the first walk of a part said an error in the statement of
+/// one of its definitions. O(what the block said).
+fn first_walk_refused(check: &Checker<'_>, sources: &[Source]) -> bool {
+    check.said.said().iter().any(|diagnostic| {
+        diagnostic.code.severity() == luminus_diagnostics::Severity::Error
+            && sources
+                .iter()
+                .any(|source| source.statement == diagnostic.place.statement())
+    })
 }
 
 /// A definition of a cycle walked again, as the second walk sees it.
@@ -131,6 +148,7 @@ fn again_part<'s>(
         };
         sources.push(source);
     }
+    let refused = first_walk_refused(&check.checker, &sources);
     let first = sources[0].statement;
     check.start_statement(statements[first as usize], first);
     let limits = check.checker.members.admissions().limits();
@@ -146,7 +164,7 @@ fn again_part<'s>(
     };
     check.checker.cycles.clear_renamed();
     crate::statement_end::members_owed::statement_ends(check, outcome, diagnostics, declared);
-    verdicts_only(&mut check.checker, diagnostics);
+    verdicts_only(&mut check.checker, diagnostics, refused);
     let Some((part, maker)) = part else {
         for &member in members {
             match check.checker.rules.failed(member) {
@@ -159,7 +177,7 @@ fn again_part<'s>(
         return;
     };
     for again in &part {
-        rewritten(check, statements, again, maker);
+        rewritten(check, statements, again, (maker, refused));
     }
 }
 
@@ -387,12 +405,13 @@ fn walk_fueled<'s>(
 
 /// A definition of a cycle walked again, rewritten in a statement of its
 /// own: its function calling its definition with a fuel, with its
-/// binders and the fuel of its measure, which `maker` makes.
+/// binders and the fuel of its measure, which `maker` makes. Its
+/// errors are those of the second walk (`refused`, `verdicts_only`).
 fn rewritten<'s>(
     check: &mut Walking<'s>,
     statements: &[luminus_abstract_syntax::Statement<'s>],
     again: &Again<'s>,
-    maker: Value,
+    (maker, refused): (Value, bool),
 ) {
     let index = again.source.statement;
     check.start_statement(statements[index as usize], index);
@@ -493,7 +512,7 @@ fn rewritten<'s>(
     let outcome = body.map(|body| check.statement_owed.body(body));
     let walked =
         crate::statement_end::members_owed::statement_ends(check, outcome, diagnostics, declared);
-    verdicts_only(&mut check.checker, diagnostics);
+    verdicts_only(&mut check.checker, diagnostics, refused);
     if !walked {
         match check.checker.rules.failed(again.member) {
             // A definition walked again keeps the type its name was bound

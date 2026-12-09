@@ -21,7 +21,6 @@ would touch, a guess from the reading, not a fix tried.
 | B22 | The cast of a field of a row of two sides, quoted as the solution of an unknown | LUS2002 of the unknown | read: the quote writes it in the scope now only (`quote.rs`, `cast_of_row`), since its premises are asked of the family evaluated there | `quote.rs`, `writes.rs` | needs a design | neither |
 | B23 | A loop whose invariants hold two tokens | LUS3002 at the loop, "the content `_` is asked", of the second token | probed: one token as an invariant and the other carried passes; two fail at the entry, the content given or found, the token written or found | unknown | needs reading | the benchmarks of B.13: every loop that writes two blocks |
 | B24 | A constructor of a token whose binder left out is a cell's address, rebuilt after the cell's access is cut by field | LUS4018 at the constructor, "no token in scope answers `_`" | probed: with the address written, `p = p`, it passes; the search asks the token before unification with the expected type finds the address | unknown | needs reading | `bench/trees.lus` writes `p = p` |
-| B27 | A function that calls itself, a binder that runs left out with `= _`, and a token that names it | LUS9003 "a definition walked again with a fuel is refused where its first walk was not", twice, beside LUS2022 and LUS2008 | not read: the walk of the cycle with a fuel refuses what its first walk did not | unknown | needs reading | neither: the program is wrong, and only the fault is extra |
 | B28 | A ghost binder left out that nothing fixes, then a `match` on the call's value that the checker computes | LUS9003 "the hypotheses a decided goal used do not decide it alone" at the arm the value does not take | probed: with the binder given it passes | unknown | needs reading | neither |
 | B29 | A loop whose body takes no token, after a record opened into names that is read whole after the loop | LUS4001 twice, at the loop and at the record | read: the loop hands every token of the scope (`loops/handed.rs`, `handed_locals`), and one no path takes comes back with no name | `handed.rs`, the loop's meeting | needs a design | neither |
 | B30 | A `match` whose split waits on an unknown its statement fixes, a token used in its arms | LUS4001 at an arm, LUS4001 and LUS9003 after the `match`; in `main`, LUS4001 of `main`'s unnamed tokens at the scrutinee | read and probed: the meeting is decided before its ends with nothing crossing (`matches.rs`, `match_on`, `decided_before`; without that call `writes.rs`, `writing_part`, decides it with no end walked) | `decision.rs`, `writes.rs`, `in_front.rs` | needs a design: the decision that waits of D1 | 21 meetings of `actions/a_value_that_acts_named_where_main_ends.lus`, `under-or-pattern` and its pairs |
@@ -242,27 +241,6 @@ first = function (o: Option(Pointer(Pair)), is: Is(o)) -> (value: u64, is: Is(o)
     .Held = is;
     value = p.a;
     (value, is = .Held)                // LUS4018
-};
-```
-
-### B27. A fault beside the errors of a binder that runs left out
-
-The program is wrong: `seen` runs and has `= _`, LUS2022, and the call
-leaves it out, LUS2008. The compiler says both, and LUS9003 twice, at
-the call and at its arm: "a definition walked again with a fuel is
-refused where its first walk was not". With `seen: ghost u64 = _` the
-program is accepted; with no token naming `seen`, or with a call that
-binds the result before giving it, no fault is reported.
-
-```
-(Pointer, Access) = std.memory;
-
-down = function (n: u64, at: Pointer(u64), seen: u64 = _, access: Access(at, .Initialized(seen)) = _)
-    -> (got: u64, access: Access(at, .Initialized(seen)) = _) {
-    match n == 0 {
-        .Yes { (got = 0) }
-        .No { self(n = n - 1, at = at) }       // LUS2008, LUS9003
-    }
 };
 ```
 

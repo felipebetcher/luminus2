@@ -1,0 +1,15 @@
+// A definition whose calls go down by no list is walked again with a
+// fuel. Where its first walk was refused, the second says nothing more:
+// its errors rest on the first walk's, and none is a fault.
+
+(Pointer, Access) = std.memory;
+
+// `seen` runs and is left out with `= _`, which a token naming it takes
+// alone; the call leaves it out, and nothing gives it.
+down = function (n: u64, at: Pointer(u64), seen: u64 = _, access: Access(at, .Initialized(seen)) = _)
+    -> (got: u64, access: Access(at, .Initialized(seen)) = _) { //~ ERROR LUS2022
+    match n == 0 {
+        .Yes { (got = 0) }
+        .No { self(n = n - 1, at = at) } //~ ERROR LUS2008
+    }
+};
