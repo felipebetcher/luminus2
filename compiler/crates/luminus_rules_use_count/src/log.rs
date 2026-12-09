@@ -128,11 +128,14 @@ use crate::faults::Fault;
 mod counting;
 mod kept;
 mod position;
+mod raised;
 mod rules;
 mod writes;
 
 mod walk_left;
 
+use raised::InFront;
+pub use raised::RaisedStood;
 pub use rules::{LogForRules, LogReadsForRules};
 pub use walk_left::WalkLeft;
 
@@ -1455,37 +1458,6 @@ impl CountStood {
     pub fn stands_at(&self) -> Option<u32> {
         self.splice.map(|(part, _)| part)
     }
-}
-
-/// What the statement a part walked later stood in had raised there: the
-/// calls that are no term typed and not bound, and the members not
-/// decided yet they lean on (`CountKept::raised_stood`). The walk taken
-/// up stands there again for them, as it does in the bodies and under
-/// the refinement it stood in: what a later statement raised is not read
-/// by the subjects of the statement the walk stood in, and what the walk
-/// raises is told to that statement alone, by what it gave (`WalkGave`).
-#[derive(Clone, Debug)]
-pub struct RaisedStood {
-    new_values: u32,
-    undecided: Vec<Leaned>,
-}
-
-/// A statement bound in front in work (`CountKept::front_begins`). It
-/// stands where its statement began: the positions entered between the
-/// two events are set aside while it is written, and a part walked later
-/// in it stands, for the calls not bound, where its statement began,
-/// with what the statement in front raised since (`raised_stood`).
-#[derive(Clone, Copy, Debug)]
-struct InFront {
-    /// The event its statement began at.
-    began: u32,
-    /// Its own `Event::Front`.
-    front: u32,
-    /// How many calls not bound and members they lean on stood where its
-    /// statement began.
-    beginning: (u32, u32),
-    /// How many stood where the statement in front began.
-    at_front: (u32, u32),
 }
 
 /// What the count stood in before a walk taken up later, to stand in

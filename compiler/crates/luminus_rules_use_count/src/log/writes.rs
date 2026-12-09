@@ -331,7 +331,7 @@ impl CountKept {
     #[must_use]
     pub fn raised_stood(&self) -> RaisedStood {
         let new_values = self.new_values
-            - placed_after(
+            - super::raised::placed_after(
                 self.fronts
                     .iter()
                     .map(|front| (front.beginning.0, front.at_front.0)),
@@ -342,7 +342,7 @@ impl CountKept {
         let length = self.undecided.len() as u32;
         let mut undecided = Vec::with_capacity(self.undecided.len());
         let mut kept = 0;
-        for (from, to) in placed_after(
+        for (from, to) in super::raised::placed_after(
             self.fronts
                 .iter()
                 .map(|front| (front.beginning.1, front.at_front.1)),
@@ -1074,28 +1074,4 @@ impl CountKept {
         let place = self.walk.place();
         self.lean(leaned, place);
     }
-}
-
-/// The ranges of what was raised that stand after where a part walked now
-/// stands: for each statement in front in work, what its statement in
-/// work raised between where it began and where the statement in front
-/// began, `ranges`, cut at `length`, what stands raised now. They are
-/// given in order and apart. O(r log r) in the ranges r.
-fn placed_after(
-    ranges: impl Iterator<Item = (u32, u32)>,
-    length: u32,
-) -> impl Iterator<Item = (u32, u32)> {
-    let mut ranges: Vec<(u32, u32)> = ranges
-        .map(|(from, to)| (from.min(length), to.min(length)))
-        .filter(|(from, to)| from < to)
-        .collect();
-    ranges.sort_unstable();
-    let mut joined: Vec<(u32, u32)> = Vec::with_capacity(ranges.len());
-    for (from, to) in ranges {
-        match joined.last_mut() {
-            Some(last) if from <= last.1 => last.1 = last.1.max(to),
-            _ => joined.push((from, to)),
-        }
-    }
-    joined.into_iter()
 }
