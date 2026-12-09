@@ -231,6 +231,18 @@ What the program needs is the meeting
 decided once its last end is met, and the statement that opens its
 tuple reserved in front until then.
 
+The branch `wip/b30-match-part` does that much: where the split waits,
+the whole part waits as a step of the walk in a place reserved in front
+(`matches.rs`, `split_postponed`), and claims what its arms may take as
+a call whose callee waits does. Taken up, its ends are walked and meet,
+and the place leaves the token they carried. It passes every program
+as written. B30 is then LUS4001 of the part's tuple, which the part
+binds in front inside the place's block (`writes.rs`, `opened`) and the
+count closes at the definition's scope, not the block's, so the path of
+the first arm ends without its use. The smallest program is B30 with
+`held` a parameter, each arm `tick()` of an `external` that takes and
+gives `effects`, and nothing after the `match`.
+
 In `main` the meetings net shows it under `under-or-pattern`: the body
 the two sides share is a join point that carries `main`'s unnamed
 tokens, its `match` waits, and the meeting of the `match` around it is
