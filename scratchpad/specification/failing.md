@@ -700,12 +700,30 @@ certificate would say short. Asking `Empty` in its place splits less,
 and so may answer otherwise as well. The cost is the tree the text asks
 for, and it stays.
 
-What repeats is elsewhere: each comparison at a node is asked four
-times, as are those of the two other requests of the file that compare
-a part. The eight failing goals are two goals asked four times each.
-Why the statement compares four times was not read. Holding a failed
-goal once, kept with what it read as a call that computes nothing is
-(`memos.rs`, `Uncomputed`), is E2's design.
+What repeats is elsewhere: the eight failing goals are two goals asked
+four times each. The constructor `.Dropped(rest = mine + before)` asks
+four tokens of one address and one part, a `Seen`, an `Access`, an
+`Allocation` and a `Stake`, and each kind is held in two pieces, of
+parts `before` and `mine`. Each request compares its part with each of
+its own pieces (`address.rs`, `taken`): the same two goals,
+`mine + before < before` and `mine + before < mine`, for each kind. The
+requests of one call are answered one after another (`search.rs`,
+`search_call`), and each after the moves of those before it: the
+second is asked with three more binders in scope, the pieces joined by
+the first and what the join gave, and under a new refinement.
+
+Which scope decides them is not settled by the text. "A request is
+answered where its statement stands, with the hypotheses in scope
+there" (tokens.md, Where the search runs), and its moves stand in front
+of its statement; it does not say whether a request sees the moves of
+the requests of its call answered before it. If it does not, the four
+are one question in one scope, and the answer of the first is the
+answer of each: the fix is where they are asked. If it does, a joined
+`Access` states its fact 1 of the goal's atoms (`mine + before <= 1`),
+so a later request is asked under a hypothesis the first did not have,
+and a failure can be held only with what its whole tree read: the
+hypotheses and the token facts of each goal of the tree, which the
+driver does not collect.
 
 ## With no program
 
