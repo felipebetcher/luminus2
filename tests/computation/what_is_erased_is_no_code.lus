@@ -1,0 +1,29 @@
+// compilation.md, Compilation: what is held `free` or `linear` runs, and
+// every binder held at `ghost` is erased, in no frame and no prototype. A
+// call runs wherever it stands outside erased code, whatever it gives back:
+// `puts` gives back only a token. A call of a total definition whose result
+// has no byte and whose body reaches no `external` is no code.
+//~ RULE compilation.md#compilation
+
+(Effects, puts) = std.effects;
+
+// `below` is erased: `twice` takes one word.
+twice = function (x: u64, below: natural(x) < 1000 = _) -> u64 {
+    x + x
+};
+
+// Its result has no byte, and it reaches no `external`: a call of it is no
+// code.
+nothing = function (x: u64) -> Unit {
+    .()
+};
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
+    puts(text = "a token, and it runs"); //~ PRINTS a token, and it runs
+    n = twice(x = 21);
+    .() = nothing(x = n);
+    match n == 42 {
+        .Yes { puts(text = "42"); }
+        .No { puts(text = "wrong"); }
+    }; //~ PRINTS 42
+};

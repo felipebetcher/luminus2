@@ -358,24 +358,7 @@ fn marks_name_rules() {
     assert!(how.is_empty(), "\n{how}");
 }
 
-/// The rules of what is accepted known to have no accepting program and
-/// owed one, each with why (`tests/CLAUDE.md`, The map): `rules_have_programs`
-/// passes where exactly these have none, and fails where one gains a
-/// program, to be taken off. A line goes in the commit that writes its
-/// program, and the list when it is empty.
-const RULES_OWED: [(&str, &str); 2] = [
-    (
-        "compilation.md#compilation",
-        "the backend: only a program that runs shows it, and the compiler builds none yet",
-    ),
-    (
-        "compilation.md#atomics",
-        "the backend, as `compilation.md#compilation`",
-    ),
-];
-
-/// Every rule of what is accepted has an accepting program, but those
-/// `RULES_OWED` lists, which have none.
+/// Every rule of what is accepted has an accepting program.
 #[test]
 fn rules_have_programs() {
     let language = Language::read();
@@ -392,28 +375,13 @@ fn rules_have_programs() {
         .filter(|block| expected_errors(&block.text).is_empty())
         .map(|block| block.rule.as_str())
         .collect();
-    let mut missing = Vec::new();
+    let mut how = String::new();
     for rule in &language.rules {
         if ABOUT_RUNS.contains(&rule.file.as_str()) {
             continue;
         }
         if !accepted.contains(rule.anchor.as_str()) && !blocks.contains(rule.anchor.as_str()) {
-            missing.push(rule.anchor.as_str());
-        }
-    }
-    let mut how = String::new();
-    for rule in &missing {
-        if !RULES_OWED.iter().any(|(owed, _)| owed == rule) {
-            writeln!(how, "  {rule}: no accepting program (`//~ RULE`)").unwrap();
-        }
-    }
-    for (owed, _) in RULES_OWED {
-        if !missing.contains(&owed) {
-            writeln!(
-                how,
-                "  {owed}: `RULES_OWED` lists it, and it has a program or is no rule: take it off the list"
-            )
-            .unwrap();
+            writeln!(how, "  {}: no accepting program (`//~ RULE`)", rule.anchor).unwrap();
         }
     }
     assert!(how.is_empty(), "\n{how}");

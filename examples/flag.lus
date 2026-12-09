@@ -15,6 +15,7 @@
 // flag itself before it waits (lang.md 4.2).
 //
 // The program exits with the flag, 1.
+//~ RULE compilation.md#atomics
 
 atomic = std.atomic;
 threads = std.threads;

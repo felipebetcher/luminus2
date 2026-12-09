@@ -528,6 +528,27 @@ fn every_way_out_of_a_block_of_alloca_restores_the_stack() {
 }
 
 #[test]
+fn what_is_erased_is_no_code() {
+    let text = temporary("erased.ll");
+    let path = text.display().to_string();
+    let (status, written) = run(
+        &["build"],
+        &["--emit-ir", "-o", path.as_str()],
+        "../tests/computation/what_is_erased_is_no_code.lus",
+    );
+    assert_eq!(status, 0, "{written}");
+    let ir = std::fs::read_to_string(&text).expect("the text is written");
+    // `main` and `twice`, whose proof is no parameter; `nothing` gives no
+    // byte and reaches no `external`, so it is no code.
+    let defined: Vec<&str> = ir
+        .lines()
+        .filter(|line| line.starts_with("define"))
+        .collect();
+    assert_eq!(defined.len(), 2, "{ir}");
+    assert!(defined[1].ends_with("(i64 %v0) nounwind {"), "{ir}");
+}
+
+#[test]
 fn a_call_while_a_cell_lives_is_no_tail_call() {
     let text = temporary("cell_live.ll");
     let path = text.display().to_string();

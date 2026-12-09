@@ -16,6 +16,7 @@
 // content of an invariant instead.
 //
 // The program exits with what the last load gives, which it proves is 10.
+//~ RULE compilation.md#atomics
 
 (Effects, puts, exit, Exited) = std.effects;
 (Pointer, Part) = std.memory;
