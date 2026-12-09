@@ -27,9 +27,6 @@ pub enum Form {
     /// yet: a variant a device reads or writes, or a value of more bytes
     /// than the compiler's own numbers count.
     Memory,
-    /// The address of a field in a cell whose type stays stuck at the
-    /// copy, so that its layout is not known.
-    FieldAddress,
     /// A value crossing to C that the code form does not pass yet: a
     /// variant whose slots share bytes.
     CrossesInMemory,
@@ -76,11 +73,6 @@ impl Form {
                 "a variant past the leaves a value holds that a device reads or writes, or a value past the bytes counted",
                 "compilation.md#values",
                 "B.14",
-            ),
-            Self::FieldAddress => (
-                "the address of a field in a cell whose type stays stuck at the copy",
-                "memory.md",
-                "B.10",
             ),
             Self::CrossesInMemory => (
                 "a value crossing to C as the bytes of a union whose members share them",

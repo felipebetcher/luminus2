@@ -525,7 +525,9 @@ impl<'program> Walk<'_, 'program> {
                 field,
                 cell,
             } => {
-                let cell = cell.ok_or(waits(Form::FieldAddress))?;
+                let cell = cell.ok_or(NotLowered::Fault(
+                    "the address of a field of a cell of no layout, which the walk refuses (LUS6002)",
+                ))?;
                 let (access, at) = memory::field(copies, self.laids, cell, (constructor, field))?;
                 let cell = Cell {
                     element: at,

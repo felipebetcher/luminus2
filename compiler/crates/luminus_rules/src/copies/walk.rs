@@ -631,7 +631,10 @@ impl<'s> Check<'s> {
                 let cell = match (&primitive, writing.as_deref_mut()) {
                     (Primitive::FieldAddress { address, .. }, Some(writing)) => {
                         let at = (instance, address.term(), environment);
-                        self.field_record(layout, writing, at)?
+                        match self.field_record(layout, writing, at)? {
+                            Ok(cell) => Some(cell),
+                            Err(fails) => return Ok(Some(fails)),
+                        }
                     }
                     _ => None,
                 };

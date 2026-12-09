@@ -1,0 +1,21 @@
+// compilation.md, Layout: a binder whose layout stays stuck at the copy is
+// LUS6002, and so is the address of a field of a cell whose type stays stuck
+// there. `read_first` takes `first` of a `Holder(g)` whose `g` is a ghost,
+// so the copy the build reaches knows no offset of the field.
+//~ RULE compilation.md#layout
+(Effects, puts) = std.effects;
+(Pointer, Access) = std.memory;
+
+Wide = function (g: Bool) -> Type { match g { .Yes { u64 } .No { u8 } } };
+Holder = type (g: Bool) { Hold(first: u32, second: Wide(g)) };
+
+read_first = function (g: ghost Bool, p: Pointer(Holder(g)), v: ghost Holder(g), held: Access(p, v)) -> (got: u32, held = _) {
+    f = p.first.pointer;
+    (got = f.dereference)
+};
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ BUILD //~ ERROR LUS6002
+    cell: Holder(.Yes) = .Hold(first = 4, second = 5);
+    got = read_first(p = cell.pointer).got;
+    match got == 4 { .Yes { puts(text = "four"); } .No { puts(text = "not four"); } }
+};

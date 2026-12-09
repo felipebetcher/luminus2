@@ -679,13 +679,14 @@ impl<'s> Check<'s> {
     /// as its type says it: `Pointer` of the cell, whose frame is that
     /// record (`cell_record`), at its first byte where the cell is
     /// `Unaligned` of it or a some-type of it, whose binders left out are
-    /// ghosts. None where the type stays stuck.
+    /// ghosts. Where the type stays stuck, the address of the field has
+    /// no offset: LUS6002 (`compilation.md`, Layout).
     pub(super) fn field_record(
         &mut self,
         layout: Option<RigidNode>,
         writing: &mut Writing,
         (instance, address, environment): (Instance, Term, Environment),
-    ) -> Result<Option<Id<Layout>>, Refusal> {
+    ) -> Result<Result<Id<Layout>, CopyFails>, Refusal> {
         let address = self
             .machine
             .evaluate(&self.writer, instance, address, environment)?;
@@ -696,10 +697,11 @@ impl<'s> Check<'s> {
             },
             None => None,
         };
-        Ok(self
+        let laid = self
             .laid_in_build(layout, writing, &[record])?
             .first()
             .copied()
-            .flatten())
+            .flatten();
+        Ok(laid.ok_or(CopyFails::NoLayout(record.unwrap_or(address))))
     }
 }
