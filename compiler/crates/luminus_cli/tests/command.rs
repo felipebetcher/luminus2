@@ -34,6 +34,18 @@ fn run(command: &[&str], options: &[&str], program: &str) -> (u8, String) {
     (status, written)
 }
 
+/// A program of `tests/externals` run with the C file beside it, which
+/// gives its status.
+fn run_with_c(program: &str) -> (u8, String) {
+    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests");
+    let c_file = tests.join(format!("{program}.c"));
+    run(
+        &["run"],
+        &[&c_file.display().to_string()],
+        &format!("{program}.lus"),
+    )
+}
+
 #[test]
 fn a_budget_of_the_run_is_set_by_the_command() {
     let program = "elaboration/budgets.lus";
@@ -787,13 +799,7 @@ fn run_takes_no_other_target_and_no_output() {
 fn c_calls_each_symbol_of_the_root_module_by_its_name() {
     // The C file linked beside the program calls `twice` and its alias
     // `doubled` by their names: 20 * 2 + 1 * 2.
-    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests");
-    let c_file = tests.join("externals/a_symbol_of_the_root_module_is_called_from_c.c");
-    let (status, written) = run(
-        &["run"],
-        &[&c_file.display().to_string()],
-        "externals/a_symbol_of_the_root_module_is_called_from_c.lus",
-    );
+    let (status, written) = run_with_c("externals/a_symbol_of_the_root_module_is_called_from_c");
     assert_eq!(status, 42, "{written}");
 }
 
@@ -802,13 +808,7 @@ fn a_held_value_crosses_to_c() {
     // `swapped_in_c` takes and gives a struct of 5002 words, and C calls
     // `made` and `ends`, which give and take one: (10 + 11) is made in C
     // into 21 + 22 - 1.
-    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests");
-    let c_file = tests.join("externals/a_held_value_crosses_to_c.c");
-    let (status, written) = run(
-        &["run"],
-        &[&c_file.display().to_string()],
-        "externals/a_held_value_crosses_to_c.lus",
-    );
+    let (status, written) = run_with_c("externals/a_held_value_crosses_to_c");
     assert_eq!(status, 42, "{written}");
 }
 
@@ -818,13 +818,7 @@ fn a_held_value_is_read_from_a_device_and_written_to_one() {
     // back with its ends swapped, and `checked` gives 22 + 20 where every
     // cell is as C wrote it.
     let program = "externals/a_held_value_is_read_from_a_device_and_written_to_one";
-    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests");
-    let c_file = tests.join(format!("{program}.c"));
-    let (status, written) = run(
-        &["run"],
-        &[&c_file.display().to_string()],
-        &format!("{program}.lus"),
-    );
+    let (status, written) = run_with_c(program);
     assert_eq!(status, 42, "{written}");
     // Each leaf is one access at its width, the cells a loop of one: a
     // volatile load of the head, of a cell and of the tail, and a store
@@ -853,13 +847,7 @@ fn a_variant_whose_members_share_bytes_crosses_to_c() {
     // `Either` crosses to `take` and `flipped`, its `u32` and its `f32`
     // in the same bytes beside its tag: 40, and 1.0 doubled in C.
     let program = "externals/a_variant_whose_members_share_bytes_crosses";
-    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests");
-    let c_file = tests.join(format!("{program}.c"));
-    let (status, written) = run(
-        &["run"],
-        &[&c_file.display().to_string()],
-        &format!("{program}.lus"),
-    );
+    let (status, written) = run_with_c(program);
     assert_eq!(status, 42, "{written}");
 }
 
@@ -868,23 +856,45 @@ fn a_value_of_no_tag_crosses_to_c_as_its_bytes() {
     // A union of a `u32` and a `u64` crosses to C and back, through a
     // function value and to entries C calls: 10 + 10 + 10 + 6 + 6.
     let program = "externals/a_value_of_no_tag_crosses_to_c_as_its_bytes";
-    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests");
-    let c_file = tests.join(format!("{program}.c"));
-    let (status, written) = run(
-        &["run"],
-        &[&c_file.display().to_string()],
-        &format!("{program}.lus"),
-    );
+    let (status, written) = run_with_c(program);
+    assert_eq!(status, 42, "{written}");
+}
+
+#[test]
+fn a_variant_of_the_niche_shape_crosses_through_function_values() {
+    // `Option(Span)`, whose C union is that of a variant of no tag, given
+    // by a function written in a body to the program and to C, and given
+    // by C to one: 3 + 0 + 10 + 10 + 7 + 12.
+    let program = "externals/a_function_written_in_a_body_gives_a_variant_of_the_niche_shape";
+    let (status, written) = run_with_c(program);
+    assert_eq!(status, 42, "{written}");
+}
+
+#[test]
+fn a_variant_of_no_tag_whose_members_share_no_byte_crosses_through_function_values() {
+    // `Maybe`, of no tag, whose C union is that of `Option(Span)`, in the
+    // same places: 3 + 1 + 10 + 0 + 21 + 7.
+    let program =
+        "externals/a_variant_of_no_tag_whose_members_share_no_byte_crosses_through_function_values";
+    let (status, written) = run_with_c(program);
+    assert_eq!(status, 42, "{written}");
+}
+
+#[test]
+fn variants_inside_a_record_cross_through_function_values() {
+    // A record of an `Option(Span)` and a `Maybe(.Right)` in the same
+    // places: 3 + 6 + 10 + 10 + 10 + 3.
+    let program = "externals/variants_inside_a_record_cross_through_function_values";
+    let (status, written) = run_with_c(program);
     assert_eq!(status, 42, "{written}");
 }
 
 #[test]
 fn a_form_the_lowering_does_not_write_yet_is_lus9004() {
-    // A function written in a body gives a variant of the niche shape,
-    // whose shape the lowering does not read off its C type yet (row
-    // B.14 of the plan).
-    let path = temporary("niche_result.ll").display().to_string();
-    let program = "externals/a_function_written_in_a_body_gives_a_variant_of_the_niche_shape.lus";
+    // A table of read-only data holds code addresses, which its bytes
+    // hold only with a relocation (row B.10 of the plan).
+    let path = temporary("table_of_code.ll").display().to_string();
+    let program = "constants/the_address_of_a_table_of_function_values.lus";
     let (status, written) = run(&["build"], &["--emit-ir", "-o", &path], program);
     assert_eq!(status, 1, "{written}");
     assert!(written.contains("error[LUS9004]"), "{written}");

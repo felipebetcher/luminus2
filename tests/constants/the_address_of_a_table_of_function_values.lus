@@ -1,0 +1,17 @@
+// values.md, Constants and keys: `doing.pointer` is the address of the
+// table in read-only static data, and compilation.md, Values: a function
+// value in it is its code address. The bytes of data hold an address only
+// with a relocation, which the code form's data does not hold, so a build
+// of it says LUS9004 (`luminus_cli/tests/command.rs`).
+//~ RULE values.md#constants-and-keys/the-address-of-a-constant
+//~ RULE compilation.md#values
+(Effects, exit, Exited) = std.effects;
+(wrapping_sum) = std.fixed_integers;
+(Pointer) = std.memory;
+twice = function (x: u64) -> u64 { wrapping_sum(a = x, b = x).sum };
+thrice = function (x: u64) -> u64 { wrapping_sum(a = twice(x), b = x).sum };
+doing: Array(function (x: u64) -> u64, 2) = [twice, thrice];
+main = function (effects: Effects(.Nil)) -> Exited { //~ BUILD
+    at = doing.pointer;
+    exit(status = 0)
+};

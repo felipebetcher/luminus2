@@ -430,7 +430,7 @@ pub(super) fn field(
     let (bytes, _) = laids
         .part(laid, constructor as usize, field as usize)?
         .ok_or(NotLowered::Fault("the address of a field with no cell"))?;
-    Ok((Access::Field { bytes }, laids.of_c(&CType::Address)?))
+    Ok((Access::Field { bytes }, laids.scalar(MachineType::Address)))
 }
 
 /// The cell a row of memory reaches: of its `Type` argument, or a byte
@@ -454,7 +454,7 @@ pub(super) fn cell(
             })
         }
         None => Ok(Cell {
-            element: laids.of_c(&CType::Byte)?,
+            element: laids.scalar(MachineType::Byte),
             size: 1,
             align: 1,
             held: Vec::new(),

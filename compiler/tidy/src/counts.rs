@@ -61,7 +61,7 @@ pub(crate) const COUNTS: &[(&str, Group, u32)] = &[
     ("as_it_stands", Group::Checker, 16),
     ("asked_whole", Group::Base, 7),
     ("asked_whole", Group::Rules, 1),
-    ("bounded", Group::Base, 9),
+    ("bounded", Group::Base, 8),
     ("bounded", Group::Rules, 18),
     ("bounded", Group::Checker, 5),
     ("bounded", Group::Run, 3),

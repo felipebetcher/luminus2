@@ -1,16 +1,35 @@
 // "Every function used as a value follows the C convention of the target":
-// the lambda given to `given` gives an `Option(Span)`, which crosses as the
-// C struct of its layout, of the niche shape. The copies write it; the
-// code form reads the shape of its result off its C type, where the niche
-// shape and no tag are one union, so a build of it says LUS9004
-// (`luminus_cli/tests/command.rs`).
+// `Option(Span)` is of the niche shape, `.None` the null `at`, and crosses
+// as the C struct of its layout, a union C cannot tell from one of no
+// tag; its shape is read from its layout. A function written in a body
+// gives one to `given` of the program, and to C, which calls `some` and
+// `none` from `made_in_c`, and passes one to `read` from `read_in_c`, in
+// the C file beside this one, which `luminus_cli/tests/command.rs` links
+// and runs: 3 and 0 in the program, 10 for each value C reads right, and
+// 7 and 12 that `read` gives C.
 //~ RULE compilation.md#values
+//~ RULE compilation.md#declared-functions
 (Effects, exit, Exited) = std.effects;
 (Pointer) = std.memory;
+(wrapping_sum) = std.fixed_integers;
 Span = free type { (at: Pointer(u8), n: u64) };
+external spanned: function (n: u64) -> Span;
+external made_in_c: function (
+    some: function (n: u64) -> Option(Span), none: function (n: u64) -> Option(Span)
+) -> u64;
+external read_in_c: function (read: function (o: Option(Span)) -> u64) -> u64;
 given = function (f: function (n: u64) -> Option(Span)) -> u64 {
     match f(n = 3) { .None { 0 } .Some(value) { value.n } }
 };
 main = function (effects: Effects(.Nil)) -> Exited { //~ BUILD
-    exit(status = given(f = function (n) { .None }))
+    some = given(f = function (n) { .Some(value = spanned(n)) });
+    none = given(f = function (n) { .None });
+    made = made_in_c(
+        some = function (n) { .Some(value = spanned(n)) },
+        none = function (n) { .None }
+    );
+    read = read_in_c(read = function (o) { match o { .None { 7 } .Some(value) { value.n } } });
+    in_program = wrapping_sum(a = some, b = none).sum;
+    in_c = wrapping_sum(a = made, b = read).sum;
+    exit(status = wrapping_sum(a = in_program, b = in_c).sum)
 };

@@ -16,7 +16,7 @@
 use crate::code::declarations::Function;
 use crate::code::declarations::Symbol;
 use crate::code::function::Value;
-use crate::code::{BlockWriter, CFunctionType, NoWrap, Width};
+use crate::code::{BlockWriter, CFunctionType, MachineType, NoWrap, Width};
 use crate::lower::held;
 use crate::lower::image::constant;
 use crate::lower::laid::{Laid, Laids};
@@ -79,10 +79,7 @@ pub(super) fn call(
                 return Err(NotLowered::Fault("an exit of other than one status"));
             };
             work.push(Work::End { symbol: *symbol });
-            let word = laids.of_c(&luminus_copies::CType::Number {
-                bytes: 8,
-                signed: false,
-            })?;
+            let word = laids.scalar(MachineType::Integer(Width::Bits64));
             work.push(Work::Lower(status, Expect::Laid(word), Exit::Push));
             return Ok(None);
         }
@@ -132,7 +129,13 @@ pub(super) fn call(
             kept,
         }) => {
             let operands = operands?;
-            let laid = declared_result(copies, laids, declared, prototype.result())?;
+            // What C gives and the program drops, as `puts` gives its
+            // `int`, is no value of the program, and has no shape.
+            let laid = if *kept {
+                declared_result(copies, laids, declared, prototype.result())?
+            } else {
+                None
+            };
             work.push(Work::Call {
                 callee: Callee::Symbol(*symbol),
                 arguments: operands.len(),
@@ -171,11 +174,9 @@ pub(super) fn call(
             "a C call whose arguments are not one for each parameter of its prototype",
         ));
     }
-    // The value a row of memory writes is of the cell's type, whose
-    // shape its C type does not say; a function value is a code address,
-    // which its C type, an address, does not tell apart; any other is
-    // laid by its layout at the instance where the copies keep it, as an
-    // `Option(Pointer(T))`, which crosses as a `T *`, is.
+    // The value a row of memory writes is of the cell's type; a function
+    // value is a code address, its own entry's; any other is laid by its
+    // layout at the instance.
     let count = prototype.parameters().len();
     let called = copies.declared(declared);
     let binders = called
@@ -183,17 +184,17 @@ pub(super) fn call(
         .as_ref()
         .map_or(&[][..], |crossing| &crossing.binders[..]);
     let mut expected = Vec::with_capacity(count);
-    for (place, c_type) in prototype.parameters().iter().enumerate() {
+    for place in 0..count {
         let valued = binders
             .get(place)
             .is_some_and(|&binder| called.values.iter().any(|value| value.binder == binder));
         expected.push(match written {
             Some(element) if place + 1 == count => Expect::Laid(element),
             _ if valued => Expect::Own,
-            _ => Expect::Laid(match called.parameters.get(place).copied().flatten() {
-                Some(layout) => laids.of_layout(copies.layouts(), layout)?,
-                None => laids.of_c(c_type)?,
-            }),
+            _ => Expect::Laid(crossing(
+                (copies, laids),
+                called.parameters.get(place).copied().flatten(),
+            )?),
         });
     }
     for (&argument, expect) in operands.iter().zip(expected).rev() {
@@ -202,26 +203,31 @@ pub(super) fn call(
     Ok(None)
 }
 
-/// The shape of the result of a declared function: of its layout, where
-/// the copies keep it, whose fields are those a field of the result is
-/// chosen by; else of its C type.
+/// The shape of the result of a declared function, of its layout at the
+/// instance: none where its prototype has no result.
 fn declared_result(
     copies: &luminus_copies::Copies,
     laids: &mut Laids,
     declared: Id<luminus_copies::Declared>,
     result: Option<&luminus_copies::CType>,
 ) -> Result<Option<Id<Laid>>, NotLowered> {
-    match copies.declared(declared).result {
-        Some(layout) if result.is_some() => Ok(Some(laids.of_layout(copies.layouts(), layout)?)),
-        _ => result_laid(laids, result),
-    }
+    let layout = copies.declared(declared).result;
+    result
+        .map(|_| crossing((copies, laids), layout))
+        .transpose()
 }
 
-fn result_laid(
-    laids: &mut Laids,
-    result: Option<&luminus_copies::CType>,
-) -> Result<Option<Id<Laid>>, NotLowered> {
-    result.map(|c_type| laids.of_c(c_type)).transpose()
+/// The shape of a value that crosses to C or back, of the layout the
+/// copies keep for it. Its C type says how its bytes cross and never its
+/// shape: the niche shape and a variant of no tag are one C union.
+pub(super) fn crossing(
+    (copies, laids): (&luminus_copies::Copies, &mut Laids),
+    layout: Option<Id<Layout>>,
+) -> Result<Id<Laid>, NotLowered> {
+    let layout = layout.ok_or(NotLowered::Fault(
+        "a value that crosses to C whose layout the copies do not keep",
+    ))?;
+    laids.of_layout(copies.layouts(), layout)
 }
 
 /// A call of a copy: its arguments in the program, each the shape of
@@ -307,9 +313,10 @@ pub(super) fn entry(around: &Around<'_>, copy: Id<Copy>) -> Result<Id<Function>,
 pub(super) fn call_value(
     (around, laids, work): (&Around<'_>, &mut Laids, &mut Vec<Work>),
     (function, arguments): (Id<Node>, &[Id<Node>]),
-    (prototype, c_type, result): (Id<Prototype>, Id<CFunctionType>, Option<Id<Layout>>),
+    (prototype, c_type): (Id<Prototype>, Id<CFunctionType>),
 ) -> Result<(), NotLowered> {
     let copies = around.copies;
+    let layouts = copies.prototype_layouts(prototype);
     let prototype = copies.prototype(prototype);
     let given: Vec<Id<Node>> = arguments
         .iter()
@@ -321,13 +328,10 @@ pub(super) fn call_value(
             "a call of a function value whose arguments are not one for each parameter of its prototype",
         ));
     }
-    // The result's layout, whose fields a field of it is chosen by.
-    let laid = match result {
-        Some(layout) if prototype.result().is_some() => {
-            Some(laids.of_layout(copies.layouts(), layout)?)
-        }
-        _ => result_laid(laids, prototype.result())?,
-    };
+    let laid = prototype
+        .result()
+        .map(|_| crossing((copies, laids), layouts.result))
+        .transpose()?;
     work.push(Work::Call {
         callee: Callee::Code(c_type),
         arguments: given.len(),
@@ -335,8 +339,9 @@ pub(super) fn call_value(
         laid,
     });
     let mut expected = Vec::with_capacity(given.len());
-    for c_type in prototype.parameters() {
-        expected.push(Expect::Laid(laids.of_c(c_type)?));
+    for place in 0..given.len() {
+        let layout = layouts.parameters.get(place).copied().flatten();
+        expected.push(Expect::Laid(crossing((copies, laids), layout)?));
     }
     for (&argument, expect) in given.iter().zip(expected).rev() {
         work.push(Work::Lower(argument, expect, Exit::Push));

@@ -26,7 +26,7 @@ use crate::code::declarations::Symbol;
 use crate::lower::laid::Laids;
 use crate::lower::memory::Access;
 use crate::lower::not_lowered::NotLowered;
-use crate::lower::threads::{Symbols, Thread, spawned};
+use crate::lower::threads::{Placed, Symbols, Thread, spawned};
 use luminus_copies::{CType, Copies, Implementation, Layout, Node, Prototype, Row, TypeArgument};
 use luminus_structures::Id;
 
@@ -118,21 +118,25 @@ pub(super) fn declare_symbols(
                         let Some(run) = declared.values.first() else {
                             return Ok(Runs::NoPrototype);
                         };
+                        let laid = copies.prototype_layouts(run.prototype);
                         let run = copies.prototype(run.prototype);
                         Runs::Thread(spawned(
                             program,
-                            laids,
-                            (format!("thread.{index}"), run),
+                            (copies.layouts(), laids),
+                            (format!("thread.{index}"), run, laid),
                             symbols,
                         )?)
                     }
                     (Some(Implementation::Row(Row::Join)), Some(prototype)) => {
                         let symbols = *threads.get_or_insert_with(|| Symbols::declare(program));
+                        let result = match prototype.result() {
+                            Some(_) => Some(declared.result.ok_or(NotLowered::Fault(
+                                "a result of a join whose layout the copies do not keep",
+                            ))?),
+                            None => None,
+                        };
                         Runs::Thread(Thread::Join {
-                            result: prototype
-                                .result()
-                                .cloned()
-                                .unwrap_or(CType::Record(Vec::new())),
+                            result: Placed::of((copies.layouts(), laids), result)?,
                             symbols,
                         })
                     }

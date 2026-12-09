@@ -563,7 +563,6 @@ impl<'program> Walk<'_, 'program> {
                 function,
                 arguments,
                 prototype,
-                result,
             } => {
                 let prototype = prototype.ok_or(NotLowered::Fault(
                     "a call of a function value whose prototype the copies do not keep",
@@ -572,7 +571,7 @@ impl<'program> Walk<'_, 'program> {
                 calls::call_value(
                     (self.around, &mut *self.laids, &mut self.work),
                     (function, copies.items(arguments)),
-                    (prototype, c_type, result),
+                    (prototype, c_type),
                 )?;
             }
             Node::Function { .. }

@@ -26,7 +26,11 @@
 //! **A function value** follows the C convention of the target
 //! (`language/compilation.md`, Values): a copy used as a value holds its
 //! C prototype, and a call through a value the C prototype it calls by,
-//! each an entry of one table of prototypes, equal ones one entry.
+//! each an entry of one table of prototypes, equal ones one entry. An
+//! entry holds beside the prototype the layout in the build of each of
+//! its parameters and of its result: the shape of each value the program
+//! holds, which its C type does not tell, as a variant of the niche shape
+//! and one of no tag are one union to C.
 //!
 //! **A data symbol** is a cell of static memory or a declared value
 //! (`language/compilation.md`, Values): its name is its address, which the
@@ -126,14 +130,12 @@ pub enum Node {
     /// A call, given one node for each binder of the callee, in order.
     Call { callee: Callee, arguments: List },
     /// A call of a function value, given one node for each binder, by the
-    /// C prototype of the value's type at the call, and the layout of its
-    /// result there, every field in it: each none where the layout of a
-    /// part stays stuck.
+    /// C prototype of the value's type at the call: none where the layout
+    /// of a part stays stuck.
     CallValue {
         function: Id<Node>,
         arguments: List,
         prototype: Option<Id<Prototype>>,
-        result: Option<Id<Layout>>,
     },
     /// A function that runs written in a body, a value: a node for each
     /// binder, its slot or erased, and its body. It reads the slots of the
@@ -303,6 +305,15 @@ pub struct Declared {
     pub result: Option<Id<Layout>>,
 }
 
+/// The layouts in the build of the parameters of a C prototype of a
+/// function value, in the prototype's order, and of its result: each none
+/// where it stays stuck, the result none where the prototype has none.
+#[derive(Clone, PartialEq, Eq, Hash, Debug, Default)]
+pub struct PrototypeLayouts {
+    pub parameters: Vec<Option<Id<Layout>>>,
+    pub result: Option<Id<Layout>>,
+}
+
 /// A binder of a function type a declared function is given a value at,
 /// and the C prototype of that type at the instance, which a call of the
 /// value is made by (`language/compilation.md`, Values).
@@ -352,7 +363,9 @@ pub struct Copies {
     words: Vec<u32>,
     declared: Table<Declared>,
     data: Table<Data>,
-    prototypes: Table<Prototype>,
+    /// Each C prototype of a function value, by its id, with the layouts
+    /// of its values.
+    prototypes: Vec<(Prototype, PrototypeLayouts)>,
     layouts: Layouts,
     /// The layout of each slot of each frame, a run for each copy.
     frames: Vec<Option<Id<Layout>>>,
@@ -473,15 +486,26 @@ impl Copies {
         &self.symbols
     }
 
-    /// A C prototype of a function value, a new entry: whoever writes
-    /// them makes equal ones one entry.
-    pub fn add_prototype(&mut self, prototype: Prototype) -> Id<Prototype> {
-        self.prototypes.push(prototype)
+    /// A C prototype of a function value with the layouts of its values,
+    /// a new entry: whoever writes them makes equal ones one entry.
+    pub fn add_prototype(
+        &mut self,
+        prototype: Prototype,
+        layouts: PrototypeLayouts,
+    ) -> Id<Prototype> {
+        self.prototypes.push((prototype, layouts));
+        Id::from_index(self.prototypes.len() - 1)
     }
 
     #[must_use]
     pub fn prototype(&self, prototype: Id<Prototype>) -> &Prototype {
-        &self.prototypes[prototype]
+        &self.prototypes[prototype.index()].0
+    }
+
+    /// The layouts of the values of a C prototype of a function value.
+    #[must_use]
+    pub fn prototype_layouts(&self, prototype: Id<Prototype>) -> &PrototypeLayouts {
+        &self.prototypes[prototype.index()].1
     }
 
     #[must_use]

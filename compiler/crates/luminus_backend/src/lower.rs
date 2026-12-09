@@ -195,8 +195,9 @@ pub fn lower(
         let mut leaves = Vec::new();
         // A held result is given back in a block C passes first.
         let mut held = Vec::new();
-        if let Some(result) = copies.prototype(prototype).result() {
-            let laid = laids.of_c(result)?;
+        if copies.prototype(prototype).result().is_some() {
+            let layout = copies.prototype_layouts(prototype).result;
+            let laid = calls::crossing((copies, &mut laids), layout)?;
             if let Some(block) = laids.held(laid) {
                 held.push(held_parameter(0, Passed::Result, block)?);
                 leaves.push(MachineType::Address);
@@ -243,7 +244,8 @@ pub fn lower(
             continue;
         };
         let name = format!("instruction.{}", declared.index());
-        let entry = instruction_entry::entry((&mut program, &mut laids), declared, runs, name)?;
+        let entry =
+            instruction_entry::entry((&mut program, copies, &mut laids), declared, runs, name)?;
         instruction_entries.insert(declared, entry);
     }
     let mut cells = Map::default();
@@ -357,10 +359,11 @@ pub fn lower(
             continue;
         };
         let bound = bound_slots(copies, parameters)?;
+        let layout = copies.prototype_layouts(prototype).result;
         let result = copies
             .prototype(prototype)
             .result()
-            .map(|c_type| laids.of_c(c_type))
+            .map(|_| calls::crossing((copies, &mut laids), layout))
             .transpose()?;
         let (builder, start) =
             FunctionBuilder::new(&mut program, function).ok_or(NotLowered::Fault("no function"))?;

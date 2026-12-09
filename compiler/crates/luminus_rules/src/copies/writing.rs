@@ -37,8 +37,8 @@
 
 use crate::value::{Frame, Value};
 use luminus_copies::{
-    Callee, Copies, Crossing, Data, Declared, Layout, Node, Owner, Prototype, Slot, TypeArgument,
-    ValueParameter,
+    Callee, Copies, Crossing, Data, Declared, Layout, Node, Owner, Prototype, PrototypeLayouts,
+    Slot, TypeArgument, ValueParameter,
 };
 use luminus_rules_use_count::replay::compiled::Copy;
 use luminus_structures::{Id, Map};
@@ -127,7 +127,7 @@ pub(super) struct Writing {
     functions: Vec<Id<Declared>>,
     /// Each C prototype of a function value written, by its shape.
     // tidy(table): no answer: the entry each prototype has, so that equal ones are one
-    prototypes: Map<Prototype, Id<Prototype>>,
+    prototypes: Map<(Prototype, PrototypeLayouts), Id<Prototype>>,
     /// Of the copy in work: where each binder and name is.
     // tidy(table): no answer: each place the walk of one copy gave, kept until the next copy
     places: Map<(Frame, u32), Placed>,
@@ -219,14 +219,19 @@ impl Writing {
         Callee::Declared(id)
     }
 
-    /// The entry of a C prototype of a function value: one for each
-    /// shape. O(the prototype).
-    pub(super) fn prototype(&mut self, prototype: Prototype) -> Id<Prototype> {
-        if let Some(&id) = self.prototypes.get(&prototype) {
+    /// The entry of a C prototype of a function value with the layouts
+    /// of its values: one for each shape. O(the prototype).
+    pub(super) fn prototype(
+        &mut self,
+        prototype: Prototype,
+        layouts: PrototypeLayouts,
+    ) -> Id<Prototype> {
+        let key = (prototype, layouts);
+        if let Some(&id) = self.prototypes.get(&key) {
             return id;
         }
-        let id = self.copies.add_prototype(prototype.clone());
-        self.prototypes.insert(prototype, id);
+        let id = self.copies.add_prototype(key.0.clone(), key.1.clone());
+        self.prototypes.insert(key, id);
         id
     }
 

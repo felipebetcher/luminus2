@@ -20,7 +20,8 @@ use super::writing::{Waiting, Work, Writing};
 use super::{Copied, Copies, CopiesWalked, CopyFails, Crossed};
 use crate::value::{Global, Mention};
 use luminus_copies::{
-    Callee, Crossing, Data, Layout, Owner, Prototype, TypeArgument, ValueParameter,
+    Callee, Crossing, Data, Layout, Owner, Prototype, PrototypeLayouts, TypeArgument,
+    ValueParameter,
 };
 use luminus_rules_conversion::checked::ComputedArgument;
 use luminus_rules_conversion::layer::HoldsConverting;
@@ -507,7 +508,10 @@ impl<'s> Check<'s> {
     /// convention of the target, the C function pointer of its binders in
     /// the program and its result (`language/compilation.md`, Values,
     /// Declared functions), read as a declared function's is
-    /// (`crossing`). None where a part's layout stays stuck.
+    /// (`crossing`). Beside it, the layout in the build of each of its
+    /// parameters and of its result, the shape of each value the program
+    /// holds, which the C type does not tell. None where a part's layout
+    /// stays stuck. O(the binders, and the layout of each type laid).
     pub(super) fn prototype_as_value(
         &mut self,
         (layout, writing): (Option<RigidNode>, &mut Writing),
@@ -517,26 +521,21 @@ impl<'s> Check<'s> {
         let Some(call) = layout else {
             return Ok(None);
         };
-        let layout = self.machine.member_at(&self.writer, call)?;
-        let crossing = self.crossing(layout, type_, None, Some(values))?;
-        Ok(crossing.map(|crossing| writing.prototype(crossing.prototype)))
-    }
-
-    /// The layout of the result of a function type at the values given,
-    /// laid in the build: none where it has none or stays stuck.
-    pub(super) fn result_in_build(
-        &mut self,
-        (layout, writing): (Option<RigidNode>, &mut Writing),
-        type_: Value,
-        values: &[Option<Value>],
-    ) -> Result<Option<Id<Layout>>, Refusal> {
+        let member = self.machine.member_at(&self.writer, call)?;
+        let Some(crossing) = self.crossing(member, type_, None, Some(values))? else {
+            return Ok(None);
+        };
         let Some(closure) = self.converting().settled_head(type_)?.function_type() else {
             return Ok(None);
         };
         let mut telescope = self.converting().telescope_of(closure)?;
+        let mut types = Vec::with_capacity(crossing.binders.len() + 1);
         let mut position = 0;
         while telescope.given() < telescope.count() {
-            match values.get(position).copied().flatten() {
+            if crossing.binders.contains(&position) {
+                types.push(Some(self.converting().parameter(&telescope)?));
+            }
+            match values.get(position as usize).copied().flatten() {
                 Some(value) => self.converting().give(&mut telescope, value)?,
                 None => {
                     self.converting().bind(&mut telescope)?;
@@ -544,11 +543,18 @@ impl<'s> Check<'s> {
             }
             position += 1;
         }
-        let result = self.converting().result(&telescope)?;
-        Ok(self
-            .laid_in_build(layout, writing, &[Some(result)])?
-            .pop()
-            .flatten())
+        let result = crossing.prototype.result().is_some();
+        if result {
+            types.push(Some(self.converting().result(&telescope)?));
+        }
+        let mut parameters = self.laid_in_build(layout, writing, &types)?;
+        let result = if result {
+            parameters.pop().flatten()
+        } else {
+            None
+        };
+        let layouts = PrototypeLayouts { parameters, result };
+        Ok(Some(writing.prototype(crossing.prototype, layouts)))
     }
 
     /// A copy used as a value, of the type given at its values: its C

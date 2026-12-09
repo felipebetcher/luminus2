@@ -396,8 +396,8 @@ symbol for each name and prototype, so a variadic function is one at each
 prototype its declarations give; its signature is the scalars of each
 value, in the order of their offsets. A call of one carries those
 scalars, and the LLVM emitter writes them where the target's ABI reads
-them. A symbol a variant crosses to has no signature until the lowering
-gives a variant's slots, and a call of it is refused. A call through
+them. A variant crosses as the slots of its C layout, the leaves the
+lowering lays it as, and a held value as its block. A call through
 a code address carries a signature. Each function has a convention:
 
 - *internal* (`fastcc`): every copy outside a cycle of tail calls;
@@ -462,6 +462,11 @@ the address of another constant holds a relocation, not bytes.
 **Where a layout stands:** in the erased copies only. The form keeps the
 numbers the lowering read from it, and the `CType` of each C parameter,
 which is the rules' too (`luminus_rules_layout`, `layout.rs`, `CType`).
+The shape of a value is read from its layout and from nothing else: the
+copies keep the layout of each value that crosses, beside the prototype
+of a declared function and of a function value. A `CType` says how the
+bytes cross to C, and never the shape, since a variant of the niche
+shape and one of no tag are one C union.
 
 ## 2. How it is held
 

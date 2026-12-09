@@ -1,8 +1,9 @@
 //! The leaves of a value of each layout (`scratchpad/backend/code_form.md`,
 //! 1): the scalars a value is in the code form, read off the layouts the
-//! rules wrote (`luminus_copies`, `Layouts`) or off the C type of a
-//! declared function's parameter or result. Nothing here decides a
-//! layout: the offsets, the tag and the niche are the rules'.
+//! rules wrote (`luminus_copies`, `Layouts`), and nowhere else: a C type
+//! says how the bytes cross to C and never the shape of a value, since
+//! the niche shape and a variant of no tag are one C union. Nothing here
+//! decides a layout: the offsets, the tag and the niche are the rules'.
 //!
 //! - A scalar is one leaf, of its machine kind.
 //! - A record is its fields' leaves, in the order of their offsets, which
@@ -38,11 +39,11 @@
 //! O(1) after. Space: one entry for
 //! each shape asked, its leaves and the slots of each constructor.
 
-use crate::code::c_layout::{MOST_LEAVES, c_layout};
+use crate::code::c_layout::MOST_LEAVES;
 use crate::code::function::Value;
 use crate::code::types::{MachineType, Precision, Width};
 use crate::lower::not_lowered::{Form, NotLowered, waits};
-use luminus_copies::{CType, Layout, Layouts, Machine};
+use luminus_copies::{Layout, Layouts, Machine};
 use luminus_structures::{Id, Map, Table};
 
 /// The leaves of a field taken from its record's, and its shape: none
@@ -207,12 +208,12 @@ pub(super) enum Kind {
     Untagged,
 }
 
-/// The shapes laid so far, by the layout or the C type asked.
+/// The shapes laid so far, by the layout asked, and the scalars.
 #[derive(Default)]
 pub(super) struct Laids {
     table: Table<Laid>,
     of_layout: Map<Id<Layout>, Id<Laid>>,
-    of_c: Map<CType, Id<Laid>>,
+    of_scalar: Map<MachineType, Id<Laid>>,
 }
 
 impl Laids {
@@ -412,7 +413,11 @@ impl Laids {
             return Ok(found);
         }
         let laid = match layouts.layout(layout) {
-            Layout::Scalar { machine, .. } => scalar(machine_type(machine)?),
+            Layout::Scalar { machine, .. } => {
+                let laid = self.scalar(machine_type(machine)?);
+                self.of_layout.insert(layout, laid);
+                return Ok(laid);
+            }
             Layout::Array { element, count } => {
                 let (size, _) = layouts.size_and_align(element);
                 let laid = self.of_layout(layouts, element)?;
@@ -639,108 +644,16 @@ impl Laids {
             .collect()
     }
 
-    /// The leaves of a C type of a declared function's prototype.
-    // tidy(bounded): one level for each C type written inside another in a prototype
-    pub(super) fn of_c(&mut self, c_type: &CType) -> Result<Id<Laid>, NotLowered> {
-        if let Some(&found) = self.of_c.get(c_type) {
-            return Ok(found);
+    /// The shape of one scalar, which one entry serves wherever it is
+    /// asked: of a layout or of a value the machine makes, as a status or
+    /// an address.
+    pub(super) fn scalar(&mut self, machine_type: MachineType) -> Id<Laid> {
+        if let Some(&found) = self.of_scalar.get(&machine_type) {
+            return found;
         }
-        let laid = match c_type {
-            CType::Number { bytes, .. } => scalar(MachineType::Integer(width(u64::from(*bytes))?)),
-            CType::Byte => scalar(MachineType::Byte),
-            CType::Float { bytes } => scalar(float(*bytes)?),
-            CType::Vector {
-                lane_bytes, count, ..
-            } => scalar(vector(*lane_bytes, *count)?),
-            CType::Address => scalar(MachineType::Address),
-            CType::Array(element, count) => {
-                let size = c_layout(element).ok_or(waits(Form::Memory))?.size;
-                let laid = self.of_c(element)?;
-                let leaves = usize::try_from(*count)
-                    .ok()
-                    .and_then(|count| count.checked_mul(self.count(laid)));
-                if self.held(laid).is_some() || leaves.is_none_or(|leaves| leaves > MOST_LEAVES) {
-                    held(
-                        whole(c_type)?,
-                        Inside::Array {
-                            element: laid,
-                            count: *count,
-                            size,
-                        },
-                    )
-                } else {
-                    self.array(laid, *count, size)?
-                }
-            }
-            CType::Unaligned(inner) => return self.of_c(inner),
-            CType::Record(fields) => {
-                let mut parts = Vec::with_capacity(fields.len());
-                let mut offset: u64 = 0;
-                for field in fields {
-                    let layout = c_layout(field).ok_or(waits(Form::Memory))?;
-                    let align = if matches!(field, CType::Unaligned(_)) {
-                        1
-                    } else {
-                        layout.align
-                    };
-                    offset = offset.next_multiple_of(align.max(1));
-                    parts.push(Some((offset, self.of_c(field)?)));
-                    offset += layout.size;
-                }
-                self.record(parts, || whole(c_type))?
-            }
-            // A union of no tag is of the niche shape or of no tag, which
-            // its C type does not tell apart, but where its members share
-            // a byte, which no niche's do: then it is held.
-            CType::Variant {
-                records, tag: 0, ..
-            } => {
-                let laid = records
-                    .iter()
-                    .map(|record| self.of_c(record))
-                    .collect::<Result<Vec<_>, _>>()?;
-                if self.any_held(&laid) || !shares_bytes(&self.slotted(None, 0, &laid)) {
-                    return Err(waits(Form::VariantOfNoTag));
-                }
-                held(
-                    whole(c_type)?,
-                    Inside::Variant {
-                        records: laid,
-                        start: 0,
-                        says: Says::Nothing,
-                    },
-                )
-            }
-            CType::Variant { records, tag, .. } => {
-                let mut align = 1;
-                let mut laid = Vec::with_capacity(records.len());
-                for record in records {
-                    align = align.max(c_layout(record).ok_or(waits(Form::Memory))?.align);
-                    laid.push(self.of_c(record)?);
-                }
-                let tag_type = MachineType::Integer(width(u64::from(*tag))?);
-                let start = u64::from(*tag).next_multiple_of(align);
-                let slotted = if self.any_held(&laid) {
-                    None
-                } else {
-                    Some(self.slotted(Some(tag_type), start, &laid))
-                };
-                match slotted {
-                    Some(slotted) if slotted.leaves.len() <= MOST_LEAVES => slotted,
-                    Some(_) | None => held(
-                        whole(c_type)?,
-                        Inside::Variant {
-                            records: laid,
-                            start,
-                            says: Says::Tag(tag_type),
-                        },
-                    ),
-                }
-            }
-        };
-        let laid = self.table.push(laid);
-        self.of_c.insert(c_type.clone(), laid);
-        Ok(laid)
+        let laid = self.table.push(scalar(machine_type));
+        self.of_scalar.insert(machine_type, laid);
+        laid
     }
 
     /// An array: the leaves of each cell, `size` bytes apart.
@@ -904,12 +817,6 @@ impl Building {
             shape: Shaped::Record(self.parts),
         }
     }
-}
-
-/// The bytes and the alignment of a C type.
-fn whole(c_type: &CType) -> Result<(u64, u64), NotLowered> {
-    let layout = c_layout(c_type).ok_or(waits(Form::Memory))?;
-    Ok((layout.size, layout.align))
 }
 
 /// A held value of a block of these bytes and alignment: one leaf, its

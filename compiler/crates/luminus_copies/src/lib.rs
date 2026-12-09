@@ -17,7 +17,7 @@ mod prototype;
 pub use c_type::CType;
 pub use copies::{
     Callee, Copies, Copy, Data, Declared, Fact, GivenBack, List, Magnitude, Node, Owner,
-    RootSymbol, Slot, TypeArgument, ValueParameter,
+    PrototypeLayouts, RootSymbol, Slot, TypeArgument, ValueParameter,
 };
 pub use implementation::{Implementation, Row};
 pub use layouts::{FieldAt, Fields, Layout, Layouts, Machine, Records, Shape};

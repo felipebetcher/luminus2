@@ -20,10 +20,6 @@ pub enum Form {
     NoRow,
     /// A tuple or a value of a constructor where nothing says its shape.
     Record,
-    /// A variant of no tag crossing from C whose members share no byte:
-    /// of the niche shape or of no tag, which its C type does not tell
-    /// apart.
-    VariantOfNoTag,
     /// A function written in a body, a function value, or a call of one.
     FunctionValue,
     /// A value past the leaves a value holds that is not held in memory
@@ -55,11 +51,6 @@ impl Form {
                 "a tuple or a value of a constructor of no shape the copies keep",
                 "compilation.md#layout",
                 "B.4.2",
-            ),
-            Self::VariantOfNoTag => (
-                "a variant of the niche shape or of no tag that crosses to C",
-                "compilation.md#declared-functions",
-                "B.14",
             ),
             Self::FunctionValue => (
                 "a function written in a body, a function value or its call",

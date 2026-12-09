@@ -1,0 +1,43 @@
+// compilation.md, Values: `Maybe` has no tag, the index telling its
+// constructor, and its members share no byte: its C type, a union of no
+// struct and a `Span`, is that of `Option(Span)`, of the niche shape,
+// and its shape is read from its layout. A function written in a body
+// gives one to `given` of the program, and to C, which calls `just` and
+// `nothing` from `made_in_c`, and passes one to `read` and `read_nothing`
+// from `read_in_c`, in the C file beside this one, which
+// `luminus_cli/tests/command.rs` links and runs: 3 and 1 in the program,
+// 10 for the value C reads right, 0 and 21 that `read` gives C, and 7
+// that `read_nothing` gives.
+//~ RULE compilation.md#values
+//~ RULE compilation.md#declared-functions
+(Effects, exit, Exited) = std.effects;
+(Pointer) = std.memory;
+(wrapping_sum) = std.fixed_integers;
+Side = free type { Left, Right };
+Span = free type { (at: Pointer(u8), n: u64) };
+Maybe = type (on: Side) { Nothing: Self(.Left), Just(value: Span): Self(.Right) };
+external spanned: function (n: u64) -> Span;
+external made_in_c: function (
+    just: function (n: u64) -> Maybe(.Right), nothing: function (n: u64) -> Maybe(.Left)
+) -> u64;
+external read_in_c: function (
+    read: function (m: Maybe(.Right)) -> u64, read_nothing: function (m: Maybe(.Left)) -> u64
+) -> u64;
+given = function (f: function (n: u64) -> Maybe(.Right)) -> u64 {
+    match f(n = 3) { .Just(value) { value.n } }
+};
+given_nothing = function (f: function (n: u64) -> Maybe(.Left)) -> u64 {
+    match f(n = 3) { .Nothing { 1 } }
+};
+main = function (effects: Effects(.Nil)) -> Exited { //~ BUILD
+    just = given(f = function (n) { .Just(value = spanned(n)) });
+    nothing = given_nothing(f = function (n) { .Nothing });
+    made = made_in_c(just = function (n) { .Just(value = spanned(n)) }, nothing = function (n) { .Nothing });
+    read = read_in_c(
+        read = function (m) { match m { .Just(value) { value.n } } },
+        read_nothing = function (m) { match m { .Nothing { 7 } } }
+    );
+    in_program = wrapping_sum(a = just, b = nothing).sum;
+    in_c = wrapping_sum(a = made, b = read).sum;
+    exit(status = wrapping_sum(a = in_program, b = in_c).sum)
+};

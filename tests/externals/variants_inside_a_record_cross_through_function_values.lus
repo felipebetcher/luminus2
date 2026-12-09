@@ -1,0 +1,41 @@
+// compilation.md, Values: a record holds an `Option(Span)`, of the niche
+// shape, and a `Maybe(.Right)`, of no tag, whose C types are one union;
+// the record crosses as the C struct of its layout, and the shape of each
+// field is read from the record's layout. A function written in a body
+// gives one to `given` of the program, and to C, which calls `some` and
+// `none` from `made_in_c`, and passes one to `read` from `read_in_c`, in
+// the C file beside this one, which `luminus_cli/tests/command.rs` links
+// and runs: 3 and 6 in the program, 10 for each field C reads right, and
+// 3 that `read` gives C.
+//~ RULE compilation.md#values
+//~ RULE compilation.md#declared-functions
+(Effects, exit, Exited) = std.effects;
+(Pointer) = std.memory;
+(wrapping_sum) = std.fixed_integers;
+Side = free type { Left, Right };
+Span = free type { (at: Pointer(u8), n: u64) };
+Maybe = type (on: Side) { Nothing: Self(.Left), Just(value: Span): Self(.Right) };
+Pair = free type { (option: Option(Span), maybe: Maybe(.Right)) };
+external spanned: function (n: u64) -> Span;
+external made_in_c: function (some: function (n: u64) -> Pair, none: function (n: u64) -> Pair) -> u64;
+external read_in_c: function (read: function (pair: Pair) -> u64) -> u64;
+summed = function (pair: Pair) -> u64 {
+    option = match pair.option { .None { 0 } .Some(value) { value.n } };
+    maybe = match pair.maybe { .Just(value) { value.n } };
+    wrapping_sum(a = option, b = maybe).sum
+};
+given = function (f: function (n: u64) -> Pair) -> u64 { summed(pair = f(n = 3)) };
+main = function (effects: Effects(.Nil)) -> Exited { //~ BUILD
+    none = given(f = function (n) { .(option = .None, maybe = .Just(value = spanned(n))) });
+    some = given(f = function (n) {
+        .(option = .Some(value = spanned(n)), maybe = .Just(value = spanned(n)))
+    });
+    made = made_in_c(
+        some = function (n) { .(option = .Some(value = spanned(n)), maybe = .Just(value = spanned(n))) },
+        none = function (n) { .(option = .None, maybe = .Just(value = spanned(n))) }
+    );
+    read = read_in_c(read = function (pair) { summed(pair) });
+    in_program = wrapping_sum(a = none, b = some).sum;
+    in_c = wrapping_sum(a = made, b = read).sum;
+    exit(status = wrapping_sum(a = in_program, b = in_c).sum)
+};

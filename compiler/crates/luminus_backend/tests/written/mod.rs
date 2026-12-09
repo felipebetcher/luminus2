@@ -5,8 +5,8 @@
 use luminus_backend::code::Program;
 use luminus_backend::lower::{NotLowered, lower};
 use luminus_copies::{
-    CType, Callee, Copies, Crossing, Declared, Implementation, Layout, Node, Owner, Prototype, Row,
-    Slot, TypeArgument,
+    CType, Callee, Copies, Crossing, Declared, FieldAt, Implementation, Layout, Layouts, Machine,
+    Node, Owner, Prototype, Row, Shape, Slot, TypeArgument,
 };
 use luminus_structures::Id;
 use luminus_terms::TermBuilder;
@@ -67,6 +67,20 @@ impl Written {
     ) -> Id<Declared> {
         let owner = self.owner();
         self.implementations.push(implementation);
+        // The layout of each value that crosses, as the walk writes it at
+        // the instance: the shape of a value is read from it.
+        let layouts = self.copies.layouts_mut();
+        let (laid, result) = prototype.as_ref().map_or((Vec::new(), None), |prototype| {
+            let laid = prototype
+                .parameters()
+                .iter()
+                .map(|c_type| Some(layout_of(layouts, c_type).0))
+                .collect();
+            let result = prototype
+                .result()
+                .map(|c_type| layout_of(layouts, c_type).0);
+            (laid, result)
+        });
         let crossing = prototype.map(|prototype| Crossing {
             prototype,
             binders: parameters.to_vec(),
@@ -77,8 +91,8 @@ impl Written {
             keys: keys.to_vec(),
             types: types.to_vec(),
             values: Vec::new(),
-            parameters: Vec::new(),
-            result: None,
+            parameters: laid,
+            result,
         })
     }
 
@@ -134,6 +148,99 @@ impl Written {
             self.copies.write_frame(main, frame, None);
         }
         lower(&self.copies, main, &self.implementations, &[], &[])
+    }
+}
+
+/// The layout a test's C type is the C struct of, with its bytes and
+/// alignment. A union of no tag is either the niche shape or a variant of
+/// no tag, which its C type does not say: a test that passes one writes
+/// its layout.
+fn layout_of(layouts: &mut Layouts, c_type: &CType) -> (Id<Layout>, u64, u64) {
+    let scalar = |layouts: &mut Layouts, machine, size: u64| {
+        let shape = Shape::Scalar {
+            machine,
+            size,
+            align: size,
+        };
+        (layouts.write(shape), size, size)
+    };
+    match c_type {
+        &CType::Number { bytes, signed } => scalar(
+            layouts,
+            Machine::Integer { bytes, signed },
+            u64::from(bytes),
+        ),
+        CType::Byte => scalar(layouts, Machine::Byte, 1),
+        &CType::Float { bytes } => scalar(layouts, Machine::Float { bytes }, u64::from(bytes)),
+        &CType::Vector {
+            lane_bytes,
+            count,
+            signed,
+        } => {
+            let machine = Machine::Vector {
+                lane_bytes,
+                count,
+                signed,
+            };
+            scalar(layouts, machine, u64::from(lane_bytes) * count)
+        }
+        CType::Address => scalar(layouts, Machine::Address, 8),
+        CType::Array(element, count) => {
+            let (element, size, align) = layout_of(layouts, element);
+            let shape = Shape::Array {
+                element,
+                count: *count,
+            };
+            (layouts.write(shape), size * count, align)
+        }
+        CType::Unaligned(inner) => {
+            let (inner, size, _) = layout_of(layouts, inner);
+            (layouts.write(Shape::Unaligned { inner }), size, 1)
+        }
+        CType::Record(fields) => {
+            let mut laid = Vec::with_capacity(fields.len());
+            let (mut offset, mut align) = (0, 1);
+            for field in fields {
+                let (layout, size, field_align) = layout_of(layouts, field);
+                offset = u64::next_multiple_of(offset, field_align);
+                laid.push(Some(FieldAt { offset, layout }));
+                offset += size;
+                align = align.max(field_align);
+            }
+            let size = offset.next_multiple_of(align);
+            let shape = Shape::Record {
+                fields: &laid,
+                size,
+                align,
+            };
+            (layouts.write(shape), size, align)
+        }
+        CType::Variant {
+            records,
+            size,
+            align,
+            tag,
+        } => {
+            assert!(
+                *tag > 0,
+                "a union of no tag says no shape: write its layout"
+            );
+            let mut laid = Vec::with_capacity(records.len());
+            let mut start = u64::from(*tag);
+            for record in records {
+                let (layout, _, record_align) = layout_of(layouts, record);
+                laid.push(layout);
+                start = start.next_multiple_of(record_align);
+            }
+            let shape = Shape::Tagged {
+                records: &laid,
+                tag: *tag,
+                start,
+                size: *size,
+                align: *align,
+            };
+            (layouts.write(shape), *size, *align)
+        }
     }
 }
 
