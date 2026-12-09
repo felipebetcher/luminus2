@@ -3,7 +3,7 @@
 // fixes where it ends is fixed before the rows take it apart, as the value
 // of a binding by a pattern is before the rest of its block.
 
-(Effects, open_heap, close_heap) = std.effects;
+(Effects, open_heap, close_heap, puts) = std.effects;
 (Allocator, malloc) = std.memory;
 
 // A default it leaves out is given before the row: `make`'s `state` is the
@@ -62,4 +62,18 @@ walked = tracked function (n: Count, steps: Steps(0)) -> Count {
             counted
         }
     }
+};
+
+// An equation the last step of unification fixes is fixed before the
+// rows ask whether the split waits: `kept`'s `x` against `held`'s type
+// fixes `m`, so the split reads its head where the scrutinee's statement
+// ends, and the arms, which use `effects`, are walked and meet there.
+kept = function (m: Natural = _, x: Option((index: u64, small: natural(index) < m))) -> Option((index: u64, small: natural(index) < m)) { x };
+split_fixed = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
+    held: Option((index: u64, small: natural(index) < 200)) = .None;
+    match kept(x = held) {
+        .Some(value = _) { puts(text = "held"); }
+        .None { puts(text = "none"); }
+    };
+    puts(text = "end");
 };

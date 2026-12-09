@@ -7,7 +7,7 @@ meetings with the net, `pairs=all`. Git keeps what was closed.
 
 The quick run passes: `programs: 921 programs, 0 failed, 0 owed`. `OWED`
 is empty, and so is `tests/meetings/waits.txt`. What fails is in two
-places: the closing run (B30 and B33), and the small
+places: the closing run (B33), and the small
 programs below, which no test holds.
 
 "Read" means the function named was read and the claim follows from it.
@@ -18,7 +18,6 @@ would touch, a guess from the reading, not a fix tried.
 | # | What | Today | Cause | Size | Difficulty | Matters for |
 |---|---|---|---|---|---|---|
 | B29 | A loop whose body takes no token, after a record opened into names that is read whole after the loop | LUS4001 twice, at the loop and at the record | read: the loop hands every token of the scope (`loops/handed.rs`, `handed_locals`), and one no path takes comes back with no name | `handed.rs`, the loop's meeting | needs a design | neither |
-| B30 | A `match` whose split waits on an unknown its statement fixes, a token used in its arms | LUS4001 at an arm, LUS4001 and LUS9003 after the `match`; in `main`, LUS4001 of `main`'s unnamed tokens at the scrutinee | read and probed: the meeting is decided before its ends with nothing crossing (`matches.rs`, `match_on`, `decided_before`; without that call `writes.rs`, `writing_part`, decides it with no end walked) | `decision.rs`, `writes.rs`, `in_front.rs` | needs a design: the meeting decided once its ends are walked (syntax.md, Where paths meet, What waits) | 21 meetings of `actions/a_value_that_acts_named_where_main_ends.lus`, `under-or-pattern` and its pairs |
 | B33 | A token whose type names a variable, refined by a pattern inside a loop | LUS2014 at `.Held = is`, "a constructor has no branch" | probed: the program out of a loop passes, and in the loop it fails on `main` before `6a40eb60d` too, with `p = p` written; not read | unknown | needs reading | 24 meetings of `tokens/the_type_expected_fixes_a_binder_before_the_search.lus`, each pair with `through-loop` |
 | B34 | A loop inside a loop that names it as the outer one is named, a token carried | LUS4018 at the inner loop, "no token in scope answers `Access(p, _(_))`" | probed: with another label it passes, and the name of the value bound does not matter; not read | unknown | needs reading | the rewrite `through-loop` of any program whose own loop is named `meeting_loop` |
 | B35 | An `else` branch that ends a block of the heap, in a function with no `Heap` | LUS9003 at the branch ("reads what is not known yet") where LUS4018 is due | not read: with the `Heap` taken and given back the function checks | unknown | not read | neither |
@@ -127,55 +126,6 @@ not_read = function (state: Half) -> Half {
         meeting_loop.break(0)
     };
     state                                   // LUS4001
-};
-```
-
-### B30. A `match` whose split waits, a token used in its arms
-
-The scrutinee's type holds `m`, which unification fixes only as a last
-step: `kept`'s `x` against `held`'s type are two stuck applications of
-`<` (syntax.md, Unification). The split of the `match` reads the head of
-the value and waits (`tree.rs`, `split_waits`), so its ends are walked
-when its statement ends. The meeting is decided before them with nothing
-crossing (`matches.rs`, `match_on`, `decided_before`), and each arm then
-leaves `effects` with nowhere to go. syntax.md, Where paths meet, Tokens
-leave: "A token in scope at a meeting leaves as a token of the scope
-outside", and Unification: "What reads an unknown not fixed yet waits
-for it". The text accepts. Without the call to `decided_before` the
-meeting is decided where the `match` is walked (`writes.rs`,
-`writing_part`), with no end walked yet, and the arms fail the same way.
-What the program needs is the meeting
-decided once its last end is met, and the statement that opens its
-tuple reserved in front until then.
-
-The branch `wip/b30-match-part` does that much: where the split waits,
-the whole part waits as a step of the walk in a place reserved in front
-(`matches.rs`, `split_postponed`), and claims what its arms may take as
-a call whose callee waits does. Taken up, its ends are walked and meet,
-and the place leaves the token they carried. It passes every program
-as written. B30 is then LUS4001 of the part's tuple, which the part
-binds in front inside the place's block (`writes.rs`, `opened`) and the
-count closes at the definition's scope, not the block's, so the path of
-the first arm ends without its use. The smallest program is B30 with
-`held` a parameter, each arm `tick()` of an `external` that takes and
-gives `effects`, and nothing after the `match`.
-
-In `main` the meetings net shows it under `under-or-pattern`: the body
-the two sides share is a join point that carries `main`'s unnamed
-tokens, its `match` waits, and the meeting of the `match` around it is
-decided with nothing crossing, so the binders of the join point are
-never used (LUS4001 at the scrutinee).
-
-```
-(Effects, puts) = std.effects;
-kept = function (m: Natural = _, x: Option((index: u64, small: natural(index) < m))) -> Option((index: u64, small: natural(index) < m)) { x };
-g = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
-    held: Option((index: u64, small: natural(index) < 200)) = .None;
-    match kept(x = held) {
-        .Some(value = _) { puts(text = "held"); }
-        .None { puts(text = "none"); }          // LUS4001
-    };
-    puts(text = "end");                         // LUS4001, LUS9003
 };
 ```
 

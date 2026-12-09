@@ -221,6 +221,17 @@ pub(crate) fn match_on<'s>(
     let (typed, scrutinee_value) = walked.get();
     let (scrutinee_type, scrutinee_value) = (typed.type_(), *scrutinee_value);
     let rows = crate::patterns::rows::branches(check.checker.here.statement(), branches);
+    // The scrutinee is a statement of its own: what its statement fixes
+    // where it ends, by the last step of unification, is fixed before the
+    // rows ask whether the split waits (`language/syntax.md`, `match`, The
+    // scrutinee), as for a binding by a pattern (`case_on`).
+    if crate::patterns::tree::splits(check.checker.here.statement(), &rows, None) {
+        luminus_checker_tokens::waits::stages::pattern_asks(
+            &mut check.tokens(),
+            walked.boundary(),
+            scrutinee_type,
+        )?;
+    }
     // A split reads the type of the scrutinee, and one that takes it
     // apart by its constructors asks each whether it fits the value
     // (`Check::probe`), which reads its head. Rows that split nothing
@@ -288,13 +299,15 @@ pub(crate) fn case_on<'s>(
     }
     // The rows read the type of the scrutinee here, where its statement
     // ended, whose head waits no longer (`luminus_checker_tokens`,
-    // `stages.rs`, `pattern_asks`).
-    let at = walked.boundary();
-    luminus_checker_tokens::waits::stages::pattern_asks(
-        &mut check.tokens(),
-        at,
-        walked.get().0.type_(),
-    )?;
+    // `stages.rs`, `pattern_asks`): a `match` asked it before it asked
+    // whether its split waits (`match_on`).
+    if rest.is_some() {
+        luminus_checker_tokens::waits::stages::pattern_asks(
+            &mut check.tokens(),
+            walked.boundary(),
+            walked.get().0.type_(),
+        )?;
+    }
     // A `match` on an address takes apart the value in the cell, read for
     // its tag (`tags.rs`).
     let mut address = None;
