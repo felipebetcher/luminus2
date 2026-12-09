@@ -473,6 +473,34 @@ fn build_makes_the_program_or_writes_its_llvm_text() {
 }
 
 #[test]
+fn no_attributes_writes_none_of_the_facts() {
+    let written_with = |options: &[&str], name: &str| {
+        let text = temporary(name);
+        let path = text.display().to_string();
+        let mut given = vec!["--emit-ir", "-o", path.as_str()];
+        given.extend_from_slice(options);
+        let (status, written) = run(&["build"], &given, "../examples/widths.lus");
+        assert_eq!(status, 0, "{written}");
+        std::fs::read_to_string(&text).expect("the text is written")
+    };
+    let facts = written_with(&[], "widths_facts.ll");
+    assert!(facts.contains(" nounwind"), "{facts}");
+    let bare = written_with(&["--no-attributes"], "widths_bare.ll");
+    for name in [
+        " nounwind",
+        " nuw",
+        " nsw",
+        " inbounds",
+        " noundef",
+        " range(",
+    ] {
+        assert!(!bare.contains(name), "{name} in {bare}");
+    }
+    let (status, _) = run(&["check"], &["--no-attributes"], "../examples/widths.lus");
+    assert_ne!(status, 0);
+}
+
+#[test]
 fn run_prints_what_the_program_prints_and_gives_its_status() {
     if luminus_target::Target::host().is_none() {
         return;

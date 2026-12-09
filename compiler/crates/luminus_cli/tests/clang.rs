@@ -264,7 +264,8 @@ fn clang_reads_each_construct_for_each_target() {
         let mut program = Program::new();
         write(&mut program);
         for target in Target::ALL {
-            let text = llvm_text(&program, target).expect("emitted");
+            let text = llvm_text(&program, target, luminus_backend::llvm::Facts::Written)
+                .expect("emitted");
             let object = written(&format!("{name}.{}.o", target.name()));
             if let Err(failed) = clang(&text, target, (Output::Object, &object), &Linked::default())
             {
@@ -283,7 +284,7 @@ fn a_c_entry_that_calls_puts_runs_and_prints_its_line() {
     };
     let mut program = Program::new();
     says_hello(&mut program);
-    let text = llvm_text(&program, target).expect("emitted");
+    let text = llvm_text(&program, target, luminus_backend::llvm::Facts::Written).expect("emitted");
     let path = written("says_hello");
     if let Err(failed) = clang(&text, target, (Output::Program, &path), &Linked::default()) {
         panic!("{failed}\n{text}");

@@ -15,7 +15,7 @@
 use std::path::Path;
 
 use luminus_backend::code::Program;
-use luminus_backend::llvm::llvm_text;
+use luminus_backend::llvm::{Facts, llvm_text};
 use luminus_backend::lower::{NotLowered, lower};
 use luminus_diagnostics::{Code, Diagnostic, Location, Message, Value};
 use luminus_target::Target;
@@ -87,22 +87,24 @@ pub(crate) fn code(report: &Report) -> Result<Program, NotBuilt> {
     })
 }
 
-/// The LLVM text of a checked build for a target.
+/// The LLVM text of a checked build for a target, with the facts of
+/// the proofs or with none.
 ///
 /// # Errors
 ///
 /// No build in the report, or what stops the lowering or the emitter.
-pub(crate) fn text(report: &Report, target: Target) -> Result<String, NotBuilt> {
+pub(crate) fn text(report: &Report, (target, facts): (Target, Facts)) -> Result<String, NotBuilt> {
     let program = code(report)?;
     let build = report.build().ok_or(NotBuilt::NoBuild)?;
-    llvm_text(&program, target).map_err(|not| {
+    llvm_text(&program, target, facts).map_err(|not| {
         let message = Message::new("{said}").with("said", Value::Text(not.to_string()));
         stopped(build, Code::NotBuiltYet, message)
     })
 }
 
-/// Makes the program of a checked build for a target at `path`, linked
-/// with the C library and with what is `linked`.
+/// Makes the program of a checked build for a target at `path`, with
+/// the facts of the proofs or with none, linked with the C library and
+/// with what is `linked`.
 ///
 /// # Errors
 ///
@@ -110,10 +112,10 @@ pub(crate) fn text(report: &Report, target: Target) -> Result<String, NotBuilt> 
 /// `clang`'s failure.
 pub fn executable(
     report: &Report,
-    target: Target,
+    (target, facts): (Target, Facts),
     path: &Path,
     linked: &Linked,
 ) -> Result<(), NotBuilt> {
-    let text = text(report, target)?;
+    let text = text(report, (target, facts))?;
     clang(&text, target, (Output::Program, path), linked).map_err(NotBuilt::Clang)
 }

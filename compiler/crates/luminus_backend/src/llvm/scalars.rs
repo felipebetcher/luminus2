@@ -48,23 +48,14 @@
 //! for each intrinsic at each width.
 
 use crate::code::function::{
-    Binary, Body, Float, FloatClass, FloatComparison, NoWrap, Operands, Operation, Overflow,
-    Reduction, Unary, Value, Values, Wide,
+    Binary, Body, Float, FloatClass, FloatComparison, Operands, Operation, Overflow, Reduction,
+    Unary, Value, Values, Wide,
 };
 use crate::code::types::{MachineType, Precision};
+use crate::llvm::facts::{Fact, Facts};
 use crate::llvm::text::{predicate, type_text, value_text};
 use luminus_structures::{Id, Set};
 use std::fmt::Write as _;
-
-/// The flags of an instruction from the facts of its operation.
-fn flags(no_wrap: NoWrap) -> &'static str {
-    match (no_wrap.unsigned, no_wrap.signed) {
-        (true, true) => " nuw nsw",
-        (true, false) => " nuw",
-        (false, true) => " nsw",
-        (false, false) => "",
-    }
-}
 
 /// The bits of an integer type of the code form.
 fn bits(machine_type: MachineType) -> u32 {
@@ -124,6 +115,7 @@ fn conditions(machine_type: MachineType) -> String {
 /// module, and the text of the function.
 pub(super) struct Scalars<'a> {
     pub(super) body: &'a Body,
+    pub(super) facts: Facts,
     pub(super) literals: &'a [Option<String>],
     pub(super) intrinsics: &'a mut Set<String>,
     pub(super) out: &'a mut String,
@@ -189,9 +181,15 @@ impl Scalars<'_> {
                 let (a, b) = (self.operand(left), self.operand(right));
                 let instruction = |name: &str| format!("{name} {text} {a}, {b}");
                 match operation {
-                    Binary::Sum(no_wrap) => instruction(&format!("add{}", flags(no_wrap))),
-                    Binary::Difference(no_wrap) => instruction(&format!("sub{}", flags(no_wrap))),
-                    Binary::Product(no_wrap) => instruction(&format!("mul{}", flags(no_wrap))),
+                    Binary::Sum(no_wrap) => {
+                        instruction(&format!("add{}", self.facts.text(Fact::NoWrap(no_wrap))))
+                    }
+                    Binary::Difference(no_wrap) => {
+                        instruction(&format!("sub{}", self.facts.text(Fact::NoWrap(no_wrap))))
+                    }
+                    Binary::Product(no_wrap) => {
+                        instruction(&format!("mul{}", self.facts.text(Fact::NoWrap(no_wrap))))
+                    }
                     Binary::Quotient { signed } => {
                         instruction(if signed { "sdiv" } else { "udiv" })
                     }
@@ -249,7 +247,7 @@ impl Scalars<'_> {
             } => {
                 let machine_type = self.body.machine_type(operand);
                 let name = if to.bits() < bits(machine_type) {
-                    format!("trunc{}", flags(no_wrap))
+                    format!("trunc{}", self.facts.text(Fact::NoWrap(no_wrap)))
                 } else if signed {
                     "sext".to_owned()
                 } else {

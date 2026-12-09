@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::Linked;
+use luminus_backend::llvm::Facts;
 use luminus_rules::{Budget, Limits};
 
 use luminus_target::Target;
@@ -24,11 +25,13 @@ usage: luminus check [--root NAME=DIRECTORY]... [--target TARGET]
                      [--deny-warnings] [--fix] PATH...
        luminus build [--root NAME=DIRECTORY]... [--target TARGET]
                      [--budget NAME=N]... [--format text|json]
-                     [--deny-warnings] [-o OUT] [--emit-ir] FILE
-                     [INPUT]... [-l NAME]... [-L DIR]...
+                     [--deny-warnings] [-o OUT] [--emit-ir]
+                     [--no-attributes] FILE [INPUT]... [-l NAME]...
+                     [-L DIR]...
        luminus run [--root NAME=DIRECTORY]... [--budget NAME=N]...
-                   [--format text|json] [--deny-warnings] FILE
-                   [INPUT]... [-l NAME]... [-L DIR]...
+                   [--format text|json] [--deny-warnings]
+                   [--no-attributes] FILE [INPUT]... [-l NAME]...
+                   [-L DIR]...
        luminus dump core [--root NAME=DIRECTORY]... [--target TARGET]
                          [--budget NAME=N]... PATH...
        luminus dump code [--root NAME=DIRECTORY]... [--target TARGET]
@@ -53,7 +56,8 @@ build   checks FILE as `check` does, as the root module of a build, the
         LLVM text of the program, OUT or else that name with .ll; making
         the program needs `clang`, which links it with each INPUT, a C
         file, an object or a static library, and each library NAME,
-        looked for in each DIR
+        looked for in each DIR; with --no-attributes, the LLVM text holds
+        none of the facts the proofs give, which changes no answer
 run     builds FILE as `build` does, for this machine, and runs the
         program: what it writes and its exit status are the run's
 dump core
@@ -110,6 +114,8 @@ pub(crate) struct Check {
     pub(crate) output: Option<PathBuf>,
     /// Whether `build` writes the LLVM text and not the program.
     pub(crate) emit_ir: bool,
+    /// Whether the LLVM text holds the facts of the proofs.
+    pub(crate) facts: Facts,
     /// What `build` and `run` link the program with.
     pub(crate) linked: Linked,
     pub(crate) paths: Vec<PathBuf>,
@@ -178,9 +184,18 @@ fn of_build(command: &str, rest: &[String]) -> Result<Check, WrongUse> {
             "`{command}` takes one file, the root module"
         )));
     }
+    Ok(check)
+}
+
+/// Refuses what only a command that makes a program takes.
+fn made_by(command: &str, check: Check) -> Result<Check, WrongUse> {
+    let makes = matches!(command, "build" | "run");
     let links = !check.linked.libraries.is_empty() || !check.linked.folders.is_empty();
-    if !matches!(command, "build" | "run") && links {
+    if !makes && links {
         return Err(WrongUse(format!("`{command}` takes no `-l` or `-L`")));
+    }
+    if !makes && check.facts == Facts::Unwritten {
+        return Err(WrongUse(format!("`{command}` takes no `--no-attributes`")));
     }
     if command != "build" && (check.output.is_some() || check.emit_ir) {
         return Err(WrongUse(format!(
@@ -205,6 +220,7 @@ fn checked(command: &str, rest: &[String]) -> Result<Check, WrongUse> {
         rounds: ROUNDS,
         output: None,
         emit_ir: false,
+        facts: Facts::Written,
         linked: Linked::default(),
         paths: Vec::new(),
     };
@@ -214,6 +230,7 @@ fn checked(command: &str, rest: &[String]) -> Result<Check, WrongUse> {
             "--deny-warnings" => check.deny_warnings = true,
             "--fix" => check.fix = true,
             "--emit-ir" => check.emit_ir = true,
+            "--no-attributes" => check.facts = Facts::Unwritten,
             "-l" => match rest.next() {
                 Some(name) => check.linked.libraries.push(name.clone()),
                 None => return wrong("`-l` takes a name".to_owned()),
@@ -302,5 +319,5 @@ fn checked(command: &str, rest: &[String]) -> Result<Check, WrongUse> {
             );
         }
     };
-    Ok(check)
+    made_by(command, check)
 }

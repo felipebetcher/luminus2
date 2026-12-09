@@ -698,7 +698,8 @@ fn every_call_passes_each_value_where_c_reads_it() {
     let program = calls(&called);
     let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
     for target in Target::ALL {
-        let text = llvm_text(&program, target).expect("emitted");
+        let text =
+            llvm_text(&program, target, luminus_backend::llvm::Facts::Written).expect("emitted");
         let emitted = folder.join(format!("calls.{}.ll", target.name()));
         std::fs::write(&emitted, &text).expect("the text is written");
         let mut command = Command::new("clang");

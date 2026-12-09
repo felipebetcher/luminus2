@@ -11,7 +11,8 @@
 //! with `insertvalue` and read with `extractvalue`. Every function of the
 //! program but an entry is `internal`, `fastcc` or, in a cycle, `tailcc`,
 //! whose tail calls are `musttail`. The facts are written through one
-//! function, `scalar_attributes`.
+//! function, `Facts::text` (`facts.rs`), which `--no-attributes` turns
+//! off.
 //!
 //! A C symbol is declared once by its name, at the crossing of its C
 //! type on the target (`c_abi.rs`). A call of one, or through a code
@@ -37,25 +38,26 @@
 mod arm64;
 mod atomics;
 mod c_abi;
+mod facts;
 mod memory;
 mod scalars;
 mod text;
 mod x86_64;
 
 use crate::code::c_layout::{CLayout, c_layout};
-use crate::code::declarations::{
-    CFunctionType, Convention, Data, Function, Held, ScalarFacts, Symbol,
-};
+use crate::code::declarations::{CFunctionType, Convention, Data, Function, Held, Symbol};
 use crate::code::function::{Body, End, Operands, Operation, Value, Values};
 use crate::code::program::Program;
 use crate::code::types::{MachineType, Width};
 use crate::target::{data_layout, triple};
 use c_abi::{Crossed, Crossing, Part, Shape};
+use facts::Fact;
+pub use facts::Facts;
 use luminus_copies::{CType, Prototype};
 use luminus_structures::{Id, Map, Set};
 use luminus_target::Target;
 use std::fmt::Write as _;
-use text::{TypeText, predicate, type_text, value_text};
+use text::{TypeText, literal, predicate, type_text, value_text};
 
 /// What the emitter does not write yet, and where.
 #[derive(Debug, PartialEq, Eq)]
@@ -80,7 +82,7 @@ impl std::fmt::Display for NotEmitted {
 /// # Errors
 ///
 /// The first function or C symbol the emitter does not write yet.
-pub fn llvm_text(program: &Program, target: Target) -> Result<String, NotEmitted> {
+pub fn llvm_text(program: &Program, target: Target, facts: Facts) -> Result<String, NotEmitted> {
     let mut out = String::new();
     let _ = writeln!(out, "target datalayout = \"{}\"", data_layout(target));
     let _ = writeln!(out, "target triple = \"{}\"", triple(target));
@@ -158,18 +160,25 @@ pub fn llvm_text(program: &Program, target: Target) -> Result<String, NotEmitted
                 let declaration = Declaration::of(shape);
                 let _ = writeln!(
                     out,
-                    "\ndeclare {}{} @\"{}\"({}) nounwind",
+                    "\ndeclare {}{} @\"{}\"({}){}",
                     declaration.attributes,
                     declaration.result,
                     Escaped(symbol.name()),
-                    declaration.parameters(true).join(", ")
+                    declaration.parameters(true).join(", "),
+                    facts.text(Fact::NoUnwind)
                 );
             }
         }
     }
     let mut intrinsics = Set::new();
     for function in program.functions() {
-        function_text(program, &shapes, function, &mut intrinsics, &mut out)?;
+        function_text(
+            program,
+            (&shapes, facts),
+            function,
+            &mut intrinsics,
+            &mut out,
+        )?;
     }
     if !intrinsics.is_empty() {
         out.push('\n');
@@ -409,52 +418,6 @@ fn results_type(results: &[MachineType]) -> String {
     }
 }
 
-/// The bits of an integer of a width, as LLVM reads a literal of it:
-/// signed, so that every literal parses at its width.
-fn literal(bits: u64, width: Width) -> i64 {
-    let shift = 64 - width.bits();
-    ((bits << shift) as i64) >> shift
-}
-
-/// The attributes of a scalar a function takes, from its facts: the one
-/// place a fact becomes an LLVM name (`code_form.md`, 3).
-fn scalar_attributes(machine_type: MachineType, facts: ScalarFacts) -> String {
-    let mut attributes = String::new();
-    if facts.defined {
-        attributes.push_str(" noundef");
-    }
-    let Some(range) = facts.range else {
-        return attributes;
-    };
-    let holds_zero = if range.low <= range.high {
-        range.low == 0
-    } else {
-        true
-    };
-    match machine_type {
-        MachineType::Integer(width) => {
-            let end = range.high.wrapping_add(1) & width.highest();
-            if end != range.low {
-                let _ = write!(
-                    attributes,
-                    " range({} {}, {})",
-                    type_text(machine_type),
-                    literal(range.low, width),
-                    literal(end, width)
-                );
-            }
-        }
-        MachineType::Address if !holds_zero => attributes.push_str(" nonnull"),
-        MachineType::Address
-        | MachineType::Byte
-        | MachineType::Float(_)
-        | MachineType::Vector { .. }
-        | MachineType::Code
-        | MachineType::Condition => {}
-    }
-    attributes
-}
-
 /// The calling convention of a function, as a call and a definition
 /// write it.
 fn convention_text(convention: Convention) -> &'static str {
@@ -467,6 +430,7 @@ fn convention_text(convention: Convention) -> &'static str {
 
 struct Writer<'a> {
     program: &'a Program,
+    facts: Facts,
     /// How a call of each C type of a function crosses, by its id.
     shapes: &'a [Option<Shape>],
     /// How C calls the function, where it is an entry of a C type.
@@ -484,7 +448,7 @@ struct Writer<'a> {
 
 fn function_text(
     program: &Program,
-    shapes: &[Option<Shape>],
+    (shapes, facts): (&[Option<Shape>], Facts),
     function: Id<Function>,
     intrinsics: &mut Set<String>,
     out: &mut String,
@@ -548,26 +512,23 @@ fn function_text(
                 .parameters()
                 .iter()
                 .zip(declared.parameter_facts())
-                .map(|(value, &facts)| {
+                .map(|(value, &known)| {
                     let machine_type = body.machine_type(value);
                     format!(
                         "{}{} %v{}",
                         type_text(machine_type),
-                        scalar_attributes(machine_type, facts),
+                        facts.text(Fact::Scalar(machine_type, known)),
                         value.index()
                     )
                 })
                 .collect::<Vec<String>>(),
         ),
     };
-    let facts = declared.facts();
-    let mut attributes = String::from(" nounwind");
-    if facts.progress {
-        attributes.push_str(" mustprogress");
-    }
-    if facts.returns {
-        attributes.push_str(" willreturn");
-    }
+    let attributes = format!(
+        "{}{}",
+        facts.text(Fact::NoUnwind),
+        facts.text(Fact::Function(declared.facts()))
+    );
     let _ = writeln!(
         out,
         "\ndefine {linkage}{}{returned} @\"{}\"({}){attributes} {{",
@@ -578,6 +539,7 @@ fn function_text(
     let mut writer = Writer {
         program,
         shapes,
+        facts,
         entry: c_shape,
         body,
         slots: String::new(),
@@ -821,6 +783,7 @@ impl Writer<'_> {
             | Operation::CompareFloats { .. }
             | Operation::Reduce { .. }) => scalars::Scalars {
                 body: self.body,
+                facts: self.facts,
                 literals: &self.literals,
                 intrinsics: &mut *self.intrinsics,
                 out: &mut *self.out,
@@ -838,7 +801,13 @@ impl Writer<'_> {
             | Operation::Offset { .. }
             | Operation::Element { .. }
             | Operation::Step { .. }) => {
-                memory::write(self.out, self.body, &self.literals, operation, results);
+                memory::write(
+                    self.out,
+                    (self.body, self.facts),
+                    &self.literals,
+                    operation,
+                    results,
+                );
             }
             Operation::Slot { size, align } => {
                 let result = results.get(0).map_or(0, Id::index);
@@ -1113,7 +1082,8 @@ impl Writer<'_> {
         }
         let _ = writeln!(
             self.out,
-            "  {slot}.{label} = getelementptr inbounds i8, ptr {slot}, i64 {offset}"
+            "  {slot}.{label} = getelementptr{} i8, ptr {slot}, i64 {offset}",
+            self.facts.text(Fact::FieldInBounds)
         );
         format!("{slot}.{label}")
     }

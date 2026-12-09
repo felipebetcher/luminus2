@@ -28,8 +28,11 @@ pub(crate) fn printed(
             continue;
         }
         let emitted = folder.join(format!("{name}.{}.ll", target.name()));
-        std::fs::write(&emitted, llvm_text(program, target).expect("emitted"))
-            .expect("the text is written");
+        std::fs::write(
+            &emitted,
+            llvm_text(program, target, luminus_backend::llvm::Facts::Written).expect("emitted"),
+        )
+        .expect("the text is written");
         for level in levels {
             let mut command = Command::new("clang");
             command

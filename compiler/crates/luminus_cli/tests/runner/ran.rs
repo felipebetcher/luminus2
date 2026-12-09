@@ -7,17 +7,23 @@
 //! lines are marks in the program, as its errors are, where Go keeps them
 //! in a file beside it.
 //!
+//! Each program is made and run twice, with the facts of the proofs and
+//! with none (`--no-attributes`): a fact only lets LLVM assume what
+//! holds, so a program that prints or exits otherwise without them holds
+//! a wrong fact, the worst defect a backend can have.
+//!
 //! The program is made by `clang` under the folder of temporary files of
 //! the tests (`CARGO_TARGET_TMPDIR`). Its check as written serves where
 //! this machine is the target every program is checked for; on another,
 //! the program is checked again for this one. A machine that is no target
 //! runs no program.
 //!
-//! Time: a build and a run of each program marked, and a check of it
-//! where this machine is not `TARGET`.
+//! Time: two builds and two runs of each program marked, and a check of
+//! it where this machine is not `TARGET`.
 
 use std::path::PathBuf;
 
+use luminus_backend::llvm::Facts;
 use luminus_cli::{Linked, NotBuilt, Report, Sources, available_threads, executable};
 use luminus_diagnostics::Severity;
 use luminus_rules::Limits;
@@ -128,34 +134,24 @@ pub(crate) fn runs_as_marked(checked: &Checked<'_>) -> Result<String, String> {
     };
     let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("runs");
     std::fs::create_dir_all(&folder).map_err(|error| format!("  {error}\n"))?;
-    let path = folder.join(program.name.replace(['/', '.'], "_"));
-    if let Err(not) = executable(report, host, &path, &Linked::default()) {
-        return Ok(match not {
-            NotBuilt::NoBuild => "  marked `//~ RUN`, and the run holds no build\n".to_owned(),
-            NotBuilt::Stopped(diagnostic) => {
-                let mut how = "  marked `//~ RUN`, and the build stops:\n".to_owned();
-                checked.write(&diagnostic, &mut how);
-                how
-            }
-            NotBuilt::Clang(failed) => format!("  marked `//~ RUN`, and {failed}\n"),
-        });
-    }
-    let finished = std::process::Command::new(&path)
-        .output()
-        .map_err(|error| format!("  the program did not start: {error}\n"))?;
+    let name = program.name.replace(['/', '.'], "_");
+    let written = match made_and_run(report, host, folder.join(&name), Facts::Written) {
+        Ok(ran) => ran,
+        Err(not) => return Ok(not_made(checked, not)),
+    };
     let mut how = String::new();
-    let printed = String::from_utf8_lossy(&finished.stdout);
     let marked: String = expected
         .lines
         .iter()
         .map(|line| format!("{line}\n"))
         .collect();
-    if printed != marked {
+    if written.printed != marked {
         how.push_str(&format!(
-            "  the program printed:\n{printed}  and its marks say:\n{marked}"
+            "  the program printed:\n{}  and its marks say:\n{marked}",
+            written.printed
         ));
     }
-    match finished.status.code() {
+    match written.status {
         Some(status) if status == expected.status => {}
         Some(status) => how.push_str(&format!(
             "  the program exited with {status}, and its marks say {}\n",
@@ -163,5 +159,65 @@ pub(crate) fn runs_as_marked(checked: &Checked<'_>) -> Result<String, String> {
         )),
         None => how.push_str("  the program was ended by a signal\n"),
     }
+    // A fact only lets LLVM assume what holds: the program does the same
+    // without the facts, or one of them is wrong.
+    let bare = folder.join(format!("{name}_bare"));
+    match made_and_run(report, host, bare, Facts::Unwritten) {
+        Ok(unwritten) if unwritten == written => {}
+        Ok(unwritten) => how.push_str(&format!(
+            "  without the facts of the proofs the program printed:\n{}  and exited with {:?}, \
+             where with them it printed:\n{}  and exited with {:?}: a fact is wrong\n",
+            unwritten.printed, unwritten.status, written.printed, written.status
+        )),
+        Err(not) => how.push_str(&not_made(checked, not)),
+    }
     Ok(how)
+}
+
+/// What a program did: what it printed and its status, none where a
+/// signal ended it.
+#[derive(PartialEq, Eq)]
+struct Ran {
+    printed: String,
+    status: Option<i32>,
+}
+
+/// Why a program was not made, or did not start.
+enum NotMade {
+    Built(NotBuilt),
+    Started(String),
+}
+
+/// Makes the program at `path`, with the facts of the proofs or with
+/// none, and runs it.
+fn made_and_run(
+    report: &Report,
+    host: Target,
+    path: PathBuf,
+    facts: Facts,
+) -> Result<Ran, NotMade> {
+    executable(report, (host, facts), &path, &Linked::default()).map_err(NotMade::Built)?;
+    let finished = std::process::Command::new(&path)
+        .output()
+        .map_err(|error| NotMade::Started(error.to_string()))?;
+    Ok(Ran {
+        printed: String::from_utf8_lossy(&finished.stdout).into_owned(),
+        status: finished.status.code(),
+    })
+}
+
+/// What a runner says of a program not made or not started.
+fn not_made(checked: &Checked<'_>, not: NotMade) -> String {
+    match not {
+        NotMade::Built(NotBuilt::NoBuild) => {
+            "  marked `//~ RUN`, and the run holds no build\n".to_owned()
+        }
+        NotMade::Built(NotBuilt::Stopped(diagnostic)) => {
+            let mut how = "  marked `//~ RUN`, and the build stops:\n".to_owned();
+            checked.write(&diagnostic, &mut how);
+            how
+        }
+        NotMade::Built(NotBuilt::Clang(failed)) => format!("  marked `//~ RUN`, and {failed}\n"),
+        NotMade::Started(error) => format!("  the program did not start: {error}\n"),
+    }
 }

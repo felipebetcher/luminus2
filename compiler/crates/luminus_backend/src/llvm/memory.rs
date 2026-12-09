@@ -11,6 +11,7 @@
 //! Time: O(1) for each instruction. Space: its text.
 
 use crate::code::function::{Body, Operation, Value, Values};
+use crate::llvm::facts::{Fact, Facts};
 use crate::llvm::text::{type_text, value_text};
 use luminus_structures::Id;
 use std::fmt::Write as _;
@@ -19,7 +20,7 @@ use std::fmt::Write as _;
 /// kind.
 pub(super) fn write(
     out: &mut String,
-    body: &Body,
+    (body, facts): (&Body, Facts),
     literals: &[Option<String>],
     operation: Operation,
     results: Values,
@@ -54,12 +55,14 @@ pub(super) fn write(
         ),
         Operation::Offset { base, bytes } => writeln!(
             out,
-            "  %v{result} = getelementptr inbounds i8, ptr {}, i64 {bytes}",
+            "  %v{result} = getelementptr{} i8, ptr {}, i64 {bytes}",
+            facts.text(Fact::FieldInBounds),
             operand(base)
         ),
         Operation::Element { base, index, size } => writeln!(
             out,
-            "  %v{result} = getelementptr inbounds nuw [{size} x i8], ptr {}, i64 {}",
+            "  %v{result} = getelementptr{} [{size} x i8], ptr {}, i64 {}",
+            facts.text(Fact::ElementInBounds),
             operand(base),
             operand(index)
         ),

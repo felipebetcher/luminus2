@@ -536,7 +536,9 @@ fn a_write_at_a_layout_planted_wrong_is_seen() {
 fn an_unaligned_field_is_accessed_at_alignment_one() {
     let program = program(false, Some("unaligned")).expect("lowered");
     let host = luminus_target::Target::host().unwrap_or(luminus_target::Target::ALL[0]);
-    let text = luminus_backend::llvm::llvm_text(&program, host).expect("emitted");
+    let text =
+        luminus_backend::llvm::llvm_text(&program, host, luminus_backend::llvm::Facts::Written)
+            .expect("emitted");
     let accesses: Vec<&str> = text
         .lines()
         .filter(|line| line.contains(" load i") || line.trim_start().starts_with("store i"))
@@ -592,7 +594,9 @@ fn untagged_write(held: Vec<u32>) -> Result<luminus_backend::code::Program, NotL
 fn a_value_with_no_tag_is_written_as_the_constructor_it_holds() {
     let program = untagged_write(vec![0]).expect("lowered");
     let host = luminus_target::Target::host().unwrap_or(luminus_target::Target::ALL[0]);
-    let text = luminus_backend::llvm::llvm_text(&program, host).expect("emitted");
+    let text =
+        luminus_backend::llvm::llvm_text(&program, host, luminus_backend::llvm::Facts::Written)
+            .expect("emitted");
     let stores: Vec<&str> = text
         .lines()
         .filter(|line| line.trim_start().starts_with("store "))

@@ -375,7 +375,7 @@ pub(crate) fn parted(prototypes: &[Prototype], folder: &Path, label: &str) -> (u
             let _ = program.symbol(format!("f{place}").as_bytes(), prototype.clone());
         }
         let ours = declarations(
-            &llvm_text(&program, target).expect("emitted"),
+            &llvm_text(&program, target, luminus_backend::llvm::Facts::Written).expect("emitted"),
             &BTreeMap::new(),
         );
         let ours: BTreeMap<String, String> = ours

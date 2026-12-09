@@ -4,7 +4,7 @@
 //! Time: O(1) for each.
 
 use crate::code::function::{Comparison, Value};
-use crate::code::types::MachineType;
+use crate::code::types::{MachineType, Width};
 use crate::llvm::c_abi::float_text;
 use luminus_structures::Id;
 
@@ -49,4 +49,11 @@ pub(super) fn predicate(comparison: Comparison) -> &'static str {
         Comparison::LessOrEqual { signed: true } => "sle",
         Comparison::LessOrEqual { signed: false } => "ule",
     }
+}
+
+/// The bits of an integer of a width, as LLVM reads a literal of it:
+/// signed, so that every literal parses at its width.
+pub(super) fn literal(bits: u64, width: Width) -> i64 {
+    let shift = 64 - width.bits();
+    ((bits << shift) as i64) >> shift
 }

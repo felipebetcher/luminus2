@@ -334,7 +334,12 @@ fn assembly(name: &str, source: &str, ir: bool) -> String {
 fn differing(name: &str, read: fn(Order) -> &'static str) -> Vec<String> {
     let accesses = accesses();
     let program = program(&accesses);
-    let text = llvm_text(&program, Target::Arm64Apple).expect("emitted");
+    let text = llvm_text(
+        &program,
+        Target::Arm64Apple,
+        luminus_backend::llvm::Facts::Written,
+    )
+    .expect("emitted");
     let ours = ordering_instructions(&assembly(&format!("{name}.program"), &text, true));
     let theirs = ordering_instructions(&assembly(
         &format!("{name}.c"),

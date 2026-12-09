@@ -235,7 +235,12 @@ fn built(
         .map_or_else(|| PathBuf::from("main"), PathBuf::from);
     if !arguments.emit_ir {
         let path = arguments.output.clone().unwrap_or(name);
-        return match crate::executable(report, arguments.target, &path, &arguments.linked) {
+        return match crate::executable(
+            report,
+            (arguments.target, arguments.facts),
+            &path,
+            &arguments.linked,
+        ) {
             Ok(()) => PASSED,
             Err(not) => not_built(not, sources, arguments.format, written, errors),
         };
@@ -244,7 +249,7 @@ fn built(
         .output
         .clone()
         .unwrap_or_else(|| name.with_extension("ll"));
-    let text = match crate::build::text(report, arguments.target) {
+    let text = match crate::build::text(report, (arguments.target, arguments.facts)) {
         Ok(text) => text,
         Err(not) => return not_built(not, sources, arguments.format, written, errors),
     };
@@ -268,7 +273,12 @@ fn ran(
     errors: &mut dyn Write,
 ) -> u8 {
     let path = std::env::temp_dir().join(format!("luminus-run-{}", std::process::id()));
-    if let Err(not) = crate::executable(report, arguments.target, &path, &arguments.linked) {
+    if let Err(not) = crate::executable(
+        report,
+        (arguments.target, arguments.facts),
+        &path,
+        &arguments.linked,
+    ) {
         return not_built(not, sources, arguments.format, written, errors);
     }
     let finished = std::process::Command::new(&path).output();
