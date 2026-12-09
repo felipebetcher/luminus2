@@ -328,9 +328,9 @@ pub trait CompiledForRules<'s> {
     /// The copy a call demands: its callee a definition whose function
     /// runs and has instance binders, and each argument of an instance
     /// binder a value form. None for any other call. In the walk of a
-    /// build, which starts at `main`, a definition that runs with no
-    /// instance binder is demanded too, as the copy whose every value is
-    /// none; given fewer arguments, as a definition named as a value is,
+    /// build, which starts at `main`, a definition that runs or a
+    /// declared function, with no instance binder, is demanded too, as
+    /// the copy whose every value is none; given fewer arguments, as a definition named as a value is,
     /// each binder left is none where no value chooses it.
     ///
     /// # Errors
@@ -479,7 +479,7 @@ impl<'s> CompiledForRules<'s> for Counting<'_, 's> {
         if any {
             return Ok(Some(Copy { mention, values }));
         }
-        if !in_build || external {
+        if !in_build {
             return Ok(None);
         }
         while telescope.given() < telescope.count() {

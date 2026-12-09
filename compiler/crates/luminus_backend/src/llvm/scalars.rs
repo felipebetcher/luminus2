@@ -518,6 +518,7 @@ impl Scalars<'_> {
             | Operation::Call { .. }
             | Operation::CallSymbol { .. }
             | Operation::FunctionAddress(_)
+            | Operation::SymbolAddress(_)
             | Operation::CallCode { .. }
             | Operation::AtomicLoad { .. }
             | Operation::AtomicStore { .. }

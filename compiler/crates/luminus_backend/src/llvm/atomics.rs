@@ -171,6 +171,7 @@ pub(super) fn write(
         | Operation::Call { .. }
         | Operation::CallSymbol { .. }
         | Operation::FunctionAddress(_)
+        | Operation::SymbolAddress(_)
         | Operation::CallCode { .. }
         | Operation::Binary { .. }
         | Operation::Unary { .. }

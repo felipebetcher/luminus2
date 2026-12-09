@@ -376,6 +376,8 @@ pub(crate) enum Operation {
     },
     /// The code address of a function of the program, an entry C calls.
     FunctionAddress(Id<Function>),
+    /// The code address of a C function the program declares.
+    SymbolAddress(Id<Symbol>),
     /// A call through a code address, of a C function of that type.
     CallCode {
         callee: Id<Value>,
@@ -594,6 +596,7 @@ impl Operation {
             | Self::DataAddress(_)
             | Self::Undefined(_)
             | Self::FunctionAddress(_)
+            | Self::SymbolAddress(_)
             | Self::Fence(_)
             | Self::Slot { .. }
             | Self::StackSave => self,

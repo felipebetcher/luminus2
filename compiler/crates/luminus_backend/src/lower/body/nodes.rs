@@ -573,9 +573,21 @@ impl<'program> Walk<'_, 'program> {
                 let address = self.write(|writer| writer.function_address(function))?;
                 self.made.push(vec![address], None);
             }
-            Node::Code(Callee::Declared(_)) | Node::Function { .. } => {
-                return Err(waits(Form::FunctionValue));
+            // A declared function used as a value is the lambda that
+            // calls it, and a C symbol is passed as its C function pointer
+            // (`compilation.md`, Declared functions).
+            Node::Code(Callee::Declared(declared)) => {
+                let Some(&Runs::Call { symbol, .. }) = self.around.runs.get(declared.index())
+                else {
+                    return Err(NotLowered::Waits {
+                        form: Form::FunctionValue,
+                        declared: Some(declared),
+                    });
+                };
+                let address = self.write(|writer| writer.symbol_address(symbol))?;
+                self.made.push(vec![address], None);
             }
+            Node::Function { .. } => return Err(waits(Form::FunctionValue)),
             Node::Unwritten => return Err(waits(Form::Unwritten)),
             Node::Bind { .. }
             | Node::Arm { .. }

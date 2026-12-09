@@ -895,6 +895,11 @@ impl BlockWriter<'_, '_> {
         self.one(Operation::FunctionAddress(function), MachineType::Code)
     }
 
+    /// The code address of a C function the program declares.
+    pub(crate) fn symbol_address(&mut self, symbol: Id<Symbol>) -> Id<Value> {
+        self.one(Operation::SymbolAddress(symbol), MachineType::Code)
+    }
+
     /// A call through a code address of a C function of that type, with
     /// the results of its signature: none where it has none, which the
     /// verifier refuses.

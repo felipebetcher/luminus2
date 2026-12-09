@@ -586,6 +586,10 @@ impl Writer<'_> {
                         "@\"{}\"",
                         Escaped(self.program.name(function).as_bytes())
                     )),
+                    Operation::SymbolAddress(symbol) => self
+                        .program
+                        .symbol_of(symbol)
+                        .map(|symbol| format!("@\"{}\"", Escaped(symbol.name()))),
                     Operation::Undefined(_) => Some("poison".to_owned()),
                     Operation::Compare { .. }
                     | Operation::CompareFloats { .. }
@@ -782,6 +786,7 @@ impl Writer<'_> {
             Operation::Constant { .. }
             | Operation::DataAddress(_)
             | Operation::FunctionAddress(_)
+            | Operation::SymbolAddress(_)
             | Operation::Undefined(_) => {}
             Operation::Compare {
                 comparison,

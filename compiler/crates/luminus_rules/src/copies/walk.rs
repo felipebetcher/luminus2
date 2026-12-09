@@ -480,11 +480,34 @@ impl<'s> Check<'s> {
                         .evaluate(&self.writer, instance, term, environment)?;
                     match self.counting().demanded(named, &[], true)? {
                         Some(copy) => {
-                            let definition = self
+                            let declaration = self
                                 .machine
-                                .declaration(&self.writer, copy.mention.global())
-                                .and_then(Declaration::definition)
-                                .is_some();
+                                .declaration(&self.writer, copy.mention.global());
+                            // A declared function named as a value is the
+                            // lambda that calls it (`compilation.md`,
+                            // Declared functions): its code, at the
+                            // prototype of the copy.
+                            if let Some((_, _, variadic, ..)) =
+                                declaration.and_then(Declaration::external)
+                            {
+                                let (mention, values) = (copy.mention, &copy.values[..]);
+                                let (fails, crossing) =
+                                    self.crossed_at(layout, mention, values, variadic, crossed)?;
+                                if fails.is_some() {
+                                    return Ok(fails);
+                                }
+                                if let Some(node) = fills {
+                                    let callee = self.declared_callee(
+                                        (layout, writing),
+                                        (mention, values),
+                                        crossing,
+                                    )?;
+                                    writing.copies.write(node, Node::Code(callee));
+                                }
+                                return Ok(None);
+                            }
+                            let definition =
+                                declaration.and_then(Declaration::definition).is_some();
                             let named = (copy.mention, copy.values.clone());
                             let id = self.copy_written(writing, copy, work)?;
                             if let (Some(node), true) = (fills, definition) {

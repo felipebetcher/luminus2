@@ -1,0 +1,18 @@
+// compilation.md, Declared functions: a declared function used as a function
+// value is the lambda that calls it, so a C symbol is passed as a C function
+// pointer. `apply` calls C's `labs` through it, at the C convention every
+// function value follows.
+(Effects, puts) = std.effects;
+
+external absolute: function (x: i64) -> i64 = "labs";
+
+apply = function (f: function (x: i64) -> i64, x: i64) -> i64 {
+    f(x)
+};
+
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) { //~ RUN
+    match apply(f = absolute, x = -5) == 5 {
+        .Yes { puts(text = "five"); } //~ PRINTS five
+        .No { puts(text = "not five"); }
+    }
+};

@@ -211,6 +211,12 @@ fn write_operation(
         Operation::FunctionAddress(function) => {
             write!(out, "address of {}", program.name(function))
         }
+        Operation::SymbolAddress(symbol) => {
+            let name = program
+                .symbol_of(symbol)
+                .map_or_else(Vec::new, |symbol| symbol.name().to_vec());
+            write!(out, "address of {}", String::from_utf8_lossy(&name))
+        }
         Operation::Undefined(machine_type) => {
             write!(out, "undefined ")?;
             write_type(machine_type, out)

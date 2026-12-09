@@ -573,6 +573,12 @@ impl Verifier<'_> {
                 )?;
                 self.results(results, &[MachineType::Code])
             }
+            Operation::SymbolAddress(symbol) => {
+                self.program
+                    .symbol_of(symbol)
+                    .ok_or_else(|| self.refuse(Check::Exists, "a symbol not of the program"))?;
+                self.results(results, &[MachineType::Code])
+            }
             Operation::CallCode {
                 callee,
                 c_type,
